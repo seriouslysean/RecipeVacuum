@@ -975,12 +975,13 @@ describe("simulation", function()
 			it("a recipe whose source is recorded is not counted as seen", function()
 				said = {}
 				h.scanned[2109] = 7009
-				h.db.found.recipes[7009] = { { kind = "vendor", npc = 1 } }
+				h.ResetRecipeItems()
+				h.db.found.items[2109] = { { kind = "vendor", npc = 1 } }
 				bagsOpen = true
 				tooltipPostCalls[Enum.TooltipDataType.Item]({}, { id = 2109 })
 				bagsOpen = false
 				Event("BAG_CLOSED")
-				h.db.found.recipes[7009] = nil
+				h.db.found.items[2109] = nil
 				assert(#said == 0, "a recipe with a recorded source says nothing, said " .. tostring(said[1]))
 			end)
 			-- Fails if the auction house's close is silent while the bags it opened are still open (Deck, 2026-11-26: 150 recipes, no line).

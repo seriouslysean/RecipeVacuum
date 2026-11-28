@@ -164,6 +164,15 @@ local function HasProfession(recipeID, caps)
 	return (caps or ns.GetProfessionCaps())[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
 end
 
+-- Whether the player recorded where the recipe comes from: trainers save the recipe, vendors, drops and quests its items.
+local function SourceKnown(recipeID)
+	if ns.db.found.recipes[recipeID] then return true end
+	for _, itemID in ipairs(ns.GetRecipeItems(recipeID) or {}) do
+		if ns.db.found.items[itemID] then return true end
+	end
+	return false
+end
+
 -- A recipe met at Self Found for the first time while a window is open counts toward that window's closing line, once:
 -- a repeat sighting changes nothing here, so it is not counted again.
 local function Note(bucket, id, level, window, caps)
@@ -176,7 +185,7 @@ local function Note(bucket, id, level, window, caps)
 		window = window or Target()
 		if not window then
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "no_window")
-		elseif ns.db.found.recipes[id] then
+		elseif SourceKnown(id) then
 			-- Its source line already said it: a recipe bought from a vendor lands in the bags right after.
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "source_known")
 		elseif HasProfession(id, caps) then
