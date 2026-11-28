@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 90
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 91
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -676,7 +676,12 @@ end
 function lib:SampleMemoryAtLogin()
 	if not UpdateAddOnMemoryUsage then return end
 	UpdateAddOnMemoryUsage()
-	for addon in pairs(self.logs) do self.memoryAtLogin[addon] = OwnMemory(addon) end
+	for addon, log in pairs(self.logs) do
+		self.memoryAtLogin[addon] = OwnMemory(addon)
+		-- The game's profiler runs on through a reload, so this reading less the session header's is the login's work.
+		local cpu = ProfilerLine(addon)
+		if cpu then self:Log(log.module, cpu) end
+	end
 end
 
 local function MemoryLine(addon)
@@ -739,6 +744,9 @@ function lib:StartLog(module, saved, handlers)
 		"addon", C_AddOns.GetAddOnMetadata(module.addon, "Version") or "?", "character", UnitName("player") or "?",
 		"level", UnitLevel("player") or 0, ZoneLine()), true)
 	self:Log(module, DeviceLine())
+	-- Read before the login's work: after a reload it still holds the session before, logout included.
+	local cpu = ProfilerLine(module.addon)
+	if cpu then self:Log(module, cpu) end
 	if not log.watching then
 		self:SetWatch(module, true, true)
 	end
@@ -981,6 +989,24 @@ function lib:TimingLines(module)
 			"max_ms", entry.max, "total_ms", entry.total)
 	end
 	return lines
+end
+
+-- Any number of calls run fn once, with no arguments: on the next frame (Blizzard's RunNextFrame, FunctionUtil.lua:126),
+-- or after delay seconds. A burst of events then costs one run. While the module logs, each run is timed under name.
+function lib:Coalesce(module, fn, delay, name)
+	local queued
+	local function Run()
+		queued = nil
+		if not lib:IsLogging(module) then return fn() end
+		local started = debugprofilestop()
+		fn()
+		lib:Time(module, name or "coalesced", started)
+	end
+	return function()
+		if queued then return end
+		queued = true
+		C_Timer.After(delay or 0, Run)
+	end
 end
 
 -- Options pages are data built from Blizzard's controls, so every page matches. The data shape follows
@@ -2082,7 +2108,6 @@ function Share:RefreshFriends(force)
 end
 
 function Share:Refresh()
-	self.scheduled = nil
 	if not self:Ready() then return end
 	if self.channelDirty then self:RefreshChannels(self.forceChannels) end
 	if not self.friendDirty then
@@ -2099,10 +2124,8 @@ function Share:Refresh()
 end
 
 function Share:ScheduleRefresh()
-	if not self.scheduled then
-		self.scheduled = true
-		C_Timer.After(0, function() self:Refresh() end)
-	end
+	self.refreshSoon = self.refreshSoon or lib:Coalesce(self.module, function() self:Refresh() end, nil, "share refresh")
+	self.refreshSoon()
 end
 
 function Share:OnEvent(event, index)
