@@ -84,6 +84,7 @@ end
 
 -- The game's own /mappin opens the map in Blizzard's code, the one open measured clean on the Deck (kit decision 0068).
 local shields = {} -- [control] = the secure button over it
+local HOVER_STRATA = "FULLSCREEN_DIALOG" -- above the place list's DIALOG
 
 local function Place(shield)
 	local control = shield.control
@@ -125,16 +126,24 @@ local function MakeShield(control)
 	end)
 	shield:SetScript("OnLeave", function()
 		control:UnlockHighlight()
+		if not InCombatLockdown() then shield:SetFrameStrata(control:GetFrameStrata()) end
 		local leave = control:GetScript("OnLeave")
 		if leave then leave(control) end
 	end)
-	-- A click on the profession window raises it above the secure button, which is UIParent's (ProfessionsFrameBase is toplevel), so
-	-- the mouse would press the plain control under it. Raised only as the mouse reaches the control: nothing then covers either.
+	-- The profession window is toplevel (ProfessionsFrameBase), and its raised level puts our control over the secure button, which is
+	-- UIParent's: the mouse would press the plain control. Raise() leaves the button at level 0 (Deck), so the button takes a higher
+	-- strata while the mouse is on it, and only then: at rest it must not take clicks meant for a window over Map Pin.
 	control:HookScript("OnEnter", function()
-		if InCombatLockdown() or not shield:IsShown() then return end
-		ns.toolkit:Trace(ns.module, "pin button raised", "control_level", control:GetRaisedFrameLevel(), "button_level",
-			shield:GetRaisedFrameLevel())
-		shield:Raise()
+		if InCombatLockdown() or not shield:IsShown() or shield:GetFrameStrata() == HOVER_STRATA then return end
+		shield:SetFrameStrata(HOVER_STRATA)
+		--@debug@
+		RunNextFrame(function()
+			local top = GetMouseFoci()[1]
+			ns.toolkit:Trace(ns.module, "pin button lifted", "strata", shield:GetFrameStrata(), "button_level", shield:GetFrameLevel(),
+				"control_strata", control:GetFrameStrata(), "control_raised", control:GetRaisedFrameLevel(),
+				"under_mouse", top == shield and "button" or top == control and "control" or "other")
+		end)
+		--@end-debug@
 	end)
 	control:HookScript("OnShow", function() Place(shield) end)
 	control:HookScript("OnHide", function() Place(shield) end)

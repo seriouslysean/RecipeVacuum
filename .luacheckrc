@@ -21,7 +21,7 @@ read_globals = { "WorldMapFrame", "SLASH_MAPPIN1", "GameTooltip_AddErrorLine", "
 	"GetLootRollItemLink", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo", "GetMerchantItemID",
 	"GetMerchantItemLink", "GetMerchantNumItems", "GetMoneyString", "GetNumGuildMembers", "GetNumLootItems",
 	"GetNumQuestChoices", "GetNumQuestRewards", "GetNumTrainerServices", "GetPlayerInfoByGUID", "GetQuestID",
-	"GetQuestItemInfo", "GetRealmID", "GetServerTime", "GetTime", "GetTrainerServiceCost",
+	"GetQuestItemInfo", "GetRealmID", "GetMouseFoci", "GetServerTime", "GetTime", "GetTrainerServiceCost",
 	"GetTrainerServiceInfo", "GetTrainerServiceSkillReq", "GetTrainerServiceStepIndex",
 	"GetTrainerServiceTypeFilter", "GRAY_FONT_COLOR", "GREEN_FONT_COLOR", "HIGHLIGHT_FONT_COLOR", "hooksecurefunc", "IsFishingLoot", "IsInGroup", "IsInGuild",
 	"IsInInstance", "IsInRaid", "issecretvalue", "IsTradeskillTrainer", "Item", "LE_PARTY_CATEGORY_HOME",
