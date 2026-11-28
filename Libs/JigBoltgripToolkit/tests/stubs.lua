@@ -91,6 +91,7 @@ UISpecialFrames = {}
 NORMAL_FONT_COLOR = { WrapTextInColorCode = function(_, text) return text end }
 HIGHLIGHT_FONT_COLOR = NORMAL_FONT_COLOR
 GRAY_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cff808080" .. text .. "|r" end }
+LIGHTGRAY_FONT_COLOR = { r = 0.75, g = 0.75, b = 0.75 }
 -- Class colors are color objects in the client, so addon code may call their methods.
 -- Enum fields whose values code computes with (bit.band fails on a stub); every other field stays a stub. Values:
 -- Blizzard_APIDocumentationGenerated/SoftTargetConstantsDocumentation.lua.

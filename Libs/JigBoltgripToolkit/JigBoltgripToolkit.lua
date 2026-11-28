@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 91
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 92
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -120,9 +120,11 @@ local ALIGN = "|TInterface\\Common\\spacer:0|t "
 local LINE_COLOR = { r = 0x5B / 255, g = 0xD9 / 255, b = 0xDE / 255 }
 local NAME_LINE_MIX = 0.25 -- share of the line color in a device's name, so the names sit together
 
-local function AddLine(text)
-	DEFAULT_CHAT_FRAME:AddMessage(text, LINE_COLOR.r, LINE_COLOR.g, LINE_COLOR.b)
+local function AddLine(text, color)
+	color = color or LINE_COLOR
+	DEFAULT_CHAT_FRAME:AddMessage(text, color.r, color.g, color.b)
 end
+
 
 -- Text in the module's class color (RAID_CLASS_COLORS, read when printing), mixed a little toward the
 -- line color: the device's name, and its commands in help.
@@ -198,9 +200,10 @@ function lib:ResetOnce()
 	return cleared
 end
 
--- A plain line with the mark: an error's text, a development command's answer.
+-- A plain line with the mark: a notice, an error's text, a development command's answer. Blizzard's light grey sets it
+-- apart from the device's voice and is lighter than the working build's GRAY_FONT_COLOR (decision 0091).
 function lib:Print(text)
-	AddLine(MARK .. " " .. text)
+	AddLine(MARK .. " " .. text, LIGHTGRAY_FONT_COLOR)
 end
 
 -- A working-build line, never a player's: grey with a [Debug] tag, so it reads apart from the module's own lines in chat
@@ -213,7 +216,7 @@ end
 function lib:PrintBlock(header, rows)
 	self:Print(header)
 	for _, row in ipairs(rows) do
-		AddLine(ALIGN .. row)
+		AddLine(ALIGN .. row, LIGHTGRAY_FONT_COLOR)
 	end
 end
 
