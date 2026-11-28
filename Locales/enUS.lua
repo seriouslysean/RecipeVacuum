@@ -35,7 +35,7 @@ L["Sends what you find to party, guild and friends who use Recipe Vacuum."] = tr
 L["Others can tell your characters are one player, and see where you found drops and fish."] = true
 L["Personal Finds"] = true
 L["Track Personal Finds"] = true
-L["Remembers the trainers, vendors, quests and loot you see, on every character."] = true
+L["Remembers the trainers, vendors, quests and loot this character sees, for all your characters."] = true
 L["Show Chat Alerts"] = true
 L["Prints a message in chat after visits and windows with new recipes."] = true
 
