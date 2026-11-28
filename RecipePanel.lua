@@ -115,9 +115,10 @@ local function MakeShield(control)
 	shield:SetScript("PostClick", function(_, _, down)
 		ns.toolkit:Trace(ns.module, "map opened", "down", down, "shown", WorldMapFrame and WorldMapFrame:IsShown(),
 			"map", WorldMapFrame and WorldMapFrame:GetMapID())
-		if down then return end
+		if down and control:IsVisible() then return end
 		control:SetButtonState("NORMAL")
-		control:Click()
+		-- On a narrow screen Blizzard closes the profession window as the map opens on the press (Deck, 1280 wide): no release comes.
+		if down then control:GetScript("OnClick")(control) else control:Click() end
 	end)
 	shield:SetScript("OnEnter", function()
 		control:LockHighlight()
