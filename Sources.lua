@@ -25,9 +25,9 @@ ns.sourceTypes = {
 -- Self Found shows only the player's own finds, Friends adds the shared layer, and the shipped data shows only at Public (docs/data.md).
 local function VisibleLayers()
 	local db = ns.db
-	if db.sourceLevel >= ns.LEVEL.PUBLIC then
+	if ns.options.sourceLevel >= ns.LEVEL.PUBLIC then
 		return db.found, db.shared, ns.included
-	elseif db.sourceLevel >= ns.LEVEL.FRIENDS then
+	elseif ns.options.sourceLevel >= ns.LEVEL.FRIENDS then
 		return db.found, db.shared
 	end
 	return db.found
@@ -292,7 +292,7 @@ end
 -- The panel's show rule (docs/data.md, "Show rule"): a recipe with a known source within the player's level, or come across within it.
 -- A recipe with neither is left out, which drops the client's later-expansion recipes without a list of them.
 function ns.IsListed(recipeInfo)
-	return recipeInfo.sourceTypes ~= nil or (recipeInfo.met ~= nil and recipeInfo.met <= ns.db.sourceLevel)
+	return recipeInfo.sourceTypes ~= nil or (recipeInfo.met ~= nil and recipeInfo.met <= ns.options.sourceLevel)
 end
 
 -- The recipe an item teaches, by ID (docs/data.md, "Recipe items").

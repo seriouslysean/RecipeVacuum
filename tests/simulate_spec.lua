@@ -117,7 +117,7 @@ describe("simulation", function()
 		debugprofilestop = function() return 0 end -- the checkout build times itself
 		function load(file, ns) local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns) end
 		function boot(saved)
-		  RecipeVacuumDB = nil; loaded = {}; frames = {}
+		  RecipeVacuumDB, RecipeVacuumCharDB = nil, nil; loaded = {}; frames = {}
 		  if saved then dofile(saved) end
 		  local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		  for _, file in ipairs({ "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
@@ -130,13 +130,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 14", function()
+	it("schema is 15", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 14, "schema is 14")
+		assert(db.schema == 15, "schema is 15")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -528,7 +528,7 @@ describe("simulation", function()
 		local d, lf, firstRevision, seen, kill
 		it("a repeat drop counts without a new revision", function()
 			d = boot(nil)
-			d.db.selfFound = true -- the option's default, which the stubbed settings page does not set
+			d.options.selfFound = true -- the option's default, which the stubbed settings page does not set
 			for _, f in ipairs(frames) do if f.events.LOOT_READY then lf = f end end
 			kill = function(guid, area, instance)
 				place.area, place.instance = area, instance
@@ -672,7 +672,7 @@ describe("simulation", function()
 	end)
 	-- A source both received and seen firsthand is listed once: the same creature in the same place.
 	it("own and shared find of one source listed once", function()
-		b.db.sourceLevel, b.db.recipeItems[99] = 2, { 1000 }
+		b.options.sourceLevel, b.db.recipeItems[99] = 2, { 1000 }
 		local sharedCreature
 		for _, o in ipairs(s) do if o.npc == 732 then sharedCreature = o end end
 		b.db.found.items[1000] = { { kind = "drop", npc = 732, seen = now, map = sharedCreature.map, area = sharedCreature.area,
@@ -749,7 +749,7 @@ describe("simulation", function()
 		local seedSave = { schema = 6, found = { recipes = {}, items = {} }, shared = { recipes = {}, items = {} },
 			itemRecipe = { [7777] = 888, [9999] = 111 }, recipeItems = { [888] = { 7777 }, [111] = { 9999 } },
 			pendingItems = { [7778] = {} }, npcs = {}, objects = {} }
-		RecipeVacuumDB = nil
+		RecipeVacuumDB, RecipeVacuumCharDB = nil, nil
 		loaded = {}; frames = {}
 		local nsd = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end,
 			SourcesChanged = function() end, seed = { build = 71037, taught = { [7777] = 888, [7778] = 888 } } }
@@ -838,7 +838,7 @@ describe("simulation", function()
 		-- Fails if a recipe item in the bags is not listed at Self Found, or if a non-recipe item or an unanswered tooltip changes anything.
 		it("a recipe item in the bags is listed at Self Found", function()
 			h.scanned = { [2000] = 6000, [2001] = 6001 }
-			h.db.sourceLevel = h.LEVEL.SELF
+			h.options.sourceLevel = h.LEVEL.SELF
 			local bags = { [0] = { 2000, 777, 5 }, [1] = { 2001 } }
 			C_Container = { GetContainerNumSlots = function(bag) return bags[bag] and #bags[bag] or 0 end,
 			  GetContainerItemID = function(bag, slot) return bags[bag][slot] end }
@@ -882,7 +882,7 @@ describe("simulation", function()
 				said = {}
 				h.toolkit = setmetatable({ Say = function(_, _, line, total) said[#said + 1] = (total == 1 and line.reportOne or line.report):format(total) end },
 					{ __index = h.toolkit })
-				h.db.announceNewFinds = true
+				h.options.announceNewFinds = true
 				h.db.met.recipes[7000], h.db.met.recipes[7001], h.db.met.recipes[7002], h.db.met.recipes[7003] = nil, nil, nil, nil
 				bagsOpen = false
 				IsAnyBagOpen = function() return bagsOpen end
@@ -1654,7 +1654,7 @@ describe("simulation", function()
 		it("the discovery bar shows the total and the fill only at Public", function()
 			local bar
 			for _, frame in ipairs(made) do if rawget(frame, "Fill") and rawget(frame, "text") then bar = frame end end
-			local foundBefore, metBefore, levelBefore = pns.db.found.recipes, pns.db.met.recipes, pns.db.sourceLevel
+			local foundBefore, metBefore, levelBefore = pns.db.found.recipes, pns.db.met.recipes, pns.options.sourceLevel
 			local ok, err = pcall(function()
 				pns.db.found.recipes = { [101] = { { kind = "trainer", count = 1, skill = 30 } } }
 				pns.db.met.recipes = { [102] = pns.LEVEL.FRIENDS, [103] = pns.LEVEL.PUBLIC }
@@ -1665,13 +1665,13 @@ describe("simulation", function()
 					{ level = pns.LEVEL.PUBLIC, text = "3 / 6 discovered", fill = true },
 				}
 				for _, case in ipairs(cases) do
-					pns.db.sourceLevel = case.level
+					pns.options.sourceLevel = case.level
 					pns.ClearUnlearnedCache(); pns.RequestPanel(); Flush()
 					assert(bar.text.text == case.text, ("level %d says %q"):format(case.level, bar.text.text))
 					assert((bar.Fill.shown == true) == case.fill, ("level %d fill shown: %s"):format(case.level, tostring(bar.Fill.shown)))
 				end
 			end)
-			pns.db.found.recipes, pns.db.met.recipes, pns.db.sourceLevel = foundBefore, metBefore, levelBefore
+			pns.db.found.recipes, pns.db.met.recipes, pns.options.sourceLevel = foundBefore, metBefore, levelBefore
 			pns.ClearUnlearnedCache(); pns.RequestPanel(); Flush()
 			assert(ok, err)
 		end)
@@ -1694,6 +1694,6 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 14 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 15 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 end)

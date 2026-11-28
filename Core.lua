@@ -10,7 +10,7 @@ local toolkit = ns.toolkit
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
 -- Saved data layout and migrations: docs/data.md.
-local SCHEMA = 14
+local SCHEMA = 15
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -22,10 +22,15 @@ function ns.NewLayer()
 	return { recipes = {}, items = {} }
 end
 
--- Option defaults live in Settings.lua.
-local defaults = {
+-- The options the page and the commands set, saved for each character (docs/data.md, "Layers"); everything
+-- else below is account data. Option defaults for a character's first load; the page's own defaults cover the rest.
+local optionDefaults = {
 	sourceLevel = ns.LEVEL.FRIENDS,
 	shareFinds = true, -- send own finds to party, guild and friends; separate from what the level shows
+}
+local OPTION_KEYS = { "sourceLevel", "shareFinds", "selfFound", "announceNewFinds" }
+
+local defaults = {
 	met = { recipes = {}, items = {} }, -- come across without a source: [recipeID or recipe itemID] = ns.LEVEL
 	npcs = {},
 	objects = {},
@@ -230,9 +235,26 @@ migrations[14] = function(db)
 	db.learnedReads, db.unsourcedKnown = db.learnedReads or {}, db.unsourcedKnown or {}
 end
 
+-- Schema 15 moves the options to each character (docs/data.md, "Schema"); the account's values stay as
+-- newCharacter, the start of every character's first load.
+migrations[15] = function(db)
+	db.newCharacter = db.newCharacter or {}
+	for _, key in ipairs(OPTION_KEYS) do
+		if db[key] ~= nil then db.newCharacter[key] = db[key] end
+		db[key] = nil
+	end
+end
+
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
-	local db = toolkit:LoadSaved(ns.module, addonName .. "DB", { schema = SCHEMA, migrations = migrations, defaults = defaults,
-		legacy = function(saved) return saved.sources and 1 end })
+	-- A character with no saved table yet starts from the account's options; the step alone would serve only the
+	-- first character to log in.
+	local firstLoad = _G[addonName .. "CharDB"] == nil
+	local db, options = toolkit:LoadSaved(ns.module, addonName .. "DB", { schema = SCHEMA, migrations = migrations,
+		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
+		character = addonName .. "CharDB", characterDefaults = optionDefaults })
+	if firstLoad then
+		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
+	end
 	-- A newer seed can take over saved links and waiting items, so each load drops the ones it covers.
 	local seeded = ns.seed and ns.seed.taught or {}
 	for itemID, recipeID in pairs(db.itemRecipe) do
@@ -250,7 +272,7 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	end
 	db.found = db.found or ns.NewLayer()
 	db.shared = db.shared or ns.NewLayer()
-	ns.db = db
+	ns.db, ns.options = db, options
 	ns.InitFinds()
 	ns.InitSettings()
 	if ns.StartWorkingLog then ns.StartWorkingLog() end -- checkout builds only

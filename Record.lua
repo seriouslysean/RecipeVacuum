@@ -98,7 +98,7 @@ local function Save(bucket, id, kind, npc, details)
 end
 
 local function Announce(count, name)
-	if count > 0 and ns.db.announceNewFinds then
+	if count > 0 and ns.options.announceNewFinds then
 		ns.toolkit:Say(ns.module, ns.voice.intake, count, name or UNKNOWN)
 	end
 end
@@ -648,7 +648,7 @@ end
 
 -- Starts the scan; true when the services are there, false when the window has none yet (the caller asks again on the next update).
 local function RecordTrainer()
-	if not ns.db.selfFound then
+	if not ns.options.selfFound then
 		return true
 	end
 	local professionTrainer = IsTradeskillTrainer()
@@ -682,7 +682,7 @@ end
 -- Vendor recipe items; also runs on MERCHANT_UPDATE, since a row's details can arrive after the window opens.
 local missingItems = {}
 local function RecordVendor()
-	if not ns.db.selfFound then
+	if not ns.options.selfFound then
 		return 0
 	end
 	local npc = CurrentNPC()
@@ -783,7 +783,7 @@ local function OnVisitEvent(event, itemID)
 		FinishVisit()
 		if event == "TRAINER_SHOW" then visitSerial = visitSerial + 1 end
 		record = event == "TRAINER_SHOW" and RecordTrainer or RecordVendor
-		if not ns.db.selfFound or Scan() then
+		if not ns.options.selfFound or Scan() then
 			return
 		end
 	elseif (event == "TRAINER_CLOSED" and record == RecordTrainer)
@@ -883,7 +883,7 @@ end
 local lootedAt = {}
 
 local function ReadLoot()
-	if lootRead or not ns.db or not ns.db.selfFound then
+	if lootRead or not ns.db or not ns.options.selfFound then
 		return
 	end
 	lootRead = true
@@ -925,7 +925,7 @@ end
 
 -- QUEST_DETAIL has the giver, QUEST_COMPLETE the finisher; both list rewards, and an item-started quest reports an Item GUID as giver.
 local function ReadQuest(event)
-	if not (ns.db and ns.db.selfFound) then
+	if not (ns.db and ns.options.selfFound) then
 		return
 	end
 	local questID = GetQuestID()
@@ -978,7 +978,7 @@ local ROLL_SETTLE = 1 -- seconds before a roll is read
 local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is that drop
 
 local function ReadRoll(rollID)
-	if not (ns.db and ns.db.selfFound) then
+	if not (ns.db and ns.options.selfFound) then
 		return
 	end
 	local link = GetLootRollItemLink(rollID)

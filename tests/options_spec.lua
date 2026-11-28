@@ -1,0 +1,80 @@
+-- Options save per character and each character's first load starts from the account's options (docs/data.md, "Layers").
+local repo = os.getenv("RV_REPO") or "."
+
+local G = getfenv(0)
+local function real(fn)
+	return function(...) setfenv(fn, G); return fn(...) end
+end
+
+describe("options per character", function()
+	local busted_it, busted_setup = it, setup
+	local function it(name, fn) busted_it(name, real(fn)) end
+	local function setup(fn) busted_setup(real(fn)) end
+
+	local loaded
+	local ClientG = getfenv(assert(loadstring("")))
+
+	-- One login: the game hands the addon the saved tables it has, nil for a character it has none for.
+	local function login(account, character)
+		loaded = {}
+		-- The saved variables belong in the client's own global table, where the addon and the kit read them.
+		ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB = account, character
+		local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end,
+			StartWorkingLog = function() end, ScheduleFindOffer = function() end }
+		for _, f in ipairs({ "Data/Included.lua", "Core.lua", "Voice.lua", "Finds.lua" }) do
+			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
+		end
+		for _, fn in ipairs(loaded) do fn() end
+		return ns
+	end
+
+	setup(function()
+		function tDeleteItem(t, v) for i = #t, 1, -1 do if t[i] == v then table.remove(t, i) end end end
+		EventUtil = { ContinueOnAddOnLoaded = function(_, fn) loaded[#loaded + 1] = fn end }
+		C_AddOns = { GetAddOnMetadata = function() return "Recipe Vacuum" end }
+		GetBuildInfo = function() return "1.60.1", "71037" end
+		GetServerTime = function() return 1795470000 end
+		C_Map = { GetMapInfo = function(id) return { name = "Map" .. id } end }
+		CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end, HookScript = function() end } end
+		wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+		ChatTypeInfo = { MONSTER_SAY = { r = 1, g = 1, b = 0.62 } }
+		SlashCmdList = {}
+		function CreateColor(r, g, b) return { r = r, g = g, b = b } end
+		RAID_CLASS_COLORS = { DRUID = { r = 1, g = 0.49, b = 0.04 } }
+		IsLoggedIn = function() return false end
+		dofile(repo .. "/Libs/LibStub/LibStub.lua")
+		GetLocale = GetLocale or function() return "enUS" end
+		geterrorhandler = geterrorhandler or function() return error end
+		dofile(repo .. "/Libs/AceLocale-3.0/AceLocale-3.0.lua")
+		assert(loadfile(repo .. "/Locales/enUS.lua"))("RecipeVacuum", {})
+		dofile(repo .. "/Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua")
+	end)
+
+	-- The options an account saved before schema 15; the player had picked Public and turned alerts off.
+	local function oldAccount()
+		return { schema = 14, sourceLevel = 3, shareFinds = false, selfFound = true, announceNewFinds = false,
+			met = { recipes = {}, items = {} } }
+	end
+
+	it("a first load copies the account's options and takes them off the account", function()
+		local account = oldAccount()
+		local ns = login(account, nil)
+		assert(ns.options.sourceLevel == 3, "the account's level is copied")
+		assert(ns.options.shareFinds == false, "the account's sharing choice is copied")
+		assert(ns.options.announceNewFinds == false, "the account's alerts choice is copied")
+		assert(account.sourceLevel == nil, "the account no longer holds the option")
+		assert(account.met ~= nil, "account data stays")
+	end)
+
+	it("a second character keeps its own option after the first changes it", function()
+		local account = oldAccount()
+		local first = login(account, nil)
+		first.options.sourceLevel = 1 -- the options page's choice, on the first character
+		local firstSaved = ClientG.RecipeVacuumCharDB
+		local second = login(account, nil)
+		assert(second.options.sourceLevel == 3, "a new character starts from the account's value, not the first character's change")
+		second.options.shareFinds = true
+		assert(login(account, firstSaved).options.sourceLevel == 1, "the first character keeps its change")
+		assert(firstSaved.shareFinds == false, "the second character's change stays off the first")
+	end)
+end)

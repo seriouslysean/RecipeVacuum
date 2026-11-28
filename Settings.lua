@@ -17,7 +17,7 @@ end })
 function ns.InitSettings()
 	local toolkit = ns.toolkit
 	local module = toolkit:RegisterModule(addonName)
-	toolkit:BuildOptions(module, ns.db, {
+	toolkit:BuildOptions(module, ns.options, {
 		{ heading = L["Recipe Sources"], place = "sources", rows = {
 			{ kind = "choice", key = "sourceLevel", label = L["Learn Recipes From"], default = LEVEL.FRIENDS,
 				-- The kit words the options; Recipe Vacuum names what it tracks (the toolkit's docs/standards.md, "Options").

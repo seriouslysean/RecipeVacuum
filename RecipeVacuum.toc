@@ -7,6 +7,7 @@
 ## X-License: GPL-3.0
 ## X-Website: https://github.com/seriouslysean/RecipeVacuum
 ## SavedVariables: RecipeVacuumDB
+## SavedVariablesPerCharacter: RecipeVacuumCharDB
 ## IconTexture: Interface\Icons\INV_Gizmo_01
 
 Libs\LibStub\LibStub.lua

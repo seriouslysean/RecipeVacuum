@@ -49,7 +49,7 @@ end
 local function Say(window)
 	local count = counts[window] or 0
 	counts[window] = nil
-	local announce = ns.db.announceNewFinds
+	local announce = ns.options.announceNewFinds
 	ns.toolkit:Trace(ns.module, "window closed", "name", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
 	if count > 0 and announce then
 		ns.toolkit:Say(ns.module, ns.voice.seen, count)
@@ -195,7 +195,7 @@ local function Note(bucket, id, level, window, caps)
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "other_profession")
 		end
 	end
-	if level <= ns.db.sourceLevel and not refreshQueued then
+	if level <= ns.options.sourceLevel and not refreshQueued then
 		refreshQueued = true
 		C_Timer.After(REFRESH_DELAY, function()
 			refreshQueued = nil

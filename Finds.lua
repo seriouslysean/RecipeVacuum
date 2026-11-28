@@ -229,7 +229,7 @@ ns.share = ns.toolkit:NewShare(ns.module, {
 	validate = ValidRow,
 	-- Looked up when called, so the working build's timing wrapper counts it.
 	merge = function(rows) return ns.MergeFinds(rows) end,
-	sending = function() return ns.db.shareFinds end,
-	receiving = function() return ns.db.sourceLevel >= ns.LEVEL.FRIENDS end,
+	sending = function() return ns.options.shareFinds end,
+	receiving = function() return ns.options.sourceLevel >= ns.LEVEL.FRIENDS end,
 	changed = function() ns.SourcesChanged() end,
 })

@@ -76,7 +76,7 @@ end
 local function CreditRise(skillLine, before)
 	local book, quest = Recent(recentBook), Recent(recentQuest)
 	recentBook, recentQuest = nil, nil
-	if atTrainer or (book and quest) or not (book or quest) or not ns.db.selfFound then
+	if atTrainer or (book and quest) or not (book or quest) or not ns.options.selfFound then
 		return
 	end
 	local sources = RankSources(skillLine, before)

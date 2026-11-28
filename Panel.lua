@@ -889,7 +889,7 @@ ns.ScrollRowIntoView = ScrollIntoView
 -- encodes it, show only at Public: below it the player has not chosen public data, and the total would spoil what is left
 -- (docs/data.md, "Discovery").
 local function ShowsTotal()
-	return ns.db.sourceLevel >= ns.LEVEL.PUBLIC
+	return ns.options.sourceLevel >= ns.LEVEL.PUBLIC
 end
 
 local function UpdateDiscovery(found, total)
@@ -1608,7 +1608,7 @@ function pool.ids()
 		end
 	end
 	-- The layers the list reads at the chosen level (ns.GetSources).
-	local chosen = ns.db.sourceLevel
+	local chosen = ns.options.sourceLevel
 	local layers = chosen >= ns.LEVEL.PUBLIC and { ns.db.found, ns.db.shared, ns.included }
 		or chosen >= ns.LEVEL.FRIENDS and { ns.db.found, ns.db.shared } or { ns.db.found }
 	for _, layer in ipairs(layers) do
@@ -1616,10 +1616,10 @@ function pool.ids()
 		for itemID in pairs(layer.items) do add(ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]) end
 	end
 	for recipeID, level in pairs(ns.db.met.recipes) do
-		if level <= ns.db.sourceLevel then add(recipeID) end
+		if level <= ns.options.sourceLevel then add(recipeID) end
 	end
 	for itemID, level in pairs(ns.db.met.items) do
-		if level <= ns.db.sourceLevel then add(ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]) end
+		if level <= ns.options.sourceLevel then add(ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]) end
 	end
 	return ids
 end

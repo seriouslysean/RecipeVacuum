@@ -8,11 +8,14 @@ Where each kind of data lives, and what the saved file holds. Each kind has one 
 |---|---|---|---|
 | Seed | `Data/Seed.lua` (`ns.seed`), shipped | The game client, through `tools/seed.lua` | A release regenerates it for a new game build |
 | Included | `Data/Included.lua` (`ns.included`), shipped | Finds reviewed by the maintainer | A release adds reviewed finds |
+| Options | `RecipeVacuumCharDB`, saved per character (`ns.options`) | The options page and the player's commands | The player changes one |
 | Found | `RecipeVacuumDB.found`, saved | What this account saw in play | Play |
 | Shared | `RecipeVacuumDB.shared`, saved | Friends, guild and group | Sharing |
 | Links | `RecipeVacuumDB.itemRecipe`, `recipeItems`, saved | The tooltip of a recipe item the seed lacks | Play; dropped at load once the seed covers the item |
 | Facts | `RecipeVacuumDB.recipeFacts`, saved | Recipe and item tooltips; a cache | Rebuilt on a new game build |
 | Scan | `RecipeVacuumDB.devScan`, working build only | `/recipevacuum scan` | Each scan; a layer over the seed for the session |
+
+Options are per character: `sourceLevel`, `shareFinds`, `selfFound` and `announceNewFinds`. Data is shared by the account, so every other key of `RecipeVacuumDB` (sources, `met`, NPCs, ranks, trainer spells, learned reads, links) stays there. A character with no saved options starts from `RecipeVacuumDB.newCharacter`, the values the account held when schema 15 ran, then from the defaults. A choice to share data or keep it self found per character is not built.
 
 Seed data is what the game says about itself: which item teaches which recipe, and the skill its item asks for. Found and Shared are what players saw: where things come from. The export holds Found only.
 
@@ -209,7 +212,7 @@ The mark sits right of the window's link button, as our own Button under `UIPare
 
 ## Schema
 
-`RecipeVacuumDB.schema` is the saved layout's version; `Core.lua` runs the migrations in order.
+`RecipeVacuumDB.schema` is the saved layout's version, and `RecipeVacuumCharDB.schema` follows it; `Core.lua` runs the migrations in order.
 
 | Schema | Change |
 |---|---|
@@ -225,6 +228,7 @@ The mark sits right of the window's link button, as our own Button under `UIPare
 | 12 | The panel step (`panelStep`) is removed; the panel groups by rank band instead |
 | 13 | `trainerSpells` is added, the spell cache below; nothing is converted |
 | 14 | `learnedReads` and `unsourcedKnown` are added (Learned reads, below); nothing is converted |
+| 15 | The options (`sourceLevel`, `shareFinds`, `selfFound`, `announceNewFinds`) move to `RecipeVacuumCharDB`; the account's values are kept as `newCharacter`, the start of each character's first load |
 
 ## Learned reads
 
