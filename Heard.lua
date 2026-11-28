@@ -176,6 +176,9 @@ local function Note(bucket, id, level, window, caps)
 		window = window or Target()
 		if not window then
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "no_window")
+		elseif ns.db.found.recipes[id] then
+			-- Its source line already said it: a recipe bought from a vendor lands in the bags right after.
+			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "source_known")
 		elseif HasProfession(id, caps) then
 			counts[window] = (counts[window] or 0) + 1
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "window", window)
