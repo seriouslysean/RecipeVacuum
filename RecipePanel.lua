@@ -128,6 +128,14 @@ local function MakeShield(control)
 		local leave = control:GetScript("OnLeave")
 		if leave then leave(control) end
 	end)
+	-- A click on the profession window raises it above the secure button, which is UIParent's (ProfessionsFrameBase is toplevel), so
+	-- the mouse would press the plain control under it. Raised only as the mouse reaches the control: nothing then covers either.
+	control:HookScript("OnEnter", function()
+		if InCombatLockdown() or not shield:IsShown() then return end
+		ns.toolkit:Trace(ns.module, "pin button raised", "control_level", control:GetRaisedFrameLevel(), "button_level",
+			shield:GetRaisedFrameLevel())
+		shield:Raise()
+	end)
 	control:HookScript("OnShow", function() Place(shield) end)
 	control:HookScript("OnHide", function() Place(shield) end)
 	shields[control] = shield
