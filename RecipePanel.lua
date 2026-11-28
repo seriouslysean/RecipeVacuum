@@ -110,15 +110,27 @@ local function MakeShield(control)
 	shield:RegisterForClicks("AnyUp", "AnyDown")
 	shield:SetAttribute("type", "macro")
 	shield:SetScript("PreClick", function(_, _, down)
+		--@debug@
+		shield.started = debugprofilestop()
+		--@end-debug@
 		if down and control:IsEnabled() then control:SetButtonState("PUSHED") end
 	end)
 	shield:SetScript("PostClick", function(_, _, down)
 		ns.toolkit:Trace(ns.module, "map opened", "down", down, "shown", WorldMapFrame and WorldMapFrame:IsShown(),
-			"map", WorldMapFrame and WorldMapFrame:GetMapID())
-		if down and control:IsVisible() then return end
+			"map", WorldMapFrame and WorldMapFrame:GetMapID(), "ms", debugprofilestop() - (shield.started or debugprofilestop()))
+		if down then
+			-- The map opens on the press, and Blizzard can close the profession window with it: seen under the Gamepad UI and on a narrow
+			-- screen. Then the pin is set now. The mouse gets no release after that, the gamepad does (Deck): the release sets nothing again.
+			shield.pinned = not control:IsVisible()
+			if shield.pinned then
+				control:SetButtonState("NORMAL")
+				control:GetScript("OnClick")(control)
+			end
+			return
+		end
 		control:SetButtonState("NORMAL")
-		-- On a narrow screen Blizzard closes the profession window as the map opens on the press (Deck, 1280 wide): no release comes.
-		if down then control:GetScript("OnClick")(control) else control:Click() end
+		if not shield.pinned then control:Click() end
+		shield.pinned = nil
 	end)
 	shield:SetScript("OnEnter", function()
 		control:LockHighlight()
