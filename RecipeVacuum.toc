@@ -6,6 +6,7 @@
 ## Version: @project-version@
 ## X-License: GPL-3.0
 ## X-Website: https://github.com/seriouslysean/RecipeVacuum
+## X-Curse-Project-ID: 1838985
 ## SavedVariables: RecipeVacuumDB
 ## SavedVariablesPerCharacter: RecipeVacuumCharDB
 ## IconTexture: Interface\Icons\INV_Gizmo_01
