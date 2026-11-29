@@ -214,7 +214,7 @@ local TESTER_WATCH = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
 for _, event in ipairs({ "drop kept", "drop skipped", "roll kept", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history",
-	"level choice", "level chosen", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped" }) do
+	"level choice", "level chosen", "item late", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped" }) do
 	ns.module.testerKeep[event] = true
 end
 

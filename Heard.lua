@@ -48,6 +48,8 @@ local counts = {}       -- [window] = recipes first met while it was the credite
 -- Unmeasured: how long a search's items take to load.
 local DEFERRED_WAIT = 3
 local deferred = {}     -- [itemID] = the window it was sighted under
+local late = {}         -- [itemID] = when its window spoke without it
+local LATE = "late"     -- not a window: a recipe that answers after its window spoke is kept and never said
 local closing = {}      -- [window] = token while its closed window waits for deferred items
 local closeToken = 0
 
@@ -62,13 +64,14 @@ local function Unanswered(window)
 	return unanswered
 end
 
-local function Say(window)
+-- unsure: items sighted in the window had not answered when it spoke, so the count is a floor, said as "4+".
+local function Say(window, unsure)
 	local count = counts[window] or 0
 	counts[window] = nil
 	local announce = ns.options.announceNewFinds and ns.options.alertLevel >= (CHAT_LEVEL[window] or ns.ALERT.SIGHTINGS)
 	ns.toolkit:Trace(ns.module, "window closed", "name", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
 	if count > 0 and announce then
-		ns.toolkit:Say(ns.module, SEEN_LINES[window], count)
+		ns.toolkit:Say(ns.module, SEEN_LINES[window], unsure and (count .. "+") or count)
 	end
 end
 
@@ -88,9 +91,12 @@ local function EndClosing(window, token)
 		ns.toolkit:Trace(ns.module, "window waits", "name", window, "unanswered", unanswered)
 	end
 	for itemID, owner in pairs(deferred) do
-		if owner == window then deferred[itemID] = nil end
+		if owner == window then
+			deferred[itemID] = nil
+			late[itemID] = GetTime() -- its answer is still taken, without a line
+		end
 	end
-	Say(window)
+	Say(window, unanswered > 0)
 end
 
 -- A transition: every count kept outside a window is said now, one line for each kind.
@@ -221,6 +227,8 @@ local function Note(bucket, id, level, window, caps)
 		window = window or Target()
 		if not window then
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "no_window")
+		elseif window == LATE then
+			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "answered_late")
 		elseif SourceKnown(id) then
 			-- Its source line already said it: a recipe bought from a vendor lands in the bags right after.
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "source_known")
@@ -345,7 +353,7 @@ end
 local itemsDone = {} -- [itemID] = true once read this session, a recipe or not
 local itemAttempts = {} -- [itemID] = reads that got no answer; some recipe items never answer (docs/client-notes.md, "Recipe items")
 
-local function NoteSeenItem(itemID, loadAnswered)
+local function NoteSeenItem(itemID, loadAnswered, silent)
 	if itemsDone[itemID] then
 		return
 	end
@@ -361,7 +369,7 @@ local function NoteSeenItem(itemID, loadAnswered)
 		end
 		recipeID = ns.GetTaughtRecipe(itemID)
 	end
-	local window = deferred[itemID] or Target()
+	local window = silent and LATE or deferred[itemID] or Target()
 	if recipeID ~= nil then
 		itemsDone[itemID] = true
 		deferred[itemID] = nil
@@ -457,7 +465,12 @@ local handlers = {
 		local window = deferred[itemID]
 		-- An item the scan gave up on (no window open, nothing deferred) can still answer its last request.
 		local gaveUp = not window and (itemAttempts[itemID] or 0) >= ns.MAX_ITEM_ATTEMPTS and not itemsDone[itemID]
-		if loaded and (window or gaveUp) then
+		if loaded and late[itemID] and not window then
+			-- How long past its window's line the item answered: the measure for DEFERRED_WAIT.
+			ns.toolkit:Trace(ns.module, "item late", "id", itemID, "after_s", GetTime() - late[itemID])
+			late[itemID] = nil
+			NoteSeenItem(itemID, true, true)
+		elseif loaded and (window or gaveUp) then
 			if gaveUp then ns.toolkit:Trace(ns.module, "item late", "id", itemID, "reread", "true") end
 			NoteSeenItem(itemID, true)
 		elseif window then
