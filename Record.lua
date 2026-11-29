@@ -1043,7 +1043,8 @@ local function ReadRoll(rollID)
 		return
 	end
 	--@debug@
-	if ns.DevRoll then ns.DevRoll(rollID, link) end -- the roll's shape, once for each kind (Troubleshooting.lua)
+	-- The roll's shape, once for each kind (Troubleshooting.lua); an error in the log line must not lose the roll.
+	if ns.DevRoll then pcall(ns.DevRoll, rollID, link) end
 	--@end-debug@
 	local itemID = ns.IsRecipeItem(link)
 	local looted = itemID and lootedAt[itemID]
