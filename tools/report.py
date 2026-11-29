@@ -87,6 +87,8 @@ def main(path, out, label):
 
     def me(mark):
         # A mark is the character's number (schema 16); a save from before holds GUIDs, which get a label of their own.
+        if mark == 0:
+            return "before"  # schema 17: found before characters were told apart
         if isinstance(mark, int):
             return "me-%d" % mark
         return people.setdefault(mark, "old-%d" % (len(people) + 1))

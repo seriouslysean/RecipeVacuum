@@ -6,7 +6,7 @@ It tracks a recipe once you have come across it, and fills in where it comes fro
 
 On a new install, a character is asked the first time it opens a profession, and is on Self Found until then. A new character on an account that already has options starts from those and is not asked.
 
-- **Solo Self Found**: only what this character has found or seen. Older finds are not tied to a character and are left out.
+- **Solo Self Found**: only what this character has found or seen. Finds from before characters were told apart count for every character you had then; a character made later starts with none.
 - **Self Found**: only what you have found yourself, on any of your characters. A recipe linked in chat counts as seen, without where it comes from. Nothing is taken in from other players.
 - **Friends** (the default): also what your party, raid, guild and friends who use Recipe Vacuum find.
 

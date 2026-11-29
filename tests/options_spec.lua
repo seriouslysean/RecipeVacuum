@@ -78,6 +78,20 @@ describe("options per character", function()
 		assert(login(oldAccount(), nil).options.levelPicked == true, "an account with options to start from is not asked")
 	end)
 
+	-- Fails if Solo Self Found empties for a character that was playing before finds were marked, or fills for one made after.
+	it("a find from before characters were told apart counts for the characters that existed then", function()
+		local account = { schema = 16, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} },
+			met = { recipes = { [202] = 1 }, items = {} }, metBy = { recipes = {}, items = {} } }
+		local old = login(account, { schema = 16, sourceLevel = 0 })
+		assert(old.IsMine(account.found.recipes[101][1], "by") and old.IsMine(account.metBy.recipes, 202),
+			"a character from before keeps the older finds and sightings")
+		local kept = ClientG.RecipeVacuumCharDB
+		assert(login(account, kept).IsMine(account.found.recipes[101][1], "by"), "and keeps them on its next login")
+		local new = login(account, nil)
+		assert(not new.IsMine(account.found.recipes[101][1], "by") and not new.IsMine(account.metBy.recipes, 202),
+			"a character made after starts with none")
+	end)
+
 	it("a second character keeps its own option after the first changes it", function()
 		local account = oldAccount()
 		local first = login(account, nil)

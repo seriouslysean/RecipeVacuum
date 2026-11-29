@@ -10,7 +10,7 @@ local toolkit = ns.toolkit
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
 -- Saved data layout and migrations: docs/data.md.
-local SCHEMA = 16
+local SCHEMA = 17
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -39,9 +39,14 @@ function ns.MarkMine(marks, id)
 	by[guid] = true
 end
 
+-- Marks a find from before characters were told apart; it counts for every character that existed then (docs/data.md, "Characters").
+ns.BEFORE_MARKS = 0
+
 function ns.IsMine(marks, id)
 	local by = marks[id]
-	local number = by and Me()
+	if not by then return false end
+	if by[ns.BEFORE_MARKS] and ns.options and ns.options.fromBefore then return true end
+	local number = Me()
 	return number ~= nil and number ~= false and by[number] == true
 end
 
@@ -286,16 +291,40 @@ migrations[15] = function(db)
 	end
 end
 
+-- Schema 17 marks what was found or come across before characters were told apart, so Solo Self Found keeps it for the
+-- characters that existed then (docs/data.md, "Characters").
+migrations[17] = function(db)
+	for _, bucket in pairs(db.found or {}) do
+		for _, observations in pairs(bucket) do
+			for _, observation in pairs(observations) do
+				if not observation.by then observation.by = { [ns.BEFORE_MARKS] = true } end
+			end
+		end
+	end
+	db.metBy = db.metBy or { recipes = {}, items = {} }
+	for bucket, met in pairs(db.met or {}) do
+		db.metBy[bucket] = db.metBy[bucket] or {}
+		for id in pairs(met) do
+			db.metBy[bucket][id] = db.metBy[bucket][id] or {}
+			db.metBy[bucket][id][ns.BEFORE_MARKS] = true
+		end
+	end
+end
+
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	-- A character with no saved table yet starts from the account's options; the step alone would serve only the
 	-- first character to log in.
-	local firstLoad = _G[addonName .. "CharDB"] == nil
+	local character = _G[addonName .. "CharDB"]
+	local firstLoad = character == nil
+	-- A character saved before schema 17 existed before finds were marked: the older finds count as its own.
+	local fromBefore = character ~= nil and (character.fromBefore or (character.schema or 0) < 17)
 	local db, options = toolkit:LoadSaved(ns.module, addonName .. "DB", { schema = SCHEMA, migrations = migrations,
 		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
 		character = addonName .. "CharDB", characterDefaults = optionDefaults })
 	if firstLoad then
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
+	options.fromBefore = fromBefore or nil
 	-- A new character of a new install chooses in the panel (Choice.lua); one with saved options, or an account's to start from, has chosen.
 	if options.levelPicked == nil then
 		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)
