@@ -64,17 +64,6 @@ function ns.ClearUnlearnedCache()
 	ForgetSummaries("new sources")
 end
 
-local function SortByName(a, b)
-	return strcmputf8i(a.name, b.name) < 0
-end
-
-local function SortCategories(a, b)
-	if a.info.uiOrder ~= b.info.uiOrder then
-		return a.info.uiOrder < b.info.uiOrder
-	end
-	return SortByName(a.info, b.info)
-end
-
 -- The skill a recipe is ordered and shown by: the skill to learn it where known, else the trivial level, the nearest threshold the client gives.
 function ns.SkillOf(recipeInfo)
 	return recipeInfo.requiredSkill or recipeInfo.maxTrivialLevel
@@ -140,7 +129,10 @@ local function ReadClient(professionID, job)
 	local playerFaction = UnitFactionGroup("player")
 	local indexComplete, factionsComplete = true, true
 	local knownCount, knownNew, unsourced, line = 0, 0, 0, nil
-	for _, recipeID in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do
+	Stage(job, "ids")
+	local ids = C_TradeSkillUI.GetAllRecipeIDs()
+	Stage(job, "client")
+	for _, recipeID in ipairs(ids) do
 		Yield(job)
 		local recipeInfo = C_TradeSkillUI.GetRecipeInfo(recipeID)
 		-- A recipe without its name is as unloaded as no recipe: the sort and the search fold read the name.
@@ -238,11 +230,6 @@ local function Summarize(professionID, read, job)
 		end
 	end
 
-	table.sort(categories, SortCategories)
-	for _, category in ipairs(categories) do
-		Yield(job)
-		table.sort(category.recipes, SortRecipes)
-	end
 	BuildListed(professionID, categories, job)
 	return categories
 end
@@ -316,7 +303,7 @@ local function NextSlice(professionID, job)
 	end
 end
 
--- This profession's unlearned recipes as categories in Blizzard's order, each { info, recipes } with recipes sorted by ascending skill (ns.SkillOf).
+-- This profession's unlearned recipes as categories, each { info, recipes }, unsorted: the panel's flat list is sorted once (BuildListed).
 -- nil while the client loads or while the read runs across frames; the panel asks again when it ends (ns.RequestUpdate).
 function ns.GetUnlearnedRecipes(professionInfo)
 	local professionID = professionInfo.professionID

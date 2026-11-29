@@ -187,8 +187,14 @@ local nextItem, buildMs, buildSteps, recipeCount, bandCount
 -- Right from a row goes to the details and left from the details goes back to the row, through Blizzard's own jump overrides
 -- (Blizzard_GamepadSmartNavigation/Utility.lua:414-500; docs/client-notes.md, "Gamepad"). An override set from addon code is
 -- honoured only out of combat (SmartNavigation.lua:1503-1520) and setting one in combat is refused, so none is touched then.
-local navSet = {} -- [frame] = { [direction] = true } the overrides set on it
-local navPending = false -- a change waited for the end of combat
+
+-- One table: the file is near Lua's limit of 200 locals.
+local nav = {
+	set = {}, -- [frame] = { [direction] = target } the overrides set on it
+	mark = {}, -- [frame] = { [direction] = the last collection that wanted it }
+	run = 0, -- the collection under way or last done
+	pending = false, -- a change waited for the end of combat
+}
 local function NavAvailable()
 	return SMART_NAV_INPUT_DIRECTION and SmartNavigation_AddJumpNavigationOverride and SmartNavigation_ClearJumpNavigationOverridesInDirection
 end
@@ -196,21 +202,31 @@ end
 local function ClearNav()
 	if not NavAvailable() then return end
 	if InCombatLockdown() then
-		navPending = true
+		nav.pending = true
 		return
 	end
-	for frame, directions in pairs(navSet) do
+	for frame, directions in pairs(nav.set) do
 		for direction in pairs(directions) do
 			SmartNavigation_ClearJumpNavigationOverridesInDirection(frame, direction)
 		end
 	end
-	wipe(navSet)
+	wipe(nav.set)
 end
 
 local function SetNav(frame, direction, target)
+	local set, mark = nav.set[frame], nav.mark[frame]
+	if not mark then
+		mark = {}
+		nav.mark[frame] = mark
+	end
+	mark[direction] = nav.run
+	if not set then
+		set = {}
+		nav.set[frame] = set
+	end
+	if set[direction] == target then return end
 	SmartNavigation_AddJumpNavigationOverride(frame, direction, target)
-	navSet[frame] = navSet[frame] or {}
-	navSet[frame][direction] = true
+	set[direction] = target
 end
 
 -- The list walks in order; its rows lead right to the details, and every control there leads back to the selected row (the
@@ -248,18 +264,8 @@ function ns.NoteListFocus(frame)
 	if detail:IsShown() and NavAvailable() and not InCombatLockdown() then PointBack(frame) end
 end
 
-local function SyncNav()
-	if not NavAvailable() then return end
-	if InCombatLockdown() then
-		navPending = true
-		return
-	end
-	navPending = false
-	--@debug@
-	local navStarted = debugprofilestop()
-	--@end-debug@
-	ClearNav()
-	if not (panel and panel:IsShown()) then return end
+-- Every jump the list and the details need, set through SetNav; the count of rows and of the controls that lead back.
+function nav.Collect()
 	-- Up and down walk the list in its own order: left to itself, the d-pad goes to the nearest button on screen, and a row
 	-- scrolled out of view is farther than the details below, so down would leave the list.
 	local previous
@@ -275,7 +281,7 @@ local function SyncNav()
 	end
 	-- Down from the last row stays in the list; right is the way to the details.
 	if previous then SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous) end
-	if not selected then return end
+	if not selected then return 0, 0 end
 	local into = detail.Output -- right enters the details at their top, the made item
 	local first, rowCount = nil, 0
 	for index = 1, math.min((nextItem or 1) - 1, #items) do
@@ -288,7 +294,7 @@ local function SyncNav()
 	end
 	-- Back from the details is the list row last highlighted, else the first.
 	local back = lastFocused and lastFocused:IsShown() and lastFocused or first
-	if not back then return end
+	if not back then return rowCount, 0 end
 	-- Reagents walk in order and end at Show Map: a reagent scrolled out of view is farther than something on screen, so left to
 	-- itself the d-pad would leave the details.
 	previous = detail.Output
@@ -326,10 +332,39 @@ local function SyncNav()
 			end
 		end
 	end
+	return rowCount, count
+end
+
+-- Only the jumps that changed are set or cleared: each is a secure write, and a list of 64 rows needs about 200 (Deck: 10 ms for all).
+local function SyncNav()
+	if not NavAvailable() then return end
+	if InCombatLockdown() then
+		nav.pending = true
+		return
+	end
+	nav.pending = false
+	if not (panel and panel:IsShown()) then
+		ClearNav()
+		return
+	end
+	--@debug@
+	local navStarted = debugprofilestop()
+	--@end-debug@
+	nav.run = nav.run + 1
+	local rowCount, backCount = nav.Collect()
+	for frame, directions in pairs(nav.set) do
+		local mark = nav.mark[frame]
+		for direction in pairs(directions) do
+			if mark[direction] ~= nav.run then
+				SmartNavigation_ClearJumpNavigationOverridesInDirection(frame, direction)
+				directions[direction] = nil
+			end
+		end
+	end
 	--@debug@
 	ns.Perf("panel nav sync whole", navStarted)
 	--@end-debug@
-	ns.toolkit:Trace(ns.module, "nav set", "rows", rowCount, "controls_back", count)
+	ns.toolkit:Trace(ns.module, "nav set", "rows", rowCount, "controls_back", backCount)
 end
 
 -- ANCHOR_RIGHT would clamp the tooltip over the panel at the screen's edge; with no room on the right it goes to the left
@@ -1820,7 +1855,13 @@ end
 local function PanelHidden()
 	mapOpen = false
 	if placeMenu then placeMenu:Hide() end -- it would show again with the panel, with nothing left to close it
+	--@debug@
+	local started = debugprofilestop()
+	--@end-debug@
 	ClearNav()
+	--@debug@
+	ns.Perf("panel hidden", started)
+	--@end-debug@
 end
 
 local function RequestAndNav()
@@ -2087,7 +2128,7 @@ ns.toolkit:EventFrame(ns.module, {
 		ClosePlaces() -- its key handler calls a function the client restricts in combat
 		ns.HidePinShields()
 		ClearNav()
-		navPending = true
+		nav.pending = true
 		-- Map Pin opens the map only through its secure button, which cannot be placed in combat: off until it ends, said once.
 		pool.combat = true
 		if mapButton then mapButton:Disable() end
@@ -2102,7 +2143,7 @@ ns.toolkit:EventFrame(ns.module, {
 		if mapButton then mapButton:SetEnabled(mapButton.canPin) end
 		if mapMore then mapMore:Enable() end
 		ns.RestorePinShields()
-		if navPending then SyncNav() end
+		if nav.pending then SyncNav() end
 		pool.resume()
 	end,
 	PLAYER_LOGIN = function() pool.afterLogin() end,
