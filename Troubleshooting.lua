@@ -98,7 +98,39 @@ local function Where()
 	end
 	return unpack(place)
 end
-ns.DevWhere = Where
+
+-- The Lua type of each value a call gave, in order: the shape of the data, to write the code against (docs/client-notes.md,
+-- "Drops"). A value the client hides reads "secret".
+local function Types(...)
+	local types = {}
+	for index = 1, select("#", ...) do
+		local value = select(index, ...)
+		types[index] = issecretvalue and issecretvalue(value) and "secret" or type(value)
+	end
+	return table.concat(types, ",")
+end
+-- Each shape of loot is logged once a session, not each item: what kind of slot, what its link and source are, where.
+local shapesSeen = {}
+local function NewShape(...)
+	local key = strjoin("|", tostringall(...))
+	if shapesSeen[key] then return false end
+	shapesSeen[key] = true
+	return true
+end
+local function LinkKind(link)
+	if link == nil then return "none" end
+	if not Readable(link) then return "secret" end
+	return link:match("|H(%a+):") or "text"
+end
+local function InstanceID()
+	return (IsInInstance()) and select(8, GetInstanceInfo()) or false
+end
+-- A roll's shape, from Record.lua's read of it: any item, since a recipe is rare and the place is read the same way.
+function ns.DevRoll(rollID, link)
+	local recipe = Readable(link) and IsRecipeItem(link) ~= nil
+	if not (recipe or NewShape("roll", LinkKind(link), InstanceID())) then return end
+	toolkit:Trace(ns.module, "roll shape", "link", LinkKind(link), "recipe", recipe, "info", Types(GetLootRollItemInfo(rollID)), Where())
+end
 
 -- One entry per loot window (both loot events can arrive for one window), with the last spell target, which names gathered and chest objects.
 local castTarget, lootLogged
@@ -113,21 +145,35 @@ local handlers = {
 	LOOT_READY = function(...)
 		if lootLogged then return end
 		lootLogged = true
-		toolkit:Trace(ns.module, "loot", "args", DescribeAll(...), "cast_target", Describe(castTarget), "fishing", IsFishingLoot(),
-			"target", Describe(UnitGUID("target")), Where())
 		local recipes = 0
 		for slot = 1, GetNumLootItems() do
 			local link = GetLootSlotLink(slot)
 			if link and Readable(link) and IsRecipeItem(link) then
 				recipes = recipes + 1
 			end
+		end
+		local targetKind = toolkit.GUID(UnitGUID("target")) or "none"
+		if recipes > 0 or NewShape("window", IsFishingLoot(), targetKind, InstanceID(), C_Map.GetBestMapForUnit("player") ~= nil) then
+			toolkit:Trace(ns.module, "loot", "args", DescribeAll(...), "cast_target", Describe(castTarget), "fishing", IsFishingLoot(),
+				"target", Describe(UnitGUID("target")), Where())
+		end
+		for slot = 1, GetNumLootItems() do
+			local link = GetLootSlotLink(slot)
+			local recipe = link and Readable(link) and IsRecipeItem(link)
 			local source = GetLootSourceInfo(slot)
+			local sourceKind = toolkit.GUID(source) or (source == nil and "none" or Readable(source) and "other" or "secret")
 			-- Containers opened from bags report an Item GUID with no item ID in it.
 			local container = type(source) == "string" and Readable(source)
 				and source:find("^Item%-") and C_Item.GetItemIDByGUID and C_Item.GetItemIDByGUID(source)
-			toolkit:Trace(ns.module, "loot slot", "n", slot, "type", Describe(GetLootSlotType(slot)),
-				"link", Describe(GetLootSlotLink(slot)), "sources", DescribeAll(GetLootSourceInfo(slot)),
-				"container_item", container or nil)
+			-- A recipe's slot is always logged whole; any other slot only when its shape is new this session.
+			if recipe then
+				toolkit:Trace(ns.module, "loot slot", "n", slot, "type", Describe(GetLootSlotType(slot)),
+					"link", Describe(link), "sources", DescribeAll(GetLootSourceInfo(slot)), "container_item", container or nil)
+			elseif NewShape("slot", GetLootSlotType(slot), LinkKind(link), sourceKind, select("#", GetLootSourceInfo(slot)), InstanceID()) then
+				toolkit:Trace(ns.module, "loot shape", "type", Describe(GetLootSlotType(slot)), "link", LinkKind(link),
+					"source", sourceKind, "sources", Types(GetLootSourceInfo(slot)), "info", Types(GetLootSlotInfo(slot)),
+					"container", container ~= nil and container ~= false, "instance", InstanceID())
+			end
 			-- Whether the client names a corpse by its GUID, as a dungeon's target is secret and its drops have no name (unmeasured).
 			local creature = type(source) == "string" and Readable(source) and source:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)")
 			if creature and not corpsesNamed[creature] then

@@ -1043,10 +1043,7 @@ local function ReadRoll(rollID)
 		return
 	end
 	--@debug@
-	-- Every roll, recipe or not, with its place: a recipe is rare, and the place is read the same way for any item.
-	if ns.DevWhere then
-		ns.toolkit:Trace(ns.module, "roll seen", "item", (C_Item.GetItemInfoInstant(link)), "recipe", ns.IsRecipeItem(link) ~= nil, ns.DevWhere())
-	end
+	if ns.DevRoll then ns.DevRoll(rollID, link) end -- the roll's shape, once for each kind (Troubleshooting.lua)
 	--@end-debug@
 	local itemID = ns.IsRecipeItem(link)
 	local looted = itemID and lootedAt[itemID]
