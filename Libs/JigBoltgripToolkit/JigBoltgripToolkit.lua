@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 108
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 109
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -696,8 +696,13 @@ local function ZoneLine()
 	local info = mapID and C_Map.GetMapInfo(mapID)
 	local position = mapID and C_Map.GetPlayerMapPosition(mapID, "player")
 	local areas = position and C_MapExplorationInfo.GetExploredAreaIDsAtPosition(mapID, position)
+	-- A dungeon or raid has no map on this client, so its ID is what places the player (docs/standards.md, "Working build helpers").
+	local inInstance, kind = IsInInstance()
+	if not inInstance then
+		return "map", mapID, "areas", areas and table.concat(areas, ",") or nil, "zone", info and info.name or "?", "subzone", GetSubZoneText() or ""
+	end
 	return "map", mapID, "areas", areas and table.concat(areas, ",") or nil, "zone", info and info.name or "?",
-		"subzone", GetSubZoneText() or ""
+		"subzone", GetSubZoneText() or "", "instance_type", kind, "instance_id", lib.Describe((select(8, GetInstanceInfo())))
 end
 -- Context every log keeps while watching: where the player is, which input is in use (a report reads
 -- each line against it), and each screenshot, which is the player's way to mark a moment worth reading.
@@ -984,6 +989,60 @@ function lib:CountEvent(module, event)
 	end
 end
 
+-- A module's own work in one frame, in a working build: its event handlers, its coalesced functions and what it reports
+-- here. A frame of 5 ms or more is one "slow frame" line naming what ran, written on the frame after and asked for only
+-- when the bar is crossed (docs/standards.md, "Working build helpers").
+local SLOW_FRAME_MS, SLOW_FRAME_LINES, SLOW_FRAME_PARTS, LOGIN_SECONDS = 5, 40, 6, 10
+lib.frameWork = lib.frameWork or {}
+function lib:FrameWork(module, name, ms)
+	local log = self.logs[module.addon]
+	if not (log and log.watching) or log.tester then return end
+	local state = self.frameWork[module.addon]
+	if not state then
+		state = { total = 0, parts = {}, lines = 0, since = GetTime() }
+		self.frameWork[module.addon] = state
+	end
+	local now = GetTime()
+	if state.at ~= now then
+		state.at, state.total = now, 0
+		for part in pairs(state.parts) do state.parts[part] = nil end
+	end
+	local before = state.total
+	state.total = before + ms
+	state.parts[name] = (state.parts[name] or 0) + ms
+	if before >= SLOW_FRAME_MS or state.total < SLOW_FRAME_MS then return end
+	-- Login's frames are reported apart from play (docs/quality-bar.md), so they are marked and do not use up the lines.
+	local login = now - state.since < LOGIN_SECONDS
+	if not login then
+		if state.lines >= SLOW_FRAME_LINES then return end
+		state.lines = state.lines + 1
+	end
+	local total, parts, stamp = state.total, state.parts, date("%H:%M:%S")
+	RunNextFrame(function()
+		-- The frame's whole sum, unless a later frame has begun to fill the table: then what was known at the crossing.
+		local names = {}
+		for part in pairs(parts) do names[#names + 1] = part end
+		table.sort(names, function(left, right) return parts[left] > parts[right] end)
+		local ran = {}
+		for index = 1, math.min(#names, SLOW_FRAME_PARTS) do ran[index] = ("%s:%.1f"):format(names[index], parts[names[index]]) end
+		lib:Trace(module, "slow frame", "at", stamp, "work_ms", state.at == now and state.total or total, "ran", table.concat(ran, ","),
+			"login", login or nil, "capped", (not login and state.lines >= SLOW_FRAME_LINES) or nil)
+	end)
+end
+
+-- One dispatcher for every event frame, looked up when the event comes, so a frame made by an older copy of the library
+-- runs the newest one.
+function lib:DispatchEvent(module, handlers, event, ...)
+	self:CountEvent(module, event)
+	local handler = handlers[event]
+	if not handler then return end
+	local log = self.logs[module.addon]
+	if not (log and log.watching) or log.tester then return handler(...) end
+	local started = debugprofilestop()
+	handler(...) -- an error leaves this frame's sum without the handler's time; it is not caught, so errors read as before
+	self:FrameWork(module, event, debugprofilestop() - started)
+end
+
 -- A frame that listens for events (docs/standards.md, "Working build helpers"): the kit sets its one OnEvent, which
 -- counts the event for the log and runs handlers[event](...). options: unit = { EVENT = "player" }, later = { EVENT = true }.
 function lib:EventFrame(module, handlers, options)
@@ -1001,9 +1060,7 @@ function lib:EventFrame(module, handlers, options)
 		end
 	end
 	frame:SetScript("OnEvent", function(_, event, ...)
-		lib:CountEvent(module, event)
-		local handler = handlers[event]
-		if handler then handler(...) end
+		return lib:DispatchEvent(module, handlers, event, ...)
 	end)
 	return frame
 end
@@ -1194,6 +1251,7 @@ function lib:Coalesce(module, fn, delay, name)
 		local started = debugprofilestop()
 		fn()
 		lib:Time(module, name or "coalesced", started)
+		lib:FrameWork(module, "coalesced:" .. (name or "unnamed"), debugprofilestop() - started)
 	end
 	return function()
 		if queued then return end
