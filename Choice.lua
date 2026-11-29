@@ -64,7 +64,7 @@ function ns.MakeChoice(parent, picked)
 	if ns.toolkit.IsTester and ns.toolkit.IsTester(ns.module) then
 		local log = Text(frame, "GameFontDisableSmall", width)
 		log:SetPoint("TOP", note, "BOTTOM", 0, -TEXT_GAP)
-		log:SetText(L["Recipe Vacuum keeps a play log. You can attach it to a bug report."])
+		log:SetText(L["Recipe Vacuum logs data while you play that can be sent with any bug reports to help fix any issues."])
 	end
 	return frame
 end

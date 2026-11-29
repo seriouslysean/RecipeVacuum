@@ -13,4 +13,4 @@ First beta.
 - Chat alerts for new sources, with more or fewer under Alert Me About.
 - Map Pin's chat line links to the pin, so chat keeps the ones you set.
 - Options for each character. Choose Solo Self Found, Self Found or Friends.
-- A play log you can attach to a bug report.
+- Logs data while you play that can be sent with any bug reports to help fix any issues.
