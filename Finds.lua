@@ -129,7 +129,6 @@ local MERGED_FIELDS = {
 	npc = "n", object = "o", container = "ci", fishing = "fi", zone = "z", quest = "q", faction = "f",
 	skill = "sk", cost = "c", price = "p", limited = "l", spellID = "sp", choice = "ch", finisher = "fn",
 	giverItem = "gi", map = "m", x = "x", y = "y", area = "a", instance = "di", count = "cn",
-	finderClass = "wc", finderRace = "wr", finderLevel = "wl", finderSkills = "wp",
 }
 
 -- Row kinds this version reads; the toolkit skips the rest (docs/sharing.md, "Versions").
@@ -200,6 +199,21 @@ function ns.MergeFinds(rows)
 						changed = true
 					end
 					at.x, at.y = seen, seen
+				end
+			end
+			-- The finder is one person, merged whole like a position: its fields never mix two reports, and a missing one is cleared.
+			if row.wc or row.wr or row.wl or row.wp then
+				local learned = at.finder
+				local incoming = ("%s,%s,%s,%s"):format(tostring(row.wc), tostring(row.wr), tostring(row.wl), tostring(row.wp))
+				local current = ("%s,%s,%s,%s"):format(tostring(observation.finderClass), tostring(observation.finderRace),
+					tostring(observation.finderLevel), tostring(observation.finderSkills))
+				if learned == nil or seen > learned or (seen == learned and incoming > current) then
+					if incoming ~= current then
+						observation.finderClass, observation.finderRace = row.wc, row.wr
+						observation.finderLevel, observation.finderSkills = row.wl, row.wp
+						changed = true
+					end
+					at.finder = seen
 				end
 			end
 			if seen > (observation.seen or 0) then

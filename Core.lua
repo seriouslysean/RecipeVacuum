@@ -75,10 +75,10 @@ local defaults = {
 	-- The spell each trainer service teaches, read from its tooltip once, on any character (Record.lua): [trainer npcID][service name] = spellID
 	trainerSpells = {},
 	-- Trainers whose learned services were read to the end, for the account (Record.lua): [npcID] = { line = skill line,
-	-- revs = { [character GUID] = that character's unsourced count when it was read } }
+	-- revs = { [character number] = that character's unsourced count when it was read } }
 	learnedReads = {},
 	-- Each character's known recipes with no trainer source, by skill line (Record.lua, ns.NoteUnsourced):
-	-- [character GUID][skill line] = { rev = count, ids = { [recipeID] = true } }
+	-- [character number][skill line] = { rev = count, ids = { [recipeID] = true } }
 	unsourcedKnown = {},
 -- recipeFacts: per-build facts from recipe tooltips (Sources.lua), rebuilt on a new game build.
 }
@@ -266,12 +266,9 @@ migrations[14] = function(db)
 end
 
 -- Schema 16 keys everything kept for one character by its number (docs/data.md, "Characters"). What was kept by GUID is dropped:
--- a trainer is read again once, and Solo Self Found starts from this character's next finds.
+-- every trainer is read again once, and Solo Self Found starts from this character's next finds.
 migrations[16] = function(db)
-	db.unsourcedKnown, db.metBy, db.testerCharacters = {}, { recipes = {}, items = {} }, nil
-	for _, read in pairs(db.learnedReads or {}) do
-		if type(read) == "table" then read.revs = {} end
-	end
+	db.unsourcedKnown, db.learnedReads, db.metBy, db.testerCharacters = {}, {}, { recipes = {}, items = {} }, nil
 	for _, bucket in pairs(db.found or {}) do
 		for _, observations in pairs(bucket) do
 			for _, observation in pairs(observations) do observation.by = nil end

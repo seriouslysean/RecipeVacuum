@@ -553,6 +553,24 @@ describe("simulation", function()
 		bFrames = frames
 		assert(b.share:Merge(rows, #rows) == true, ("merge %d rows"):format(#rows))
 	end)
+	-- Fails if two reports of one source at the same second leave a finder made of both people's fields.
+	it("a merged finder is one person", function()
+		local warrior, mage = {}, {}
+		for key, value in pairs(rows[1]) do warrior[key], mage[key] = value, value end
+		warrior.wc, warrior.wr, warrior.wl, warrior.wp = 1, 7, 9, "185:75"
+		mage.wc, mage.wr, mage.wl, mage.wp = 8, 7, 60, nil
+		local c = boot(nil)
+		c.share:Merge({ warrior, mage }, 2)
+		local found
+		for _, bucket in pairs(c.db.shared) do
+			for _, observations in pairs(bucket) do
+				for _, o in ipairs(observations) do found = o end
+			end
+		end
+		local isWarrior = found.finderClass == 1 and found.finderLevel == 9 and found.finderSkills == "185:75"
+		local isMage = found.finderClass == 8 and found.finderLevel == 60 and found.finderSkills == nil
+		assert(isWarrior or isMage, "a merged finder is one person")
+	end)
 	it("shared drop kinds intact", function()
 		s = b.db.shared.items[1000]
 		local kinds = {}

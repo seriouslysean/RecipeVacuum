@@ -609,6 +609,9 @@ function lib:Character(module)
 	if not own.character then
 		account.characters = (account.characters or 0) + 1
 		own.character = account.characters
+	elseif (account.characters or 0) < own.character then
+		-- An account table that lost its count takes it back, so the next new character is not given a number in use.
+		account.characters = own.character
 	end
 	return own.character
 end
