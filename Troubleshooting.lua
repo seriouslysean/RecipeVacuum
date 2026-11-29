@@ -84,9 +84,21 @@ local function DescribeAll(...)
 	return table.concat(parts, " ")
 end
 
+-- The player's place, and inside an instance what names it: a dungeon has no map, so a drop there is placed by the
+-- instance's ID (docs/client-notes.md, "Drops"). Logged for every loot window and roll, recipe or not, to see it work.
 local function Where()
-	return toolkit:Place(ns.module)
+	local place = { toolkit:Place(ns.module) }
+	local inInstance, kind = IsInInstance()
+	if inInstance then
+		local name, _, _, _, _, _, _, id = GetInstanceInfo()
+		for _, value in ipairs({ "instance_type", kind, "instance_id", id or "-", "instance_name", Describe(name),
+			"zone_text", Describe(id and GetRealZoneText(id)) }) do
+			place[#place + 1] = value
+		end
+	end
+	return unpack(place)
 end
+ns.DevWhere = Where
 
 -- One entry per loot window (both loot events can arrive for one window), with the last spell target, which names gathered and chest objects.
 local castTarget, lootLogged

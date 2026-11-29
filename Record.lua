@@ -1042,6 +1042,12 @@ local function ReadRoll(rollID)
 	if not Readable(link) then
 		return
 	end
+	--@debug@
+	-- Every roll, recipe or not, with its place: a recipe is rare, and the place is read the same way for any item.
+	if ns.DevWhere then
+		ns.toolkit:Trace(ns.module, "roll seen", "item", (C_Item.GetItemInfoInstant(link)), "recipe", ns.IsRecipeItem(link) ~= nil, ns.DevWhere())
+	end
+	--@end-debug@
 	local itemID = ns.IsRecipeItem(link)
 	local looted = itemID and lootedAt[itemID]
 	if not itemID or (looted and GetTime() - looted < ROLL_AFTER_LOOT) then
