@@ -209,6 +209,20 @@ describe("simulation", function()
 		fire("LOOT_READY"); fire("LOOT_CLOSED")
 		assert(db.objects[106319] and db.objects[106319].name == nil, "an object is not named after an old cast's target")
 	end)
+	-- Fails if a drop whose source has no name (a dungeon hides its creatures') is announced as "from Unknown".
+	it("a drop from a source with no name says the place", function()
+		local last = messages[#messages]
+		assert(last and last:find("from Map1429!", 1, true) and not last:find("Unknown", 1, true), "said " .. tostring(last))
+	end)
+	-- Fails if a recipe only seen before gets its first source without the line saying so.
+	it("a seen recipe's first source is said as located", function()
+		db.met.items[4000] = a.LEVEL.SELF
+		target.target, target.targetname = "Creature-0-1-0-1-733-AAAA", "Murloc Raider"
+		loot = { { type = 1, link = "item:4000", sources = { "Creature-0-1-0-1-733-AAAA", 1 } } }
+		fire("LOOT_READY"); fire("LOOT_CLOSED")
+		local last = messages[#messages]
+		assert(last and last:find("1 recipe from Murloc Raider! Sources located: 1!", 1, true), "said " .. tostring(last))
+	end)
 	it("container drop saved", function()
 		table.remove(db.found.items[1000]) -- keep the sightings the checks below count
 		loot = { { type = 1, link = "item:1000", sources = { "Item-1-0-ABC", 1 } } }
@@ -904,7 +918,7 @@ describe("simulation", function()
 				said = {}
 				h.toolkit = setmetatable({ Say = function(_, _, line, total) said[#said + 1] = (total == 1 and line.reportOne or line.report):format(total) end },
 					{ __index = h.toolkit })
-				h.options.announceNewFinds = true
+				h.options.announceNewFinds, h.options.alertLevel = true, h.ALERT.ALL
 				h.db.met.recipes[7000], h.db.met.recipes[7001], h.db.met.recipes[7002], h.db.met.recipes[7003] = nil, nil, nil, nil
 				bagsOpen = false
 				IsAnyBagOpen = function() return bagsOpen end
@@ -922,7 +936,8 @@ describe("simulation", function()
 				hover({}, { id = 2102 })
 				chat("CHAT_MSG_PARTY", "|Henchant:7000|h[Gizmo]|h") -- seen before the window opened
 				Event("AUCTION_HOUSE_CLOSED")
-				assert(#said == 1 and said[1] == "2 recipes seen!", "one line with 2 recipes, said " .. tostring(said[1]) .. " x" .. #said)
+				assert(#said == 2 and said[1] == "1 recipe seen in chat!" and said[2] == "1 recipe seen at the auction house!",
+					"the linked recipe is chat's and the hovered one the auction house's, said " .. tostring(said[1]) .. " x" .. #said)
 			end)
 			it("a recipe already seen is not counted again, and nothing new says nothing", function()
 				said = {}
@@ -941,7 +956,7 @@ describe("simulation", function()
 				Event("TRADE_SHOW")
 				hover({}, { id = 2105 })
 				Event("TRADE_CLOSED")
-				assert(#said == 1 and said[1] == "1 recipe seen!", "the trade, the latest window, was credited and says the singular")
+				assert(#said == 1 and said[1] == "1 recipe seen in a trade!", "the trade, the latest window, was credited and says the singular")
 				Event("MAIL_CLOSED")
 				assert(#said == 1, "the mailbox saw none")
 			end)
@@ -957,7 +972,7 @@ describe("simulation", function()
 				assert(#said == 0, "the line waits for the unloaded item")
 				h.scanned[2107] = 7007
 				frames[#frames].script(frames[#frames], "ITEM_DATA_LOAD_RESULT", 2107, true)
-				assert(#said == 1 and said[1] == "1 recipe seen!", "the item's recipe counts when its data loads, said " .. tostring(said[1]))
+				assert(#said == 1 and said[1] == "1 recipe seen at the auction house!", "the item's recipe counts when its data loads, said " .. tostring(said[1]))
 				for _, fn in ipairs(timers) do fn() end
 				assert(#said == 1, "the wait running out afterwards says nothing more")
 				C_Timer.After = after
@@ -991,7 +1006,7 @@ describe("simulation", function()
 				assert(#said == 0, "an open bag keeps the count")
 				bagsOpen = false
 				Event("BAG_CLOSED")
-				assert(#said == 1 and said[1] == "1 recipe seen!", "closing the last bag says the line")
+				assert(#said == 1 and said[1] == "1 recipe seen in your bags!", "closing the last bag says the line")
 			end)
 			-- Fails if a recipe bought from a vendor is said twice: "Intake complete!" at the vendor, then "1 recipe seen!" from the bags (2026-11-28).
 			it("a recipe whose source is recorded is not counted as seen", function()
@@ -1014,7 +1029,7 @@ describe("simulation", function()
 				Event("AUCTION_HOUSE_SHOW")
 				tooltipPostCalls[Enum.TooltipDataType.Item]({}, { id = 2108 })
 				Event("AUCTION_HOUSE_CLOSED")
-				assert(#said == 1 and said[1] == "1 recipe seen!", "the auction count is said with the bags open")
+				assert(#said == 1 and said[1] == "1 recipe seen at the auction house!", "the auction count is said with the bags open")
 				bagsOpen = false
 				Event("BAG_CLOSED")
 				assert(#said == 1, "the bags saw none of their own")

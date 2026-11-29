@@ -39,7 +39,17 @@ function ns.InitSettings()
 			{ kind = "checkbox", key = "selfFound", label = L["Track Personal Finds"], default = true,
 				tooltip = L["Remembers the trainers, vendors, quests and loot this character sees, for all your characters."] },
 			{ kind = "checkbox", key = "announceNewFinds", label = L["Show Chat Alerts"], default = true, under = "selfFound",
-				tooltip = L["Prints a message in chat after visits and windows with new recipes."] },
+				tooltip = L["Prints a message in chat for new recipes and map pins."] },
+			{ kind = "choice", key = "alertLevel", label = L["Alert Me About"], default = ns.ALERT.SOURCES,
+				tooltip = L["Choose which recipes get a message in chat."],
+				values = {
+					{ value = ns.ALERT.SOURCES, label = L["Sources"], description = L["Recipes with a new source."] },
+					{ value = ns.ALERT.SIGHTINGS, label = L["Sightings"],
+						description = L["Also recipes seen in bags, banks, mail, trades and the auction house."] },
+					{ value = ns.ALERT.ALL, label = L["Everything"], description = L["Also recipes linked in chat."] },
+				} },
+			{ kind = "checkbox", key = "openMap", label = L["Open Map With Pin"], default = true,
+				tooltip = L["Opens the map when Map Pin marks a place."], onChange = function() ns.RedrawDetail() end },
 		} },
 	})
 	toolkit:RegisterCommands(module, ns.commands)

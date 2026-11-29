@@ -62,6 +62,21 @@ end
 local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID", "choice", "npc",
 	"finisher", "giverItem", "map", "x", "y", "area", "instance" }
 
+-- Recipes only seen before, whose first source was just saved; said with the next announcement.
+local located = 0
+local function OnlySeen(bucket, id)
+	local met, found = ns.db.met, ns.db.found
+	if bucket == "recipes" then
+		for _, itemID in ipairs(ns.GetRecipeItems(id) or {}) do
+			if found.items[itemID] then return false end
+		end
+		return met.recipes[id] ~= nil
+	end
+	local recipeID = ns.GetSeededRecipe(id) or ns.db.itemRecipe[id]
+	if recipeID and found.recipes[recipeID] then return false end
+	return met.items[id] ~= nil or (recipeID ~= nil and recipeID ~= false and met.recipes[recipeID] ~= nil)
+end
+
 -- Adds or updates one self-found observation; returns isNew and whether anything besides the seen time changed (which bumps the revision).
 local function Save(bucket, id, kind, npc, details)
 	local observations = ns.db.found[bucket][id]
@@ -73,6 +88,7 @@ local function Save(bucket, id, kind, npc, details)
 		map = details.map, area = details.area, instance = details.instance })
 	local isNew = observation == nil
 	if isNew then
+		if #observations == 0 and OnlySeen(bucket, id) then located = located + 1 end
 		observation = { kind = kind, [npc.field] = npc.value }
 		table.insert(observations, observation)
 	end
@@ -99,8 +115,14 @@ local function Save(bucket, id, kind, npc, details)
 end
 
 local function Announce(count, name)
+	local first = located
+	located = 0
 	if count > 0 and ns.options.announceNewFinds then
-		ns.toolkit:Say(ns.module, ns.voice.intake, count, name or UNKNOWN)
+		if first > 0 then
+			ns.toolkit:Say(ns.module, ns.voice.intakeLocated, count, name or UNKNOWN, math.min(first, count))
+		else
+			ns.toolkit:Say(ns.module, ns.voice.intake, count, name or UNKNOWN)
+		end
 	end
 end
 
@@ -889,7 +911,7 @@ local function ReadLoot()
 	end
 	lootRead = true
 	-- One loot window is one sighting per recipe item and source, however many slots hold it.
-	local counted, newItems, names, changed = {}, {}, {}, false
+	local counted, newItems, names, changed, unnamed = {}, {}, {}, false, false
 	for slot = 1, GetNumLootItems() do
 		local link = GetLootSlotType(slot) == Enum.LootSlotType.Item and GetLootSlotLink(slot)
 		local itemID = link and ns.IsRecipeItem(link)
@@ -909,7 +931,8 @@ local function ReadLoot()
 					changed = changed or updated
 					if isNew then
 						newItems[itemID] = true
-						names[name or UNKNOWN] = true
+						-- A source with no name (a dungeon hides its creatures') is not "Unknown": the line names the place.
+						if name then names[name] = true else unnamed = true end
 					end
 				end
 			end
@@ -921,7 +944,7 @@ local function ReadLoot()
 	for name in pairs(names) do onlyName = onlyName == nil and name or false end
 	local mapID = C_Map.GetBestMapForUnit("player")
 	local mapInfo = mapID and C_Map.GetMapInfo(mapID)
-	Announce(count, onlyName or (mapInfo and mapInfo.name))
+	Announce(count, not unnamed and onlyName or (mapInfo and mapInfo.name))
 	if changed then
 		ns.SourcesChanged()
 	end

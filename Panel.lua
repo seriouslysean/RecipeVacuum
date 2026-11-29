@@ -2109,6 +2109,11 @@ function ns.RequestUpdate()
 	Request()
 end
 
+-- Open Map With Pin changed: the secure buttons are placed or taken away with the details' next draw.
+function ns.RedrawDetail()
+	if panel then pool.RedrawDetail() end
+end
+
 function ns.RequestPanel()
 	Request()
 	pool.rescan()
@@ -2162,7 +2167,8 @@ ns.toolkit:EventFrame(ns.module, {
 		pool.combat = true
 		if mapButton then mapButton:Disable() end
 		if mapMore then mapMore:Disable() end
-		if not pool.saidUnderFire and ProfessionsFrame and ProfessionsFrame:IsShown() then
+		local refused = (mapButton and mapButton:IsVisible() and mapButton.canPin) or (mapMore and mapMore:IsVisible())
+		if not pool.saidUnderFire and refused and ns.options.announceNewFinds then
 			pool.saidUnderFire = true
 			ns.toolkit:Say(ns.module, ns.voice.underFire)
 		end

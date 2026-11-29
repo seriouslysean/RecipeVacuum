@@ -10,7 +10,7 @@ A new character is asked the first time it opens a profession. Until then it is 
 - **Self Found**: only what you have found yourself, on any of your characters. A recipe linked in chat counts as seen, without where it comes from. Nothing is taken in from other players.
 - **Friends** (the default): also what your party, raid, guild and friends who use Recipe Vacuum find.
 
-On a profession's rank bar, a mark appears when the next rank has a known place; clicking it sets a map pin. **Show Chat Alerts** controls the chat line after a visit with new sources and the line when a bag, auction house, bank, trade or mail window closes on new recipes for your professions.
+On a profession's rank bar, a mark appears when the next rank has a known place; clicking it sets a map pin. **Show Chat Alerts** turns the chat lines on or off, and **Alert Me About** sets how much is said: Sources for recipes with a new source, Sightings to add recipes seen in your bags, banks, mail, trades and the auction house, Everything to add recipes linked in chat. Map Pin's line ends in a link that sets the pin again; with **Open Map With Pin** off, the press only sets the pin.
 
 ## Sharing
 

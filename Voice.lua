@@ -10,12 +10,26 @@ ns.voice = {
 	-- Report arguments: count, "recipe" or "recipes", who or where.
 	intake = { noise = L["whirs and rattles"], report = L["Intake complete! %d recipes from %s!"],
 		reportOne = L["Intake complete! %d recipe from %s!"] },
+	-- The same, when recipes only seen before now have their first source. Arguments: count, who or where, how many of them.
+	intakeLocated = { noise = L["whirs and rattles"], report = L["Intake complete! %d recipes from %s! Sources located: %d!"],
+		reportOne = L["Intake complete! %d recipe from %s! Sources located: %d!"] },
 	-- Said when the last of the bags, auction house, bank, trade or mail closes on recipes first seen while it was open
 	-- for a profession the character has. Argument: count.
-	seen = { noise = L["whirs and rattles"], report = L["%d recipes seen!"], reportOne = L["%d recipe seen!"] },
-	-- Said when a map pin is set; argument: the source's label.
-	pinned = { noise = L["whirs and rattles"], report = L["Coordinates locked! %s triangulated in %s! Pin deployed!"] },
-	-- Once a session, when combat starts with the profession window open and Map Pin greyed out (docs/voice.md).
+	seenBags = { noise = L["whirs and rattles"], report = L["%d recipes seen in your bags!"], reportOne = L["%d recipe seen in your bags!"] },
+	seenBank = { noise = L["whirs and rattles"], report = L["%d recipes seen at the bank!"], reportOne = L["%d recipe seen at the bank!"] },
+	seenGuildbank = { noise = L["whirs and rattles"], report = L["%d recipes seen at the guild bank!"],
+		reportOne = L["%d recipe seen at the guild bank!"] },
+	seenAuction = { noise = L["whirs and rattles"], report = L["%d recipes seen at the auction house!"],
+		reportOne = L["%d recipe seen at the auction house!"] },
+	seenTrade = { noise = L["whirs and rattles"], report = L["%d recipes seen in a trade!"], reportOne = L["%d recipe seen in a trade!"] },
+	seenMail = { noise = L["whirs and rattles"], report = L["%d recipes seen in the mail!"], reportOne = L["%d recipe seen in the mail!"] },
+	-- Recipes linked in chat, at most once a minute.
+	seenChat = { noise = L["whirs and rattles"], report = L["%d recipes seen in chat!"], reportOne = L["%d recipe seen in chat!"] },
+	-- Said when a map pin is set. Arguments: who, where, and the game's own link to the pin, which sets it again from chat.
+	pinned = { noise = L["whirs and rattles"], report = L["Coordinates locked! %s triangulated in %s! %s deployed!"] },
+	-- The same for a source with no name. Arguments: where, the link.
+	pinnedPlace = { noise = L["whirs and rattles"], report = L["Coordinates locked! %s triangulated! %s deployed!"] },
+	-- Once a session, when combat starts on a recipe whose Map Pin greys out (docs/voice.md).
 	underFire = { noise = L["whirs and rattles"], report = L["Hostiles detected! Refusing to triangulate under fire!"] },
 	-- Development lines (checkout builds only): plain, not voiced. The watch and log lines are the toolkit's.
 	-- Arguments: count, "recipe" or "recipes".

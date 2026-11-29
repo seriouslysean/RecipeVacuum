@@ -58,7 +58,9 @@ local optionDefaults = {
 	sourceLevel = ns.LEVEL.FRIENDS,
 	shareFinds = true, -- send own finds to party, guild and friends; separate from what the level shows
 }
-local OPTION_KEYS = { "sourceLevel", "shareFinds", "selfFound", "announceNewFinds" }
+local OPTION_KEYS = { "sourceLevel", "shareFinds", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
+-- What Show Chat Alerts speaks of; each level includes the ones before it (docs/data.md, "Chat alerts").
+ns.ALERT = { SOURCES = 1, SIGHTINGS = 2, ALL = 3 }
 
 local defaults = {
 	met = { recipes = {}, items = {} }, -- come across without a source: [recipeID or recipe itemID] = ns.LEVEL
@@ -291,6 +293,8 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)
 		if not options.levelPicked then options.sourceLevel = ns.LEVEL.SELF end
 	end
+	-- A character from before the alert levels keeps the window lines it had; a new install starts on sources alone.
+	if options.alertLevel == nil then options.alertLevel = options.levelPicked and ns.ALERT.SIGHTINGS or ns.ALERT.SOURCES end
 	-- Public is not offered while no data ships with the addon (docs/data.md, "Levels"): a saved Public is Friends.
 	if options.sourceLevel == ns.LEVEL.PUBLIC then options.sourceLevel = ns.LEVEL.FRIENDS end
 	-- A newer seed can take over saved links and waiting items, so each load drops the ones it covers.

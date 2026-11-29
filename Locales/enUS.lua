@@ -8,10 +8,25 @@ local L = LibStub("AceLocale-3.0"):NewLocale(addonName, "enUS", true)
 -- The voiced line (Voice.lua): noise, then the report.
 L["whirs and rattles"] = true
 L["Intake complete! %d recipe from %s!"] = true
+L["Intake complete! %d recipe from %s! Sources located: %d!"] = true
+L["Intake complete! %d recipes from %s! Sources located: %d!"] = true
 L["Intake complete! %d recipes from %s!"] = true
-L["%d recipe seen!"] = true
-L["%d recipes seen!"] = true
-L["Coordinates locked! %s triangulated in %s! Pin deployed!"] = true
+L["%d recipe seen in your bags!"] = true
+L["%d recipes seen in your bags!"] = true
+L["%d recipe seen at the bank!"] = true
+L["%d recipes seen at the bank!"] = true
+L["%d recipe seen at the guild bank!"] = true
+L["%d recipes seen at the guild bank!"] = true
+L["%d recipe seen at the auction house!"] = true
+L["%d recipes seen at the auction house!"] = true
+L["%d recipe seen in a trade!"] = true
+L["%d recipes seen in a trade!"] = true
+L["%d recipe seen in the mail!"] = true
+L["%d recipes seen in the mail!"] = true
+L["%d recipe seen in chat!"] = true
+L["%d recipes seen in chat!"] = true
+L["Coordinates locked! %s triangulated in %s! %s deployed!"] = true
+L["Coordinates locked! %s triangulated! %s deployed!"] = true
 L["Hostiles detected! Refusing to triangulate under fire!"] = true
 
 -- Panel (Panel.lua)
@@ -29,6 +44,17 @@ L["dev"] = true
 L["Recipe Sources"] = true
 L["Track Recipes From"] = true
 L["Solo Self Found"] = true
+L["Alert Me About"] = true
+L["Choose which recipes get a message in chat."] = true
+L["Sources"] = true
+L["Sightings"] = true
+L["Everything"] = true
+L["Recipes with a new source."] = true
+L["Also recipes seen in bags, banks, mail, trades and the auction house."] = true
+L["Also recipes linked in chat."] = true
+L["Open Map With Pin"] = true
+L["Opens the map when Map Pin marks a place."] = true
+L["Prints a message in chat for new recipes and map pins."] = true
 L["Self Found"] = true
 L["Whose recipes should show?"] = true
 L["What you and your friends find. Recommended."] = true
@@ -44,7 +70,6 @@ L["Personal Finds"] = true
 L["Track Personal Finds"] = true
 L["Remembers the trainers, vendors, quests and loot this character sees, for all your characters."] = true
 L["Show Chat Alerts"] = true
-L["Prints a message in chat after visits and windows with new recipes."] = true
 
 -- Commands (Settings.lua)
 L["Copy the recipe sources you found"] = true

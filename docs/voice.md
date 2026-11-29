@@ -1,6 +1,19 @@
 # Voice
 
-The addon's voiced lines show the Vacuum at work: "Boltgrip's Recipe Vacuum whirs and rattles. Intake complete! 8 recipes from Stephen Ryback!" The second, said when a bag, auction house, bank, trade or mail window closes on new recipes for the character's professions: "Boltgrip's Recipe Vacuum whirs and rattles. 2 recipes seen!" The third, said when a click sets a map pin: "Boltgrip's Recipe Vacuum whirs and rattles. Coordinates locked! Stephen Ryback triangulated in Stormwind City! Pin deployed!" The fourth, once a session when combat starts with the profession window open, since Map Pin is greyed out until it ends; it refuses to locate: "Boltgrip's Recipe Vacuum whirs and rattles. Hostiles detected! Refusing to triangulate under fire!" Every line is in `Voice.lua`; a new or changed line goes there, never inline in code. The rules and the delivery are the toolkit's, in the library repository's `docs/standards.md` ("Voice"); this page holds what is the Vacuum's own.
+The addon's voiced lines show the Vacuum at work. Each starts "Boltgrip's Recipe Vacuum whirs and rattles."
+
+| Line | Said when | Alert level |
+|---|---|---|
+| "Intake complete! 8 recipes from Stephen Ryback!" | A vendor, trainer, quest or loot window recorded new sources | Sources |
+| "Intake complete! 8 recipes from Stephen Ryback! Sources located: 2!" | The same, when recipes only seen before now have their first source | Sources |
+| "2 recipes seen at the auction house!" (bags, bank, guild bank, trade, mail) | That window closes on recipes first met while it was open | Sightings |
+| "1 recipe seen in chat!" | A recipe was linked in chat; at most once a minute | Everything |
+| "Coordinates locked! Stephen Ryback triangulated in Stormwind City! [Map Pin Location] deployed!" | A press sets a map pin; the link is the game's own and sets the pin again from chat | any |
+| "Hostiles detected! Refusing to triangulate under fire!" | Once a session, when combat starts on a recipe whose Map Pin greys out | any |
+
+Show Chat Alerts turns every one of them off. A line never says "Unknown": a source with no name is said by its place.
+
+Every line is in `Voice.lua`; a new or changed line goes there, never inline in code. The rules and the delivery are the toolkit's, in the library repository's `docs/standards.md` ("Voice"); this page holds what is the Vacuum's own.
 
 ## Rules
 

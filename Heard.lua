@@ -27,6 +27,11 @@ local WINDOW_CLOSED = {
 -- Counts are per window (docs/data.md, "Come across"): a sighting credits the most recently opened window that is not the bags and is
 -- still open, and the bags only when none is. Each window says its own count when it closes.
 local BAGS = "bags"
+-- A recipe linked in chat is no window's: it has its own count, said at most once in CHAT_WAIT seconds.
+local CHAT, CHAT_WAIT = "chat", 60
+local chatQueued
+local SEEN_LINES = { bags = ns.voice.seenBags, bank = ns.voice.seenBank, guildbank = ns.voice.seenGuildbank, auction = ns.voice.seenAuction,
+	trade = ns.voice.seenTrade, mail = ns.voice.seenMail, chat = ns.voice.seenChat }
 local openWindows = {}  -- [window] = true while open, the bags included
 local openOrder = {}    -- the windows other than the bags, oldest first
 local counts = {}       -- [window] = recipes first met while it was the credited window
@@ -49,10 +54,10 @@ end
 local function Say(window)
 	local count = counts[window] or 0
 	counts[window] = nil
-	local announce = ns.options.announceNewFinds
+	local announce = ns.options.announceNewFinds and ns.options.alertLevel >= (window == CHAT and ns.ALERT.ALL or ns.ALERT.SIGHTINGS)
 	ns.toolkit:Trace(ns.module, "window closed", "name", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
 	if count > 0 and announce then
-		ns.toolkit:Say(ns.module, ns.voice.seen, count)
+		ns.toolkit:Say(ns.module, SEEN_LINES[window], count)
 	end
 end
 
@@ -203,6 +208,13 @@ local function Note(bucket, id, level, window, caps)
 		elseif HasProfession(id, caps) then
 			counts[window] = (counts[window] or 0) + 1
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "window", window)
+			if window == CHAT and not chatQueued then
+				chatQueued = true
+				C_Timer.After(CHAT_WAIT, function()
+					chatQueued = nil
+					Say(CHAT)
+				end)
+			end
 		else
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "other_profession")
 		end
@@ -232,7 +244,7 @@ local function OnChat(message)
 		if itemID then
 			local recipeID = ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]
 			if recipeID then
-				Note("recipes", recipeID, level)
+				Note("recipes", recipeID, level, CHAT)
 			else
 				Note("items", itemID, level)
 				ns.db.pendingItems[itemID] = ns.db.pendingItems[itemID] or {} -- linked by ns.LinkPending
@@ -243,7 +255,7 @@ local function OnChat(message)
 	for id in message:gmatch("|Henchant:(%d+)") do
 		local spellID = tonumber(id)
 		if C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID) then
-			Note("recipes", spellID, level)
+			Note("recipes", spellID, level, CHAT)
 		end
 	end
 end

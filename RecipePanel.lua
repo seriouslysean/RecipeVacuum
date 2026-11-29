@@ -79,7 +79,17 @@ function ns.ShowOnMap(target)
 		return
 	end
 	C_SuperTrack.SetSuperTrackedUserWaypoint(true)
-	ns.toolkit:Say(ns.module, ns.voice.pinned, target.name, target.place) -- the place in the sentence, as Tackletron says its zone
+	if not ns.options.announceNewFinds then return end
+	-- The game's own link to the pin (as players paste one in chat): a click sets this pin again and opens the map
+	-- (LinkUtil.lua, the WorldMapWaypoint handler), so chat keeps the pins set before.
+	local link = C_Map.GetUserWaypointHyperlink and C_Map.GetUserWaypointHyperlink()
+	if not ns.toolkit.Readable(link) or link == "" then link = MAP_PIN end
+	local named, placed = target.name and target.name ~= UNKNOWN, target.place and target.place ~= UNKNOWN
+	if named and placed then
+		ns.toolkit:Say(ns.module, ns.voice.pinned, target.name, target.place, link) -- the place in the sentence, as Tackletron says its zone
+	elseif named or placed then
+		ns.toolkit:Say(ns.module, ns.voice.pinnedPlace, named and target.name or target.place, link)
+	end
 end
 
 -- The game's own /mappin opens the map in Blizzard's code, the one open measured clean on the Deck (kit decision 0068).
@@ -176,7 +186,8 @@ function ns.PinShield(control, target)
 		end
 		shield = MakeShield(control)
 	end
-	shield.target = target
+	-- With Open Map With Pin off there is no secure button: the control sets the pin, and its chat line's link opens the map.
+	shield.target = ns.options.openMap ~= false and target or nil
 	Place(shield)
 end
 
