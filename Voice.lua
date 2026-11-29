@@ -8,11 +8,11 @@ ns.voice = {
 	-- The voiced line: the noise, then the report (the toolkit's docs/standards.md, "Voice"); the library
 	-- puts "Boltgrip's Recipe Vacuum" in front and the period after the noise.
 	-- Report arguments: count, "recipe" or "recipes", who or where.
-	intake = { noise = L["whirs and rattles"], report = L["Intake complete! %d new recipes extracted from %s!"],
-		reportOne = L["Intake complete! %d new recipe extracted from %s!"] },
+	intake = { noise = L["whirs and rattles"], report = L["Extraction complete! %d new recipes siphoned from %s!"],
+		reportOne = L["Extraction complete! %d new recipe siphoned from %s!"] },
 	-- The same, when recipes only seen before now have their first source. Arguments: count, who or where, how many of them.
-	intakeLocated = { noise = L["whirs and rattles"], report = L["Intake complete! %d new recipes extracted from %s! Sources located: %d!"],
-		reportOne = L["Intake complete! %d new recipe extracted from %s! Sources located: %d!"] },
+	intakeLocated = { noise = L["whirs and rattles"], report = L["Extraction complete! %d new recipes siphoned from %s! Sources located: %d!"],
+		reportOne = L["Extraction complete! %d new recipe siphoned from %s! Sources located: %d!"] },
 	-- Said when the last of the bags, auction house, bank, trade or mail closes on recipes first seen while it was open
 	-- for a profession the character has. Argument: count.
 	seenBags = { noise = L["whirs and rattles"], report = L["%d recipes seen in your bags!"], reportOne = L["%d recipe seen in your bags!"] },
