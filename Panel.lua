@@ -154,7 +154,8 @@ local rows, headings = {}, {}
 -- Frames made before the window exists have no panel to sit in; they wait here, hidden, and move into the list when one is built.
 local pool = { holder = CreateFrame("Frame", nil, UIParent), itemWait = {} } -- itemWait: reagents whose data is awaited, one wait each
 -- The empty list's words: the window's own sentence sits 60 down in a 200 wide box (Blizzard_ProfessionsRecipeList.xml:13-17).
-pool.emptyTop, pool.emptyWidth, pool.emptyGap = 60, 200, 8
+-- The heading and its line are one size a blank line apart, as the quest log's are (QUEST_LOG_NO_QUESTS, QuestMapFrame.xml:518).
+pool.emptyTop, pool.emptyWidth, pool.emptyGap = 60, 200, 12
 pool.holder:Hide()
 -- Text widths a row reuses: a name's and a count's never change, and reading one asks the client to measure the text.
 local textWidths = { names = {}, counts = {} }
@@ -723,8 +724,8 @@ function pool.ShowEmpty()
 	empty.Head:SetShown(nothing)
 	empty:ClearAllPoints()
 	if nothing then
-		empty:SetFontObject(GameFontHighlightSmall2)
-		empty:SetText(L["Visit trainers and vendors to find some."])
+		empty:SetFontObject(GameFontHighlight)
+		empty:SetText(L["Visit a trainer or vendor to discover recipes."])
 		empty:SetPoint("TOP", empty.Head, "BOTTOM", 0, -pool.emptyGap)
 	else
 		empty:SetFontObject(GameFontNormal)
