@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 107
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 108
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -592,7 +592,7 @@ lib.logOrder = lib.logOrder or {} -- addon names in the order their logs started
 -- A tester build, handed to players by hand, is stamped in the copy's TOC (docs/standards.md, "Tester build"). Its log keeps
 -- only what is listed here, by the share, and by the module (module.testerKeep), and is capped lower.
 local TESTER_LINES, TESTER_TRIM = 4000, 500
-local TESTER_KEEP = { input = true, ["handler error"] = true, state = true }
+local TESTER_KEEP = { input = true, ["handler error"] = true, state = true, character = true }
 
 -- A fact a tester build's log takes only when the module asks for it (module.testerFacts): "place", the map and area on the
 -- session and zone lines; "position", the spot on the module's own lines (docs/standards.md, "Tester build").
@@ -732,6 +732,18 @@ function lib:Place(module)
 	return unpack(pairsList)
 end
 
+-- The character's level and profession ranks, which the game does not have yet when the session line is written
+-- (docs/client-notes.md). Written when the world loads, and again only when it changes.
+function lib:LogCharacter(module)
+	local log = self.logs[module.addon]
+	if not (log and log.watching) then return end
+	local _, _, level, skills = lib.CharacterFacts()
+	local line = lib.LogLine("character", "level", level, "skills", skills ~= "" and skills or nil)
+	if line == log.character then return end
+	log.character = line
+	self:Log(module, line)
+end
+
 -- The module's own state as one line: what module.state() returns as pairs, then each game setting named in
 -- module.stateCVars. Written when the world loads and after a fault, and only when it differs from the last one written.
 function lib:LogState(module)
@@ -766,7 +778,10 @@ local function UpdateWatchEvents()
 				lib:LogAll(CONTEXT_EVENTS[event](...))
 			end
 			if event == "PLAYER_ENTERING_WORLD" then
-				for _, addon in ipairs(lib.logOrder) do lib:LogState(lib.logs[addon].module) end
+				for _, addon in ipairs(lib.logOrder) do
+					lib:LogCharacter(lib.logs[addon].module)
+					lib:LogState(lib.logs[addon].module)
+				end
 			end
 			for _, addon in ipairs(lib.logOrder) do
 				local log = lib.logs[addon]
@@ -912,11 +927,11 @@ function lib:StartLog(module, saved, handlers)
 	saved.watch = nil
 	-- Session header: one line per load, so each log reads on its own.
 	local version, build = GetBuildInfo()
-	local class, race, level, skills = lib.CharacterFacts()
+	local class, race, level = lib.CharacterFacts()
 	self:Log(module, "")
 	self:Log(module, date("%Y-%m-%d %H:%M:%S ") .. lib.LogLine("session", "client", version, "build", build,
 		"addon", C_AddOns.GetAddOnMetadata(module.addon, "Version") or "?", "character", self:CharacterLabel(log),
-		"level", level, "class", class, "race", race, "skills", skills ~= "" and skills or nil,
+		"level", level, "class", class, "race", race,
 		"build_kind", tester and "tester" or "working", LinePlace(log)), true)
 	self:Log(module, DeviceLine())
 	-- Read before the login's work: after a reload it still holds the session before, logout included.
