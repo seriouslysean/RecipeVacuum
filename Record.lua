@@ -139,7 +139,9 @@ local function Announce(count, name, ...)
 	name = name or Here() or GetRealZoneText()
 	if count > 0 and ns.options.announceNewFinds then
 		if first > 0 then
-			ns.toolkit:Say(ns.module, ns.voice.intakeLocated, count, name or UNKNOWN, math.min(first, count))
+			local origins = math.min(first, count)
+			ns.toolkit:Say(ns.module, origins == 1 and count > 1 and ns.voice.intakeLocatedOne or ns.voice.intakeLocated,
+				count, name or UNKNOWN, origins)
 		else
 			ns.toolkit:Say(ns.module, ns.voice.intake, count, name or UNKNOWN)
 		end

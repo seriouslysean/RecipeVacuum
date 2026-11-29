@@ -11,8 +11,12 @@ ns.voice = {
 	intake = { noise = L["whirs and rattles"], report = L["Extraction complete! %d new recipes siphoned from %s!"],
 		reportOne = L["Extraction complete! %d new recipe siphoned from %s!"] },
 	-- The same, when recipes only seen before now have their first source. Arguments: count, who or where, how many of them.
-	intakeLocated = { noise = L["whirs and rattles"], report = L["Extraction complete! %d new recipes siphoned from %s! Sources located: %d!"],
-		reportOne = L["Extraction complete! %d new recipe siphoned from %s! Sources located: %d!"] },
+	intakeLocated = { noise = L["whirs and rattles"],
+		report = L["Extraction complete! %d new recipes siphoned from %s! %d unknown origins pinpointed!"],
+		reportOne = L["Extraction complete! %d new recipe siphoned from %s! %d unknown origin pinpointed!"] },
+	-- The same with one of several: the count picks the first word's number, so the second's has a line of its own.
+	intakeLocatedOne = { noise = L["whirs and rattles"],
+		report = L["Extraction complete! %d new recipes siphoned from %s! %d unknown origin pinpointed!"] },
 	-- Said when the last of the bags, auction house, bank, trade or mail closes on recipes first seen while it was open
 	-- for a profession the character has. Argument: count.
 	seenBags = { noise = L["whirs and rattles"], report = L["%d recipes seen in your bags!"], reportOne = L["%d recipe seen in your bags!"] },
