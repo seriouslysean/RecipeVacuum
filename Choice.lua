@@ -33,7 +33,7 @@ function ns.ChoiceMade()
 	end
 end
 
--- Two choices only: Solo Self Found is rare enough to live in the options alone (docs/data.md, "First choice").
+-- Two choices only: Solo Self Found is not offered (docs/data.md, "Levels").
 local CHOICES = {
 	{ level = LEVEL.FRIENDS, label = FRIENDS, text = L["You and your friends"], icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
 		badge = L["Recommended"] },

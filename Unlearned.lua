@@ -19,8 +19,8 @@ local jobs = {} -- [professionID] = { co, slices, ms, worst, stage, stageMs }
 local partial = {} -- [professionID] = categories of a finished read whose data was incomplete, handed to the next call once
 local listed = {} -- [professionID] = { categories, list, total }, built with the read
 -- The read shares its first frame with the panel's other work, so that slice stays well under the 5 ms frame bar; the frames
--- after are its own and take more, which halves the wait for a profession's first list (docs/client-notes.md, "Panel").
-local SLICE_MS, LATER_SLICE_MS = 2, 4
+-- after are its own and take more, which shortens the wait for a profession's first list (docs/client-notes.md, "Panel").
+local SLICE_MS, LATER_SLICE_MS = 2, 3
 local skillChanges = 0 -- raised when a profession's rank or cap changed, which moves every recipe's difficulty
 
 -- A profession's rank and cap, as the skill bar reads them (GetProfessionInfo), to tell a skill event that moved nothing.

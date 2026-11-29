@@ -1496,8 +1496,7 @@ function opening.holdBack(reason)
 	scroll:SetAlpha(0) -- shown again when the new list is complete (Reveal)
 	shownDiscovery = nil
 	-- An empty list's words and bar stay until the next list is ready, so going from one empty list to another redraws
-	-- nothing. A list that turns out to have recipes shows the words for the length of its read, a quarter second at most
-	-- on a profession's first open (docs/client-notes.md, "Panel").
+	-- nothing (docs/client-notes.md, "Panel").
 	if not empty:IsShown() then
 		empty:Hide()
 		empty.Head:Hide()
@@ -1517,7 +1516,7 @@ function pool.ShowChoice(shown)
 	if cursor and tContains(pool.choice.buttons, cursor) then
 		local x, y = cursor:GetCenter()
 		local scale = cursor:GetEffectiveScale()
-		pool.cursorLost = { x = x * scale, y = y * scale }
+		if x then pool.cursorLost = { x = x * scale, y = y * scale } end
 	end
 	pool.choice = pool.choice or ns.MakeChoice(panel, function(level)
 		ns.options.sourceLevel = level
@@ -1751,7 +1750,7 @@ function pool.ids()
 		end
 	end
 	-- The layers the list reads at the chosen level (ns.GetSources).
-	local chosen = math.max(ns.options.sourceLevel, ns.LEVEL.SELF) -- Solo Self Found lists fewer than Self Found: frames enough for both
+	local chosen = math.max(ns.options.sourceLevel, ns.LEVEL.SELF) -- never fewer frames than Self Found lists
 	local layers = chosen >= ns.LEVEL.PUBLIC and { ns.db.found, ns.db.shared, ns.included }
 		or chosen >= ns.LEVEL.FRIENDS and { ns.db.found, ns.db.shared } or { ns.db.found }
 	for _, layer in ipairs(layers) do
@@ -1962,6 +1961,7 @@ end
 -- Panel show and hide, kept out of CreatePanel, which holds as many outside names as Lua allows.
 local function PanelHidden()
 	mapOpen = false
+	pool.cursorLost = false -- the cursor follows a pick only while the panel stays up
 	if placeMenu then placeMenu:Hide() end -- it would show again with the panel, with nothing left to close it
 	--@debug@
 	local started = debugprofilestop()
@@ -2228,6 +2228,7 @@ local function OnInit(_, info)
 		-- The details stay up until the new list picks its recipe or holds the panel back (opening.holdBack), so they do not close and reopen.
 		selected = nil
 		detailSignature = nil
+		pool.cursorLost = false
 		ns.toolkit:Trace(ns.module, "profession changed", "id", info.professionID, "details", "kept")
 	end
 	-- Only this character's own professions have recipes to learn, and only while their page is the one up: the window also
