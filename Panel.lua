@@ -1746,7 +1746,7 @@ function pool.step()
 		pool.waitReason = nil
 		ns.toolkit:Trace(ns.module, "pool resumes")
 	end
-	local gc -- Lua memory around the slice, working builds only (docs/client-notes.md, "Frame pool")
+	local gc -- Lua memory around the slice, read in the debug block (docs/client-notes.md, "Frame pool")
 	--@debug@
 	local gcBefore = collectgarbage("count")
 	--@end-debug@

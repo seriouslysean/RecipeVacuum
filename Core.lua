@@ -325,5 +325,5 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	ns.db, ns.options = db, options
 	ns.InitFinds()
 	ns.InitSettings()
-	if ns.StartWorkingLog then ns.StartWorkingLog() end -- checkout builds only
+	if ns.StartWorkingLog then ns.StartWorkingLog() end -- nil when the debug blocks are stripped
 end)

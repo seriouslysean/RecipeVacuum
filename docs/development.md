@@ -47,7 +47,7 @@ The Ace3 copies came from a repository checkout, not a tagged release, and that 
 
 ## Working build
 
-Code between `--@debug@` and `--@end-debug@` exists in a checkout and is stripped from released builds by the BigWigs packager. A checkout build:
+Code between `--@debug@` and `--@end-debug@` exists in a checkout. The BigWigs packager strips it, so the release workflow renames the markers first: every tagged build keeps the blocks and is stamped a tester build (kit `docs/standards.md`, "Tester build"). A tester build changes no setting, says nothing of where the player stands, runs only the watch handlers in `TESTER_WATCH` and keeps only the log lines in `testerKeep` (`Troubleshooting.lua`). A checkout build:
 
 - has the development commands `perf`, `scan`, `layout`, `sharetest` (a one-account check of sharing: every reply is built, decoded, merged into a scratch copy and whispered to the same character), `navdump` and `navrefresh`;
 - times its own work all session (unlearned-recipe builds, loot, vendor, trainer and quest reads, tooltips, linking) and writes the table to the saved log at logout or `/reload`, as `PERF` lines in `RecipeVacuumDB.devLog`;
@@ -64,7 +64,7 @@ A file must still compile with the marked blocks removed.
 
 ## Development commands
 
-In a checkout build only; releases have none of these; watch stays a command, for working builds only. `/recipevacuum help` lists them. Watch and log are the toolkit's, shared by every Boltgrip addon, and only the kit has them. The log is on from the start in a working build: it records where loot, quest rewards, vendor stock and trainer lists come from, and every sharing step, written by the toolkit (lines starting `SHARE`: probes sent and heard, finds asked for, batches sent and received with row counts, merged or rejected), with one chat line when recipes are involved. `/boltgrip watch off` pauses it and is remembered; `/boltgrip watch on` resumes. `/boltgrip log` shows each addon's current run in a window to copy from; `/boltgrip log all` shows the last 20,000 lines of each; `/boltgrip log clear` empties them. The log is written with the saved variables on `/reload` or logout.
+They sit in the debug blocks, so a checkout build has them and so does every tagged build; watch stays a command, for working builds only. `/recipevacuum help` lists them. Watch and log are the toolkit's, shared by every Boltgrip addon, and only the kit has them. The log is on from the start in a working build: it records where loot, quest rewards, vendor stock and trainer lists come from, and every sharing step, written by the toolkit (lines starting `SHARE`: probes sent and heard, finds asked for, batches sent and received with row counts, merged or rejected), with one chat line when recipes are involved. `/boltgrip watch off` pauses it and is remembered; `/boltgrip watch on` resumes. `/boltgrip log` shows each addon's current run in a window to copy from; `/boltgrip log all` shows the last 20,000 lines of each; `/boltgrip log clear` empties them. The log is written with the saved variables on `/reload` or logout.
 
 ## Seeding
 

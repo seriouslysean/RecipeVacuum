@@ -1,6 +1,6 @@
 -- GPL-3.0 with additional terms under section 7: README.md, "License".
 
--- Development commands and their log: the whole file exists only in a checkout build and is stripped from releases (docs/development.md, "Working build").
+-- Development commands and their log, all in debug blocks. A tagged build keeps them as a tester build, whose log keeps only listed lines (docs/development.md, "Working build").
 local addonName, ns = ...
 
 --@debug@
@@ -209,7 +209,7 @@ handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
 
 -- What a tester build answers (the kit's docs/standards.md, "Tester build"): drops and bosses, the first choice, what a list holds and
 -- costs. Nothing about where the player goes or whom they talk to.
-ns.tester = C_AddOns.GetAddOnMetadata(addonName, "X-Toolkit-Build") == "tester"
+ns.tester = toolkit.IsTester(ns.module)
 local TESTER_WATCH = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
@@ -245,8 +245,6 @@ local function UseKeptScan()
 end
 
 function ns.StartWorkingLog()
-	-- A tester build keeps no log at all on a kit that cannot scrub one.
-	if ns.tester and not toolkit.IsTester then return end
 	UseKeptScan()
 	toolkit:StartLog(ns.module, ns.db, WatchHandlers())
 end

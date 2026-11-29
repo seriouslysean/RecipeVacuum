@@ -42,7 +42,7 @@ ns.voice = {
 	pinnedPlace = { noise = L["whirs and rattles"], report = L["Coordinates locked! %s triangulated! %s deployed!"] },
 	-- Once a session, when combat starts on a recipe whose Map Pin greys out (docs/voice.md).
 	underFire = { noise = L["whirs and rattles"], report = L["Hostiles detected! Refusing to triangulate under fire!"] },
-	-- Development lines (checkout builds only): plain, not voiced. The watch and log lines are the toolkit's.
+	-- Development lines: plain, not voiced. The watch and log lines are the toolkit's.
 	-- Arguments: count, "recipe" or "recipes".
 	detected = "%d %s detected!",
 	-- Argument: where. The error itself follows on its own line.
@@ -50,7 +50,7 @@ ns.voice = {
 }
 
 --@debug@
--- Development commands, stripped from released builds.
+-- The development commands' lines (Troubleshooting.lua).
 ns.voice.scanBusy = "Scan in progress! Stand clear!"
 ns.voice.scanStart = "Scanners engaged! Sweeping %s schemata!" -- profession
 ns.voice.scanDone = "Analysis complete! %d of %d unlearned %s recipes traced to their recipe items in %.1f s!"

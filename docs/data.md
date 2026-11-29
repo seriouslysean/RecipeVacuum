@@ -13,7 +13,7 @@ Where each kind of data lives, and what the saved file holds. Each kind has one 
 | Shared | `RecipeVacuumDB.shared`, saved | Friends, guild and group | Sharing |
 | Links | `RecipeVacuumDB.itemRecipe`, `recipeItems`, saved | The tooltip of a recipe item the seed lacks | Play; dropped at load once the seed covers the item |
 | Facts | `RecipeVacuumDB.recipeFacts`, saved | Recipe and item tooltips; a cache | Rebuilt on a new game build |
-| Scan | `RecipeVacuumDB.devScan`, working build only | `/recipevacuum scan` | Each scan; a layer over the seed for the session |
+| Scan | `RecipeVacuumDB.devScan`, saved by the scan command | `/recipevacuum scan` | Each scan; a layer over the seed for the session |
 
 Options are per character: `sourceLevel`, `shareFinds`, `selfFound` and `announceNewFinds`. Data is shared by the account, so every other key of `RecipeVacuumDB` (sources, `met`, NPCs, ranks, trainer spells, learned reads, links) stays there. A character with no saved options starts from `RecipeVacuumDB.newCharacter`, the values the account held when schema 15 ran, then from the defaults. A choice to share data or keep it self found per character is not built.
 
