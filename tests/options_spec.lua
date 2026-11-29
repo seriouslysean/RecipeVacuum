@@ -19,11 +19,13 @@ describe("options per character", function()
 		loaded = {}
 		-- The saved variables belong in the client's own global table, where the addon and the kit read them.
 		ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB = account, character
-		local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end,
+		local ns = { Perf = function() end, PerfMs = function() end,
 			StartWorkingLog = function() end, ScheduleFindOffer = function() end }
-		for _, f in ipairs({ "Data/Included.lua", "Core.lua", "Voice.lua", "Finds.lua" }) do
+		for _, f in ipairs({ "Data/Included.lua", "Core.lua", "Voice.lua", "Finds.lua", "Settings.lua" }) do
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 		end
+		-- The options page itself needs the client's Settings; the source rows, which set the level a load ends on, do not.
+		ns.InitSettings = ns.LevelRows
 		for _, fn in ipairs(loaded) do fn() end
 		return ns
 	end

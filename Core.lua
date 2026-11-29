@@ -303,8 +303,6 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	end
 	-- A character from before the alert levels keeps the window lines it had; a new install starts on sources alone.
 	if options.alertLevel == nil then options.alertLevel = options.levelPicked and ns.ALERT.SIGHTINGS or ns.ALERT.SOURCES end
-	-- Public is not offered while no data ships with the addon (docs/data.md, "Levels"): a saved Public is Friends.
-	if options.sourceLevel == ns.LEVEL.PUBLIC then options.sourceLevel = ns.LEVEL.FRIENDS end
 	-- A newer seed can take over saved links and waiting items, so each load drops the ones it covers.
 	local seeded = ns.seed and ns.seed.taught or {}
 	for itemID, recipeID in pairs(db.itemRecipe) do

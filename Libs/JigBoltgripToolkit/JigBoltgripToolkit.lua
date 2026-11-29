@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 101
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 104
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -25,7 +25,7 @@ do
 		"Opens every module's working log in the copy window.", "Once-Only Lines", "Clears every module's once-only lines and tips, so each shows again.",
 		"Links", "Copy link", "Website", "CurseForge", "Find it in Options, then %s, %s, %s.",
 		"Open the options", "Saved data is from a newer version of %s; it was left unchanged.",
-		"Self Found", "Public", "Short range.", "Medium range.", "Long range.", "Solo Self Found", "Close range.",
+		"Self Found", "Public", "Short range.", "Medium range.", "Long range.", "Solo Self Found", "Close range.", "Share My Finds",
 		"Also tracks what your party, guild and friends find.", "Boltgrip's %s %s.",
 	}) do
 		english[text] = true
@@ -1291,6 +1291,33 @@ function lib:SourceChoices(spec)
 	return choices
 end
 
+-- The two rows a module that keeps finds puts first in its sources section: whose finds show (sourceLevel) and whether its
+-- own are sent (shareFinds), under the same keys, defaults and label in every module (docs/standards.md, "Options").
+-- spec: SourceChoices' fields, label ("Track Recipes From"), shareTooltip, shareNote and onChange for the level.
+function lib:SourceRows(module, options, spec)
+	local choices = self:SourceChoices(spec)
+	-- A saved level the module does not offer (Public, while no data ships) becomes the nearest one below it that it does.
+	if type(options.sourceLevel) == "number" then
+		local nearest = choices[1].value
+		for _, choice in ipairs(choices) do
+			if choice.value <= options.sourceLevel then nearest = choice.value end
+		end
+		options.sourceLevel = nearest
+	end
+	local function UpdateShare()
+		local share = self.shares[module.addon]
+		if share then share:Update() end
+	end
+	return { kind = "choice", key = "sourceLevel", label = spec.label, values = choices,
+		default = spec.friends and lib.SOURCE_LEVEL.FRIENDS or lib.SOURCE_LEVEL.SELF,
+		onChange = function()
+			UpdateShare()
+			if spec.onChange then spec.onChange() end
+		end },
+		{ kind = "checkbox", key = "shareFinds", label = L["Share My Finds"], default = true, tooltip = spec.shareTooltip,
+			note = spec.shareNote, onChange = UpdateShare }
+end
+
 -- Greys a row while the checkbox it belongs to is off, the way Blizzard's child rows grey, without
 -- SetParentInitializer: that writes a field Options search reads unprotected, and the taint reaches what search shows
 -- (decision 0100). The change is heard by the parent setting's variable, the same event Blizzard's children listen for.
@@ -1737,6 +1764,14 @@ end
 -- -> row, validate(row) -> ok[, reason], merge(rows) -> whether anything changed, sending(), receiving(), and
 -- optionally changed() after a request's rows were merged and prefix, a shorter name when the addon's is too long.
 function lib:NewShare(module, spec)
+	-- With options (a function returning the table SourceRows writes) the rules are the kit's: own finds are sent while
+	-- Share My Finds is on, and friends' are taken at Friends and above.
+	if spec.options then
+		spec.sending = spec.sending or function() return spec.options().shareFinds ~= false end
+		spec.receiving = spec.receiving or function()
+			return (spec.options().sourceLevel or lib.SOURCE_LEVEL.FRIENDS) >= lib.SOURCE_LEVEL.FRIENDS
+		end
+	end
 	assert(type(spec.protocol) == "number" and type(spec.kinds) == "table" and type(spec.wire) == "function"
 		and type(spec.validate) == "function" and type(spec.merge) == "function"
 		and type(spec.sending) == "function" and type(spec.receiving) == "function",

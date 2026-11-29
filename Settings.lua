@@ -3,7 +3,6 @@
 local addonName, ns = ...
 local L = ns.L
 
-local LEVEL = ns.LEVEL
 
 -- Player commands; Troubleshooting.lua adds diagnostics. One table drives the chat help and the Commands rows.
 ns.commands = ns.commands or {}
@@ -13,27 +12,26 @@ table.insert(ns.commands, 1, { action = "export", label = L["Export Recipe Sourc
 	ns.ExportFinds()
 end })
 
+-- The kit's two source rows; Recipe Vacuum names what it tracks (the toolkit's docs/standards.md, "Options"). Public is not
+-- among them while no data ships, so the kit loads a saved Public as Friends (docs/data.md, "Levels").
+function ns.LevelRows()
+	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
+		solo = L["Tracks only recipes this character sees."], self = L["Tracks only recipes you see for yourself."], friends = true,
+		shareTooltip = L["Sends what you find to party, guild and friends who use Recipe Vacuum."],
+		shareNote = L["Others can tell your characters are one player, and see where you found drops and fish."],
+		onChange = function()
+			ns.ChoiceMade()
+			ns.SourcesChanged()
+		end })
+end
+
 -- Called once saved variables load. Sections follow Blizzard's pages; labels are capitalized as Blizzard's are.
 function ns.InitSettings()
 	local toolkit = ns.toolkit
 	local module = toolkit:RegisterModule(addonName)
-	-- The kit words the options; Recipe Vacuum names what it tracks (the toolkit's docs/standards.md, "Options").
-	local sources = toolkit:SourceChoices({ solo = L["Tracks only recipes this character sees."],
-		self = L["Tracks only recipes you see for yourself."], friends = true })
+	local level, shareFinds = ns.LevelRows()
 	toolkit:BuildOptions(module, ns.options, {
-		{ heading = L["Recipe Sources"], place = "sources", rows = {
-			{ kind = "choice", key = "sourceLevel", label = L["Track Recipes From"], default = LEVEL.FRIENDS,
-				values = sources,
-				onChange = function()
-					ns.ChoiceMade()
-					ns.share:Update()
-					ns.SourcesChanged()
-				end },
-			{ kind = "checkbox", key = "shareFinds", label = L["Share My Finds"], default = true,
-				tooltip = L["Sends what you find to party, guild and friends who use Recipe Vacuum."],
-				note = L["Others can tell your characters are one player, and see where you found drops and fish."],
-				onChange = function() ns.share:Update() end },
-		} },
+		{ heading = L["Recipe Sources"], place = "sources", rows = { level, shareFinds } },
 		{ heading = L["Personal Finds"], place = "features", rows = {
 			{ kind = "checkbox", key = "selfFound", label = L["Track Personal Finds"], default = true,
 				tooltip = L["Remembers the trainers, vendors, quests and loot this character sees, for all your characters."] },

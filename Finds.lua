@@ -251,7 +251,6 @@ ns.share = ns.toolkit:NewShare(ns.module, {
 	validate = ValidRow,
 	-- Looked up when called, so the working build's timing wrapper counts it.
 	merge = function(rows) return ns.MergeFinds(rows) end,
-	sending = function() return ns.options.shareFinds end,
-	receiving = function() return ns.options.sourceLevel >= ns.LEVEL.FRIENDS end,
+	options = function() return ns.options end, -- the kit's rules: sent while Share My Finds is on, taken in at Friends and above
 	changed = function() ns.SourcesChanged() end,
 })
