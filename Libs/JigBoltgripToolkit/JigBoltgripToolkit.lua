@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 104
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 105
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -737,12 +737,18 @@ end
 function lib:LogState(module)
 	local log = self.logs[module.addon]
 	if not (log and log.watching and (module.state or module.stateCVars)) then return end
-	local ok, line = pcall(function()
-		local pairsList = module.state and { module.state() } or {}
+	-- Counted, not measured with #: a nil among the module's values would shift every pair after it.
+	local function Collect(...)
+		local count, pairsList = select("#", ...), { ... }
 		for _, cvar in ipairs(module.stateCVars or {}) do
-			pairsList[#pairsList + 1], pairsList[#pairsList + 2] = cvar:lower(), tostring(C_CVar.GetCVar(cvar))
+			pairsList[count + 1], pairsList[count + 2] = cvar:lower(), tostring(C_CVar.GetCVar(cvar))
+			count = count + 2
 		end
-		return lib.LogLine("state", unpack(pairsList))
+		return lib.LogLine("state", unpack(pairsList, 1, count))
+	end
+	local ok, line = pcall(function()
+		if module.state then return Collect(module.state()) end
+		return Collect()
 	end)
 	if not ok then line = lib.LogLine("handler error", "event", "state", "message", line) end
 	if line == log.state then return end
