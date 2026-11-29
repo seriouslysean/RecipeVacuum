@@ -68,7 +68,7 @@ local function Say(window)
 	local count = counts[window] or 0
 	counts[window] = nil
 	local announce = ns.options.announceNewFinds and ns.options.alertLevel >= (CHAT_LEVEL[window] or ns.ALERT.SIGHTINGS)
-	ns.toolkit:Trace(ns.module, "window closed", "name", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
+	ns.toolkit:Trace(ns.module, "window closed", "window", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
 	if count > 0 and announce then
 		ns.toolkit:Say(ns.module, SEEN_LINES[window], count)
 	end
@@ -82,12 +82,12 @@ local function EndClosing(window, token)
 	closing[window] = nil
 	if openWindows[window] then
 		-- Its ids stay, for the load results to credit to the open window.
-		ns.toolkit:Trace(ns.module, "window reopened", "name", window, "unanswered", Unanswered(window))
+		ns.toolkit:Trace(ns.module, "window reopened", "window", window, "unanswered", Unanswered(window))
 		return
 	end
 	local unanswered = Unanswered(window)
 	if unanswered > 0 then
-		ns.toolkit:Trace(ns.module, "window waits", "name", window, "unanswered", unanswered)
+		ns.toolkit:Trace(ns.module, "window waits", "window", window, "unanswered", unanswered)
 	end
 	for itemID, owner in pairs(deferred) do
 		if owner == window then
@@ -109,16 +109,16 @@ local function OpenWindow(window)
 	if not openWindows[window] then
 		openWindows[window] = true
 		if window ~= BAGS then table.insert(openOrder, window) end
-		ns.toolkit:Trace(ns.module, "window opened", "name", window)
+		ns.toolkit:Trace(ns.module, "window opened", "window", window)
 	else
-		ns.toolkit:Trace(ns.module, "window opened", "name", window, "again", "true")
+		ns.toolkit:Trace(ns.module, "window opened", "window", window, "again", "true")
 	end
 end
 
 -- A closing window says its own line, after the items it saw have answered, whatever else is still open.
 local function CloseWindow(window)
 	if not openWindows[window] then
-		ns.toolkit:Trace(ns.module, "window closed", "name", window, "was_open", "false")
+		ns.toolkit:Trace(ns.module, "window closed", "window", window, "was_open", "false")
 		return
 	end
 	openWindows[window] = nil
@@ -130,7 +130,7 @@ local function CloseWindow(window)
 		closeToken = closeToken + 1
 		local token = closeToken
 		closing[window] = token
-		ns.toolkit:Trace(ns.module, "window closed", "name", window, "waits", "items_loading")
+		ns.toolkit:Trace(ns.module, "window closed", "window", window, "waits", "items_loading")
 		C_Timer.After(DEFERRED_WAIT, function() EndClosing(window, token) end)
 		return
 	end
