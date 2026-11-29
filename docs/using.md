@@ -24,8 +24,10 @@ What sharing shows them that the game does not: that your characters are one pla
 
 To contribute discoveries collected while playing alone, type `/recipevacuum export` (or press Run next to it in the options), copy the selected text, and send it to the maintainer as a JSON file. The export contains firsthand observations across the account.
 
-## Reporting a problem
+## Bugs, Suggestions
 
-Recipe Vacuum logs data while you play that can be sent with any bug reports to help fix any issues. It's in the WoW folder at `_forever_\WTF\Account\<account>\SavedVariables\RecipeVacuum.lua`.
+Found a weird bug, or just want to contribute? A log is saved while you play that contains information on the recipes that can help!
 
-Attach it to an [issue](https://github.com/seriouslysean/RecipeVacuum/issues).
+`_forever_\WTF\Account\<account>\SavedVariables\RecipeVacuum.lua`
+
+Send it through GitHub by [opening an issue](https://github.com/seriouslysean/RecipeVacuum/issues), thanks!
