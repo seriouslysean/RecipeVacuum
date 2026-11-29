@@ -194,6 +194,10 @@ local nav = {
 	mark = {}, -- [frame] = { [direction] = the last collection that wanted it }
 	run = 0, -- the collection under way or last done
 	pending = false, -- a change waited for the end of combat
+	-- Degrees either side of left a list row looks for the next button, in place of the game's 45 (SmartNavigation.lua:9,1289):
+	-- the made item hangs left of the panel just under the list, and left from it leads back (docs/client-notes.md, "Gamepad").
+	leftCone = 10,
+	coned = {}, -- [frame] = true once its cone is set; the value stays with the frame
 }
 local function NavAvailable()
 	return SMART_NAV_INPUT_DIRECTION and SmartNavigation_AddJumpNavigationOverride and SmartNavigation_ClearJumpNavigationOverridesInDirection
@@ -280,6 +284,10 @@ function nav.Collect()
 	for index = 1, math.min((nextItem or 1) - 1, #items) do
 		local frame = slots[index]
 		if frame and frame:IsShown() then
+			if not nav.coned[frame] and SmartNavigation_SetDirectionBufferThreshold then
+				SmartNavigation_SetDirectionBufferThreshold(frame, SMART_NAV_INPUT_DIRECTION.LEFT, nav.leftCone)
+				nav.coned[frame] = true
+			end
 			if previous then
 				SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, frame)
 				SetNav(frame, SMART_NAV_INPUT_DIRECTION.UP, previous)
