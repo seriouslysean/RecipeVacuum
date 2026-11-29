@@ -286,6 +286,11 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	if firstLoad then
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
+	-- A new character of a new install chooses in the panel (Choice.lua); one with saved options, or an account's to start from, has chosen.
+	if options.levelPicked == nil then
+		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)
+		if not options.levelPicked then options.sourceLevel = ns.LEVEL.SELF end
+	end
 	-- Public is not offered while no data ships with the addon (docs/data.md, "Levels"): a saved Public is Friends.
 	if options.sourceLevel == ns.LEVEL.PUBLIC then options.sourceLevel = ns.LEVEL.FRIENDS end
 	-- A newer seed can take over saved links and waiting items, so each load drops the ones it covers.

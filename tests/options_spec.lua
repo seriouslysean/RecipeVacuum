@@ -66,6 +66,16 @@ describe("options per character", function()
 		assert(account.met.recipes[101] == 3, "a recipe met at Public stays saved")
 	end)
 
+	-- Fails if a new install takes in other players' finds before its player chose, or asks a player who already had options.
+	it("a new install waits on Self Found until its player chooses, and a player with options is not asked", function()
+		local fresh = login(nil, nil)
+		assert(fresh.options.levelPicked == false and fresh.options.sourceLevel == 1, "a new install waits on Self Found")
+		assert(fresh.options.shareFinds == true, "its own finds are sent from the start")
+		local kept = login(RecipeVacuumDB, { schema = 15, sourceLevel = 2 })
+		assert(kept.options.levelPicked == true and kept.options.sourceLevel == 2, "a character with options is not asked")
+		assert(login(oldAccount(), nil).options.levelPicked == true, "an account with options to start from is not asked")
+	end)
+
 	it("a second character keeps its own option after the first changes it", function()
 		local account = oldAccount()
 		local first = login(account, nil)

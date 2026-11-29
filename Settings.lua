@@ -26,6 +26,7 @@ function ns.InitSettings()
 			{ kind = "choice", key = "sourceLevel", label = L["Track Recipes From"], default = LEVEL.FRIENDS,
 				values = sources,
 				onChange = function()
+					ns.ChoiceMade()
 					ns.share:Update()
 					ns.SourcesChanged()
 				end },

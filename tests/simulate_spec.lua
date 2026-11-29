@@ -123,6 +123,7 @@ describe("simulation", function()
 		  for _, file in ipairs({ "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 		  ns.SourcesChanged = function() end
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
+		  if not ns.options.levelPicked then ns.options.sourceLevel, ns.options.levelPicked = ns.LEVEL.FRIENDS, true end -- the player chose Friends
 		  return ns
 		end
 		function count(layer) local r, i = 0, 0 for _, l in pairs(layer.recipes) do r = r + #l end for _, l in pairs(layer.items) do i = i + #l end return r, i end

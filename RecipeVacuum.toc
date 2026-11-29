@@ -29,6 +29,7 @@ Record.lua
 Heard.lua
 Unlearned.lua
 RecipePanel.lua
+Choice.lua
 Ranks.lua
 Panel.lua
 

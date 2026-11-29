@@ -88,6 +88,10 @@ Self Found is knowing, with the details your own: seeing a recipe anywhere (bags
 
 Everything is recorded at every level, tagged with the level it arrived at; the level decides what is shown and whether friends' finds are taken in. Sending is its own option, Share My Finds (`shareFinds`, on by default, with an opt-out; separate from the source choice). A player who does not share offers revision 0, so no one asks for their finds. Schema 9 turned sending off for anyone who had chosen Self Found, which used to stop sending. The options page sets the level.
 
+## First choice
+
+A new character on an account with no options to start from is on Self Found with `levelPicked` false: its finds are recorded and sent (Share My Finds is on), and nothing is taken in from other players. The first time it opens a profession, the panel asks in place of the list (`Choice.lua`): Friends first and highlighted, then Self Found and Solo Self Found. A press, or a change of Track Recipes From in Options, is the choice. A character with saved options, or an account's options to start from, is not asked. On picking Friends, a hello asks peers for what they hold, so nothing is missed. Unmeasured: the d-pad reaching the buttons, and the panel at 1280 wide.
+
 ## Characters
 
 Every own find and Self Found sighting keeps the characters it came to: `observation.by[GUID]` on a found entry, `RecipeVacuumDB.metBy.recipes` and `.items` by recipe or item ID. They are for Solo Self Found only, marked again by another character's own find, and never sent or exported (a shared row and an export carry only the fields in `WireRow`, `Finds.lua`; a spec fails if a GUID gets out). Finds saved before this have none and show at Self Found and Friends only. A find's revision does not change when a character is added. Rank marks (`ranks`) and the recipes an alt knows stay account-wide; Solo Self Found counts only this character's known recipes.

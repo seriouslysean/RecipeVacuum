@@ -266,6 +266,14 @@ end
 
 -- Every jump the list and the details need, set through SetNav; the count of rows and of the controls that lead back.
 function nav.Collect()
+	if pool.choice and pool.choice:IsShown() then
+		local buttons = pool.choice.buttons
+		for index, button in ipairs(buttons) do
+			SetNav(button, SMART_NAV_INPUT_DIRECTION.UP, buttons[index - 1] or button)
+			SetNav(button, SMART_NAV_INPUT_DIRECTION.DOWN, buttons[index + 1] or button)
+		end
+		return 0, 0
+	end
 	-- Up and down walk the list in its own order: left to itself, the d-pad goes to the nearest button on screen, and a row
 	-- scrolled out of view is farther than the details below, so down would leave the list.
 	local previous
@@ -1431,11 +1439,32 @@ function opening.holdBack(reason)
 	ns.toolkit:Trace(ns.module, "profession open", "id", professionInfo.professionID, "list", "waiting", "reason", reason)
 end
 
+-- The first choice takes the list's place and gives it back once made.
+function pool.ShowChoice(shown)
+	if shown == (pool.choice ~= nil and pool.choice:IsShown()) then return end
+	pool.choice = pool.choice or ns.MakeChoice(panel, function(level)
+		ns.options.sourceLevel = level
+		ns.ChoiceMade()
+		ns.share:Update()
+		ns.SourcesChanged()
+	end)
+	pool.choice:SetShown(shown)
+	for _, part in ipairs({ listArea, rankBar, detail }) do part:SetShown(not shown) end
+	ns.toolkit:Trace(ns.module, "level choice", "shown", shown)
+	SyncNav()
+end
+
 local function Update()
 	requested = false
 	local frameStart = debugprofilestop() -- the build and refresh steps below spend what this frame has left
 	-- Runs while the panel is hidden too: a find, a learned recipe or a search can bring it back.
 	if not (panel and wanted and professionInfo) then return end
+	local choosing = ns.ChoiceWaits and ns.ChoiceWaits() or false
+	pool.ShowChoice(choosing)
+	if choosing then
+		UpdateVisibility()
+		return
+	end
 	--@debug@
 	local stage = debugprofilestop()
 	--@end-debug@
@@ -2092,7 +2121,7 @@ function UpdateVisibility()
 	if not panel then return end
 	local left, center = GetUIPanel("left"), GetUIPanel("center")
 	local covered = (center and center ~= ProfessionsFrame) or (left and left ~= ProfessionsFrame)
-	panel:SetShown(wanted and not bare and not covered)
+	panel:SetShown(wanted and not covered and (not bare or (ns.ChoiceWaits ~= nil and ns.ChoiceWaits())))
 end
 
 -- Read-only post-hook: the window's own crafting page tells which profession is open. It runs once per

@@ -995,6 +995,10 @@ end, quiet = true })
 table.insert(troubleshooting, { "learned", label = "Learned Services", button = "Read", "Read the open trainer's learned services once", function()
 	ns.ReadLearnedNow()
 end })
+table.insert(troubleshooting, { "choice", label = "First Choice", button = "Show", "Ask this character again whose recipes should show", function()
+	ns.options.levelPicked = false
+	ns.SourcesChanged()
+end, quiet = true })
 table.insert(troubleshooting, { "scan", label = "Recipe Items", button = "Find", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
 
 ns.commands = ns.commands or {}
