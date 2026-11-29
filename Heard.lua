@@ -217,10 +217,7 @@ local function Note(bucket, id, level, window, caps)
 	local met = ns.db.met[bucket]
 	local mine = level == LEVEL.SELF and not ns.IsMine(ns.db.metBy[bucket], id)
 	if mine then ns.MarkMine(ns.db.metBy[bucket], id) end
-	if met[id] and met[id] <= level then
-		if mine and ns.options.sourceLevel == ns.LEVEL_SOLO then QueueRefresh() end
-		return
-	end
+	if met[id] and met[id] <= level then return end
 	met[id] = level
 	if level == LEVEL.SELF and bucket == "recipes" then
 		window = window or Target()

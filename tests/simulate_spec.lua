@@ -537,22 +537,14 @@ describe("simulation", function()
 
 	-- 5. Sharing: every new kind round-trips, re-merge is a no-op
 	local rows, b, bFrames, s, sq, badFaction
-	-- Fails if a find loses its character, Solo Self Found lists another character's find, or a shared row carries the character.
-	it("a find keeps its character, for Solo Self Found only", function()
+	-- Fails if a find loses its character (the mark a level for one character alone would need), or a shared row carries it.
+	it("a find keeps its character, and never sends it", function()
 		local kept
 		for _, o in ipairs(a.db.found.items[1000]) do
 			if o.by and o.by[a.Me()] then kept = o end
 		end
 		assert(kept and a.Me() == 1, "the find keeps the character, as its number")
 		assert(kept.finderClass == 1 and kept.finderRace == 7 and kept.finderLevel == 1, "the find says its finder's class, race and level")
-		local level = a.options.sourceLevel
-		a.options.sourceLevel = a.LEVEL_SOLO
-		local mine = #a.GetItemSources(1000)
-		local by = kept.by
-		kept.by = { [99] = true }
-		local without = #a.GetItemSources(1000)
-		kept.by, a.options.sourceLevel = by, level
-		assert(mine > 0 and without == mine - 1, "Solo Self Found leaves out another character's find")
 		for _, row in ipairs(a.share:Since(0, math.huge)) do
 			for key, value in pairs(row) do
 				assert(type(value) ~= "table" and not tostring(value):find("^Player%-") and key ~= "by", "a shared row carries no character")

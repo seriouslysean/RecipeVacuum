@@ -64,8 +64,6 @@ local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID
 
 -- Recipes only seen before, whose first source was just saved, by kind of source: each announcement says its own kinds.
 local located = {}
--- Solo Self Found lists a source once this character has seen it too; one refresh however many rows a visit marks.
-local RefreshSolo = ns.toolkit:Coalesce(ns.module, function() ns.SourcesChanged() end)
 local function OnlySeen(bucket, id)
 	local met, found = ns.db.met, ns.db.found
 	if bucket == "recipes" then
@@ -118,7 +116,6 @@ local function Save(bucket, id, kind, npc, details)
 	end
 	-- No deletion on absence: a visit only refreshes seen time and build.
 	observation.seen, observation.build = npc.seen, BUILD
-	if not isNew and not ns.IsMine(observation, "by") and ns.options.sourceLevel == ns.LEVEL_SOLO then RefreshSolo() end
 	ns.MarkMine(observation, "by") -- not a change: it is never sent
 	if changed then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)

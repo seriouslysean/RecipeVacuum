@@ -187,9 +187,7 @@ local function AppendOnce(list, observation)
 	table.insert(list, observation)
 end
 
--- Solo Self Found leaves out what another of the player's characters found, and finds from before characters were kept.
 local function Listed(observation)
-	if ns.options.sourceLevel == ns.LEVEL_SOLO and not ns.IsMine(observation, "by") then return false end
 	return not ns.IsOtherFactionNPC(observation)
 end
 
@@ -237,13 +235,6 @@ end
 
 -- The nearest level at which a recipe, or an item that teaches it, was come across; nil if never.
 function ns.MetLevel(recipeID)
-	if ns.options.sourceLevel == ns.LEVEL_SOLO then
-		local mine = ns.IsMine(ns.db.metBy.recipes, recipeID)
-		for _, itemID in ipairs(ns.GetRecipeItems(recipeID) or {}) do
-			mine = mine or ns.IsMine(ns.db.metBy.items, itemID)
-		end
-		return mine and ns.LEVEL_SOLO or nil
-	end
 	local met = ns.db.met
 	local level = met.recipes[recipeID]
 	for _, itemID in ipairs(ns.GetRecipeItems(recipeID) or {}) do

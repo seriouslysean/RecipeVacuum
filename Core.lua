@@ -271,7 +271,7 @@ migrations[14] = function(db)
 end
 
 -- Schema 16 keys everything kept for one character by its number (docs/data.md, "Characters"). What was kept by GUID is dropped:
--- every trainer is read again once, and Solo Self Found starts from this character's next finds.
+-- every trainer is read again once, and a character's own marks start from its next finds.
 migrations[16] = function(db)
 	db.unsourcedKnown, db.learnedReads, db.metBy, db.testerCharacters = {}, {}, { recipes = {}, items = {} }, nil
 	for _, bucket in pairs(db.found or {}) do
@@ -291,7 +291,7 @@ migrations[15] = function(db)
 	end
 end
 
--- Schema 17 marks what was found or come across before characters were told apart, so Solo Self Found keeps it for the
+-- Schema 17 marks what was found or come across before characters were told apart, so a level for one character alone would keep it for the
 -- characters that existed then (docs/data.md, "Characters").
 migrations[17] = function(db)
 	for _, bucket in pairs(db.found or {}) do
@@ -325,8 +325,7 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
 	options.fromBefore = fromBefore or nil
-	-- Solo Self Found is not offered (docs/data.md, "Levels"): a character saved on it is on Self Found, from the load on,
-	-- since the list reads the level before the options page is ever built.
+	-- Solo Self Found is not offered (docs/data.md, "Levels"): a character saved on it is on Self Found.
 	if options.sourceLevel == ns.LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
 	-- A new character of a new install chooses in the panel (Choice.lua); one with saved options, or an account's to start from, has chosen.
 	if options.levelPicked == nil then

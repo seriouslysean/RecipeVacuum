@@ -77,7 +77,7 @@ Who gets a whisper is decided before sending: a friend who is online, and for a 
 
 The player chooses how far the addon listens (`sourceLevel`, `ns.LEVEL` in `Core.lua`). Each level includes the ones before it.
 
-Solo Self Found is not offered (2026-11-29): it is rare, and a third level made the choice harder for everyone. Who found what is still recorded (`observation.by`, `metBy`, "Characters") and the level still filters by it, so offering it again is the kit's `solo` sentence in `Settings.lua` and no migration. A character saved on it loads on Self Found (`Core.lua`).
+Solo Self Found is not offered (2026-11-29): it is rare, and a third level made the choice harder for everyone. Who found what is still recorded (`observation.by`, `metBy`, "Characters"), so offering it again needs no migration: the kit's `solo` sentence in `Settings.lua`, and a filter by those marks in `Sources.lua` (`Listed`, `ns.MetLevel`), removed 2026-11-29. A character saved on it loads on Self Found (`Core.lua`).
 
 | Level | Shows | Sends |
 |---|---|---|
