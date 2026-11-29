@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 98
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 99
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -1515,6 +1515,12 @@ function lib:RegisterCommands(module, name, entries)
 	end
 	name = (name or module.command or module.addon):lower()
 	module.command = name
+	if lib.IsTester(module) then
+		-- Development commands are the developer's own: a tester build has none (docs/standards.md, "Tester build").
+		for index = #entries, 1, -1 do
+			if entries[index].troubleshooting then table.remove(entries, index) end
+		end
+	end
 	local hasHelp, hasOptions = false, false
 	for _, entry in ipairs(entries) do
 		hasHelp = hasHelp or entry.action == "help"
