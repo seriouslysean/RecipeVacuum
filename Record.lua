@@ -898,11 +898,14 @@ local function ReadLoot()
 			for index = 1, #sources, 2 do
 				local source, details, name = LootSource(sources[index])
 				local key = source and ("%d %s %s"):format(itemID, source.field, tostring(source.value))
+				if not key then ns.toolkit:Trace(ns.module, "drop skipped", "item", itemID, "reason", "no_source") end
 				if key and not counted[key] then
 					counted[key] = true
 					NotePendingItem(itemID)
 					lootedAt[itemID] = GetTime()
 					local isNew, updated = Save("items", itemID, "drop", source, details)
+					ns.toolkit:Trace(ns.module, "drop kept", "item", itemID, "from", source.field, "id", source.value, "named", name ~= nil,
+						"map", details.map, "area", details.area, "instance", details.instance, "new", isNew)
 					changed = changed or updated
 					if isNew then
 						newItems[itemID] = true

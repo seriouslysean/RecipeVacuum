@@ -92,6 +92,7 @@ end
 
 -- One entry per loot window (both loot events can arrive for one window), with the last spell target, which names gathered and chest objects.
 local castTarget, lootLogged
+local corpsesNamed = {}
 local handlers = {
 	UNIT_SPELLCAST_SENT = function(unit, target)
 		if unit == "player" then castTarget = target end
@@ -118,7 +119,9 @@ local handlers = {
 				"link", Describe(GetLootSlotLink(slot)), "sources", DescribeAll(GetLootSourceInfo(slot)),
 				"container_item", container or nil)
 			-- Whether the client names a corpse by its GUID, as a dungeon's target is secret and its drops have no name (unmeasured).
-			if type(source) == "string" and Readable(source) and source:find("^Creature%-") then
+			local creature = type(source) == "string" and Readable(source) and source:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)")
+			if creature and not corpsesNamed[creature] then
+				corpsesNamed[creature] = true -- once a session for each kind of creature
 				local tooltip = C_TooltipInfo.GetHyperlink("unit:" .. source)
 				toolkit:Trace(ns.module, "loot name", "source", source, "name", Describe(tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines[1].leftText))
 			end
@@ -202,16 +205,29 @@ handlers.TRAINER_SHOW = function()
 end
 handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
 
+-- What a tester build answers (the kit's docs/standards.md, "Tester build"): drops and bosses, the first choice, what a list holds and
+-- costs. Nothing about where the player goes or whom they talk to.
+ns.tester = toolkit.IsTester ~= nil and toolkit.IsTester(ns.module)
+local TESTER_WATCH = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true,
+	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
+ns.module.testerKeep = {}
+for _, event in ipairs({ "drop kept", "drop skipped", "roll kept", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history",
+	"level choice", "level chosen", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped" }) do
+	ns.module.testerKeep[event] = true
+end
+
 -- The watch runs these handlers through the toolkit; their lines go to the log only, and an error is
 -- reported by the toolkit as a malfunction.
 local function WatchHandlers()
 	local wrapped = {}
 	for event, handler in pairs(handlers) do
-		wrapped[event] = function(...)
-			logOnly = true
-			local ok, problem = pcall(handler, ...)
-			logOnly = nil
-			if not ok then error(Describe(problem), 0) end
+		if not ns.tester or TESTER_WATCH[event] then
+			wrapped[event] = function(...)
+				logOnly = true
+				local ok, problem = pcall(handler, ...)
+				logOnly = nil
+				if not ok then error(Describe(problem), 0) end
+			end
 		end
 	end
 	return wrapped
@@ -607,7 +623,7 @@ end
 local areaHandlers = {}
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }) do
 	areaHandlers[event] = function()
-		if ns.db then
+		if ns.db and not ns.tester then
 			CaptureArea(event)
 		end
 	end
