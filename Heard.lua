@@ -27,11 +27,19 @@ local WINDOW_CLOSED = {
 -- Counts are per window (docs/data.md, "Come across"): a sighting credits the most recently opened window that is not the bags and is
 -- still open, and the bags only when none is. Each window says its own count when it closes.
 local BAGS = "bags"
--- A recipe linked in chat is no window's: it has its own count, said at most once in CHAT_WAIT seconds.
-local CHAT, CHAT_WAIT = "chat", 60
-local chatQueued
+-- A recipe linked in chat, or listed in another player's profession, is no window's: each kind keeps its own count, and every
+-- count is said at the player's next transition: a window closing, a new zone, leaving a group (docs/data.md, "Chat alerts").
+local HEARD = { "channel", "group", "guild", "whisper", "nearby", "linked" }
+local CHAT_KIND = {
+	CHAT_MSG_CHANNEL = "channel", CHAT_MSG_PARTY = "group", CHAT_MSG_PARTY_LEADER = "group", CHAT_MSG_RAID = "group",
+	CHAT_MSG_RAID_LEADER = "group", CHAT_MSG_INSTANCE_CHAT = "group", CHAT_MSG_INSTANCE_CHAT_LEADER = "group",
+	CHAT_MSG_GUILD = "guild", CHAT_MSG_OFFICER = "guild", CHAT_MSG_WHISPER = "whisper", CHAT_MSG_BN_WHISPER = "whisper",
+	CHAT_MSG_SAY = "nearby", CHAT_MSG_YELL = "nearby",
+}
+local LINKED = "linked"
 local SEEN_LINES = { bags = ns.voice.seenBags, bank = ns.voice.seenBank, guildbank = ns.voice.seenGuildbank, auction = ns.voice.seenAuction,
-	trade = ns.voice.seenTrade, mail = ns.voice.seenMail, chat = ns.voice.seenChat }
+	trade = ns.voice.seenTrade, mail = ns.voice.seenMail, linked = ns.voice.seenLinked, channel = ns.voice.heardChannel,
+	group = ns.voice.heardGroup, guild = ns.voice.heardGuild, whisper = ns.voice.heardWhisper, nearby = ns.voice.heardNearby }
 local openWindows = {}  -- [window] = true while open, the bags included
 local openOrder = {}    -- the windows other than the bags, oldest first
 local counts = {}       -- [window] = recipes first met while it was the credited window
@@ -42,6 +50,9 @@ local DEFERRED_WAIT = 3
 local deferred = {}     -- [itemID] = the window it was sighted under
 local closing = {}      -- [window] = token while its closed window waits for deferred items
 local closeToken = 0
+
+-- What is heard in chat is said only at Everything; a linked profession is a window, said at Sightings.
+local CHAT_LEVEL = { channel = ns.ALERT.ALL, group = ns.ALERT.ALL, guild = ns.ALERT.ALL, whisper = ns.ALERT.ALL, nearby = ns.ALERT.ALL }
 
 local function Unanswered(window)
 	local unanswered = 0
@@ -54,7 +65,7 @@ end
 local function Say(window)
 	local count = counts[window] or 0
 	counts[window] = nil
-	local announce = ns.options.announceNewFinds and ns.options.alertLevel >= (window == CHAT and ns.ALERT.ALL or ns.ALERT.SIGHTINGS)
+	local announce = ns.options.announceNewFinds and ns.options.alertLevel >= (CHAT_LEVEL[window] or ns.ALERT.SIGHTINGS)
 	ns.toolkit:Trace(ns.module, "window closed", "name", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
 	if count > 0 and announce then
 		ns.toolkit:Say(ns.module, SEEN_LINES[window], count)
@@ -82,6 +93,13 @@ local function EndClosing(window, token)
 	Say(window)
 end
 
+-- A transition: every count kept outside a window is said now, one line for each kind.
+local function SayHeard()
+	for _, kind in ipairs(HEARD) do
+		if counts[kind] then Say(kind) end
+	end
+end
+
 local function OpenWindow(window)
 	if not openWindows[window] then
 		openWindows[window] = true
@@ -99,6 +117,7 @@ local function CloseWindow(window)
 		return
 	end
 	openWindows[window] = nil
+	SayHeard()
 	for index, open in ipairs(openOrder) do
 		if open == window then table.remove(openOrder, index) break end
 	end
@@ -208,13 +227,6 @@ local function Note(bucket, id, level, window, caps)
 		elseif HasProfession(id, caps) then
 			counts[window] = (counts[window] or 0) + 1
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "window", window)
-			if window == CHAT and not chatQueued then
-				chatQueued = true
-				C_Timer.After(CHAT_WAIT, function()
-					chatQueued = nil
-					Say(CHAT)
-				end)
-			end
 		else
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "other_profession")
 		end
@@ -233,7 +245,7 @@ function ns.NoteKnown(recipeID)
 end
 
 -- A line without a link costs one plain search.
-local function OnChat(message, loot)
+local function OnChat(message, kind)
 	if not Readable(message) or not message:find("|H", 1, true) then
 		return
 	end
@@ -244,8 +256,8 @@ local function OnChat(message, loot)
 		if itemID then
 			local recipeID = ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]
 			if recipeID then
-				-- A loot line is the player's own window at work (mail, a trade, the auction house), not something said in chat.
-				Note("recipes", recipeID, level, not loot and CHAT or nil)
+				-- A loot line has no kind: it is the player's own window at work (mail, a trade, the auction house).
+				Note("recipes", recipeID, level, kind)
 			else
 				Note("items", itemID, level)
 				ns.db.pendingItems[itemID] = ns.db.pendingItems[itemID] or {} -- linked by ns.LinkPending
@@ -256,7 +268,7 @@ local function OnChat(message, loot)
 	for id in message:gmatch("|Henchant:(%d+)") do
 		local spellID = tonumber(id)
 		if C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID) then
-			Note("recipes", spellID, level, CHAT)
+			Note("recipes", spellID, level, kind)
 		end
 	end
 end
@@ -287,7 +299,7 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 		elseif recipeInfo.learned then
 			learned = learned + 1
 			-- No caps given: they are read where the recipe is counted, as an early read can come back empty.
-			Note("recipes", ids[at], LEVEL.SELF)
+			Note("recipes", ids[at], LEVEL.SELF, LINKED)
 		end
 		at = at + 1
 		if debugprofilestop() - stepStart >= SHOWN_STEP_MS then break end
@@ -487,7 +499,10 @@ local handlers = {
 	TRADE_SKILL_LIST_UPDATE = function() ReadShownProfession() end,
 }
 for _, event in ipairs(CHAT_EVENTS) do
-	handlers[event] = function(message) OnChat(message, event == "CHAT_MSG_LOOT") end
+	handlers[event] = function(message) OnChat(message, CHAT_KIND[event]) end
+end
+for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "GROUP_LEFT", "TRADE_SKILL_CLOSE" }) do
+	handlers[event] = SayHeard
 end
 for event, window in pairs(WINDOW_OPENED) do
 	handlers[event] = function()

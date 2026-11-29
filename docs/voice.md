@@ -7,7 +7,8 @@ The addon's voiced lines show the Vacuum at work. Each starts "Boltgrip's Recipe
 | "Intake complete! 8 recipes from Stephen Ryback!" | A vendor, trainer, quest or loot window recorded new sources | Sources |
 | "Intake complete! 8 recipes from Stephen Ryback! Sources located: 2!" | The same, when recipes only seen before now have their first source | Sources |
 | "2 recipes seen at the auction house!" (bags, bank, guild bank, trade, mail) | That window closes on recipes first met while it was open | Sightings |
-| "1 recipe seen in chat!" | A recipe was linked in chat; at most once a minute | Everything |
+| "14 recipes seen in a linked profession!" | Another player's profession, linked or a guild member's, was read; said at the next transition | Sightings |
+| "3 recipes heard in public chat!" (from your group, from your guild, in whispers, nearby) | Recipes were linked in chat; said at the next transition: a window closing, a new zone, leaving a group | Everything |
 | "Coordinates locked! Stephen Ryback triangulated in Stormwind City! [Map Pin Location] deployed!" | A press sets a map pin; the link is the game's own and sets the pin again from chat | any |
 | "Hostiles detected! Refusing to triangulate under fire!" | Once a session, when combat starts on a recipe whose Map Pin greys out | any |
 

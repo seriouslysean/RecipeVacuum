@@ -23,8 +23,19 @@ ns.voice = {
 		reportOne = L["%d recipe seen at the auction house!"] },
 	seenTrade = { noise = L["whirs and rattles"], report = L["%d recipes seen in a trade!"], reportOne = L["%d recipe seen in a trade!"] },
 	seenMail = { noise = L["whirs and rattles"], report = L["%d recipes seen in the mail!"], reportOne = L["%d recipe seen in the mail!"] },
-	-- Recipes linked in chat, at most once a minute.
-	seenChat = { noise = L["whirs and rattles"], report = L["%d recipes seen in chat!"], reportOne = L["%d recipe seen in chat!"] },
+	-- Another player's profession, linked or a guild member's; said when it closes or at the next transition.
+	seenLinked = { noise = L["whirs and rattles"], report = L["%d recipes seen in a linked profession!"],
+		reportOne = L["%d recipe seen in a linked profession!"] },
+	-- Recipes linked in chat, by where they were heard; said at the player's next transition (a window closing, a new zone,
+	-- leaving a group).
+	heardChannel = { noise = L["whirs and rattles"], report = L["%d recipes heard in public chat!"],
+		reportOne = L["%d recipe heard in public chat!"] },
+	heardGroup = { noise = L["whirs and rattles"], report = L["%d recipes heard from your group!"],
+		reportOne = L["%d recipe heard from your group!"] },
+	heardGuild = { noise = L["whirs and rattles"], report = L["%d recipes heard from your guild!"],
+		reportOne = L["%d recipe heard from your guild!"] },
+	heardWhisper = { noise = L["whirs and rattles"], report = L["%d recipes heard in whispers!"], reportOne = L["%d recipe heard in whispers!"] },
+	heardNearby = { noise = L["whirs and rattles"], report = L["%d recipes heard nearby!"], reportOne = L["%d recipe heard nearby!"] },
 	-- Said when a map pin is set. Arguments: who, where, and the game's own link to the pin, which sets it again from chat.
 	pinned = { noise = L["whirs and rattles"], report = L["Coordinates locked! %s triangulated in %s! %s deployed!"] },
 	-- The same for a source with no name. Arguments: where, the link.

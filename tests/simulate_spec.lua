@@ -936,8 +936,8 @@ describe("simulation", function()
 				hover({}, { id = 2102 })
 				chat("CHAT_MSG_PARTY", "|Henchant:7000|h[Gizmo]|h") -- seen before the window opened
 				Event("AUCTION_HOUSE_CLOSED")
-				assert(#said == 2 and said[1] == "1 recipe seen in chat!" and said[2] == "1 recipe seen at the auction house!",
-					"the linked recipe is chat's and the hovered one the auction house's, said " .. tostring(said[1]) .. " x" .. #said)
+				assert(#said == 2 and said[1] == "1 recipe heard from your group!" and said[2] == "1 recipe seen at the auction house!",
+					"the linked recipe is the group's, said as the window closes, and the hovered one the auction house's, said " .. tostring(said[1]) .. " x" .. #said)
 			end)
 			it("a recipe already seen is not counted again, and nothing new says nothing", function()
 				said = {}
