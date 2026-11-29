@@ -370,12 +370,11 @@ local function TrainerStep(job)
 	end)
 end
 
--- Learned ("used") services: a series of atomic one-frame passes, each with "used" on only inside its own frame, reading a few spell IDs
--- from tooltips; the batch is sized from the measured pass and a pass always reads one service, so it never starves
+-- Learned ("used") services: atomic one-frame passes, each with "used" on only inside its own frame, reading spell IDs from
+-- tooltips for as long as the tooltips' own time allows; a pass always reads one service, so it never starves
 -- (docs/client-notes.md, "Trainers").
-local LEARNED_PASS_MS = 4 -- the batch is sized to this, under the 5 ms bar
-local FRAME_BAR_MS = 5 -- the kit's frame bar; a one-service pass over it is the named atomic exception
-local LEARNED_START_BATCH = 1
+local LEARNED_PASS_MS = 4 -- the tooltip time of one pass; the filter calls around it are a fixed cost that cannot be split
+local FRAME_BAR_MS = 5 -- the kit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
 local LEARNED_MAX_PASSES = 300 -- a hard cap on the passes of one read; no trainer lists this many services
 local learned = {} -- [npcID] = { attempts, done, visit }: this session's reads of that trainer's learned services
 -- A trainer read to the end is done for the account (ns.db.learnedReads, docs/data.md, "Learned reads"): what a trainer hides as learned
@@ -547,8 +546,9 @@ local function LearnedPass(job)
 		pending = #rows
 		for _, row in ipairs(rows) do
 			local spellID = CachedSpell(npc.npcID, row.name)
-			-- A pass always takes one row (no starvation), then stops at its tooltip batch or its time.
-			if processed > 0 and ((not spellID and tooltips >= job.batch) or debugprofilestop() - started >= LEARNED_PASS_MS) then
+			-- A pass always takes one row (no starvation), then stops when its tooltips have had their time. The two filter calls
+			-- cost far more than a tooltip (Deck: about 19 ms against 0.4), so a pass reads as many rows as that time allows.
+			if processed > 0 and tipMs >= LEARNED_PASS_MS then
 				left = left + 1
 			else
 				processed = processed + 1
@@ -603,16 +603,11 @@ local function LearnedPass(job)
 	--@debug@
 	ns.PerfMs("trainer learned pass", passMs)
 	--@end-debug@
-	local batch = job.batch
-	if tooltips > 0 and passMs > 0 then
-		-- Sized from the measured pass (fixed costs included, so it errs small); never below one, and at most doubling a step.
-		job.batch = math.max(1, math.min(batch * 2, math.floor(batch * LEARNED_PASS_MS / passMs)))
-	end
-	local exception = passMs > FRAME_BAR_MS and tooltips <= 1
+	local exception = passMs - tipMs > FRAME_BAR_MS
 	if exception then job.exceptions = job.exceptions + 1 end
 	ns.toolkit:Trace(ns.module, "trainer pass", "n", job.passes, "npc", npc.npcID, "used", usedRows, "to_read", pending,
 		"tooltips", tooltips, "cached", cached, "left", left, "filter_on_ms", onMs, "tooltip_ms", tipMs, "filter_off_ms", offMs,
-		"window_ms", atomicMs, "ms", passMs, "batch", batch, "next_batch", job.batch, "atomic", exception and true or false,
+		"window_ms", atomicMs, "ms", passMs, "atomic", exception and true or false,
 		"updates_inside", during, "updates_between", job.after, "filter_back", filterBack and true or false,
 		unpack(Joined(selectionBefore, logging and SelectionPairs("after_") or {})))
 	if not ok or not restored or filterBack then
@@ -667,14 +662,14 @@ function LearnedStep(npc, hadRecipes, line, unproven)
 		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "attempts", "attempts", state.attempts - 1)
 		return
 	end
-	local job = { npc = npc, line = line, unproven = unproven, state = state, professionTrainer = IsTradeskillTrainer(), done = {}, skipped = {}, batch = LEARNED_START_BATCH,
+	local job = { npc = npc, line = line, unproven = unproven, state = state, professionTrainer = IsTradeskillTrainer(), done = {}, skipped = {},
 		passes = 0, seen = 0, tooltips = 0, cached = 0, saved = 0, count = 0, changed = false, gap = false, ms = 0, worstMs = 0, tooltipMs = 0,
 		exceptions = 0, restarts = 0, during = 0, after = 0, updatesAtEnd = 0 }
 	learnedJob = job
 	if ownTimer then ownTimer:Cancel() end
 	ownTimer, ownWindow, ownUpdates, ownNpc = nil, true, 0, npc.npcID
 	ns.toolkit:Trace(ns.module, "trainer read start", "npc", npc.npcID, "services", GetNumTrainerServices(),
-		"attempt", state.attempts, "batch", job.batch, unpack(ns.toolkit:IsLogging(ns.module) and SelectionPairs() or {}))
+		"attempt", state.attempts, unpack(ns.toolkit:IsLogging(ns.module) and SelectionPairs() or {}))
 	LearnedPass(job)
 end
 

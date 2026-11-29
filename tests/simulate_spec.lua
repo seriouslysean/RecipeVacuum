@@ -424,6 +424,17 @@ describe("simulation", function()
 			assert(read == 1 and RecipeVacuumDB.learnedReads[1244] ~= nil, "the learned read runs and is kept as done")
 			assert(toggles == 2 and RecipeVacuumDB.learnedReads[1245] == nil, "an empty read with no row at all is asked again, not kept as done")
 		end)
+		-- Fails if each learned service costs its own pass: a pass flips the window's filter twice, the read's real cost.
+		it("learned services are read in as few passes as their tooltips' time allows", function()
+			toggles = 0
+			local kept = services
+			services = { { name = "Recipe L", type = "used", category = "Recipes", spell = 9001, hidden = true },
+				{ name = "Recipe M", type = "used", category = "Recipes", spell = 9001, hidden = true },
+				{ name = "Recipe N", type = "used", category = "Recipes", spell = 9001, hidden = true } }
+			visit(1246, true)
+			services = kept
+			assert(toggles == 1, ("three learned services are one pass (%d)"):format(toggles))
+		end)
 	end)
 
 	-- 3b. Group rolls: a recipe someone else looted is kept by zone; one the player looted adds nothing.
