@@ -2220,6 +2220,14 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 		bare = true -- decided again when a crafting page opens
 		UpdateVisibility()
 	end)
+	-- Tabs switched quickly can hide the page after its Init ran for the profession now open, and show it again with no Init:
+	-- the page showing asks again, so the panel never stays off beside a page that is up (docs/client-notes.md, "Panel").
+	page:HookScript("OnShow", function()
+		if not (panel and professionInfo) then return end
+		wanted = Professions.InLocalCraftingMode()
+		UpdateVisibility()
+		Request()
+	end)
 end)
 
 --@debug@
