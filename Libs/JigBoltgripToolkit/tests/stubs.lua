@@ -141,7 +141,11 @@ function CreateFrame()
 	function frame:UnregisterEvent(event) self.events[event] = nil end
 	function frame:UnregisterAllEvents() wipe(self.events) end
 	function frame:SetScript(name, handler) self.scripts[name] = handler end
-	function frame:HookScript(name, handler) self.scripts[name] = self.scripts[name] or handler end
+	-- A hook runs after the script already set, as in the client.
+	function frame:HookScript(name, handler)
+		local first = self.scripts[name]
+		self.scripts[name] = first and function(...) first(...) handler(...) end or handler
+	end
 	function frame:GetScript(name) return self.scripts[name] end
 	client.frames[#client.frames + 1] = frame
 	return frame
@@ -187,7 +191,9 @@ Settings = setmetatable({
 	end,
 	CreateCheckbox = function(_, setting, tooltip)
 		local row = { checkbox = setting.label, tooltip = tooltip }
-		function row:SetParentInitializer() end
+		function row:Indent() end
+		function row:AddModifyPredicate() end
+		function row:AddEvaluateStateCVar() end
 		table.insert(client.rows, row)
 		return row
 	end,
@@ -198,6 +204,9 @@ Settings = setmetatable({
 	end,
 	CreateSlider = function(_, setting, options, tooltip)
 		local row = { slider = setting.label, options = options, tooltip = tooltip }
+		function row:Indent() end
+		function row:AddModifyPredicate() end
+		function row:AddEvaluateStateCVar() end
 		table.insert(client.rows, row)
 		return row
 	end,

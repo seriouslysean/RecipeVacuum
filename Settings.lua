@@ -40,7 +40,7 @@ function ns.InitSettings()
 				tooltip = L["Remembers the trainers, vendors, quests and loot this character sees, for all your characters."] },
 			{ kind = "checkbox", key = "announceNewFinds", label = L["Show Chat Alerts"], default = true, under = "selfFound",
 				tooltip = L["Prints a message in chat for new recipes and map pins."] },
-			{ kind = "choice", key = "alertLevel", label = L["Alert Me About"], default = ns.ALERT.SOURCES,
+			{ kind = "choice", key = "alertLevel", label = L["Alert Me About"], default = ns.ALERT.SOURCES, under = "announceNewFinds",
 				tooltip = L["Choose which recipes get a message in chat."],
 				values = {
 					{ value = ns.ALERT.SOURCES, label = L["Sources"], description = L["Recipes with a new source."] },
