@@ -47,7 +47,7 @@ The Ace3 copies came from a repository checkout, not a tagged release, and that 
 
 ## Working build
 
-Code between `--@debug@` and `--@end-debug@` exists in a checkout. The BigWigs packager strips it, so the release workflow renames the markers first: every tagged build keeps the blocks and is stamped a tester build (kit `docs/standards.md`, "Tester build"). A tester build changes no setting, says nothing of where the player stands, runs only the watch handlers in `testerWatch` and keeps only the log lines in `testerKeep` (`Troubleshooting.lua`; the kit does both). A checkout build:
+Code between `--@debug@` and `--@end-debug@` exists in a checkout. The BigWigs packager strips it, so the release workflow renames the markers first: every tagged build keeps the blocks and is stamped a tester build (kit `docs/standards.md`, "Tester build"). A tester build changes no setting, says where a drop was (`testerFacts`), runs only the watch handlers in `testerWatch` and keeps only the log lines in `testerKeep` (`Troubleshooting.lua`; the kit does both). A checkout build:
 
 - has the development commands `perf`, `scan`, `layout`, `sharetest` (a one-account check of sharing: every reply is built, decoded, merged into a scratch copy and whispered to the same character), `navdump` and `navrefresh`;
 - times its own work all session (unlearned-recipe builds, loot, vendor, trainer and quest reads, tooltips, linking) and writes the table to the saved log at logout or `/reload`, as `PERF` lines in `RecipeVacuumDB.devLog`;

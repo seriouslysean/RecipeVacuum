@@ -85,11 +85,7 @@ local function DescribeAll(...)
 end
 
 local function Where()
-	-- A tester's log says nothing of where the player stands.
-	if ns.tester then return "instance", (IsInInstance()) end
-	local mapID = C_Map.GetBestMapForUnit("player")
-	local position = mapID and C_Map.GetPlayerMapPosition(mapID, "player")
-	return "map", mapID, "pos", position and ("%.3f,%.3f"):format(position:GetXY()) or nil, "instance", (IsInInstance())
+	return toolkit:Place(ns.module)
 end
 
 -- One entry per loot window (both loot events can arrive for one window), with the last spell target, which names gathered and chest objects.
@@ -207,8 +203,9 @@ handlers.TRAINER_SHOW = function()
 end
 handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
 
--- What a tester build answers (the kit's docs/standards.md, "Tester build"): drops and bosses, the first choice, what a list holds and
--- costs. Nothing about where the player goes or whom they talk to.
+-- What a tester build answers (the kit's docs/standards.md, "Tester build"): drops and bosses with their place, the first choice,
+-- what a list holds and costs. Nothing about whom the player talks to.
+ns.module.testerFacts = { place = true, position = true }
 ns.tester = toolkit.IsTester(ns.module)
 ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
