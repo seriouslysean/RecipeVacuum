@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 95
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 96
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -340,8 +340,10 @@ function lib:LoadSaved(module, globalName, spec)
 			FillDefaults(characterDb, spec.characterDefaults)
 			characterDb.schema = spec.schema
 		end
+		module.saved, module.characterSaved = db, characterDb
 		return db, characterDb
 	end
+	module.saved, module.characterSaved = db, characterDb
 	_G[globalName] = db
 	if characterDb then _G[spec.character] = characterDb end
 	local version = type(db.schema) == "number" and db.schema or (spec.legacy and spec.legacy(db)) or spec.schema
@@ -599,20 +601,37 @@ local function Kept(log, event)
 	return TESTER_KEEP[event] or event:sub(1, 6) == "share " or (log.module.testerKeep and log.module.testerKeep[event]) or false
 end
 
+-- This character's number on the account. The number is kept in the character's own saved table and the account's keeps
+-- only how many were given, so the account's file, the one a player sends, names no character (docs/standards.md, "Tester build").
+function lib:Character(module)
+	local own, account = module.characterSaved, module.saved
+	if not (own and account) then return nil end
+	if not own.character then
+		account.characters = (account.characters or 0) + 1
+		own.character = account.characters
+	end
+	return own.character
+end
+
+-- What a find or a session says of the character in place of who it is: class and race IDs, level, and each
+-- profession's skill line with its rank ("164:210,185:75"), sorted so equal skills read equal.
+function lib.CharacterFacts()
+	local _, _, class = UnitClass("player")
+	local _, _, race = UnitRace("player")
+	local skills = {}
+	for _, index in pairs({ GetProfessions() }) do
+		local _, _, rank, _, _, _, line = GetProfessionInfo(index)
+		if line then skills[#skills + 1] = ("%d:%d"):format(line, rank or 0) end
+	end
+	table.sort(skills)
+	return class, race, UnitLevel("player") or 0, table.concat(skills, ",")
+end
+
 -- The player's own characters as me-1, me-2; other players as peer-1, peer-2, this session only. Real names are not kept.
 function lib:CharacterLabel(log)
-	local name = UnitName("player") or "?"
-	if not log.tester then return name end
-	local guid = UnitGUID("player")
-	if not lib.Readable(guid) then return "me" end
-	local known = log.saved.testerCharacters or {}
-	log.saved.testerCharacters = known
-	if not known[guid] then
-		local count = 0
-		for _ in pairs(known) do count = count + 1 end
-		known[guid] = count + 1
-	end
-	return "me-" .. known[guid]
+	if not log.tester then return UnitName("player") or "?" end
+	local number = self:Character(log.module)
+	return number and "me-" .. number or "me"
 end
 
 lib.peerLabels = lib.peerLabels or {}
@@ -812,10 +831,12 @@ function lib:StartLog(module, saved, handlers)
 	saved.watch = nil
 	-- Session header: one line per load, so each log reads on its own.
 	local version, build = GetBuildInfo()
+	local class, race, level, skills = lib.CharacterFacts()
 	self:Log(module, "")
 	self:Log(module, date("%Y-%m-%d %H:%M:%S ") .. lib.LogLine("session", "client", version, "build", build,
 		"addon", C_AddOns.GetAddOnMetadata(module.addon, "Version") or "?", "character", self:CharacterLabel(log),
-		"level", UnitLevel("player") or 0, unpack(tester and { "build_kind", "tester" } or { ZoneLine() })), true)
+		"level", level, "class", class, "race", race, "skills", skills ~= "" and skills or nil,
+		unpack(tester and { "build_kind", "tester" } or { ZoneLine() })), true)
 	self:Log(module, DeviceLine())
 	-- Read before the login's work: after a reload it still holds the session before, logout included.
 	local cpu = ProfilerLine(module.addon)

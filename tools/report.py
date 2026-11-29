@@ -73,7 +73,8 @@ def parse(text):
 
 
 FIELDS = {"kind", "npc", "object", "container", "fishing", "zone", "quest", "faction", "skill", "cost", "price", "limited", "spellID", "choice",
-          "finisher", "giverItem", "map", "x", "y", "area", "instance", "count", "seen", "build", "rev", "by", "at"}
+          "finisher", "giverItem", "map", "x", "y", "area", "instance", "count", "seen", "build", "rev", "by", "at",
+          "finderClass", "finderRace", "finderLevel", "finderSkills"}
 
 
 def main(path, out, label):
@@ -84,8 +85,11 @@ def main(path, out, label):
     os.makedirs(out, exist_ok=True)
     issues, people, now = [], {}, time.time()
 
-    def me(guid):
-        return people.setdefault(guid, "me-%d" % (len(people) + 1))
+    def me(mark):
+        # A mark is the character's number (schema 16); a save from before holds GUIDs, which get a label of their own.
+        if isinstance(mark, int):
+            return "me-%d" % mark
+        return people.setdefault(mark, "old-%d" % (len(people) + 1))
 
     def who(marks):
         return " ".join(sorted(me(guid) for guid, is_set in (marks or {}).items() if is_set))
@@ -121,7 +125,8 @@ def main(path, out, label):
                         if not name:
                             issues.append("%s: %s %s has no name" % (where, *source))
                     finds.append([label, layer, bucket, number, entry.get("kind"), source[0], source[1], name, entry.get("map"), entry.get("area"),
-                                  entry.get("instance"), x, y, entry.get("count"), entry.get("seen"), entry.get("build"), who(entry.get("by"))])
+                                  entry.get("instance"), x, y, entry.get("count"), entry.get("seen"), entry.get("build"), who(entry.get("by")),
+                                  entry.get("finderClass"), entry.get("finderRace"), entry.get("finderLevel"), entry.get("finderSkills")])
     sightings = []
     met, met_by = db.get("met") or {}, db.get("metBy") or {}
     for bucket in ("recipes", "items"):
@@ -152,7 +157,7 @@ def main(path, out, label):
         events.append([label, current.get("day") or day, clock, event, " ".join("%s=%s" % pair for pair in fields.items())])
 
     for name, header, rows in (
-        ("finds", "player layer bucket id kind source source_id source_name map area instance x y count seen build characters", finds),
+        ("finds", "player layer bucket id kind source source_id source_name map area instance x y count seen build characters finder_class finder_race finder_level finder_skills", finds),
         ("sightings", "player bucket id level characters", sightings),
         ("sessions", "player day clock event build character level avg_ms peak_ms over_1ms over_5ms over_10ms", sessions),
         ("events", "player day clock event fields", events),

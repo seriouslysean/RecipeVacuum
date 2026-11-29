@@ -79,6 +79,10 @@ describe("simulation", function()
 		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		UnitGUID = function(unit) return target[unit] end
+		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
+		UnitLevel = function() return 1 end
+		GetProfessions = GetProfessions or function() end
+		GetProfessionInfo = GetProfessionInfo or function() end
 		UnitName = function(unit) return target[unit .. "name"] end
 		ChatTypeInfo = { SYSTEM = { r = 1, g = 1, b = 0 }, MONSTER_SAY = { r = 1, g = 1, b = 0.62 } }
 		DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) messages[#messages + 1] = text end }
@@ -131,13 +135,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 15", function()
+	it("schema is 16", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 15, "schema is 15")
+		assert(db.schema == 16, "schema is 16")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -512,14 +516,15 @@ describe("simulation", function()
 	it("a find keeps its character, for Solo Self Found only", function()
 		local kept
 		for _, o in ipairs(a.db.found.items[1000]) do
-			if o.by and o.by[target.player] then kept = o end
+			if o.by and o.by[a.Me()] then kept = o end
 		end
-		assert(kept, "the find keeps the character")
+		assert(kept and a.Me() == 1, "the find keeps the character, as its number")
+		assert(kept.finderClass == 1 and kept.finderRace == 7 and kept.finderLevel == 1, "the find says its finder's class, race and level")
 		local level = a.options.sourceLevel
 		a.options.sourceLevel = a.LEVEL_SOLO
 		local mine = #a.GetItemSources(1000)
 		local by = kept.by
-		kept.by = { ["Player-1-0000FFFF"] = true }
+		kept.by = { [99] = true }
 		local without = #a.GetItemSources(1000)
 		kept.by, a.options.sourceLevel = by, level
 		assert(mine > 0 and without == mine - 1, "Solo Self Found leaves out another character's find")
@@ -528,6 +533,19 @@ describe("simulation", function()
 				assert(type(value) ~= "table" and not tostring(value):find("^Player%-") and key ~= "by", "a shared row carries no character")
 			end
 		end
+	end)
+	-- Fails if the account's saved table, the file a player sends, holds a character's GUID anywhere.
+	it("the saved table holds no character ID", function()
+		local function clean(value)
+			if type(value) == "table" then
+				for key, inner in pairs(value) do
+					if not (clean(key) and clean(inner)) then return false end
+				end
+				return true
+			end
+			return not tostring(value):find("Player%-%d")
+		end
+		assert(a.db.characters == 1 and clean(a.db), "the saved table holds no character ID")
 	end)
 	it("merge rows", function()
 		rows = a.share:Since(0, math.huge)
@@ -1748,6 +1766,6 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 15 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 16 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 end)

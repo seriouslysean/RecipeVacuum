@@ -71,6 +71,7 @@ L["What you and your friends find. Recommended."] = true
 L["What your own characters find."] = true
 L["What this character finds."] = true
 L["Your finds go to friends, guild and group. Share My Finds in Options turns that off."] = true
+L["This beta keeps a play log you can send to Jig to help improve it."] = true
 L["Tracks only recipes this character sees."] = true
 L["Tracks only recipes you see for yourself."] = true
 L["Share My Finds"] = true

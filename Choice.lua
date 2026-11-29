@@ -60,5 +60,11 @@ function ns.MakeChoice(parent, picked)
 	local note = Text(frame, "GameFontDisableSmall", width)
 	note:SetPoint("TOP", above, "BOTTOM", 0, -CARD_GAP)
 	note:SetText(L["Your finds go to friends, guild and group. Share My Finds in Options turns that off."])
+	-- A beta keeps its log with no switch, so it says so where the player first chooses (kit docs/standards.md, "Tester build").
+	if ns.toolkit.IsTester and ns.toolkit.IsTester(ns.module) then
+		local log = Text(frame, "GameFontDisableSmall", width)
+		log:SetPoint("TOP", note, "BOTTOM", 0, -TEXT_GAP)
+		log:SetText(L["This beta keeps a play log you can send to Jig to help improve it."])
+	end
 	return frame
 end

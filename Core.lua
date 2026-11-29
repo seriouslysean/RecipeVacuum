@@ -10,7 +10,7 @@ local toolkit = ns.toolkit
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
 -- Saved data layout and migrations: docs/data.md.
-local SCHEMA = 15
+local SCHEMA = 16
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -21,15 +21,12 @@ ns.LEVEL = toolkit.SOURCE_LEVEL
 -- Below Self Found: only what this character found or came across (docs/data.md, "Levels").
 ns.LEVEL_SOLO = toolkit.SOURCE_LEVEL.SOLO
 
--- This character, kept with each find and sighting on this account only: never in a shared row or an export (docs/data.md, "Characters").
-local me
+-- This character's number on the account (the kit's Character), kept with each find and sighting on this account only:
+-- never in a shared row or an export, and never a GUID, so the saved file names no character (docs/data.md, "Characters").
 local function Me()
-	if not me then
-		local guid = UnitGUID("player")
-		me = toolkit.Readable(guid) and guid or nil
-	end
-	return me
+	return toolkit:Character(ns.module)
 end
+ns.Me = Me
 
 function ns.MarkMine(marks, id)
 	local guid = Me()
@@ -44,8 +41,8 @@ end
 
 function ns.IsMine(marks, id)
 	local by = marks[id]
-	local guid = by and Me()
-	return guid ~= nil and guid ~= false and by[guid] == true
+	local number = by and Me()
+	return number ~= nil and number ~= false and by[number] == true
 end
 
 function ns.NewLayer()
@@ -64,7 +61,7 @@ ns.ALERT = { SOURCES = 1, SIGHTINGS = 2, ALL = 3 }
 
 local defaults = {
 	met = { recipes = {}, items = {} }, -- come across without a source: [recipeID or recipe itemID] = ns.LEVEL
-	metBy = { recipes = {}, items = {} }, -- the characters that came across it: [recipeID or recipe itemID] = { [character GUID] = true }
+	metBy = { recipes = {}, items = {} }, -- the characters that came across it: [recipeID or recipe itemID] = { [character number] = true }
 	npcs = {},
 	objects = {},
 	-- Profession rank sources seen by this account (Ranks.lua): [skill line][cap it raises from] =
@@ -266,6 +263,20 @@ end
 -- Schema 14 adds the saved learned-read records (docs/data.md, "Learned reads"); the defaults make them, the step keeps the order.
 migrations[14] = function(db)
 	db.learnedReads, db.unsourcedKnown = db.learnedReads or {}, db.unsourcedKnown or {}
+end
+
+-- Schema 16 keys everything kept for one character by its number (docs/data.md, "Characters"). What was kept by GUID is dropped:
+-- a trainer is read again once, and Solo Self Found starts from this character's next finds.
+migrations[16] = function(db)
+	db.unsourcedKnown, db.metBy, db.testerCharacters = {}, { recipes = {}, items = {} }, nil
+	for _, read in pairs(db.learnedReads or {}) do
+		if type(read) == "table" then read.revs = {} end
+	end
+	for _, bucket in pairs(db.found or {}) do
+		for _, observations in pairs(bucket) do
+			for _, observation in pairs(observations) do observation.by = nil end
+		end
+	end
 end
 
 -- Schema 15 moves the options to each character (docs/data.md, "Schema"); the account's values stay as

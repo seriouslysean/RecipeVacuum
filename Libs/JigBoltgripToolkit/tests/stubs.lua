@@ -71,6 +71,8 @@ GetTime = os.clock
 GetServerTime = os.time
 UnitName = function() return "Tester" end
 UnitLevel = function() return 1 end
+UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
+GetProfessions, GetProfessionInfo = function() end, function() end
 UnitFactionGroup = function() return "Alliance", "Alliance" end
 GetZoneText, GetSubZoneText, GetMinimapZoneText = function() return "Elwynn Forest" end, function() return "" end, function()
 	return "Elwynn Forest"

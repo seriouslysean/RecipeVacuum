@@ -96,6 +96,10 @@ local function Save(bucket, id, kind, npc, details)
 	if isNew then
 		if #observations == 0 and OnlySeen(bucket, id) then located[kind] = (located[kind] or 0) + 1 end
 		observation = { kind = kind, [npc.field] = npc.value }
+		-- Who found it first, as class, race, level and profession ranks; sent with the find (docs/data.md, "Finder").
+		local class, race, level, skills = ns.toolkit.CharacterFacts()
+		observation.finderClass, observation.finderRace, observation.finderLevel = class, race, level
+		observation.finderSkills = skills ~= "" and skills or nil
 		table.insert(observations, observation)
 	end
 	details.faction = npc.faction
@@ -376,7 +380,7 @@ local learned = {} -- [npcID] = { attempts, done, visit }: this session's reads 
 -- A trainer read to the end is done for the account (ns.db.learnedReads, docs/data.md, "Learned reads"): what a trainer hides as learned
 -- differs by character only in which rows are hidden, so a character asks again only when it knows a recipe of that profession with no
 -- trainer source recorded since the read (ns.NoteUnsourced, from the profession window's read of known recipes).
-local function CharacterKey() return UnitGUID("player") or "?" end
+local function CharacterKey() return ns.Me() or 0 end
 
 local function UnsourcedRev(line)
 	local mine = ns.db.unsourcedKnown[CharacterKey()]
@@ -945,7 +949,8 @@ local function ReadLoot()
 					lootedAt[itemID] = GetTime()
 					local isNew, updated = Save("items", itemID, "drop", source, details)
 					ns.toolkit:Trace(ns.module, "drop kept", "item", itemID, "from", source.field, "id", source.value, "named", name ~= nil,
-						"map", details.map, "area", details.area, "instance", details.instance, "new", isNew)
+						"map", details.map, "area", details.area, "instance", details.instance, "new", isNew,
+						"level", UnitLevel("player"), "skills", (select(4, ns.toolkit.CharacterFacts())))
 					changed = changed or updated
 					if isNew then
 						newItems[itemID] = true

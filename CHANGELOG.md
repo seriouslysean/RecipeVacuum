@@ -13,3 +13,4 @@ First beta.
 - Chat alerts for new sources, with more or fewer under Alert Me About.
 - Map Pin's chat line links to the pin, so chat keeps the ones you set.
 - Options for each character. Choose Solo Self Found, Self Found or Friends.
+- Betas keep a play log you can send to Jig to help improve the addon.

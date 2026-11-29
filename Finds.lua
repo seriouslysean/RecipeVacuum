@@ -27,6 +27,7 @@ end
 
 -- Wire rows carry IDs; names are sent only for NPCs and objects. Keys: docs/data.md, "Sharing".
 local MAX_NAME_LENGTH = 64 -- caps what a peer can send
+local MAX_SKILLS_LENGTH = 96
 
 -- Names a receiver would reject are left out, so one long name never stalls a peer's sync.
 local function WireName(name)
@@ -54,6 +55,7 @@ local function WireRow(observation, context)
 		sk = observation.skill, c = observation.cost, p = observation.price, l = observation.limited,
 		sp = observation.spellID, ch = observation.choice, fn = observation.finisher, gi = observation.giverItem,
 		a = observation.area, di = observation.instance, cn = observation.count,
+		wc = observation.finderClass, wr = observation.finderRace, wl = observation.finderLevel, wp = observation.finderSkills,
 	}
 end
 
@@ -111,6 +113,11 @@ local function ValidRow(row)
 	end
 	if row.sp ~= nil and not PositiveID(row.sp) then return false, "bad spell" end
 	if not (wire.Optional(wire.Flag, row.l) and wire.Optional(wire.Flag, row.ch)) then return false, "bad flag" end
+	if not (OptionalID(row.wc) and OptionalID(row.wr) and OptionalID(row.wl)) then return false, "bad finder" end
+	-- Skill line and rank pairs, "164:210,185:75": digits only, and no longer than a character's professions can be.
+	if row.wp ~= nil and not (type(row.wp) == "string" and #row.wp <= MAX_SKILLS_LENGTH and row.wp:find("^%d+:%d+[%d:,]*$")) then
+		return false, "bad finder skills"
+	end
 	return true
 end
 
@@ -122,6 +129,7 @@ local MERGED_FIELDS = {
 	npc = "n", object = "o", container = "ci", fishing = "fi", zone = "z", quest = "q", faction = "f",
 	skill = "sk", cost = "c", price = "p", limited = "l", spellID = "sp", choice = "ch", finisher = "fn",
 	giverItem = "gi", map = "m", x = "x", y = "y", area = "a", instance = "di", count = "cn",
+	finderClass = "wc", finderRace = "wr", finderLevel = "wl", finderSkills = "wp",
 }
 
 -- Row kinds this version reads; the toolkit skips the rest (docs/sharing.md, "Versions").
