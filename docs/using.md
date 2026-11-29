@@ -23,3 +23,10 @@ What sharing shows them that the game does not: that your characters are one pla
 `/recipevacuum help` (or `/boltgrip recipevacuum help`) lists the commands in chat. Player commands also appear in the options page's Commands section.
 
 To contribute discoveries collected while playing alone, type `/recipevacuum export` (or press Run next to it in the options), copy the selected text, and send it to the maintainer as a JSON file. The export contains firsthand observations across the account.
+
+## Reporting a problem
+
+Recipe Vacuum logs data while you play that can be sent with any bug reports to help fix any issues. It is in `WTF\Account\<account>\SavedVariables\RecipeVacuum.lua`, in the game's Forever folder, written when you log out or reload. It names no character.
+
+- A friend testing a beta: send the file to whoever gave you the addon, on Discord or by text.
+- Everyone else: attach it to an [issue](https://github.com/seriouslysean/RecipeVacuum/issues).
