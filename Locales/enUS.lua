@@ -7,11 +7,11 @@ local L = LibStub("AceLocale-3.0"):NewLocale(addonName, "enUS", true)
 
 -- The voiced line (Voice.lua): noise, then the report.
 L["whirs and rattles"] = true
-L["Extraction complete! %d new recipe siphoned from %s!"] = true
-L["Extraction complete! %d new recipe siphoned from %s! %d entry updated!"] = true
-L["Extraction complete! %d new recipes siphoned from %s! %d entry updated!"] = true
-L["Extraction complete! %d new recipes siphoned from %s! %d entries updated!"] = true
-L["Extraction complete! %d new recipes siphoned from %s!"] = true
+L["Extraction complete! %d recipe source siphoned from %s!"] = true
+L["Extraction complete! %d recipe source siphoned from %s! %d entry traced!"] = true
+L["Extraction complete! %d recipe sources siphoned from %s! %d entry traced!"] = true
+L["Extraction complete! %d recipe sources siphoned from %s! %d entries traced!"] = true
+L["Extraction complete! %d recipe sources siphoned from %s!"] = true
 L["%d recipe seen in your bags!"] = true
 L["%d recipes seen in your bags!"] = true
 L["%d recipe seen at the bank!"] = true
