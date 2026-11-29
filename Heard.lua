@@ -476,6 +476,7 @@ local handlers = {
 	PLAYER_ENTERING_WORLD = function()
 		HookBagFrames()
 		ReadBags()
+		SayHeard() -- into or out of a dungeon, or through a loading screen
 	end,
 	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() ReadBrowseResults(C_AuctionHouse.GetBrowseResults()) end,
 	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = function(results) ReadBrowseResults(results) end, -- the newly added results
@@ -501,7 +502,8 @@ local handlers = {
 for _, event in ipairs(CHAT_EVENTS) do
 	handlers[event] = function(message) OnChat(message, CHAT_KIND[event]) end
 end
-for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "GROUP_LEFT", "TRADE_SKILL_CLOSE" }) do
+-- A group can last for hours, so its own changes are transitions too: joining, a member coming or going, leaving.
+for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "GROUP_JOINED", "GROUP_ROSTER_UPDATE", "GROUP_LEFT", "TRADE_SKILL_CLOSE" }) do
 	handlers[event] = SayHeard
 end
 for event, window in pairs(WINDOW_OPENED) do
