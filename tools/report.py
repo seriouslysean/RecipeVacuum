@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Cleans a player's RecipeVacuum.lua save into tables: finds.csv, sightings.csv, sessions.csv, events.csv and issues.txt.
+
+The save is parsed as data and never run. Characters become me-1, me-2 and no GUID is written.
+  tools/report.py SAVE OUT_DIR LABEL     LABEL names the player in the tables, such as friend-1
+"""
+import csv
+import os
+import re
+import sys
+import time
+
+TOKEN = re.compile(r'\s+|--[^\n]*|"(?:[^"\\]|\\.)*"|-?(?:0x[0-9a-fA-F]+|\d+\.?\d*(?:[eE][-+]?\d+)?)|[A-Za-z_]\w*|[{}\[\]=,;]', re.S)
+ESCAPES = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\"}
+
+
+def unquote(text):
+    return re.sub(r"\\(\d{1,3}|.)", lambda m: chr(int(m[1])) if m[1].isdigit() else ESCAPES.get(m[1], m[1]), text[1:-1], flags=re.S)
+
+
+def parse(text):
+    tokens, at = [], 0
+    while at < len(text):
+        found = TOKEN.match(text, at)
+        if not found:
+            raise ValueError("not a saved-variables file at byte %d: %r" % (at, text[at : at + 20]))
+        at = found.end()
+        token = found[0]
+        if not token.isspace() and not token.startswith("--"):
+            tokens.append(token)
+    place = 0
+
+    def take(want=None):
+        nonlocal place
+        token = tokens[place]
+        if want and token != want:
+            raise ValueError("expected %s, got %s" % (want, token))
+        place += 1
+        return token
+
+    def value():
+        token = take()
+        if token == "{":
+            table, index = {}, 1
+            while tokens[place] != "}":
+                if tokens[place] == "[":
+                    take()
+                    key = value()
+                    take("]")
+                    take("=")
+                    table[key] = value()
+                else:
+                    table[index] = value()
+                    index += 1
+                if tokens[place] in ",;":
+                    take()
+            take("}")
+            return table
+        if token[0] == '"':
+            return unquote(token)
+        if token in ("true", "false", "nil"):
+            return {"true": True, "false": False, "nil": None}[token]
+        if re.match(r"-?\d", token):
+            return float(token) if re.search(r"[.eE]", token) and not token.startswith("0x") else int(token, 0)
+        raise ValueError("unexpected %s" % token)
+
+    out = {}
+    while place < len(tokens):
+        name = take()
+        take("=")
+        out[name] = value()
+    return out
+
+
+FIELDS = {"kind", "npc", "object", "container", "fishing", "zone", "quest", "faction", "skill", "cost", "price", "limited", "spellID", "choice",
+          "finisher", "giverItem", "map", "x", "y", "area", "instance", "count", "seen", "build", "rev", "by", "at"}
+
+
+def main(path, out, label):
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        db = parse(handle.read()).get("RecipeVacuumDB")
+    if not isinstance(db, dict):
+        sys.exit("no RecipeVacuumDB in " + path)
+    os.makedirs(out, exist_ok=True)
+    issues, people, now = [], {}, time.time()
+
+    def me(guid):
+        return people.setdefault(guid, "me-%d" % (len(people) + 1))
+
+    def who(marks):
+        return " ".join(sorted(me(guid) for guid, is_set in (marks or {}).items() if is_set))
+
+    npcs, objects = db.get("npcs") or {}, db.get("objects") or {}
+    finds, seen_keys = [], set()
+    for layer in ("found", "shared"):
+        for bucket in ("recipes", "items"):
+            for number, entries in ((db.get(layer) or {}).get(bucket) or {}).items():
+                for entry in entries.values():
+                    where = "%s %s %s" % (layer, bucket, number)
+                    for field in set(entry) - FIELDS:
+                        issues.append("%s: unknown field %s" % (where, field))
+                    source = next(((f, entry[f]) for f in ("npc", "object", "container", "fishing", "zone", "quest") if entry.get(f) is not None), (None, None))
+                    if entry.get("kind") == "quest":
+                        source = ("quest", entry.get("quest"))
+                    key = (layer, bucket, number, entry.get("kind"), source, entry.get("map"), entry.get("area"), entry.get("instance"))
+                    if source[0] is None:
+                        issues.append(where + ": no source")
+                    if key in seen_keys:
+                        issues.append("%s: duplicate of %s %s" % (where, entry.get("kind"), source))
+                    seen_keys.add(key)
+                    x, y = entry.get("x"), entry.get("y")
+                    if (x is None) != (y is None) or any(v is not None and not 0 <= v <= 1 for v in (x, y)):
+                        issues.append("%s: bad position %s %s" % (where, x, y))
+                    if entry.get("seen") and entry["seen"] > now + 86400:
+                        issues.append("%s: seen in the future" % where)
+                    if entry.get("kind") == "drop" and not (entry.get("area") or entry.get("instance") or source[0] in ("container", "fishing")):
+                        issues.append("%s: drop without a subzone or dungeon" % where)
+                    name = ""
+                    if source[0] in ("npc", "object"):
+                        name = ((npcs if source[0] == "npc" else objects).get(source[1]) or {}).get("name") or ""
+                        if not name:
+                            issues.append("%s: %s %s has no name" % (where, *source))
+                    finds.append([label, layer, bucket, number, entry.get("kind"), source[0], source[1], name, entry.get("map"), entry.get("area"),
+                                  entry.get("instance"), x, y, entry.get("count"), entry.get("seen"), entry.get("build"), who(entry.get("by"))])
+    sightings = []
+    met, met_by = db.get("met") or {}, db.get("metBy") or {}
+    for bucket in ("recipes", "items"):
+        for number, level in (met.get(bucket) or {}).items():
+            sightings.append([label, bucket, number, level, who((met_by.get(bucket) or {}).get(number))])
+
+    def line_fields(line):
+        pairs = re.findall(r'([a-z_0-9]+)=("(?:[^"\\]|\\.)*"|\S*)', line)
+        return {key: (unquote(value) if value.startswith('"') else value) for key, value in pairs}
+
+    sessions, events, current = [], [], {}
+    log = db.get("devLog") or {}
+    for number in sorted(k for k in log if isinstance(k, int)):
+        line = re.sub(r"Player-[0-9]+-[0-9A-Fa-f]+", "player", log[number])
+        if not line:
+            continue
+        head = re.match(r"(?:(\d{4}-\d\d-\d\d) )?(\d\d:\d\d:\d\d) ([a-z][a-z ]*?)(?= [a-z_0-9]+=|$)", line)
+        if not head:
+            events.append([label, "", "", "other", line])
+            continue
+        day, clock, event = head.groups()
+        fields = line_fields(line[head.end():])
+        if event == "session" or event == "perf session":
+            current = {"day": day, "clock": clock, "event": event, **fields}
+        if event == "cpu" and current:
+            sessions.append([label, current.get("day"), clock, current.get("event"), current.get("addon"), current.get("character"), current.get("level")]
+                            + [fields.get(f) for f in ("avg_ms", "peak_ms", "over_1ms", "over_5ms", "over_10ms")])
+        events.append([label, current.get("day") or day, clock, event, " ".join("%s=%s" % pair for pair in fields.items())])
+
+    for name, header, rows in (
+        ("finds", "player layer bucket id kind source source_id source_name map area instance x y count seen build characters", finds),
+        ("sightings", "player bucket id level characters", sightings),
+        ("sessions", "player day clock event build character level avg_ms peak_ms over_1ms over_5ms over_10ms", sessions),
+        ("events", "player day clock event fields", events),
+    ):
+        with open(os.path.join(out, name + ".csv"), "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(header.split())
+            writer.writerows(rows)
+    with open(os.path.join(out, "issues.txt"), "w", encoding="utf-8") as handle:
+        handle.write("".join(sorted(line + "\n" for line in issues)))
+    print("finds %d, sightings %d, sessions %d, log lines %d, issues %d, characters %d" % (
+        len(finds), len(sightings), len(sessions), len(events), len(issues), len(people)))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])
