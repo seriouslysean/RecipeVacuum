@@ -77,9 +77,11 @@ Who gets a whisper is decided before sending: a friend who is online, and for a 
 
 The player chooses how far the addon listens (`sourceLevel`, `ns.LEVEL` in `Core.lua`). Each level includes the ones before it.
 
+Solo Self Found is not offered (2026-11-29): it is rare, and a third level made the choice harder for everyone. Who found what is still recorded (`observation.by`, `metBy`, "Characters") and the level still filters by it, so offering it again is the kit's `solo` sentence in `Settings.lua` and no migration. A character saved on it loads on Self Found (`Core.lua`).
+
 | Level | Shows | Sends |
 |---|---|---|
-| Solo Self Found (`ns.LEVEL_SOLO`, 0) | What this character found (`observation.by`) or came across (`metBy`), nothing known only to an alt | What Share My Finds sends |
+| Solo Self Found (`ns.LEVEL_SOLO`, 0), not offered | What this character found (`observation.by`) or came across (`metBy`), nothing known only to an alt | What Share My Finds sends |
 | Self Found (1) | Everything the player saw: own finds and every come-across signal below | What Share My Finds sends |
 | Friends (2), the default | Also the shared layer: finds from party, raid, guild and friends' addons | What Share My Finds sends |
 | Public (3), not offered while `ns.included` is empty (a saved Public loads as Friends; recipes met at Public stay saved) | Also the data shipped with the addon (`ns.included`), and only here (`VisibleLayers` in `Sources.lua`) | What Share My Finds sends |
@@ -94,7 +96,7 @@ Show Chat Alerts (`announceNewFinds`) is the switch for every voiced line; Alert
 
 ## First choice
 
-A new character on an account with no options to start from is on Self Found with `levelPicked` false: its finds are recorded and sent (Share My Finds is on), and nothing is taken in from other players. The first time it opens a profession, the panel asks in place of the list (`Choice.lua`): two cards, Friends first and marked as recommended, then Self Found, which carries a tick, "This character only", for Solo Self Found (`docs/client-notes.md`, "First choice"). A press, or a change of Track Recipes From in Options, is the choice; the slider already reads Self Found while waiting, so keeping Self Found is chosen in the panel. A character with saved options, or an account's options to start from, is not asked. On picking Friends, a hello asks peers for what they hold, so nothing is missed. Nothing but the title sits outside the cards. Seen on the Deck at 1280 wide (2026-11-29); the d-pad's path through the two cards and the tick is not yet reported on.
+A new character on an account with no options to start from is on Self Found with `levelPicked` false: its finds are recorded and sent (Share My Finds is on), and nothing is taken in from other players. The first time it opens a profession, the panel asks in place of the list (`Choice.lua`): two cards, Friends first and marked as recommended, then Self Found (`docs/client-notes.md`, "First choice"). Solo Self Found is not asked there: it is rare, and a third control made a two-way choice read as three (tried on the Deck as a tick, a button and a slim card, 2026-11-29); and it is not offered in Options either (below). A press, or a change of Track Recipes From in Options, is the choice; the slider already reads Self Found while waiting, so keeping Self Found is chosen in the panel. A character with saved options, or an account's options to start from, is not asked. On picking Friends, a hello asks peers for what they hold, so nothing is missed. Nothing but the title sits outside the cards. Seen on the Deck at 1280 wide (2026-11-29); the d-pad's path through the two cards and the tick is not yet reported on.
 
 ## Characters
 

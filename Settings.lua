@@ -16,7 +16,7 @@ end })
 -- among them while no data ships, so the kit loads a saved Public as Friends (docs/data.md, "Levels").
 function ns.LevelRows()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
-		solo = L["Tracks only recipes this character sees."], self = L["Tracks only recipes you see for yourself."], friends = true,
+		self = L["Tracks only recipes you see for yourself."], friends = true,
 		shareTooltip = L["Sends what you find to party, guild and friends who use Recipe Vacuum."],
 		shareNote = L["Others can tell your characters are one player, and see where you found drops and fish."],
 		onChange = function()

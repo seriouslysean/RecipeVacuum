@@ -83,6 +83,7 @@ describe("options per character", function()
 		local account = { schema = 16, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} },
 			met = { recipes = { [202] = 1 }, items = {} }, metBy = { recipes = {}, items = {} } }
 		local old = login(account, { schema = 16, sourceLevel = 0 })
+		assert(old.options.sourceLevel == 1, "Solo Self Found is not offered, so a character saved on it is on Self Found")
 		assert(old.IsMine(account.found.recipes[101][1], "by") and old.IsMine(account.metBy.recipes, 202),
 			"a character from before keeps the older finds and sightings")
 		local kept = ClientG.RecipeVacuumCharDB

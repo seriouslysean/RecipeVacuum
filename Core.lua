@@ -325,6 +325,9 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
 	options.fromBefore = fromBefore or nil
+	-- Solo Self Found is not offered (docs/data.md, "Levels"): a character saved on it is on Self Found. Who found what is
+	-- still kept, and the level still filters by it, so offering it again is one line in Settings.lua.
+	if options.sourceLevel == ns.LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
 	-- A new character of a new install chooses in the panel (Choice.lua); one with saved options, or an account's to start from, has chosen.
 	if options.levelPicked == nil then
 		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)

@@ -12,11 +12,10 @@ local INSET, TOP, CARD_GAP = 8, 84, 0
 -- it and the words under it, and the yellow glow on the cursor's card (docs/client-notes.md, "First choice").
 local ART_WIDTH, ART_HEIGHT, ART_MARGIN = 520, 530, 44 -- the preset card's art, and the clear space the art keeps round the card
 local ICON_SIZE, RING_SIZE = 44, 56 -- the game's are 64 in an 80 ring, on a card more than twice ours
-local NAME_TOP, TEXT_GAP, TEXT_PAD, FOOT_BOTTOM, CHECK_SIZE, TITLE_ROOM = 16, 8, 14, 16, 24, 20
+local NAME_TOP, TEXT_GAP, TEXT_PAD, FOOT_BOTTOM, TITLE_ROOM = 16, 8, 14, 16, 20
 local ART = { card = "Preset-Selection-Card-Regular", picked = "Preset-Selection-Card-Regular-yellow-glow", ring = "Mode-Selection-Ring",
 	mask = "CircleMask", star = "PetJournal-FavoritesIcon" }
 local STAR_SIZE = 16
-local CHECK_GAP, CHECK_SHIFT = 0, 9 -- the tick's frame has its own clear edge; half its visible box and gap
 -- The light the game mode buttons put behind the picked mode (Blizzard_GameModeSelect/GameModeSelect.xml:21-30).
 local LIGHT = { top = "glues-gameMode-glw-top", bottom = "glues-gameMode-glw-bottom" }
 local LIGHT_TOP_HEIGHT, LIGHT_BOTTOM_HEIGHT, LIGHT_INSET, LIGHT_ALPHA = 60, 90, 5, 0.45
@@ -34,12 +33,11 @@ function ns.ChoiceMade()
 	end
 end
 
--- Solo Self Found is Self Found narrowed to one character, so it is a tick on that card, not a card of its own.
+-- Two choices only: Solo Self Found is rare enough to live in the options alone (docs/data.md, "First choice").
 local CHOICES = {
 	{ level = LEVEL.FRIENDS, label = FRIENDS, text = L["You and your friends"], icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
 		badge = L["Recommended"] },
-	{ level = LEVEL.SELF, label = L["Self Found"], text = L["Your characters"], icon = "Interface\\Icons\\INV_Misc_GroupLooking",
-		narrow = { level = ns.LEVEL_SOLO, text = L["This character only"] } },
+	{ level = LEVEL.SELF, label = L["Self Found"], text = L["Your characters"], icon = "Interface\\Icons\\INV_Misc_GroupLooking" },
 }
 
 local function Text(parent, font, width)
@@ -132,22 +130,8 @@ function ns.MakeChoice(parent, picked)
 			star:SetSize(STAR_SIZE, STAR_SIZE)
 			star:SetPoint("RIGHT", badge, "LEFT", -2, 0)
 		end
-		local check
-		if choice.narrow then
-			check = CreateFrame("CheckButton", nil, card, "UICheckButtonTemplate")
-			check:SetSize(CHECK_SIZE, CHECK_SIZE)
-			local label = card:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-			label:SetText(choice.narrow.text)
-			-- The tick and its words sit centred as one at the card's foot, on the line of the other card's "Recommended": the
-			-- words are set off by half the tick's visible box and its gap, a whole number so the text stays sharp.
-			label:SetPoint("BOTTOM", CHECK_SHIFT, margin + FOOT_BOTTOM + 4)
-			check:SetPoint("RIGHT", label, "LEFT", -CHECK_GAP, 0)
-		end
-		card:SetScript("OnClick", function()
-			picked(check and check:GetChecked() and choice.narrow.level or choice.level)
-		end)
+		card:SetScript("OnClick", function() picked(choice.level) end)
 		frame.buttons[#frame.buttons + 1] = card
-		if check then frame.buttons[#frame.buttons + 1] = check end
 	end
 	return frame
 end
