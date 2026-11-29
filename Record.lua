@@ -62,8 +62,10 @@ end
 local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID", "choice", "npc",
 	"finisher", "giverItem", "map", "x", "y", "area", "instance" }
 
--- Recipes only seen before, whose first source was just saved; said with the next announcement.
-local located = 0
+-- Recipes only seen before, whose first source was just saved, by kind of source: each announcement says its own kinds.
+local located = {}
+-- Solo Self Found lists a source once this character has seen it too; one refresh however many rows a visit marks.
+local RefreshSolo = ns.toolkit:Coalesce(ns.module, function() ns.SourcesChanged() end)
 local function OnlySeen(bucket, id)
 	local met, found = ns.db.met, ns.db.found
 	if bucket == "recipes" then
@@ -88,7 +90,7 @@ local function Save(bucket, id, kind, npc, details)
 		map = details.map, area = details.area, instance = details.instance })
 	local isNew = observation == nil
 	if isNew then
-		if #observations == 0 and OnlySeen(bucket, id) then located = located + 1 end
+		if #observations == 0 and OnlySeen(bucket, id) then located[kind] = (located[kind] or 0) + 1 end
 		observation = { kind = kind, [npc.field] = npc.value }
 		table.insert(observations, observation)
 	end
@@ -107,6 +109,7 @@ local function Save(bucket, id, kind, npc, details)
 	end
 	-- No deletion on absence: a visit only refreshes seen time and build.
 	observation.seen, observation.build = npc.seen, BUILD
+	if not isNew and not ns.IsMine(observation, "by") and ns.options.sourceLevel == ns.LEVEL_SOLO then RefreshSolo() end
 	ns.MarkMine(observation, "by") -- not a change: it is never sent
 	if changed then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
@@ -114,9 +117,20 @@ local function Save(bucket, id, kind, npc, details)
 	return isNew, changed
 end
 
-local function Announce(count, name)
-	local first = located
-	located = 0
+-- The line never says "Unknown": a source with no name is said by where the player stands.
+local function Here()
+	local mapID = C_Map.GetBestMapForUnit("player")
+	local mapInfo = mapID and C_Map.GetMapInfo(mapID)
+	return mapInfo and mapInfo.name
+end
+
+local function Announce(count, name, ...)
+	local first = 0
+	for index = 1, select("#", ...) do
+		local kind = select(index, ...)
+		first, located[kind] = first + (located[kind] or 0), nil
+	end
+	name = name or Here()
 	if count > 0 and ns.options.announceNewFinds then
 		if first > 0 then
 			ns.toolkit:Say(ns.module, ns.voice.intakeLocated, count, name or UNKNOWN, math.min(first, count))
@@ -759,7 +773,7 @@ local function FinishVisit()
 		EndLearned(learnedJob, "the visit ended")
 	end
 	EndOwnWindow("the visit ended")
-	Announce(newSources, visitNPC and (ns.GetNPC(visitNPC.npcID) or {}).name)
+	Announce(newSources, visitNPC and (ns.GetNPC(visitNPC.npcID) or {}).name, "trainer", "vendor")
 	newSources, visitNPC, record = 0, nil, nil
 	wipe(missingItems)
 	frame:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -944,7 +958,7 @@ local function ReadLoot()
 	for name in pairs(names) do onlyName = onlyName == nil and name or false end
 	local mapID = C_Map.GetBestMapForUnit("player")
 	local mapInfo = mapID and C_Map.GetMapInfo(mapID)
-	Announce(count, not unnamed and onlyName or (mapInfo and mapInfo.name))
+	Announce(count, not unnamed and onlyName or (mapInfo and mapInfo.name), "drop")
 	if changed then
 		ns.SourcesChanged()
 	end
@@ -994,7 +1008,7 @@ local function ReadQuest(event)
 			end
 		end
 	end
-	Announce(count, C_QuestLog.GetTitleForQuestID(questID))
+	Announce(count, C_QuestLog.GetTitleForQuestID(questID), "quest")
 	if changed then
 		ns.SourcesChanged()
 	end
@@ -1025,9 +1039,13 @@ local function ReadRoll(rollID)
 	-- The place is known as a looted drop's is; the creature is not, as the roll names none.
 	local area, instance = DropPlace(mapID, x, y)
 	ns.toolkit:Trace(ns.module, "roll kept", "item", itemID, "map", mapID, "area", area, "instance", instance)
+	-- A roll saved before places were kept has none: it takes this one, so the same roll is not a second find.
+	for _, saved in ipairs(ns.db.found.items[itemID] or {}) do
+		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area, saved.instance = area, instance end
+	end
 	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area, instance = instance })
 	local mapInfo = C_Map.GetMapInfo(mapID)
-	Announce(isNew and 1 or 0, mapInfo and mapInfo.name)
+	Announce(isNew and 1 or 0, mapInfo and mapInfo.name, "drop")
 	if updated then
 		ns.SourcesChanged()
 	end

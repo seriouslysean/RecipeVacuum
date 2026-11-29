@@ -233,7 +233,7 @@ function ns.NoteKnown(recipeID)
 end
 
 -- A line without a link costs one plain search.
-local function OnChat(message)
+local function OnChat(message, loot)
 	if not Readable(message) or not message:find("|H", 1, true) then
 		return
 	end
@@ -244,7 +244,8 @@ local function OnChat(message)
 		if itemID then
 			local recipeID = ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]
 			if recipeID then
-				Note("recipes", recipeID, level, CHAT)
+				-- A loot line is the player's own window at work (mail, a trade, the auction house), not something said in chat.
+				Note("recipes", recipeID, level, not loot and CHAT or nil)
 			else
 				Note("items", itemID, level)
 				ns.db.pendingItems[itemID] = ns.db.pendingItems[itemID] or {} -- linked by ns.LinkPending
@@ -486,7 +487,7 @@ local handlers = {
 	TRADE_SKILL_LIST_UPDATE = function() ReadShownProfession() end,
 }
 for _, event in ipairs(CHAT_EVENTS) do
-	handlers[event] = OnChat
+	handlers[event] = function(message) OnChat(message, event == "CHAT_MSG_LOOT") end
 end
 for event, window in pairs(WINDOW_OPENED) do
 	handlers[event] = function()
