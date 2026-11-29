@@ -187,6 +187,17 @@ local handlers = {
 					"source", sourceKind, "sources", Types(GetLootSourceInfo(slot)), "info", Types(GetLootSlotInfo(slot)),
 					"container", container ~= nil and container ~= false, "instance", InstanceID())
 			end
+			-- What dropped it, once for each kind: a container, an object, a creature by its rank (normal, elite, rare, boss),
+			-- in the world or an instance. The rank is read from the target only when the target is the source and not hidden.
+			local targetGUID = UnitGUID("target")
+			local rank = Readable(targetGUID) and Readable(source) and targetGUID ~= nil and targetGUID == source
+				and UnitClassification("target") or "unknown"
+			if NewShape("source", sourceKind, rank, InstanceID() ~= false, IsFishingLoot()) then
+				toolkit:Trace(ns.module, "loot source", "kind", sourceKind, "rank", rank, "guid", Describe(source),
+					"target", targetGUID == nil and "none" or Readable(targetGUID) and "readable" or "secret",
+					"cast_target", Describe(castTarget), "container_item", container or nil, "fishing", IsFishingLoot(),
+					"instance", InstanceID())
+			end
 			local new, classID, subclassID = NewSample("loot sample", link, (select(5, GetLootSlotInfo(slot))))
 			if new and not recipe then
 				toolkit:Trace(ns.module, "loot sample", "link", Describe(link), "class", classID, "subclass", subclassID,
@@ -286,7 +297,7 @@ ns.tester = toolkit.IsTester(ns.module)
 ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
-for _, event in ipairs({ "drop kept", "drop skipped", "roll kept", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot sample", "roll sample",
+for _, event in ipairs({ "drop kept", "drop skipped", "roll kept", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot sample", "roll sample", "loot source",
 	"level choice", "level chosen", "cursor moved", "item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped" }) do
 	ns.module.testerKeep[event] = true
 end
