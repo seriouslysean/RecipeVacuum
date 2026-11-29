@@ -18,9 +18,8 @@ function ns.InitSettings()
 	local toolkit = ns.toolkit
 	local module = toolkit:RegisterModule(addonName)
 	-- The kit words the options; Recipe Vacuum names what it tracks (the toolkit's docs/standards.md, "Options").
-	local sources = toolkit:SourceChoices({ self = L["Tracks only recipes you see for yourself."], friends = true })
-	-- Until the kit's list has Solo Self Found, it is added here, below the kit's first choice.
-	table.insert(sources, 1, { value = ns.LEVEL_SOLO, label = L["Solo Self Found"], description = L["Tracks only this character's finds, the recipes you see for yourself."] })
+	local sources = toolkit:SourceChoices({ solo = L["Tracks only recipes this character sees."],
+		self = L["Tracks only recipes you see for yourself."], friends = true })
 	toolkit:BuildOptions(module, ns.options, {
 		{ heading = L["Recipe Sources"], place = "sources", rows = {
 			{ kind = "choice", key = "sourceLevel", label = L["Track Recipes From"], default = LEVEL.FRIENDS,

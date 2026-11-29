@@ -76,6 +76,10 @@ local function OnlySeen(bucket, id)
 	end
 	local recipeID = ns.GetSeededRecipe(id) or ns.db.itemRecipe[id]
 	if recipeID and found.recipes[recipeID] then return false end
+	-- Another item that teaches the same recipe already has a source.
+	for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
+		if itemID ~= id and found.items[itemID] then return false end
+	end
 	return met.items[id] ~= nil or (recipeID ~= nil and recipeID ~= false and met.recipes[recipeID] ~= nil)
 end
 
@@ -130,7 +134,7 @@ local function Announce(count, name, ...)
 		local kind = select(index, ...)
 		first, located[kind] = first + (located[kind] or 0), nil
 	end
-	name = name or Here()
+	name = name or Here() or GetRealZoneText()
 	if count > 0 and ns.options.announceNewFinds then
 		if first > 0 then
 			ns.toolkit:Say(ns.module, ns.voice.intakeLocated, count, name or UNKNOWN, math.min(first, count))
@@ -1033,6 +1037,7 @@ local function ReadRoll(rollID)
 	end
 	local mapID, x, y = GetPlayerLocation()
 	if not mapID then
+		ns.toolkit:Trace(ns.module, "drop skipped", "item", itemID, "reason", "roll_without_map")
 		return
 	end
 	NotePendingItem(itemID)

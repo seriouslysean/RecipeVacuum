@@ -85,6 +85,8 @@ local function DescribeAll(...)
 end
 
 local function Where()
+	-- A tester's log says nothing of where the player stands.
+	if ns.tester then return "instance", (IsInInstance()) end
 	local mapID = C_Map.GetBestMapForUnit("player")
 	local position = mapID and C_Map.GetPlayerMapPosition(mapID, "player")
 	return "map", mapID, "pos", position and ("%.3f,%.3f"):format(position:GetXY()) or nil, "instance", (IsInInstance())

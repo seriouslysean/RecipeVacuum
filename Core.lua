@@ -19,7 +19,7 @@ ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.LEVEL = toolkit.SOURCE_LEVEL
 
 -- Below Self Found: only what this character found or came across (docs/data.md, "Levels").
-ns.LEVEL_SOLO = 0
+ns.LEVEL_SOLO = toolkit.SOURCE_LEVEL.SOLO
 
 -- This character, kept with each find and sighting on this account only: never in a shared row or an export (docs/data.md, "Characters").
 local me

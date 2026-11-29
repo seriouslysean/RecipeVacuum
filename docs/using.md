@@ -4,7 +4,7 @@ Recipe Vacuum tracks where recipes come from and which ones you don't know yet. 
 
 It tracks a recipe once you have come across it, and fills in where it comes from as you learn more. Recipe sources are recorded from the trainers, vendors, quests and loot you see. How far it listens beyond that is a choice under Settings → AddOns → Jig Boltgrip's Toolkit → Recipe Vacuum:
 
-A new character is asked the first time it opens a profession. Until then it is on Self Found.
+On a new install, a character is asked the first time it opens a profession, and is on Self Found until then. A new character on an account that already has options starts from those and is not asked.
 
 - **Solo Self Found**: only what this character has found or seen. Older finds are not tied to a character and are left out.
 - **Self Found**: only what you have found yourself, on any of your characters. A recipe linked in chat counts as seen, without where it comes from. Nothing is taken in from other players.
