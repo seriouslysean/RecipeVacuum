@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 105
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 106
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -1297,6 +1297,11 @@ function lib:SourceChoices(spec)
 	return choices
 end
 
+-- Whether friends' finds count at the options' level: one rule for what the share takes in and what a module shows.
+function lib.TakesFriends(options)
+	return (options.sourceLevel or lib.SOURCE_LEVEL.FRIENDS) >= lib.SOURCE_LEVEL.FRIENDS
+end
+
 -- The two rows a module that keeps finds puts first in its sources section: whose finds show (sourceLevel) and whether its
 -- own are sent (shareFinds), under the same keys, defaults and label in every module (docs/standards.md, "Options").
 -- spec: SourceChoices' fields, label ("Track Recipes From"), shareTooltip, shareNote and onChange for the level.
@@ -1774,9 +1779,7 @@ function lib:NewShare(module, spec)
 	-- Share My Finds is on, and friends' are taken at Friends and above.
 	if spec.options then
 		spec.sending = spec.sending or function() return spec.options().shareFinds ~= false end
-		spec.receiving = spec.receiving or function()
-			return (spec.options().sourceLevel or lib.SOURCE_LEVEL.FRIENDS) >= lib.SOURCE_LEVEL.FRIENDS
-		end
+		spec.receiving = spec.receiving or function() return lib.TakesFriends(spec.options()) end
 	end
 	assert(type(spec.protocol) == "number" and type(spec.kinds) == "table" and type(spec.wire) == "function"
 		and type(spec.validate) == "function" and type(spec.merge) == "function"

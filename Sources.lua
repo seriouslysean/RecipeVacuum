@@ -27,7 +27,7 @@ local function VisibleLayers()
 	local db = ns.db
 	if ns.options.sourceLevel >= ns.LEVEL.PUBLIC then
 		return db.found, db.shared, ns.included
-	elseif ns.options.sourceLevel >= ns.LEVEL.FRIENDS then
+	elseif ns.toolkit.TakesFriends(ns.options) then
 		return db.found, db.shared
 	end
 	return db.found
