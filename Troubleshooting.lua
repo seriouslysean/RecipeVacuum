@@ -117,6 +117,11 @@ local handlers = {
 			toolkit:Trace(ns.module, "loot slot", "n", slot, "type", Describe(GetLootSlotType(slot)),
 				"link", Describe(GetLootSlotLink(slot)), "sources", DescribeAll(GetLootSourceInfo(slot)),
 				"container_item", container or nil)
+			-- Whether the client names a corpse by its GUID, as a dungeon's target is secret and its drops have no name (unmeasured).
+			if type(source) == "string" and Readable(source) and source:find("^Creature%-") then
+				local tooltip = C_TooltipInfo.GetHyperlink("unit:" .. source)
+				toolkit:Trace(ns.module, "loot name", "source", source, "name", Describe(tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines[1].leftText))
+			end
 		end
 		WatchFound(recipes)
 	end,

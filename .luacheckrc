@@ -19,7 +19,7 @@ read_globals = { "WorldMapFrame", "SLASH_MAPPIN1", "GameTooltip_AddErrorLine", "
 	"GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine", "GameTooltip_AddDisabledLine",
 	"GameTooltip_AddNormalLine", "GameTooltip_Hide", "GameTooltip_SetTitle", "GetBuildInfo", "GetLocale",
 	"GetLootRollItemLink", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo", "GetMerchantItemID",
-	"GetMerchantItemLink", "GetMerchantNumItems", "GetMoneyString", "GetNumGuildMembers", "GetNumLootItems",
+	"GetCurrentGuildBankTab", "GetGuildBankItemLink", "GetMerchantItemLink", "GetMerchantNumItems", "GetMoneyString", "GetNumGuildMembers", "GetNumLootItems",
 	"GetNumQuestChoices", "GetNumQuestRewards", "GetNumTrainerServices", "GetPlayerInfoByGUID", "GetQuestID",
 	"GetQuestItemInfo", "GetRealmID", "GetMouseFoci", "GetServerTime", "GetTime", "GetTrainerServiceCost",
 	"GetTrainerServiceInfo", "GetTrainerServiceSkillReq", "GetTrainerServiceStepIndex",

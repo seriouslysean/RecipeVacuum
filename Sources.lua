@@ -94,7 +94,7 @@ local DROP_SCOPE_LABELS = {
 	mixed = BATTLE_PET_SOURCE_1 or "Drop",
 }
 
--- The place a drop counts in: its dungeon, else its zone (a group roll knows only the zone).
+-- The place a drop counts in: its dungeon, else its zone.
 local function DropZone(observation)
 	if observation.instance then
 		return "instance", observation.instance

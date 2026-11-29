@@ -973,7 +973,7 @@ local function ReadQuest(event)
 	end
 end
 
--- A group roll names no source, so the find is kept by zone, read a moment later so the player's own loot window counts first.
+-- A group roll names no creature, so the find is kept by its place, read a moment later so the player's own loot window counts first.
 local ROLL_SETTLE = 1 -- seconds before a roll is read
 local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is that drop
 
@@ -990,12 +990,15 @@ local function ReadRoll(rollID)
 	if not itemID or (looted and GetTime() - looted < ROLL_AFTER_LOOT) then
 		return
 	end
-	local mapID = GetPlayerLocation()
+	local mapID, x, y = GetPlayerLocation()
 	if not mapID then
 		return
 	end
 	NotePendingItem(itemID)
-	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID })
+	-- The place is known as a looted drop's is; the creature is not, as the roll names none.
+	local area, instance = DropPlace(mapID, x, y)
+	ns.toolkit:Trace(ns.module, "roll kept", "item", itemID, "map", mapID, "area", area, "instance", instance)
+	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area, instance = instance })
 	local mapInfo = C_Map.GetMapInfo(mapID)
 	Announce(isNew and 1 or 0, mapInfo and mapInfo.name)
 	if updated then

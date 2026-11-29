@@ -19,10 +19,10 @@ local CHAT_EVENTS = {
 -- (docs/data.md, "Come across"). Events: Blizzard_APIDocumentationGenerated (AuctionHouse, Bank, MailInfo, TradeInfo);
 -- bags have no one event, so they are asked of IsAnyBagOpen (Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua).
 local WINDOW_OPENED = {
-	AUCTION_HOUSE_SHOW = "auction", BANKFRAME_OPENED = "bank", TRADE_SHOW = "trade", MAIL_SHOW = "mail",
+	AUCTION_HOUSE_SHOW = "auction", BANKFRAME_OPENED = "bank", GUILDBANKFRAME_OPENED = "guildbank", TRADE_SHOW = "trade", MAIL_SHOW = "mail",
 }
 local WINDOW_CLOSED = {
-	AUCTION_HOUSE_CLOSED = "auction", BANKFRAME_CLOSED = "bank", TRADE_CLOSED = "trade", MAIL_CLOSED = "mail",
+	AUCTION_HOUSE_CLOSED = "auction", BANKFRAME_CLOSED = "bank", GUILDBANKFRAME_CLOSED = "guildbank", TRADE_CLOSED = "trade", MAIL_CLOSED = "mail",
 }
 -- Counts are per window (docs/data.md, "Come across"): a sighting credits the most recently opened window that is not the bags and is
 -- still open, and the bags only when none is. Each window says its own count when it closes.
@@ -384,6 +384,24 @@ local function ReadBank()
 	ns.toolkit:Trace(ns.module, "bank read", "containers", #containers, "items", items, "recipe_items", recipes)
 end
 
+-- The guild bank tab on screen, read as its items arrive: the client holds a tab only once the window asks for it
+-- (Blizzard_GuildBankUI/Mainline/Blizzard_GuildBankUI.lua), and asking for the others would be a server request the player did not make.
+local GUILD_BANK_SLOTS = 98 -- MAX_GUILDBANK_SLOTS_PER_TAB, a local there
+local function ReadGuildBank()
+	local tab = GetCurrentGuildBankTab()
+	local items, recipes = 0, 0
+	for slot = 1, tab and tab > 0 and GUILD_BANK_SLOTS or 0 do
+		local link = GetGuildBankItemLink(tab, slot)
+		local itemID = link and Readable(link) and C_Item.GetItemInfoInstant(link)
+		if itemID then
+			items = items + 1
+			if ns.IsRecipeItem(itemID) then recipes = recipes + 1 end
+			NoteSeenItem(itemID)
+		end
+	end
+	ns.toolkit:Trace(ns.module, "guild bank read", "tab", tab, "items", items, "recipe_items", recipes)
+end
+
 -- Auction house search results: every item a search lists is seen, as the window shows it
 -- (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseBrowseResultsFrame.lua, UpdateBrowseResults: each result's itemKey).
 local function ReadBrowseResults(results)
@@ -432,6 +450,9 @@ local handlers = {
 	PLAYERBANKSLOTS_CHANGED = function()
 		if openWindows.bank then ReadBank() end
 	end,
+	GUILDBANKBAGSLOTS_CHANGED = function()
+		if openWindows.guildbank then ReadGuildBank() end
+	end,
 	BAG_CLOSED = function() QueueBagSync() end,
 	TRADE_SKILL_SHOW = function()
 		shownPending, shownStalls, shownLastMissing = true, 0, nil
@@ -453,6 +474,7 @@ for event, window in pairs(WINDOW_OPENED) do
 		OpenWindow(window)
 		-- The bank's contents count as seen, as the bags do.
 		if event == "BANKFRAME_OPENED" then ReadBank() end
+		if event == "GUILDBANKFRAME_OPENED" then ReadGuildBank() end
 	end
 end
 for event, window in pairs(WINDOW_CLOSED) do
