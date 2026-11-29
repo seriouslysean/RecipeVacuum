@@ -4,9 +4,8 @@ Recipe Vacuum tracks where recipes come from and which ones you don't know yet. 
 
 It tracks a recipe once you have come across it, and fills in where it comes from as you learn more. Recipe sources are recorded from the trainers, vendors, quests and loot you see. How far it listens beyond that is a choice under Settings → AddOns → Jig Boltgrip's Toolkit → Recipe Vacuum:
 
-- **Self Found**: only what you see yourself.
-- **Friends** (the default): also what your party, raid, guild and friends see, link or share.
-- **Public**: also recipes linked in public chat.
+- **Self Found**: only what you have found yourself, on any of your characters. A recipe linked in chat counts as seen, without where it comes from. Nothing is taken in from other players.
+- **Friends** (the default): also what your party, raid, guild and friends who use Recipe Vacuum find.
 
 On a profession's rank bar, a mark appears when the next rank has a known place; clicking it sets a map pin. **Show Chat Alerts** controls the chat line after a visit with new sources and the line when a bag, auction house, bank, trade or mail window closes on new recipes for your professions.
 

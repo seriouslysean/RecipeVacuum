@@ -53,17 +53,17 @@ describe("options per character", function()
 	-- The options an account saved before schema 15; the player had picked Public and turned alerts off.
 	local function oldAccount()
 		return { schema = 14, sourceLevel = 3, shareFinds = false, selfFound = true, announceNewFinds = false,
-			met = { recipes = {}, items = {} } }
+			met = { recipes = { [101] = 3 }, items = {} } }
 	end
 
 	it("a first load copies the account's options and takes them off the account", function()
 		local account = oldAccount()
 		local ns = login(account, nil)
-		assert(ns.options.sourceLevel == 3, "the account's level is copied")
+		assert(ns.options.sourceLevel == 2, "Public is not offered: it loads as Friends")
 		assert(ns.options.shareFinds == false, "the account's sharing choice is copied")
 		assert(ns.options.announceNewFinds == false, "the account's alerts choice is copied")
 		assert(account.sourceLevel == nil, "the account no longer holds the option")
-		assert(account.met ~= nil, "account data stays")
+		assert(account.met.recipes[101] == 3, "a recipe met at Public stays saved")
 	end)
 
 	it("a second character keeps its own option after the first changes it", function()
@@ -72,7 +72,7 @@ describe("options per character", function()
 		first.options.sourceLevel = 1 -- the options page's choice, on the first character
 		local firstSaved = ClientG.RecipeVacuumCharDB
 		local second = login(account, nil)
-		assert(second.options.sourceLevel == 3, "a new character starts from the account's value, not the first character's change")
+		assert(second.options.sourceLevel == 2, "a new character starts from the account's value, not the first character's change")
 		second.options.shareFinds = true
 		assert(login(account, firstSaved).options.sourceLevel == 1, "the first character keeps its change")
 		assert(firstSaved.shareFinds == false, "the second character's change stays off the first")

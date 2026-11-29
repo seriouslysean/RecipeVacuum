@@ -255,6 +255,8 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	if firstLoad then
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
+	-- Public is not offered while no data ships with the addon (docs/data.md, "Levels"): a saved Public is Friends.
+	if options.sourceLevel == ns.LEVEL.PUBLIC then options.sourceLevel = ns.LEVEL.FRIENDS end
 	-- A newer seed can take over saved links and waiting items, so each load drops the ones it covers.
 	local seeded = ns.seed and ns.seed.taught or {}
 	for itemID, recipeID in pairs(db.itemRecipe) do

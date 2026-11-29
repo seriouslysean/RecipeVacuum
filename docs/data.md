@@ -81,7 +81,7 @@ The player chooses how far the addon listens (`sourceLevel`, `ns.LEVEL` in `Core
 |---|---|---|
 | Self Found (1) | Everything the player saw: own finds and every come-across signal below | What Share My Finds sends |
 | Friends (2), the default | Also the shared layer: finds from party, raid, guild and friends' addons | What Share My Finds sends |
-| Public (3) | Also the data shipped with the addon (`ns.included`), and only here (`VisibleLayers` in `Sources.lua`) | What Share My Finds sends |
+| Public (3), not offered while `ns.included` is empty (a saved Public loads as Friends; recipes met at Public stay saved) | Also the data shipped with the addon (`ns.included`), and only here (`VisibleLayers` in `Sources.lua`) | What Share My Finds sends |
 
 Self Found is knowing, with the details your own: seeing a recipe anywhere (bags, a tooltip, chat, another player's profession) records only that it exists, and where it comes from (who sells, teaches or drops it, and where) is only ever what the player found in person. Other players' details arrive only through sharing, at Friends.
 

@@ -21,8 +21,7 @@ function ns.InitSettings()
 		{ heading = L["Recipe Sources"], place = "sources", rows = {
 			{ kind = "choice", key = "sourceLevel", label = L["Track Recipes From"], default = LEVEL.FRIENDS,
 				-- The kit words the options; Recipe Vacuum names what it tracks (the toolkit's docs/standards.md, "Options").
-				values = toolkit:SourceChoices({ self = L["Tracks only recipes you see for yourself."], friends = true,
-					public = L["Also tracks recipes people link in chat."] }),
+				values = toolkit:SourceChoices({ self = L["Tracks only recipes you see for yourself."], friends = true }),
 				onChange = function()
 					ns.share:Update()
 					ns.SourcesChanged()

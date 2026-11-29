@@ -29,7 +29,6 @@ L["dev"] = true
 L["Recipe Sources"] = true
 L["Track Recipes From"] = true
 L["Tracks only recipes you see for yourself."] = true
-L["Also tracks recipes people link in chat."] = true
 L["Share My Finds"] = true
 L["Sends what you find to party, guild and friends who use Recipe Vacuum."] = true
 L["Others can tell your characters are one player, and see where you found drops and fish."] = true
