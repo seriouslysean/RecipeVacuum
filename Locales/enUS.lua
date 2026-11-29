@@ -27,7 +27,7 @@ L["dev"] = true
 
 -- Options (Settings.lua)
 L["Recipe Sources"] = true
-L["Learn Recipes From"] = true
+L["Track Recipes From"] = true
 L["Tracks only recipes you see for yourself."] = true
 L["Also tracks recipes people link in chat."] = true
 L["Share My Finds"] = true
