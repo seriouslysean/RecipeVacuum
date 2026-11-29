@@ -1643,7 +1643,7 @@ function pool.ids()
 		end
 	end
 	-- The layers the list reads at the chosen level (ns.GetSources).
-	local chosen = ns.options.sourceLevel
+	local chosen = math.max(ns.options.sourceLevel, ns.LEVEL.SELF) -- Solo Self Found lists fewer than Self Found: frames enough for both
 	local layers = chosen >= ns.LEVEL.PUBLIC and { ns.db.found, ns.db.shared, ns.included }
 		or chosen >= ns.LEVEL.FRIENDS and { ns.db.found, ns.db.shared } or { ns.db.found }
 	for _, layer in ipairs(layers) do
@@ -1651,10 +1651,10 @@ function pool.ids()
 		for itemID in pairs(layer.items) do add(ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]) end
 	end
 	for recipeID, level in pairs(ns.db.met.recipes) do
-		if level <= ns.options.sourceLevel then add(recipeID) end
+		if level <= chosen then add(recipeID) end
 	end
 	for itemID, level in pairs(ns.db.met.items) do
-		if level <= ns.options.sourceLevel then add(ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]) end
+		if level <= chosen then add(ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]) end
 	end
 	return ids
 end

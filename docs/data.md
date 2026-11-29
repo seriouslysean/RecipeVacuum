@@ -79,6 +79,7 @@ The player chooses how far the addon listens (`sourceLevel`, `ns.LEVEL` in `Core
 
 | Level | Shows | Sends |
 |---|---|---|
+| Solo Self Found (`ns.LEVEL_SOLO`, 0) | What this character found (`observation.by`) or came across (`metBy`), nothing known only to an alt | What Share My Finds sends |
 | Self Found (1) | Everything the player saw: own finds and every come-across signal below | What Share My Finds sends |
 | Friends (2), the default | Also the shared layer: finds from party, raid, guild and friends' addons | What Share My Finds sends |
 | Public (3), not offered while `ns.included` is empty (a saved Public loads as Friends; recipes met at Public stay saved) | Also the data shipped with the addon (`ns.included`), and only here (`VisibleLayers` in `Sources.lua`) | What Share My Finds sends |
@@ -86,6 +87,10 @@ The player chooses how far the addon listens (`sourceLevel`, `ns.LEVEL` in `Core
 Self Found is knowing, with the details your own: seeing a recipe anywhere (bags, a tooltip, chat, another player's profession) records only that it exists, and where it comes from (who sells, teaches or drops it, and where) is only ever what the player found in person. Other players' details arrive only through sharing, at Friends.
 
 Everything is recorded at every level, tagged with the level it arrived at; the level decides what is shown and whether friends' finds are taken in. Sending is its own option, Share My Finds (`shareFinds`, on by default, with an opt-out; separate from the source choice). A player who does not share offers revision 0, so no one asks for their finds. Schema 9 turned sending off for anyone who had chosen Self Found, which used to stop sending. The options page sets the level.
+
+## Characters
+
+Every own find and Self Found sighting keeps the characters it came to: `observation.by[GUID]` on a found entry, `RecipeVacuumDB.metBy.recipes` and `.items` by recipe or item ID. They are for Solo Self Found only, marked again by another character's own find, and never sent or exported (a shared row and an export carry only the fields in `WireRow`, `Finds.lua`; a spec fails if a GUID gets out). Finds saved before this have none and show at Self Found and Friends only. A find's revision does not change when a character is added. Rank marks (`ranks`) and the recipes an alt knows stay account-wide; Solo Self Found counts only this character's known recipes.
 
 ## Come across
 

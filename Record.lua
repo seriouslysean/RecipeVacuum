@@ -91,6 +91,7 @@ local function Save(bucket, id, kind, npc, details)
 	end
 	-- No deletion on absence: a visit only refreshes seen time and build.
 	observation.seen, observation.build = npc.seen, BUILD
+	ns.MarkMine(observation, "by") -- not a change: it is never sent
 	if changed then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
 	end

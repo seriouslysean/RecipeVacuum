@@ -28,6 +28,8 @@ L["dev"] = true
 -- Options (Settings.lua)
 L["Recipe Sources"] = true
 L["Track Recipes From"] = true
+L["Solo Self Found"] = true
+L["Tracks only this character's finds, the recipes you see for yourself."] = true
 L["Tracks only recipes you see for yourself."] = true
 L["Share My Finds"] = true
 L["Sends what you find to party, guild and friends who use Recipe Vacuum."] = true

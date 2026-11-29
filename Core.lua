@@ -18,6 +18,36 @@ ns.BUILD = tonumber((select(2, GetBuildInfo())))
 -- The levels, their names and range openings are the toolkit's source choices (its docs/standards.md, "Options").
 ns.LEVEL = toolkit.SOURCE_LEVEL
 
+-- Below Self Found: only what this character found or came across (docs/data.md, "Levels").
+ns.LEVEL_SOLO = 0
+
+-- This character, kept with each find and sighting on this account only: never in a shared row or an export (docs/data.md, "Characters").
+local me
+local function Me()
+	if not me then
+		local guid = UnitGUID("player")
+		me = toolkit.Readable(guid) and guid or nil
+	end
+	return me
+end
+
+function ns.MarkMine(marks, id)
+	local guid = Me()
+	if not guid then return end
+	local by = marks[id]
+	if not by then
+		by = {}
+		marks[id] = by
+	end
+	by[guid] = true
+end
+
+function ns.IsMine(marks, id)
+	local by = marks[id]
+	local guid = by and Me()
+	return guid ~= nil and guid ~= false and by[guid] == true
+end
+
 function ns.NewLayer()
 	return { recipes = {}, items = {} }
 end
@@ -32,6 +62,7 @@ local OPTION_KEYS = { "sourceLevel", "shareFinds", "selfFound", "announceNewFind
 
 local defaults = {
 	met = { recipes = {}, items = {} }, -- come across without a source: [recipeID or recipe itemID] = ns.LEVEL
+	metBy = { recipes = {}, items = {} }, -- the characters that came across it: [recipeID or recipe itemID] = { [character GUID] = true }
 	npcs = {},
 	objects = {},
 	-- Profession rank sources seen by this account (Ranks.lua): [skill line][cap it raises from] =

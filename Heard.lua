@@ -159,6 +159,15 @@ end
 local REFRESH_DELAY = 1
 local refreshQueued
 
+local function QueueRefresh()
+	if refreshQueued then return end
+	refreshQueued = true
+	C_Timer.After(REFRESH_DELAY, function()
+		refreshQueued = nil
+		ns.SourcesChanged()
+	end)
+end
+
 -- Whether the character has the profession a recipe belongs to: its skill line against GetProfessions' lines.
 local function HasProfession(recipeID, caps)
 	return (caps or ns.GetProfessionCaps())[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
@@ -177,7 +186,10 @@ end
 -- a repeat sighting changes nothing here, so it is not counted again.
 local function Note(bucket, id, level, window, caps)
 	local met = ns.db.met[bucket]
+	local mine = level == LEVEL.SELF and not ns.IsMine(ns.db.metBy[bucket], id)
+	if mine then ns.MarkMine(ns.db.metBy[bucket], id) end
 	if met[id] and met[id] <= level then
+		if mine and ns.options.sourceLevel == ns.LEVEL_SOLO then QueueRefresh() end
 		return
 	end
 	met[id] = level
@@ -195,19 +207,14 @@ local function Note(bucket, id, level, window, caps)
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "other_profession")
 		end
 	end
-	if level <= ns.options.sourceLevel and not refreshQueued then
-		refreshQueued = true
-		C_Timer.After(REFRESH_DELAY, function()
-			refreshQueued = nil
-			ns.SourcesChanged()
-		end)
-	end
+	if level <= math.max(ns.options.sourceLevel, LEVEL.SELF) then QueueRefresh() end
 end
 
 -- A recipe any character on the account knows is met at Self Found: knowing it is seeing it, the details stay the player's own
 -- (docs/data.md, "Come across"). One table write, no window count and no refresh; true when it is new.
 function ns.NoteKnown(recipeID)
 	local met = ns.db.met.recipes
+	ns.MarkMine(ns.db.metBy.recipes, recipeID)
 	if met[recipeID] == LEVEL.SELF then return false end
 	met[recipeID] = LEVEL.SELF
 	return true

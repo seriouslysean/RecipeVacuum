@@ -10,4 +10,4 @@ First beta.
 - Where each recipe comes from, once you have found it: vendors, trainers, drops and quests.
 - Map Pin opens the map and marks where a recipe comes from.
 - Finds shared with your party, guild and friends who use Recipe Vacuum. Turn it off with Share My Finds.
-- Options for each character. Your finds are shared by all your characters.
+- Options for each character. Choose Solo Self Found, Self Found or Friends.

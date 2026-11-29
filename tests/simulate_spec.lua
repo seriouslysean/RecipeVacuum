@@ -26,7 +26,7 @@ describe("simulation", function()
 	-- Places: outdoors unless a test sets an instance; the subzone at any spot is area 40 unless set.
 	local place = { instance = nil, area = 40 }
 	local itemNames = { [10456] = "A Bulging Coin Purse" } -- names the client has loaded
-	local target = {}
+	local target = { player = "Player-1-00000001" }
 	local messages = {}
 	local clock = 1000
 	local rollLinks = {}
@@ -493,6 +493,27 @@ describe("simulation", function()
 
 	-- 5. Sharing: every new kind round-trips, re-merge is a no-op
 	local rows, b, bFrames, s, sq, badFaction
+	-- Fails if a find loses its character, Solo Self Found lists another character's find, or a shared row carries the character.
+	it("a find keeps its character, for Solo Self Found only", function()
+		local kept
+		for _, o in ipairs(a.db.found.items[1000]) do
+			if o.by and o.by[target.player] then kept = o end
+		end
+		assert(kept, "the find keeps the character")
+		local level = a.options.sourceLevel
+		a.options.sourceLevel = a.LEVEL_SOLO
+		local mine = #a.GetItemSources(1000)
+		local by = kept.by
+		kept.by = { ["Player-1-0000FFFF"] = true }
+		local without = #a.GetItemSources(1000)
+		kept.by, a.options.sourceLevel = by, level
+		assert(mine > 0 and without == mine - 1, "Solo Self Found leaves out another character's find")
+		for _, row in ipairs(a.share:Since(0, math.huge)) do
+			for key, value in pairs(row) do
+				assert(type(value) ~= "table" and not tostring(value):find("^Player%-") and key ~= "by", "a shared row carries no character")
+			end
+		end
+	end)
 	it("merge rows", function()
 		rows = a.share:Since(0, math.huge)
 		b = boot(nil)
