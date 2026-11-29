@@ -584,6 +584,7 @@ local function LearnedPass(job)
 	-- Saving is outside the filter calls but inside the frame, so it is in the pass's time.
 	for _, row in ipairs(resolved) do
 		if job.professionTrainer or C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID) then
+			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID))
 			-- Blizzard hides a learned row's cost and skill, so 0 is "not shown", never a value to save over a real one.
 			local details = {}
 			if row.skill and row.skill > 0 then details.skill = row.skill end
@@ -617,6 +618,8 @@ local function LearnedPass(job)
 	if not ok or not restored or filterBack then
 		return EndLearned(job, "an error")
 	end
+	-- A read begun on an empty list has no proof the list had arrived: no row at all is no answer, so it is asked again.
+	if job.unproven and shownDuring == 0 then job.gap = true end
 	if left > 0 then
 		RunNextFrame(function() LearnedPass(job) end)
 	else
@@ -626,7 +629,7 @@ end
 
 -- Once per trainer and session after the scan's finish frame, only when the player hides "used", at a profession trainer, out of combat,
 -- and still at that trainer. hadRecipes: the scan saved a recipe here (some NPCs teach recipes without the trainer flag).
-function LearnedStep(npc, hadRecipes, line)
+function LearnedStep(npc, hadRecipes, line, unproven)
 	if trainerJob or not AtTrainer(npc) then -- a rescan is running and queues this again at its end
 		learnedQueued = nil
 		return
@@ -664,7 +667,7 @@ function LearnedStep(npc, hadRecipes, line)
 		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "attempts", "attempts", state.attempts - 1)
 		return
 	end
-	local job = { npc = npc, line = line, state = state, professionTrainer = IsTradeskillTrainer(), done = {}, skipped = {}, batch = LEARNED_START_BATCH,
+	local job = { npc = npc, line = line, unproven = unproven, state = state, professionTrainer = IsTradeskillTrainer(), done = {}, skipped = {}, batch = LEARNED_START_BATCH,
 		passes = 0, seen = 0, tooltips = 0, cached = 0, saved = 0, count = 0, changed = false, gap = false, ms = 0, worstMs = 0, tooltipMs = 0,
 		exceptions = 0, restarts = 0, during = 0, after = 0, updatesAtEnd = 0 }
 	learnedJob = job
@@ -675,7 +678,7 @@ function LearnedStep(npc, hadRecipes, line)
 	LearnedPass(job)
 end
 
-function QueueLearned(npc, hadRecipes, line)
+function QueueLearned(npc, hadRecipes, line, unproven)
 	if learnedQueued then return end
 	local read = ns.db.learnedReads[npc.npcID]
 	if not read and learned[npc.npcID] and learned[npc.npcID].done then return end -- this session's reads ran out on gaps
@@ -689,8 +692,10 @@ function QueueLearned(npc, hadRecipes, line)
 	end
 	if read then learned[npc.npcID] = nil end -- a re-ask is a fresh read, whatever this session read before
 	learnedQueued = npc.npcID
-	RunNextFrame(function() LearnedStep(npc, hadRecipes, line) end)
+	RunNextFrame(function() LearnedStep(npc, hadRecipes, line, unproven) end)
 end
+
+local listUpdated = false -- the window has had an update of its own this visit, so an empty list is its answer and not a list still to come
 
 -- Starts the scan; true when the services are there, false when the window has none yet (the caller asks again on the next update).
 local function RecordTrainer()
@@ -710,7 +715,14 @@ local function RecordTrainer()
 	end
 	local services = GetNumTrainerServices()
 	if services == 0 then
-		return false -- the window has none yet; the next update asks again, and the learned read waits for a finished scan
+		-- Still empty after the window's own update: the character knows all this trainer teaches and hides learned services, so there
+		-- is nothing to scan and the learned read is the whole visit (docs/client-notes.md, "Trainers").
+		if listUpdated and professionTrainer and not GetTrainerServiceTypeFilter("used") then
+			ns.toolkit:Trace(ns.module, "trainer list empty", "npc", npc.npcID)
+			QueueLearned(npc, false, nil, true)
+			return true
+		end
+		return false -- the window has none yet; the next update asks again
 	end
 	local job = { npc = npc, professionTrainer = professionTrainer, index = 1, first = 1, services = services,
 		-- A recipe has a category; a profession rank has none.
@@ -827,7 +839,7 @@ local function OnVisitEvent(event, itemID)
 	end
 	if event == "TRAINER_SHOW" or event == "MERCHANT_SHOW" then
 		FinishVisit()
-		if event == "TRAINER_SHOW" then visitSerial = visitSerial + 1 end
+		if event == "TRAINER_SHOW" then visitSerial, listUpdated = visitSerial + 1, false end
 		record = event == "TRAINER_SHOW" and RecordTrainer or RecordVendor
 		if not ns.options.selfFound or Scan() then
 			return
@@ -843,6 +855,8 @@ local function OnVisitEvent(event, itemID)
 	elseif not ((record == RecordTrainer and (event == "TRAINER_SERVICE_INFO_NAME_UPDATE" or event == "TRAINER_UPDATE"))
 		or (record == RecordVendor and (event == "MERCHANT_UPDATE" or missingItems[itemID]))) then
 		return
+	elseif record == RecordTrainer then
+		listUpdated = true
 	end
 	if record and not timer then
 		timer = C_Timer.NewTimer(SCAN_DELAY, Scan)

@@ -410,6 +410,20 @@ describe("simulation", function()
 			services = kept
 			assert(toggles == 0, "a trainer showing no services reads no learned services")
 		end)
+		-- Fails if a character that knows all a trainer teaches, and hides learned services, gets none of them recorded; or if an
+		-- empty list with nothing behind it is taken for an answer.
+		it("a list still empty after the window's update is read for learned services", function()
+			toggles = 0
+			local kept = services
+			services = { { name = "Recipe K", type = "used", category = "Recipes", spell = 9001, hidden = true } }
+			visit(1244, true)
+			local read = toggles
+			services = {}
+			visit(1245, true)
+			services = kept
+			assert(read == 1 and RecipeVacuumDB.learnedReads[1244] ~= nil, "the learned read runs and is kept as done")
+			assert(toggles == 2 and RecipeVacuumDB.learnedReads[1245] == nil, "an empty read with no row at all is asked again, not kept as done")
+		end)
 	end)
 
 	-- 3b. Group rolls: a recipe someone else looted is kept by zone; one the player looted adds nothing.
