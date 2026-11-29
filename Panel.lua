@@ -153,6 +153,8 @@ local shownDiscovery
 local rows, headings = {}, {}
 -- Frames made before the window exists have no panel to sit in; they wait here, hidden, and move into the list when one is built.
 local pool = { holder = CreateFrame("Frame", nil, UIParent), itemWait = {} } -- itemWait: reagents whose data is awaited, one wait each
+-- The empty list's words: the window's own sentence sits 60 down in a 200 wide box (Blizzard_ProfessionsRecipeList.xml:13-17).
+pool.emptyTop, pool.emptyWidth, pool.emptyGap = 60, 200, 8
 pool.holder:Hide()
 -- Text widths a row reuses: a name's and a count's never change, and reading one asks the client to measure the text.
 local textWidths = { names = {}, counts = {} }
@@ -171,8 +173,8 @@ local slots = {} -- the frame of each item once built
 local toggled = {} -- [professionID .. ":" .. band] = open, for the session only: the player's own choices
 local professionInfo
 local wanted = false -- a character's own crafting page is open
--- Nothing found is left to learn and no search or filter narrows the list: the panel stays hidden (docs/client-notes.md, "Panel"). True until the
--- first update decides, so opening never shows the panel and takes it back.
+-- No list has been read yet for the page that is up, so the panel waits: opening never shows it half-made. An empty list
+-- still shows, and says why it is empty (docs/client-notes.md, "Panel").
 local bare = true
 local UpdateVisibility -- defined with the window's events; the update shows or hides the panel through it
 local requested = false
@@ -693,12 +695,51 @@ local function ShowHeading(heading, item)
 	heading:UpdateCollapsedState(not item.open)
 end
 
+-- The shown button of the gamepad's active window nearest a point on screen: its groups are read, never written.
+function pool.Nearest(info, at)
+	local best, bestDistance
+	local function Look(buttons)
+		for _, button in ipairs(buttons or {}) do
+			local x, y = button:GetCenter()
+			if x and button:IsVisible() then
+				local scale = button:GetEffectiveScale()
+				local distance = (x * scale - at.x) ^ 2 + (y * scale - at.y) ^ 2
+				if not bestDistance or distance < bestDistance then best, bestDistance = button, distance end
+			end
+		end
+	end
+	for _, group in pairs(info.buttonGroups or {}) do
+		Look(group.buttons)
+		for _, scrolled in ipairs(group.scrollFrames or {}) do Look(scrolled.buttons) end
+	end
+	return best
+end
+
+-- An empty list says why, as the game's own windows do (docs/client-notes.md, "Panel"): nothing found yet is a heading and
+-- what to do about it; a search or filter that matches nothing is the window's own flat sentence.
+function pool.ShowEmpty()
+	local none = #items == 0
+	local nothing = none and pool.nothingFound
+	empty.Head:SetShown(nothing)
+	empty:ClearAllPoints()
+	if nothing then
+		empty:SetFontObject(GameFontHighlightSmall2)
+		empty:SetText(L["Visit trainers and vendors to find some."])
+		empty:SetPoint("TOP", empty.Head, "BOTTOM", 0, -pool.emptyGap)
+	else
+		empty:SetFontObject(GameFontNormal)
+		empty:SetText(PROFESSIONS_NO_JOURNAL_ENTRIES)
+		empty:SetPoint("TOP", scroll, "TOP", 0, -pool.emptyTop)
+	end
+	empty:SetShown(none)
+end
+
 -- Shows the list once every item that intersects the view, and one view below it, is placed; the rest is built behind it
 -- (docs/client-notes.md, "Panel"). Nothing visible is half-placed, and the nav jumps cover the rows built so far.
 local function Reveal()
 	if scroll.revealed then return end
 	scroll.revealed = true
-	empty:SetShown(#items == 0)
+	pool.ShowEmpty()
 	scroll:SetAlpha(1)
 	SyncNav()
 	ns.toolkit:Trace(ns.module, "list visible", "rows", math.min((nextItem or 1) - 1, #items), "ms", buildMs)
@@ -727,12 +768,26 @@ end
 
 local function Finish()
 	Reveal()
-	empty:SetShown(#items == 0) -- a list kept shown through its rebuild skipped Reveal's own check
+	pool.ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
 	if scroll.refreshWanted then
 		scroll.refreshWanted = false
 		Request() -- an update that came during the build; its refresh gets a frame of its own
 	end
 	SyncNav() -- the rows built after the list showed
+	-- A cursor left on a card that is gone goes to the list's first item, or with an empty list to the button nearest where
+	-- it was, by the game's own call for any caller, out of combat (Blizzard_GamepadSmartNavigation/SecureHelper.lua:162-190,
+	-- SmartNavigation.lua:1004-1015). The target is cleared again, so the window does not open on it next time.
+	if pool.cursorLost and not InCombatLockdown() then
+		local at, info = pool.cursorLost, SmartNavigation.activeInfo
+		pool.cursorLost = false
+		local first = #items > 0 and slots[1] and slots[1]:IsShown() and slots[1]
+		local target = first or (info and pool.Nearest(info, at))
+		if info and target then
+			SmartNavigation:SetTargetButtonForFrame(info.frame, target)
+			SmartNavigation:SetTargetButtonForFrame(info.frame, nil)
+		end
+		ns.toolkit:Trace(ns.module, "cursor moved", "to", first and "list" or target and "nearest" or "none")
+	end
 	ns.toolkit:Trace(ns.module, "list shown", "id", builtProfession, "rows", recipeCount, "groups", bandCount, "ms", buildMs, "frames", buildSteps, "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
 	if scroll.skillTally then
 		local tally, pairs = scroll.skillTally, {}
@@ -1439,10 +1494,16 @@ function opening.holdBack(reason)
 	if builtProfession == professionID or opening.held == professionID then return end
 	opening.held = professionID
 	scroll:SetAlpha(0) -- shown again when the new list is complete (Reveal)
-	empty:Hide()
 	shownDiscovery = nil
-	rankBar.Fill:Hide()
-	rankBar.text:SetText("")
+	-- An empty list's words and bar stay until the next list is ready, so going from one empty list to another redraws
+	-- nothing. A list that turns out to have recipes shows the words for the length of its read, a quarter second at most
+	-- on a profession's first open (docs/client-notes.md, "Panel").
+	if not empty:IsShown() then
+		empty:Hide()
+		empty.Head:Hide()
+		rankBar.Fill:Hide()
+		rankBar.text:SetText("")
+	end
 	FillDetail() -- no recipe is chosen yet, so the details close
 	ns.toolkit:Trace(ns.module, "profession open", "id", professionInfo.professionID, "list", "waiting", "reason", reason)
 end
@@ -1450,6 +1511,14 @@ end
 -- The first choice takes the list's place and gives it back once made.
 function pool.ShowChoice(shown)
 	if shown == (pool.choice ~= nil and pool.choice:IsShown()) then return end
+	-- The gamepad's cursor on a card loses its button when the choice goes; it is moved once the list is back (Finish).
+	local cursor = not shown and SmartNavigation and SmartNavigation.currentButton
+	pool.cursorLost = false
+	if cursor and tContains(pool.choice.buttons, cursor) then
+		local x, y = cursor:GetCenter()
+		local scale = cursor:GetEffectiveScale()
+		pool.cursorLost = { x = x * scale, y = y * scale }
+	end
 	pool.choice = pool.choice or ns.MakeChoice(panel, function(level)
 		ns.options.sourceLevel = level
 		ns.ChoiceMade()
@@ -1471,6 +1540,9 @@ local function Update()
 	pool.ShowChoice(choosing)
 	if choosing then
 		UpdateVisibility()
+		-- The client's recipes are read while the choice is up, so the list is there as soon as it is made: the choice changes
+		-- whose finds count, not what the client knows (Unlearned.lua, Read).
+		ns.GetUnlearnedRecipes(professionInfo)
 		return
 	end
 	--@debug@
@@ -1510,14 +1582,12 @@ local function Update()
 			return
 		end
 	end
-	local found, search, narrowed = CollectRecipes(list)
-	-- Decided before anything shows, so the panel never opens and takes itself back.
-	bare = #list == 0 and not narrowed
+	local found, search = CollectRecipes(list)
+	-- A list that is ready shows, empty or not, and an empty one says why: a panel that goes away with nothing found yet reads
+	-- as broken (docs/client-notes.md, "Panel").
+	pool.nothingFound = #list == 0
+	bare = false
 	UpdateVisibility()
-	if bare then
-		shownSignature = nil -- its rows are built again when something is found
-		return
-	end
 	if not panel:IsShown() then return end -- another window holds the center
 	PlaceList()
 	UpdateDiscovery(#list, total)
@@ -1571,6 +1641,7 @@ local function Update()
 	wipe(lapMs)
 	child:SetHeight(math.max(height, 1))
 	empty:Hide()
+	empty.Head:Hide()
 	-- A new profession stays hidden until the frames in view are placed (Reveal). A shown list of the same profession keeps
 	-- showing while its rows are relabelled in place, a few frames at most, so a content change never blanks it.
 	local keepShown = scroll.revealed and builtProfession == professionInfo.professionID
@@ -2096,10 +2167,15 @@ local function CreatePanel()
 	scroll.ScrollBar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 0, -LIST_BOTTOM_INSET) -- clear of the list's top edge, as of its bottom
 	child:SetWidth(LIST_WIDTH)
 
-	empty = listArea:CreateFontString(nil, "ARTWORK", "GameFontDisable")
-	empty:SetPoint("TOP", scroll, "TOP", 0, -ROW_HEIGHT)
-	empty:SetText(CUSTOMER_CRAFTING_ORDERS_BROWSE_NO_RESULTS) -- the game's "No recipes found", shown while a search or filter matches nothing
+	empty = listArea:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	empty:SetWidth(pool.emptyWidth)
+	empty:SetText(PROFESSIONS_NO_JOURNAL_ENTRIES) -- "There are no results with your current filters.", the window's own
 	empty:Hide()
+	empty.Head = listArea:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	empty.Head:SetWidth(pool.emptyWidth)
+	empty.Head:SetPoint("TOP", scroll, "TOP", 0, -pool.emptyTop)
+	empty.Head:SetText(L["No recipes discovered yet"])
+	empty.Head:Hide()
 
 	panel:HookScript("OnHide", PanelHidden)
 	panel:SetScript("OnShow", function(self)
@@ -2154,8 +2230,9 @@ local function OnInit(_, info)
 		detailSignature = nil
 		ns.toolkit:Trace(ns.module, "profession changed", "id", info.professionID, "details", "kept")
 	end
-	-- Only this character's own professions have recipes to learn.
-	wanted = Professions.InLocalCraftingMode()
+	-- Only this character's own professions have recipes to learn, and only while their page is the one up: the window also
+	-- runs Init with the overview showing (docs/client-notes.md, "Panel").
+	wanted = ProfessionsFrame.CraftingPage:IsShown() and Professions.InLocalCraftingMode()
 	UpdateVisibility()
 	Request()
 end
@@ -2217,14 +2294,13 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	-- The overview page has no profession to list.
 	page:HookScript("OnHide", function()
 		wanted = false
-		bare = true -- decided again when a crafting page opens
 		UpdateVisibility()
 	end)
 	-- Tabs switched quickly can hide the page after its Init ran for the profession now open, and show it again with no Init:
 	-- the page showing asks again, so the panel never stays off beside a page that is up (docs/client-notes.md, "Panel").
 	page:HookScript("OnShow", function()
 		if not (panel and professionInfo) then return end
-		wanted = Professions.InLocalCraftingMode()
+		wanted = Professions.InLocalCraftingMode() -- the page is up: this is its OnShow
 		UpdateVisibility()
 		Request()
 	end)

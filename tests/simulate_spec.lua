@@ -1340,7 +1340,7 @@ describe("simulation", function()
 			pns.db.found.recipes[101] = { { kind = "trainer", count = 1, skill = 30 } }
 			pns.db.met.recipes[102] = pns.LEVEL.FRIENDS
 			pns.db.met.recipes[103] = pns.LEVEL.PUBLIC
-			CUSTOMER_CRAFTING_ORDERS_BROWSE_NO_RESULTS = "No recipes found"
+			PROFESSIONS_NO_JOURNAL_ENTRIES = "There are no results with your current filters."
 			pns.toolkit = setmetatable({ Trace = function(self, _, event, ...) traces[#traces + 1] = self.LogLine(event, ...) end }, { __index = pns.toolkit })
 			load("Panel.lua", pns)
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
@@ -1731,12 +1731,13 @@ describe("simulation", function()
 			Flush()
 			assert(tops[1] == 0, "a new recipe scrolls the details back to the top")
 		end)
-		-- Fails if the panel stays up with nothing found and nothing narrowing the list, hides while a search matches nothing (the message
-		-- shows instead), or stays hidden once a find or a search brings it back.
-		it("hides when nothing found is left and nothing narrows the list, and returns with a find or a search", function()
+		-- Fails if the panel goes away with nothing found (a new install's first choice left a hole where it had been), or if the
+		-- empty list says the wrong thing: nothing found yet is a heading and what to do, a search that matches nothing is flat.
+		it("stays up with nothing found and says why an empty list is empty", function()
 			local panel, empty
 			for _, frame in ipairs(made) do if rawget(frame, "CloseButton") then panel = frame end end
-			for _, text in ipairs(strings) do if text.text == "No recipes found" then empty = text end end
+			for _, text in ipairs(strings) do if text.text == "There are no results with your current filters." then empty = text end end
+			local head = empty and empty.Head
 			local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
 			local foundBefore, metBefore = pns.db.found.recipes, pns.db.met.recipes
 			local function Settle() pns.ClearUnlearnedCache(); pns.RequestPanel(); Flush() end
@@ -1749,16 +1750,14 @@ describe("simulation", function()
 				assert(panel:IsShown() and #Names() == 1, "shown with a find")
 				pns.db.found.recipes = {}
 				Settle()
-				assert(not panel:IsShown(), "hidden with nothing found and no search")
-				Search("sourced")
-				assert(panel:IsShown() and empty:IsShown(), "shown with the message while a search matches nothing")
-				Search("")
-				assert(not panel:IsShown(), "hidden again once the search is cleared")
+				assert(panel:IsShown() and empty:IsShown() and head:IsShown() and empty.text ~= "There are no results with your current filters.",
+					"up with nothing found, under a heading and what to do")
 				pns.db.found.recipes = { [101] = { { kind = "trainer", count = 1, skill = 30 } } }
 				Settle()
 				assert(panel:IsShown() and #Names() == 1 and not empty:IsShown(), "shown again after a find")
 				Search("zzz")
-				assert(panel:IsShown() and empty:IsShown(), "a search matching nothing among finds shows the message")
+				assert(panel:IsShown() and empty:IsShown() and not head:IsShown() and empty.text == "There are no results with your current filters.",
+					"a search matching nothing among finds says the window's own sentence, with no heading")
 			end)
 			Search("")
 			pns.db.found.recipes, pns.db.met.recipes = foundBefore, metBefore

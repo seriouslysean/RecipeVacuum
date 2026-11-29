@@ -18,7 +18,9 @@ local cache = {} -- stage two, [professionID] = categories of a complete read
 local jobs = {} -- [professionID] = { co, slices, ms, worst, stage, stageMs }
 local partial = {} -- [professionID] = categories of a finished read whose data was incomplete, handed to the next call once
 local listed = {} -- [professionID] = { categories, list, total }, built with the read
-local SLICE_MS = 2 -- the read shares its first frame with the panel's other work, so a slice stays well under the 5 ms frame bar
+-- The read shares its first frame with the panel's other work, so that slice stays well under the 5 ms frame bar; the frames
+-- after are its own and take more, which halves the wait for a profession's first list (docs/client-notes.md, "Panel").
+local SLICE_MS, LATER_SLICE_MS = 2, 4
 local skillChanges = 0 -- raised when a profession's rank or cap changed, which moves every recipe's difficulty
 
 -- A profession's rank and cap, as the skill bar reads them (GetProfessionInfo), to tell a skill event that moved nothing.
@@ -97,7 +99,7 @@ local function Stage(job, name)
 end
 
 local function Yield(job)
-	if job and debugprofilestop() - job.sliceStart >= SLICE_MS then
+	if job and debugprofilestop() - job.sliceStart >= (job.slices == 0 and SLICE_MS or LATER_SLICE_MS) then
 		Charge(job)
 		coroutine.yield()
 	end
@@ -289,7 +291,7 @@ local function Slice(professionID, job)
 	else
 		partial[professionID] = categories
 	end
-	ns.toolkit:Trace(ns.module, "recipes read", "id", professionID, "slices", job.slices, "ms", job.ms,
+	ns.toolkit:Trace(ns.module, "recipes read", "id", professionID, "slices", job.slices, "ms", job.ms, "wait_ms", debugprofilestop() - job.started,
 		"worst_slice_ms", job.worst, "worst_stage", job.worstStage, "cached", complete and true or false, unpack(StagePairs(job)))
 	return true
 end
@@ -321,7 +323,7 @@ function ns.GetUnlearnedRecipes(professionInfo)
 	if jobs[professionID] then
 		return nil
 	end
-	local job = { slices = 0, ms = 0, worst = 0, sliceStart = 0, mark = 0, stage = "start", stageMs = {} }
+	local job = { slices = 0, ms = 0, worst = 0, sliceStart = 0, mark = 0, stage = "start", stageMs = {}, started = debugprofilestop() }
 	job.co = coroutine.create(function() return Read(professionID, job) end)
 	jobs[professionID] = job
 	if not Slice(professionID, job) then
