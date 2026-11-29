@@ -98,7 +98,8 @@ local function Save(bucket, id, kind, npc, details)
 		observation = { kind = kind, [npc.field] = npc.value }
 		-- Who found it first, as class, race, level and profession ranks; sent with the find (docs/data.md, "Finder").
 		local class, race, level, skills = ns.toolkit.CharacterFacts()
-		observation.finderClass, observation.finderRace, observation.finderLevel = class, race, level
+		-- A level the client has not answered yet is left out: a peer refuses a row whose level is 0.
+		observation.finderClass, observation.finderRace, observation.finderLevel = class, race, level > 0 and level or nil
 		observation.finderSkills = skills ~= "" and skills or nil
 		table.insert(observations, observation)
 	end
