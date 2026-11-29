@@ -485,6 +485,14 @@ local handlers = {
 		end
 	end,
 	BAG_UPDATE_DELAYED = function() ReadBags() end,
+	-- Items a window spoke without that never answered this session: with "item late", the measure for DEFERRED_WAIT.
+	PLAYER_LOGOUT = function()
+		local count, longest = 0, 0
+		for _, since in pairs(late) do
+			count, longest = count + 1, math.max(longest, GetTime() - since)
+		end
+		if count > 0 then ns.toolkit:Trace(ns.module, "items never answered", "count", count, "longest_wait_s", longest) end
+	end,
 	PLAYER_ENTERING_WORLD = function()
 		HookBagFrames()
 		ReadBags()
