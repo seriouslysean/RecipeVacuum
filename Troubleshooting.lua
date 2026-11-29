@@ -210,7 +210,7 @@ handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
 -- What a tester build answers (the kit's docs/standards.md, "Tester build"): drops and bosses, the first choice, what a list holds and
 -- costs. Nothing about where the player goes or whom they talk to.
 ns.tester = toolkit.IsTester(ns.module)
-local TESTER_WATCH = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true,
+ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
 for _, event in ipairs({ "drop kept", "drop skipped", "roll kept", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history",
@@ -223,13 +223,11 @@ end
 local function WatchHandlers()
 	local wrapped = {}
 	for event, handler in pairs(handlers) do
-		if not ns.tester or TESTER_WATCH[event] then
-			wrapped[event] = function(...)
-				logOnly = true
-				local ok, problem = pcall(handler, ...)
-				logOnly = nil
-				if not ok then error(Describe(problem), 0) end
-			end
+		wrapped[event] = function(...)
+			logOnly = true
+			local ok, problem = pcall(handler, ...)
+			logOnly = nil
+			if not ok then error(Describe(problem), 0) end
 		end
 	end
 	return wrapped

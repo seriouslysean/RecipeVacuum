@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 97
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 98
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -647,6 +647,16 @@ local function PeerLabel(name)
 	return lib.peerLabels[name]
 end
 
+-- A line's key and value pairs with other players labelled: a module writes a player's name only under "name" or "target".
+local function Labelled(...)
+	local count, list = select("#", ...), { ... }
+	for index = 1, count, 2 do
+		local key, value = list[index], list[index + 1]
+		if (key == "name" or key == "target") and type(value) == "string" and value ~= "-" then list[index + 1] = PeerLabel(value) end
+	end
+	return unpack(list, 1, count)
+end
+
 -- The player's own name out of free text, such as an error's message; other names in it cannot be known.
 function lib.Scrub(text)
 	local name = UnitName("player")
@@ -819,7 +829,16 @@ function lib:StartLog(module, saved, handlers)
 		self.logs[module.addon] = log
 		self.logOrder[#self.logOrder + 1] = module.addon
 	end
-	log.module, log.saved, log.handlers, log.tester = module, saved, handlers or {}, tester or nil
+	handlers = handlers or {}
+	if tester then
+		-- A tester build runs only the handlers the module lists (module.testerWatch), so nothing is read for a line that is dropped.
+		local listed = {}
+		for event, handler in pairs(handlers) do
+			if module.testerWatch and module.testerWatch[event] then listed[event] = handler end
+		end
+		handlers = listed
+	end
+	log.module, log.saved, log.handlers, log.tester = module, saved, handlers, tester or nil
 	if not tester then
 		self:AddWorkingSection(module)
 		if module.workingSection then self:ShowBuilds() end
@@ -856,6 +875,7 @@ function lib:Trace(module, event, ...)
 	local log = self.logs[module.addon]
 	if not (log and log.watching and Kept(log, event)) then return end
 	if IsLogEvent(event) and select("#", ...) % 2 == 0 then
+		if log.tester then return self:Log(module, lib.LogLine(event, Labelled(...))) end
 		self:Log(module, lib.LogLine(event, ...))
 	else -- a copy older than MINOR 83 passes a format string; kept until every module calls the kit's form
 		self:Log(module, select("#", ...) > 0 and event:format(...) or event)
@@ -1615,15 +1635,6 @@ function wire.Optional(check, value, ...)
 end
 
 local function Trace(share, event, ...)
-	local log = lib.logs[share.module.addon]
-	if log and log.tester then
-		local pairsList = { ... }
-		for index = 1, select("#", ...), 2 do
-			local key, value = pairsList[index], pairsList[index + 1]
-			if (key == "name" or key == "target") and type(value) == "string" and value ~= "-" then pairsList[index + 1] = PeerLabel(value) end
-		end
-		return lib:Trace(share.module, "share " .. event, unpack(pairsList, 1, select("#", ...)))
-	end
 	lib:Trace(share.module, "share " .. event, ...)
 end
 
