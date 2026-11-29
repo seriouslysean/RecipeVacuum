@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 106
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 107
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -1302,6 +1302,15 @@ function lib.TakesFriends(options)
 	return (options.sourceLevel or lib.SOURCE_LEVEL.FRIENDS) >= lib.SOURCE_LEVEL.FRIENDS
 end
 
+-- The Share My Finds row alone, for a module whose finds have no levels (docs/standards.md, "Options"). spec: shareTooltip, shareNote.
+function lib:ShareRow(module, spec)
+	return { kind = "checkbox", key = "shareFinds", label = L["Share My Finds"], default = true, tooltip = spec.shareTooltip,
+		note = spec.shareNote, onChange = function()
+			local share = self.shares[module.addon]
+			if share then share:Update() end
+		end }
+end
+
 -- The two rows a module that keeps finds puts first in its sources section: whose finds show (sourceLevel) and whether its
 -- own are sent (shareFinds), under the same keys, defaults and label in every module (docs/standards.md, "Options").
 -- spec: SourceChoices' fields, label ("Track Recipes From"), shareTooltip, shareNote and onChange for the level.
@@ -1315,18 +1324,13 @@ function lib:SourceRows(module, options, spec)
 		end
 		options.sourceLevel = nearest
 	end
-	local function UpdateShare()
-		local share = self.shares[module.addon]
-		if share then share:Update() end
-	end
+	local shareRow = self:ShareRow(module, spec)
 	return { kind = "choice", key = "sourceLevel", label = spec.label, values = choices,
 		default = spec.friends and lib.SOURCE_LEVEL.FRIENDS or lib.SOURCE_LEVEL.SELF,
 		onChange = function()
-			UpdateShare()
+			shareRow.onChange()
 			if spec.onChange then spec.onChange() end
-		end },
-		{ kind = "checkbox", key = "shareFinds", label = L["Share My Finds"], default = true, tooltip = spec.shareTooltip,
-			note = spec.shareNote, onChange = UpdateShare }
+		end }, shareRow
 end
 
 -- Greys a row while the checkbox it belongs to is off, the way Blizzard's child rows grey, without
