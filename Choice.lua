@@ -16,10 +16,11 @@ local NAME_TOP, TEXT_GAP, TEXT_PAD, FOOT_BOTTOM, CHECK_SIZE, TITLE_ROOM = 16, 8,
 local ART = { card = "Preset-Selection-Card-Regular", picked = "Preset-Selection-Card-Regular-yellow-glow", ring = "Mode-Selection-Ring",
 	mask = "CircleMask", star = "PetJournal-FavoritesIcon" }
 local STAR_SIZE = 16
+local CHECK_GAP, CHECK_SHIFT = 0, 9 -- the tick's frame has its own clear edge; half its visible box and gap
 -- The light the game mode buttons put behind the picked mode (Blizzard_GameModeSelect/GameModeSelect.xml:21-30).
 local LIGHT = { top = "glues-gameMode-glw-top", bottom = "glues-gameMode-glw-bottom" }
 local LIGHT_TOP_HEIGHT, LIGHT_BOTTOM_HEIGHT, LIGHT_INSET, LIGHT_ALPHA = 60, 90, 5, 0.45
-local REST_GLOW = 0.14 -- the recommended card's resting glow, against 1 on the cursor's
+local REST_GLOW = 0.14 -- the recommended card's resting glow
 
 function ns.ChoiceWaits()
 	return ns.options ~= nil and ns.options.levelPicked == false
@@ -71,17 +72,20 @@ function ns.MakeChoice(parent, picked)
 		local background = card:CreateTexture(nil, "BACKGROUND")
 		background:SetAllPoints()
 		background:SetAtlas(ART.card)
-		-- The recommended card's light outline: the glow's art under the plain card, so only what spills past the card's edge
-		-- shows and the card itself stays sharp. Laid over the card instead, a faint copy ghosted its edges.
+		-- The recommended card's faint glow is the card's own glow art, the one drawn to its shape, under the plain card: only
+		-- what spills past the card's edge shows, and the card stays sharp.
 		if choice.badge then
 			local under = card:CreateTexture(nil, "BACKGROUND", nil, -1)
 			under:SetAllPoints()
 			under:SetAtlas(ART.picked)
 			under:SetAlpha(REST_GLOW)
 		end
-		local lit = card:CreateTexture(nil, "HIGHLIGHT")
-		lit:SetAllPoints()
-		lit:SetAtlas(ART.picked)
+		-- The cursor's card: its own thin line lit, still and sharp, by the card's art added over itself in the game's gold.
+		local line = card:CreateTexture(nil, "HIGHLIGHT")
+		line:SetAllPoints()
+		line:SetAtlas(ART.card)
+		line:SetBlendMode("ADD")
+		line:SetVertexColor(NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
 		-- A soft light spread over the card's face, from its top and foot, on the cursor's card with the glow round it.
 		for _, layer in ipairs({ "HIGHLIGHT" }) do
 			do
@@ -133,10 +137,11 @@ function ns.MakeChoice(parent, picked)
 			check = CreateFrame("CheckButton", nil, card, "UICheckButtonTemplate")
 			check:SetSize(CHECK_SIZE, CHECK_SIZE)
 			local label = card:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-			label:SetPoint("LEFT", check, "RIGHT", 2, 0)
 			label:SetText(choice.narrow.text)
-			-- The tick and its words sit centred at the card's foot.
-			check:SetPoint("BOTTOMLEFT", card, "BOTTOM", -(CHECK_SIZE + 2 + label:GetStringWidth()) / 2, margin + FOOT_BOTTOM)
+			-- The tick and its words sit centred as one at the card's foot, on the line of the other card's "Recommended": the
+			-- words are set off by half the tick's visible box and its gap, a whole number so the text stays sharp.
+			label:SetPoint("BOTTOM", CHECK_SHIFT, margin + FOOT_BOTTOM + 4)
+			check:SetPoint("RIGHT", label, "LEFT", -CHECK_GAP, 0)
 		end
 		card:SetScript("OnClick", function()
 			picked(check and check:GetChecked() and choice.narrow.level or choice.level)
