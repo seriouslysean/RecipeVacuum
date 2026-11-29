@@ -15,15 +15,14 @@ ns.voice = {
 		reportOne = L["Intake complete! %d recipe from %s! Sources located: %d!"] },
 	-- Said when the last of the bags, auction house, bank, trade or mail closes on recipes first seen while it was open
 	-- for a profession the character has. Argument: count.
-	-- The count is text: a window that closed on items still loading says "4+", since what they teach is not known yet.
-	seenBags = { noise = L["whirs and rattles"], report = L["%s recipes seen in your bags!"], reportOne = L["%s recipe seen in your bags!"] },
-	seenBank = { noise = L["whirs and rattles"], report = L["%s recipes seen at the bank!"], reportOne = L["%s recipe seen at the bank!"] },
-	seenGuildbank = { noise = L["whirs and rattles"], report = L["%s recipes seen at the guild bank!"],
-		reportOne = L["%s recipe seen at the guild bank!"] },
-	seenAuction = { noise = L["whirs and rattles"], report = L["%s recipes seen at the auction house!"],
-		reportOne = L["%s recipe seen at the auction house!"] },
-	seenTrade = { noise = L["whirs and rattles"], report = L["%s recipes seen in a trade!"], reportOne = L["%s recipe seen in a trade!"] },
-	seenMail = { noise = L["whirs and rattles"], report = L["%s recipes seen in the mail!"], reportOne = L["%s recipe seen in the mail!"] },
+	seenBags = { noise = L["whirs and rattles"], report = L["%d recipes seen in your bags!"], reportOne = L["%d recipe seen in your bags!"] },
+	seenBank = { noise = L["whirs and rattles"], report = L["%d recipes seen at the bank!"], reportOne = L["%d recipe seen at the bank!"] },
+	seenGuildbank = { noise = L["whirs and rattles"], report = L["%d recipes seen at the guild bank!"],
+		reportOne = L["%d recipe seen at the guild bank!"] },
+	seenAuction = { noise = L["whirs and rattles"], report = L["%d recipes seen at the auction house!"],
+		reportOne = L["%d recipe seen at the auction house!"] },
+	seenTrade = { noise = L["whirs and rattles"], report = L["%d recipes seen in a trade!"], reportOne = L["%d recipe seen in a trade!"] },
+	seenMail = { noise = L["whirs and rattles"], report = L["%d recipes seen in the mail!"], reportOne = L["%d recipe seen in the mail!"] },
 	-- Another player's profession, linked or a guild member's; said when it closes or at the next transition.
 	seenLinked = { noise = L["whirs and rattles"], report = L["%d recipes seen in a linked profession!"],
 		reportOne = L["%d recipe seen in a linked profession!"] },

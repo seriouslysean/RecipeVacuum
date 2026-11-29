@@ -977,8 +977,8 @@ describe("simulation", function()
 				assert(#said == 1, "the wait running out afterwards says nothing more")
 				C_Timer.After = after
 			end)
-			-- Fails if a window that speaks with an item still unanswered gives its count as exact, loses the late item, or says a second line for it.
-			it("a window that speaks before an item answers says a floor, and keeps the late item without a line", function()
+			-- Fails if a window that speaks with an item still unanswered loses the late item, or says a second line for it.
+			it("a window that speaks before an item answers keeps the late item without a line", function()
 				said = {}
 				local timers, after = {}, C_Timer.After
 				C_Timer.After = function(_, fn) timers[#timers + 1] = fn end
@@ -988,7 +988,7 @@ describe("simulation", function()
 				tooltipPostCalls[Enum.TooltipDataType.Item]({}, { id = 2119 })
 				Event("AUCTION_HOUSE_CLOSED")
 				for _, fn in ipairs(timers) do fn() end
-				assert(#said == 1 and said[1] == "1+ recipes seen at the auction house!", "said " .. tostring(said[1]))
+				assert(#said == 1 and said[1] == "1 recipe seen at the auction house!", "said " .. tostring(said[1]))
 				h.scanned[2119] = 7019
 				frames[#frames].script(frames[#frames], "ITEM_DATA_LOAD_RESULT", 2119, true)
 				assert(#said == 1 and h.db.met.recipes[7019] ~= nil, "the late item is kept and not said")

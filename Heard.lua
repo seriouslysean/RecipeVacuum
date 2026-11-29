@@ -64,14 +64,13 @@ local function Unanswered(window)
 	return unanswered
 end
 
--- unsure: items sighted in the window had not answered when it spoke, so the count is a floor, said as "4+".
-local function Say(window, unsure)
+local function Say(window)
 	local count = counts[window] or 0
 	counts[window] = nil
 	local announce = ns.options.announceNewFinds and ns.options.alertLevel >= (CHAT_LEVEL[window] or ns.ALERT.SIGHTINGS)
 	ns.toolkit:Trace(ns.module, "window closed", "name", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
 	if count > 0 and announce then
-		ns.toolkit:Say(ns.module, SEEN_LINES[window], unsure and (count .. "+") or count)
+		ns.toolkit:Say(ns.module, SEEN_LINES[window], count)
 	end
 end
 
@@ -96,7 +95,7 @@ local function EndClosing(window, token)
 			late[itemID] = GetTime() -- its answer is still taken, without a line
 		end
 	end
-	Say(window, unanswered > 0)
+	Say(window) -- the count as it stands: a recipe that answers later joins the list without a line
 end
 
 -- A transition: every count kept outside a window is said now, one line for each kind.
