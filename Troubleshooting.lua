@@ -150,6 +150,28 @@ handlers.START_LOOT_ROLL = function(rollID, rollTime, lootHandle)
 	local itemID = link and Readable(link) and C_Item.GetItemInfoInstant(link)
 	WatchFound(IsRecipeItem(itemID) and 1 or 0)
 end
+-- Whether a boss's loot names the boss for everyone in the group: measured here, recorded nowhere. Nothing about the players is logged.
+handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, groupSize, success, units)
+	toolkit:Trace(ns.module, "boss end", "encounter", Describe(encounterID), "name", Describe(encounterName), "difficulty", Describe(difficultyID),
+		"group", Describe(groupSize), "success", Describe(success), "units", type(units) == "table" and #units or nil, Where())
+	for index, unit in ipairs(type(units) == "table" and units or {}) do
+		for key, value in pairs(unit) do
+			toolkit:Trace(ns.module, "boss unit", "n", index, "key", Describe(key), "value", Describe(value))
+		end
+	end
+end
+handlers.BOSS_KILL = function(encounterID, encounterName)
+	toolkit:Trace(ns.module, "boss kill", "encounter", Describe(encounterID), "name", Describe(encounterName), Where())
+end
+handlers.ENCOUNTER_LOOT_RECEIVED = function(encounterID, itemID)
+	toolkit:Trace(ns.module, "boss loot", "encounter", Describe(encounterID), "item", Describe(itemID),
+		"recipe", Readable(itemID) and IsRecipeItem(itemID) and true or false, Where())
+end
+handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
+	local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListKey)
+	toolkit:Trace(ns.module, "loot history", "encounter", Describe(encounterID), "key", Describe(lootListKey),
+		"item", Describe(drop and drop.itemHyperlink))
+end
 -- Vendors and trainers are recorded on window open, so the watch logs the visit: who and how many items or services.
 handlers.MERCHANT_SHOW = function()
 	toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
