@@ -160,6 +160,16 @@ local handlers = {
 	LOOT_CLOSED = function()
 		lootLogged, castTarget = nil, nil
 	end,
+	-- A loot line in chat, once for each kind: the player's own, another player's, or one whose looter the client hides,
+	-- in the world or a dungeon. Another player's plain loot shows nowhere else; no name is logged.
+	CHAT_MSG_LOOT = function(text, ...)
+		local looter = select(11, ...) -- the looter's GUID, the event's twelfth value
+		local who = not Readable(looter) and "hidden" or looter == UnitGUID("player") and "mine" or looter and "other" or "none"
+		local link = Readable(text) and text:match("|H.-|h") or nil
+		if not NewShape("chat", who, LinkKind(Readable(text) and (link or "") or text), InstanceID(), HasMap()) then return end
+		toolkit:Trace(ns.module, "loot chat", "who", who, "link", link and LinkKind(link) or Readable(text) and "none" or "secret",
+			"recipe", link ~= nil and IsRecipeItem(link) ~= nil, "values", Types(text, ...), "has_map", HasMap(), "instance", InstanceID())
+	end,
 	LOOT_READY = function(...)
 		if lootLogged then return end
 		lootLogged = true
