@@ -4,8 +4,8 @@ The addon's voiced lines show the Vacuum at work. Each starts "Boltgrip's Recipe
 
 | Line | Said when | Alert level |
 |---|---|---|
-| "Intake complete! 8 recipes from Stephen Ryback!" | A vendor, trainer, quest or loot window recorded new sources | Sources |
-| "Intake complete! 8 recipes from Stephen Ryback! Sources located: 2!" | The same, when recipes only seen before now have their first source | Sources |
+| "Intake complete! 8 new recipes extracted from Stephen Ryback!" | A vendor, trainer, quest or loot window recorded new sources | Sources |
+| "Intake complete! 8 new recipes extracted from Stephen Ryback! Sources located: 2!" | The same, when recipes only seen before now have their first source | Sources |
 | "2 recipes seen at the auction house!" (bags, bank, guild bank, trade, mail) | That window closes on recipes first met while it was open | Sightings |
 | "14 recipes seen in a linked profession!" | Another player's profession, linked or a guild member's, was read; said at the next transition | Sightings |
 | "3 recipes heard in public chat!" (from your group, from your guild, in whispers, nearby) | Recipes were linked in chat; said at the next transition: a window closing, a new zone, a loading screen, a change to the group | Everything |
@@ -19,7 +19,7 @@ Every line is in `Voice.lua`; a new or changed line goes there, never inline in 
 ## Rules
 
 1. The shape is the toolkit's: the noise, then the report.
-2. Facts stay exact: real counts, names and places. The announcement counts recipes recorded from that source on this visit, so it never says "new".
+2. Facts stay exact: real counts, names and places. The announcement counts the recipes that gained that source on this visit, and says "new": a bare count read as all the source has (a trainer showing five rows, one of them new from her; Deck, 2026-11-29).
 3. Development lines (watch, log, scan, perf) are checkout-only and plain, not voiced.
 
 Settings labels and tooltips are not in this voice: they follow Blizzard's wording.

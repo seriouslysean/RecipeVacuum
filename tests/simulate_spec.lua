@@ -225,7 +225,7 @@ describe("simulation", function()
 		loot = { { type = 1, link = "item:4000", sources = { "Creature-0-1-0-1-733-AAAA", 1 } } }
 		fire("LOOT_READY"); fire("LOOT_CLOSED")
 		local last = messages[#messages]
-		assert(last and last:find("1 recipe from Murloc Raider! Sources located: 1!", 1, true), "said " .. tostring(last))
+		assert(last and last:find("1 new recipe extracted from Murloc Raider! Sources located: 1!", 1, true), "said " .. tostring(last))
 	end)
 	it("container drop saved", function()
 		table.remove(db.found.items[1000]) -- keep the sightings the checks below count
@@ -247,7 +247,7 @@ describe("simulation", function()
 	it("the announcement says what was taken in and from whom", function()
 		assert(messages[1] ~= nil
 			and messages[1]:find("Boltgrip's", 1, true) ~= nil and messages[1]:find("Recipe Vacuum", 1, true) ~= nil
-			and messages[1]:find("whirs and rattles. Intake complete! 1 recipe from Murloc Lurker!", 1, true) ~= nil,
+			and messages[1]:find("whirs and rattles. Intake complete! 1 new recipe extracted from Murloc Lurker!", 1, true) ~= nil,
 			"the announcement says what was taken in and from whom")
 	end)
 
