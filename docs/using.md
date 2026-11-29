@@ -24,7 +24,7 @@ What sharing shows them that the game does not: that your characters are one pla
 
 To contribute discoveries collected while playing alone, type `/recipevacuum export` (or press Run next to it in the options), copy the selected text, and send it to the maintainer as a JSON file. The export contains firsthand observations across the account.
 
-## Bugs, Suggestions
+## Bugs, Suggestions?
 
 Found a weird bug, or just want to contribute? A log is saved while you play that contains information on the recipes that can help!
 
