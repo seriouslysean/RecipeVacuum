@@ -141,24 +141,12 @@ local function SourceKinds(...)
 	end
 	return #kinds > 0 and table.concat(kinds, ",") or "none"
 end
--- One whole example for each rarity and class of item, once a session: real values beside the shapes, never every item.
-local function NewSample(kind, link, quality)
-	if not (Readable(link) and LinkKind(link) == "item" and Readable(quality)) then return false end
-	local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(link)
-	return NewShape(kind, quality, classID), classID, subclassID
-end
 -- A roll's shape, from Record.lua's read of it: any item, since a recipe is rare and the place is read the same way.
 function ns.DevRoll(rollID, link)
 	local recipe = Readable(link) and IsRecipeItem(link) ~= nil
 	if recipe or NewShape("roll", LinkKind(link), InstanceID(), HasMap()) then
 		toolkit:Trace(ns.module, "roll shape", "link", LinkKind(link), "recipe", recipe, "has_map", HasMap(),
 			"info", Types(GetLootRollItemInfo(rollID)), Where())
-	end
-	local quality = select(4, GetLootRollItemInfo(rollID))
-	local new, classID, subclassID = NewSample("roll sample", link, quality)
-	if new then
-		toolkit:Trace(ns.module, "roll sample", "link", Describe(link), "class", classID, "subclass", subclassID,
-			"info", DescribeAll(GetLootRollItemInfo(rollID)))
 	end
 end
 
@@ -215,11 +203,6 @@ local handlers = {
 				toolkit:Trace(ns.module, "loot source", "kind", sourceKind, "id", sourceID, "rank", rank,
 					"target_state", targetGUID == nil and "none" or Readable(targetGUID) and "readable" or "secret",
 					"container_item", container or nil, "fishing", IsFishingLoot(), "has_map", HasMap(), "instance", instance)
-			end
-			local new, classID, subclassID = NewSample("loot sample", link, (select(5, GetLootSlotInfo(slot))))
-			if new and not recipe then
-				toolkit:Trace(ns.module, "loot sample", "link", Describe(link), "class", classID, "subclass", subclassID,
-					"sources", DescribeAll(GetLootSourceInfo(slot)), "info", DescribeAll(GetLootSlotInfo(slot)))
 			end
 			-- Whether the client names a corpse by its GUID, as a dungeon's target is secret and its drops have no name (unmeasured).
 			local creature = type(source) == "string" and Readable(source) and source:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)")
