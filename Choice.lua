@@ -6,7 +6,20 @@ local L = ns.L
 -- A new character's first choice of whose finds its list shows, in the panel in place of the list (docs/data.md, "First choice").
 -- Until it is made, the character is on Self Found: finds are recorded and sent, and other players' are not taken in.
 local LEVEL = ns.LEVEL
-local INSET, TOP, BUTTON_WIDTH, BUTTON_HEIGHT, TEXT_GAP, CARD_GAP = 24, 84, 220, 26, 6, 22
+local INSET, TOP, CARD_GAP = 8, 84, 0
+-- A choice is one of the game's own choice cards, as it asks for a gameplay ruleset or an experience preset at character select
+-- (Blizzard_GlueXML/Mainline/ExperiencePreset.xml:20-70, SuperDistrict.xml:4-49): the card, the ringed round icon, the name over
+-- it and the words under it, and the yellow glow on the cursor's card (docs/client-notes.md, "First choice").
+local ART_WIDTH, ART_HEIGHT, ART_MARGIN = 520, 530, 44 -- the preset card's art, and the clear space the art keeps round the card
+local ICON_SIZE, RING_SIZE = 44, 56 -- the game's are 64 in an 80 ring, on a card more than twice ours
+local NAME_TOP, TEXT_GAP, TEXT_PAD, FOOT_BOTTOM, CHECK_SIZE, TITLE_ROOM = 16, 8, 14, 16, 24, 20
+local ART = { card = "Preset-Selection-Card-Regular", picked = "Preset-Selection-Card-Regular-yellow-glow", ring = "Mode-Selection-Ring",
+	mask = "CircleMask", star = "PetJournal-FavoritesIcon" }
+local STAR_SIZE = 16
+-- The light the game mode buttons put behind the picked mode (Blizzard_GameModeSelect/GameModeSelect.xml:21-30).
+local LIGHT = { top = "glues-gameMode-glw-top", bottom = "glues-gameMode-glw-bottom" }
+local LIGHT_TOP_HEIGHT, LIGHT_BOTTOM_HEIGHT, LIGHT_INSET, LIGHT_ALPHA = 60, 90, 5, 0.45
+local REST_GLOW = 0.14 -- the recommended card's resting glow, against 1 on the cursor's
 
 function ns.ChoiceWaits()
 	return ns.options ~= nil and ns.options.levelPicked == false
@@ -20,10 +33,12 @@ function ns.ChoiceMade()
 	end
 end
 
+-- Solo Self Found is Self Found narrowed to one character, so it is a tick on that card, not a card of its own.
 local CHOICES = {
-	{ level = LEVEL.FRIENDS, label = FRIENDS, text = L["What you and your friends find. Recommended."], lit = true },
-	{ level = LEVEL.SELF, label = L["Self Found"], text = L["What your own characters find."] },
-	{ level = ns.LEVEL_SOLO, label = L["Solo Self Found"], text = L["What this character finds."] },
+	{ level = LEVEL.FRIENDS, label = FRIENDS, text = L["You and your friends"], icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
+		badge = L["Recommended"] },
+	{ level = LEVEL.SELF, label = L["Self Found"], text = L["Your characters"], icon = "Interface\\Icons\\INV_Misc_GroupLooking",
+		narrow = { level = ns.LEVEL_SOLO, text = L["This character only"] } },
 }
 
 local function Text(parent, font, width)
@@ -41,30 +56,93 @@ function ns.MakeChoice(parent, picked)
 	local width = parent:GetWidth() - 2 * INSET
 	local title = Text(frame, "GameFontNormal", width)
 	title:SetPoint("TOP")
-	title:SetText(L["Whose recipes should show?"])
+	title:SetText(L["Track recipes from"])
 	frame.buttons = {}
-	local above = title
-	for index, choice in ipairs(CHOICES) do
-		local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-		button:SetSize(BUTTON_WIDTH, BUTTON_HEIGHT)
-		button:SetText(choice.label)
-		button:SetPoint("TOP", above, "BOTTOM", 0, -CARD_GAP)
-		if choice.lit then button:LockHighlight() end
-		button:SetScript("OnClick", function() picked(choice.level) end)
-		local text = Text(frame, "GameFontHighlightSmall", width)
-		text:SetPoint("TOP", button, "BOTTOM", 0, -TEXT_GAP)
+	-- The cards share the room under the title, in the art's own shape.
+	local room = parent:GetHeight() - TOP - INSET - TITLE_ROOM
+	local scale = math.min(width / ART_WIDTH, room > 0 and room / #CHOICES / ART_HEIGHT or 1)
+	local cardWidth, cardHeight, margin = ART_WIDTH * scale, ART_HEIGHT * scale, ART_MARGIN * scale
+	local above, gap = title, CARD_GAP
+	for _, choice in ipairs(CHOICES) do
+		local card = CreateFrame("Button", nil, frame)
+		card:SetSize(cardWidth, cardHeight)
+		card:SetPoint("TOP", above, "BOTTOM", 0, -gap)
+		above, gap = card, CARD_GAP - margin -- the art's clear space overlaps, so the cards sit close
+		local background = card:CreateTexture(nil, "BACKGROUND")
+		background:SetAllPoints()
+		background:SetAtlas(ART.card)
+		-- The recommended card's light outline: the glow's art under the plain card, so only what spills past the card's edge
+		-- shows and the card itself stays sharp. Laid over the card instead, a faint copy ghosted its edges.
+		if choice.badge then
+			local under = card:CreateTexture(nil, "BACKGROUND", nil, -1)
+			under:SetAllPoints()
+			under:SetAtlas(ART.picked)
+			under:SetAlpha(REST_GLOW)
+		end
+		local lit = card:CreateTexture(nil, "HIGHLIGHT")
+		lit:SetAllPoints()
+		lit:SetAtlas(ART.picked)
+		-- A soft light spread over the card's face, from its top and foot, on the cursor's card with the glow round it.
+		for _, layer in ipairs({ "HIGHLIGHT" }) do
+			do
+				local top, bottom = card:CreateTexture(nil, layer), card:CreateTexture(nil, layer)
+				top:SetAtlas(LIGHT.top)
+				top:SetPoint("TOPLEFT", margin + LIGHT_INSET, -(margin + LIGHT_INSET))
+				top:SetPoint("TOPRIGHT", -(margin + LIGHT_INSET), -(margin + LIGHT_INSET))
+				top:SetHeight(LIGHT_TOP_HEIGHT)
+				bottom:SetAtlas(LIGHT.bottom)
+				bottom:SetPoint("BOTTOMLEFT", margin + LIGHT_INSET, margin + LIGHT_INSET)
+				bottom:SetPoint("BOTTOMRIGHT", -(margin + LIGHT_INSET), margin + LIGHT_INSET)
+				bottom:SetHeight(LIGHT_BOTTOM_HEIGHT)
+				for _, light in ipairs({ top, bottom }) do
+					light:SetBlendMode("ADD")
+					light:SetAlpha(LIGHT_ALPHA)
+				end
+			end
+		end
+		local inner = cardWidth - 2 * (margin + TEXT_PAD)
+		local name = Text(card, "GameFontNormalLarge", inner)
+		name:SetPoint("TOP", 0, -(margin + NAME_TOP))
+		name:SetText(choice.label)
+		local icon = card:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(ICON_SIZE, ICON_SIZE)
+		icon:SetPoint("TOP", name, "BOTTOM", 0, -TEXT_GAP - (RING_SIZE - ICON_SIZE) / 2)
+		icon:SetTexture(choice.icon)
+		local mask = card:CreateMaskTexture()
+		mask:SetAtlas(ART.mask)
+		mask:SetAllPoints(icon)
+		icon:AddMaskTexture(mask)
+		local ring = card:CreateTexture(nil, "OVERLAY")
+		ring:SetAtlas(ART.ring)
+		ring:SetSize(RING_SIZE, RING_SIZE)
+		ring:SetPoint("CENTER", icon)
+		local text = Text(card, "GameFontHighlight", inner)
+		text:SetPoint("TOP", ring, "BOTTOM", 0, -TEXT_GAP)
 		text:SetText(choice.text)
-		frame.buttons[index] = button
-		above = text
-	end
-	local note = Text(frame, "GameFontDisableSmall", width)
-	note:SetPoint("TOP", above, "BOTTOM", 0, -CARD_GAP)
-	note:SetText(L["Your finds go to friends, guild and group. Share My Finds in Options turns that off."])
-	-- A released build keeps its log with no switch, so it says so where the player first chooses (kit docs/standards.md, "Tester build").
-	if ns.toolkit.IsTester and ns.toolkit.IsTester(ns.module) then
-		local log = Text(frame, "GameFontDisableSmall", width)
-		log:SetPoint("TOP", note, "BOTTOM", 0, -TEXT_GAP)
-		log:SetText(L["Recipe Vacuum logs data while you play that can be sent with any bug reports to help fix any issues."])
+		if choice.badge then
+			local badge = card:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+			badge:SetText(choice.badge)
+			badge:SetPoint("BOTTOM", (STAR_SIZE + 2) / 2, margin + FOOT_BOTTOM + 4)
+			local star = card:CreateTexture(nil, "ARTWORK")
+			star:SetAtlas(ART.star)
+			star:SetSize(STAR_SIZE, STAR_SIZE)
+			star:SetPoint("RIGHT", badge, "LEFT", -2, 0)
+		end
+		local check
+		if choice.narrow then
+			check = CreateFrame("CheckButton", nil, card, "UICheckButtonTemplate")
+			check:SetSize(CHECK_SIZE, CHECK_SIZE)
+			local label = card:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+			label:SetPoint("LEFT", check, "RIGHT", 2, 0)
+			label:SetText(choice.narrow.text)
+			-- The tick and its words sit centred at the card's foot.
+			check:SetPoint("BOTTOMLEFT", card, "BOTTOM", -(CHECK_SIZE + 2 + label:GetStringWidth()) / 2, margin + FOOT_BOTTOM)
+		end
+		card:SetScript("OnClick", function()
+			picked(check and check:GetChecked() and choice.narrow.level or choice.level)
+		end)
+		frame.buttons[#frame.buttons + 1] = card
+		if check then frame.buttons[#frame.buttons + 1] = check end
 	end
 	return frame
 end
