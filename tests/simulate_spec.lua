@@ -1228,6 +1228,9 @@ describe("simulation", function()
 			meta.__index = function(_, key)
 				if key == "IsShown" then return function(o) local parent = rawget(o, "parent"); return rawget(o, "shown") ~= false and (not parent or parent:IsShown()) end end
 				if key == "Show" or key == "Hide" then return function(o) o.shown = key == "Show" end end
+				if key == "SetParent" then return function(o, parent) o.parent = parent end end
+				if key == "GetNumPoints" then return function() return 0 end end
+				if key == "GetParent" then return function(o) return rawget(o, "parent") end end
 				if key == "SetShown" then return function(o, v) o.shown = v end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
@@ -1253,6 +1256,26 @@ describe("simulation", function()
 				made[#made + 1] = f
 				if kind == "Button" then f.shown = true; buttons[#buttons + 1] = f end
 				for _, key in ipairs(parts[template] or {}) do f[key] = Fake(f) end
+				if template == "ScrollFrameTemplate" then
+					-- A scroll frame with a view of 400 and the child's height as its range, as the engine's methods answer.
+					f.viewHeight, f.offset = 400, 0
+					f.GetHeight = function(self) return rawget(self, "viewHeight") end
+					f.GetVerticalScroll = function(self) return rawget(self, "offset") end
+					f.GetVerticalScrollRange = function(self)
+						local child = rawget(self, "child")
+						return math.max(0, (child and child.height or 0) - rawget(self, "viewHeight"))
+					end
+					f.SetScrollChild = function(self, child)
+						self.child = child
+						child.SetHeight = function(frame, height) frame.height = height end
+						child.GetHeight = function(frame) return rawget(frame, "height") or 0 end
+					end
+					f.SetVerticalScroll = function(self, value)
+						self.offset = value
+						local script = rawget(self, "scripts") and self.scripts.OnVerticalScroll
+						if script then script(self, value) end
+					end
+				end
 				if rawget(f, "ButtonText") then f.ButtonText.GetStringWidth = function() return 0 end end
 				if rawget(f, "Label") then f.Label.GetStringWidth, f.Count.GetStringWidth = function() return 0 end, function() return 0 end end
 				if rawget(f, "Rank") then f.Rank.Text = Fake(f.Rank) end
@@ -1264,6 +1287,24 @@ describe("simulation", function()
 			end
 			C_AddOns = { GetAddOnMetadata = function() return "@project-version@" end, IsAddOnLoaded = function() return true end }
 			RunNextFrame = function(fn) queue[#queue + 1] = fn end
+			-- Blizzard_SharedXMLBase/Pools.lua, CreateUnsecuredFramePool: acquire reuses a released frame or makes one (reset with new = true).
+			function CreateUnsecuredFramePool(frameType, parent, template, reset)
+				local pool, active, idle = {}, {}, {}
+				function pool:Acquire()
+					local frame, new = table.remove(idle), false
+					if not frame then frame, new = CreateFrame(frameType, nil, parent, template), true; reset(pool, frame, true) end
+					active[frame] = true
+					return frame, new
+				end
+				function pool:Release(frame)
+					assert(active[frame], "released a frame that is not active")
+					active[frame] = nil
+					reset(pool, frame)
+					idle[#idle + 1] = frame
+				end
+				function pool:GetNumActive() local n = 0 for _ in pairs(active) do n = n + 1 end return n end
+				return pool
+			end
 			-- A timer waits its turn behind the frames, as in the game; run at once, the pool's wait for a build recursed with no frame between.
 			C_Timer.After = function(_, fn) queue[#queue + 1] = fn end
 			Enum.TradeskillRelativeDifficulty = { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
@@ -1338,82 +1379,11 @@ describe("simulation", function()
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
 		end)
-		-- Fails if the frames are not counted from the saved finds and made before a list needs them.
-		it("makes frames ahead of the list, from the finds the character's professions would list", function()
-			init()
-			Flush()
-			local text = table.concat(traces, "\n")
-			assert(text:find("pool target", 1, true), "the target is worked out from the finds")
-			assert(text:find("pool ready", 1, true), "the frames are made before the list needs them")
-		end)
 		-- Fails if each Init of the crafting page, several in one frame as the window opens, rebuilds the list: the window froze for 6 s.
 		it("several Init calls in one frame build the list once", function()
 			for _ = 1, 5 do init() end
 			Flush()
 			assert(Builds() == 1, "several Init calls in one frame build the list once")
-		end)
-		-- The pool's waits (pool.settling): made while the professions window works, each frame cost about 7 ms where it costs 0.2 ms
-		-- at rest (Deck, 2026-11-27). Each case adds finds so the pool has frames to make, runs a bounded number of frames, then lets
-		-- the window go quiet.
-		local nextFind = 3000
-		local function MoreFinds()
-			for _ = 1, 100 do
-				nextFind = nextFind + 1
-				pns.db.found.recipes[nextFind] = { { kind = "trainer", count = 1, skill = 1 } }
-			end
-			for i = #traces, 1, -1 do traces[i] = nil end
-			pns.RequestPanel()
-		end
-		local function RunFrames(steps)
-			for _ = 1, steps do
-				if #queue == 0 then return end
-				table.remove(queue, 1)()
-			end
-		end
-		local function Waited(reason)
-			local text = table.concat(traces, "\n")
-			local _, waits = text:gsub("pool waits reason=" .. reason, "")
-			return waits == 1 and not text:find("pool slice", 1, true)
-		end
-		local function Resumed()
-			local text = table.concat(traces, "\n")
-			return text:find("pool resumes", 1, true) ~= nil and text:find("pool ready", 1, true) ~= nil
-		end
-		-- Fails if the pool makes frames while a linked or guild profession is shown, or never makes them after.
-		it("the pool waits while a linked profession is shown, then resumes", function()
-			Flush()
-			C_TradeSkillUI.IsTradeSkillLinked = function() return true end
-			MoreFinds()
-			RunFrames(40)
-			local waited = Waited("linked_or_guild")
-			C_TradeSkillUI.IsTradeSkillLinked = function() return false end
-			Flush()
-			assert(waited and Resumed(), "the pool waits while a linked profession is shown, then resumes")
-		end)
-		-- Fails if the pool makes frames in the moment after the professions window opens or updates its list.
-		it("the pool waits a moment after the professions window opens", function()
-			Flush()
-			for _, frame in ipairs(made) do
-				local scripts = rawget(frame, "scripts")
-				if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "TRADE_SKILL_SHOW") end
-			end
-			MoreFinds()
-			RunFrames(40)
-			local waited = Waited("window_loading")
-			clock = clock + 2
-			Flush()
-			assert(waited and Resumed(), "the pool waits a moment after the professions window opens")
-		end)
-		-- Fails if the pool makes frames while a shown profession's recipes are being walked.
-		it("the pool waits while a shown profession is being read", function()
-			Flush()
-			pns.shownStepAt = clock
-			MoreFinds()
-			RunFrames(40)
-			local waited = Waited("shown_profession_reading")
-			clock = clock + 2
-			Flush()
-			assert(waited and Resumed(), "the pool waits while a shown profession is being read")
 		end)
 		-- Fails if a heading says "Skill 76 to 150" where the game names the rank, or breaks where no rank spell is known.
 		it("a band heading is the rank spell's subtext, or the skill range without one", function()
@@ -1780,6 +1750,152 @@ describe("simulation", function()
 			pns.db.found.recipes, pns.db.met.recipes, pns.options.sourceLevel = foundBefore, metBefore, levelBefore
 			pns.ClearUnlearnedCache(); pns.RequestPanel(); Flush()
 			assert(ok, err)
+		end)
+		-- The list's frames are those near the view, at their true tops, and follow the scroll (Panel.lua, win.Fill). A long list stands in:
+		-- 200 recipes of skills 1 to 200, in three bands, in a view of 400 px (about 19 rows).
+		describe("a long list", function()
+			local scroll, saved
+			-- The client's list is read again when it teaches a recipe: the event the game sends.
+			local function Reread()
+				for _, frame in ipairs(made) do
+					local scripts = rawget(frame, "scripts")
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "NEW_RECIPE_LEARNED") end
+				end
+				pns.ClearUnlearnedCache()
+				init(300)
+				Flush()
+			end
+			local function Shown()
+				local list = {}
+				for _, button in ipairs(buttons) do
+					local recipe = rawget(button, "recipe")
+					if button:IsShown() and recipe then list[#list + 1] = button end
+				end
+				return list
+			end
+			local function Count()
+				local total = 0
+				for _, button in ipairs(buttons) do if button:IsShown() then total = total + 1 end end
+				return total
+			end
+			local function Row(recipeID)
+				for _, button in ipairs(Shown()) do if button.recipe.recipeID == recipeID then return button end end
+			end
+			local function Scroll(offset)
+				scroll:SetVerticalScroll(offset)
+				Flush()
+			end
+			setup(function()
+				saved = { found = pns.db.found.recipes, met = pns.db.met.recipes, all = C_TradeSkillUI.GetAllRecipeIDs, info = C_TradeSkillUI.GetRecipeInfo }
+				local ids = {}
+				pns.db.found.recipes, pns.db.met.recipes = {}, {}
+				for id = 3001, 3200 do
+					ids[#ids + 1] = id
+					pns.db.found.recipes[id] = { { kind = "trainer", count = 1, skill = id - 3000 } }
+				end
+				C_TradeSkillUI.GetAllRecipeIDs = function() return ids end
+				C_TradeSkillUI.GetRecipeInfo = function(id)
+					return { recipeID = id, name = ("Recipe %04d"):format(id), categoryID = 1, learned = false, maxTrivialLevel = id - 3000, icon = 1,
+						relativeDifficulty = Enum.TradeskillRelativeDifficulty.Trivial, canSkillUp = false }
+				end
+				Reread()
+				for _, frame in ipairs(made) do if rawget(frame, "revealed") ~= nil then scroll = frame end end
+				-- An earlier spec measured every stand-in as zero; the list's scroll frame has its view again.
+				scroll.GetHeight = function(self) return rawget(self, "viewHeight") end
+				scroll.GetVerticalScroll = function(self) return rawget(self, "offset") end
+				scroll.child.GetHeight = function(frame) return rawget(frame, "height") or 0 end
+				scroll.offset = 0
+				Reread()
+			end)
+			teardown(real(function()
+				pns.db.found.recipes, pns.db.met.recipes = saved.found, saved.met
+				C_TradeSkillUI.GetAllRecipeIDs, C_TradeSkillUI.GetRecipeInfo = saved.all, saved.info
+				SmartNavigation = nil
+				Reread()
+			end))
+			-- Fails if a frame is made for every recipe, as the list did: 810 for one list.
+			it("makes frames only for the view and its buffer", function()
+				assert(scroll and scroll.revealed, "the list is shown")
+				local shown = Count()
+				-- 19 rows and headings in view, 6 items past each edge, and the rest left out.
+				assert(shown > 0 and shown <= 19 + 2 * 6 + 2, "frames shown for 203 items: " .. shown)
+			end)
+			-- Fails if the list's height is not the whole list's: the bar and the d-pad's centring read it.
+			it("the scroll child holds the full height of the list", function()
+				-- 200 rows of 21, three headings of 26, the 1 px and 10 px elements of each band, and the list's pads.
+				assert(scroll.child.height > 200 * 21, "child height " .. tostring(scroll.child.height))
+			end)
+			-- Fails if frames do not follow a scroll to the far end of the list, or are left behind at the top.
+			it("the frames follow the scroll and are placed at their true tops", function()
+				Scroll(scroll:GetVerticalScrollRange())
+				local last = Row(3200)
+				assert(last, "the last recipe has a frame at the end of the list")
+				assert(not Row(3001), "the first recipe's frame went back to the pool")
+				assert(Count() <= 19 + 2 * 6 + 2, "frames shown at the end: " .. Count())
+				Scroll(0)
+				assert(Row(3001) and not Row(3200), "and back at the top")
+			end)
+			-- Fails if a frame that stays in the window is relabelled or swapped: the gamepad's cursor would change recipe under the player.
+			it("a recipe that stays in the window stays on its frame as the list scrolls", function()
+				Scroll(2000)
+				local kept = 0
+				for step = 1, 80 do
+					local snapshot = {}
+					for _, button in ipairs(Shown()) do snapshot[button.recipe.recipeID] = button end
+					Scroll(2000 + step * 7)
+					for _, button in ipairs(Shown()) do
+						local earlier = snapshot[button.recipe.recipeID]
+						if earlier then
+							kept = kept + 1
+							assert(earlier == button, "a recipe that stayed in the window moved to another frame")
+						end
+					end
+				end
+				assert(kept > 80 * 10, "recipes stayed in the window: " .. kept)
+			end)
+			-- Fails if the frame the gamepad's cursor is on goes back to the pool when the list scrolls away: SmartNavigation reads its
+			-- place on the next press, and a pooled frame has none.
+			it("the frame under the cursor is never released", function()
+				Scroll(2000)
+				local cursor = Shown()[8]
+				local recipeID = cursor.recipe.recipeID
+				SmartNavigation = { currentButton = cursor }
+				Scroll(0)
+				assert(cursor:IsShown() and cursor.recipe.recipeID == recipeID, "the frame under the cursor stayed, on the same recipe")
+				SmartNavigation = { currentButton = nil }
+				Scroll(0)
+				Scroll(1)
+				assert(not (cursor:IsShown() and rawget(cursor, "recipe") and cursor.recipe.recipeID == recipeID), "and goes back once the cursor leaves it")
+			end)
+			-- Fails if the selection follows frames, not the recipe: scrolled away and back, the chosen recipe's row must look chosen.
+			it("the chosen recipe looks chosen on whichever frame shows it", function()
+				Scroll(0)
+				local marks = {}
+				for _, button in ipairs(buttons) do button.SetSelected = function(self, on) marks[self] = on end end
+				local row = Row(3001)
+				row.scripts.OnClick(row, "LeftButton")
+				Flush()
+				Scroll(2500)
+				Scroll(0)
+				local again = Row(3001)
+				assert(marks[again] == true, "the row of the chosen recipe is drawn chosen after scrolling away and back")
+				for _, button in ipairs(Shown()) do
+					if button.recipe.recipeID ~= 3001 then assert(marks[button] == false, "no other row looks chosen") end
+				end
+			end)
+			-- Fails if a search that narrows the list leaves frames of the old list showing, or the full list does not come back.
+			it("a search narrows the list and the frames follow it", function()
+				local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+				box:SetText("recipe 3100")
+				box.scripts.OnTextChanged(box, true)
+				Flush()
+				local shown = Shown()
+				assert(#shown == 1 and shown[1].recipe.recipeID == 3100, "one recipe is left and one frame shows it: " .. #shown)
+				box:SetText("")
+				box.scripts.OnTextChanged(box, true)
+				Flush()
+				assert(#Shown() > 10, "the whole list is back")
+			end)
 		end)
 		-- Fails if a recipe of another expansion's skill line shows, however found: 518 Blacksmithing rows came from the client's whole list.
 		it("a recipe outside the open skill line never shows", function()
