@@ -298,18 +298,19 @@ end
 -- outside, the made item and the headings are marked ignored so the search does not enter there (docs/client-notes.md, "Entering the panel").
 nav.zone = "outside" -- where the cursor is: outside, list or details
 nav.excluded = {} -- [frame] = true while marked ignored for being outside
-nav.queued = {} -- frames to mark never focusable once combat ends
+nav.queued = {} -- frames made in combat, prepared (nav.Prepare) once it ends
 
--- A frame the cursor never stops on: a row's skill-up arrow is a Button of its own, and the search stopped there.
--- SmartNavigation_MarkFrameIgnored (Utility.lua:46) ignores the frame and its children (IsFrameIgnored, :59).
-function nav.NeverFocus(frame)
-	if not (frame and SmartNavigation_MarkFrameIgnored) then return end
+-- A list frame is searched for, and the cursor drawn, at its left edge, as Blizzard's wide list rows do (Blizzard_CategoryList.lua:105-106);
+-- its children given here are never focusable, so a row is one stop (docs/client-notes.md, "Entering the panel").
+function nav.Prepare(frame, ...)
+	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_SetCustomCursorAnchorPointForFrame and CreateAnchor) then return end
 	if InCombatLockdown() then
-		nav.queued[#nav.queued + 1] = frame
+		nav.queued[#nav.queued + 1] = { frame, ... }
 		nav.pending = true
 		return
 	end
-	SmartNavigation_MarkFrameIgnored(frame)
+	SmartNavigation_SetCustomCursorAnchorPointForFrame(frame, CreateAnchor("RIGHT", frame, "LEFT", SmartNavigation.cursorOffsetX or 0, 0))
+	for index = 1, select("#", ...) do SmartNavigation_MarkFrameIgnored((select(index, ...))) end
 end
 
 function nav.ApplyIgnore()
@@ -318,7 +319,7 @@ function nav.ApplyIgnore()
 		nav.pending = true
 		return
 	end
-	for _, frame in ipairs(nav.queued) do SmartNavigation_MarkFrameIgnored(frame) end
+	for _, entry in ipairs(nav.queued) do nav.Prepare(unpack(entry)) end
 	wipe(nav.queued)
 	local want = {}
 	if nav.zone == "outside" then
@@ -426,8 +427,10 @@ function nav.Collect()
 	-- Reagents walk in order and end at Show Map: a reagent scrolled out of view is farther than something on screen, so left to
 	-- itself the d-pad would leave the details.
 	previous = detail.Output
+	local firstControl
 	for _, button in ipairs(reagentRows) do
 		if button:IsShown() then
+			firstControl = firstControl or button
 			SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, button)
 			SetNav(button, SMART_NAV_INPUT_DIRECTION.UP, previous)
 			previous = button
@@ -435,6 +438,7 @@ function nav.Collect()
 	end
 	local pin = (mapMore and mapMore:IsShown() and mapMore)
 		or (mapButton and mapButton:IsShown() and mapButton:IsEnabled() and ns.PinNavFrame(mapButton))
+	firstControl = firstControl or pin
 	if pin then
 		SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, pin)
 		SetNav(pin, SMART_NAV_INPUT_DIRECTION.UP, previous)
@@ -442,11 +446,11 @@ function nav.Collect()
 		SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous)
 	end
 	local count = PointBack(back)
+	-- Right from the made item goes where down does, to the first reagent or Map Pin. Nothing lies right of the other controls (the panel
+	-- is the rightmost window); left to itself, the d-pad would reach up and right into the list.
+	SetNav(detail.Output, SMART_NAV_INPUT_DIRECTION.RIGHT, firstControl or detail.Output)
 	for _, control in ipairs(DetailControls()) do
-		if control:IsShown() then
-			-- Nothing lies right of the details; left to itself, the d-pad would reach up and right into the list.
-			SetNav(control, SMART_NAV_INPUT_DIRECTION.RIGHT, control)
-		end
+		if control:IsShown() and control ~= detail.Output then SetNav(control, SMART_NAV_INPUT_DIRECTION.RIGHT, control) end
 	end
 	-- The open list is reached down from its button and walked with up and down; left from an entry goes back (above).
 	if placeMenu and placeMenu:IsShown() then
@@ -554,8 +558,7 @@ end
 -- Made once by the row pool (win.Create) and then reused for other recipes.
 local function InitRow(row)
 	row.OnSmartNavSelect, row.OnSmartNavDeselect = nav.Entered, nav.Left -- called by SelectButton on a button of ours
-	nav.NeverFocus(row.SkillUps)
-	nav.NeverFocus(row.LockedIcon)
+	nav.Prepare(row, row.SkillUps, row.LockedIcon)
 	row.isRow, row.band, row.markCount = true, false, 0 -- every field a frame reads exists from its making, false where it has no value
 	row.SkillUps:Hide()
 	row.SkillUps:ClearAllPoints()
@@ -635,6 +638,7 @@ end
 
 local function InitHeading(heading)
 	heading.OnSmartNavSelect, heading.OnSmartNavDeselect = nav.Entered, nav.Left
+	nav.Prepare(heading)
 	heading.isRow, heading.recipe = false, false
 	heading.RankBar:Hide() -- Blizzard's skill line progress bar; a band has none
 	-- The count after the name, smaller and dim as Blizzard's rows show theirs, so it is not part of the title font.
@@ -884,6 +888,27 @@ end
 
 local function Finish()
 	win.Warm()
+	--@debug@
+	-- The positions the game's search compares, in scaled coordinates (SmartNavigation.lua:1207-1330): a frame's centre, or its cursor anchor.
+	pcall(function() -- a trace never stops a build
+		local function At(frame, left)
+			if not (frame and frame:IsVisible()) then return "-", "-" end
+			local x, y = frame:GetCenter()
+			if not x then return "-", "-" end
+			local scale = frame:GetEffectiveScale()
+			local width = frame:GetWidth()
+			return math.floor((left and x - width / 2 or x) * scale), math.floor(y * scale)
+		end
+		local blizzard = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+		local rowX, rowY = At(win.frames[win.low + 1] or win.frames[win.low], true)
+		local reagent = reagentRows[1]
+		local outX, outY = At(blizzard and blizzard.OutputIcon)
+		local madeX, madeY = At(detail.Output)
+		local reagentX, reagentY = At(reagent and reagent:IsShown() and reagent)
+		ns.toolkit:Trace(ns.module, "nav geometry", "blizzard_icon_x", outX, "y", outY, "row_anchor_x", rowX, "y", rowY, "made_x", madeX, "y", madeY,
+			"reagent_x", reagentX, "y", reagentY)
+	end)
+	--@end-debug@
 	pool.ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
 	-- A cursor left on a card that is gone goes to the list's first item, or with an empty list to the button nearest where
 	-- it was, by the game's own call for any caller, out of combat (Blizzard_GamepadSmartNavigation/SecureHelper.lua:162-190,
@@ -951,6 +976,18 @@ function pool.MakeWindow()
 		end
 	end
 	detail.Output.navKind, detail.Output.OnSmartNavSelect, detail.Output.OnSmartNavDeselect = "made", nav.Entered, nav.Left
+	--@debug@
+	-- Where the cursor goes when it leaves the made item, written after a move the game made (SmartNavigation.lua:1573-1575, the
+	-- outgoing callbacks): a press that moves nothing writes nothing.
+	if SmartNavigation_RegisterOutgoingDirNavCallback and SMART_NAV_INPUT_DIRECTION and not InCombatLockdown() then
+		for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do
+			SmartNavigation_RegisterOutgoingDirNavCallback(detail.Output, direction, function()
+				local to = SmartNavigation.currentButton
+				ns.toolkit:Trace(ns.module, "made left", "dir", name, "to", to and (to.navKind or to.index) or "none")
+			end)
+		end
+	end
+	--@end-debug@
 	-- Made under a hidden frame, so a new one is not shown, laid out or scripted in the panel; Adopt moves it into the list.
 	win.rows = CreateUnsecuredFramePool("Button", pool.holder, ROW_TEMPLATE, Reset(InitRow))
 	win.headings = CreateUnsecuredFramePool("Button", pool.holder, HEADING_TEMPLATE, Reset(InitHeading))
