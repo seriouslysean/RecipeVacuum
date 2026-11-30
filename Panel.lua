@@ -179,7 +179,7 @@ end
 Lap = Lap or function() end
 local items = {} -- what the list shows, in order: { band = n } for a heading, { recipe = info } for a row; each with top and bottom in the child
 -- The frames of the list: win.frames[item index] for the items near the view, and the two pools they come from (docs/client-notes.md, "Window of frames").
-local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, count = 0, made = 0, madeKind = {} }
+local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, count = 0, made = 0, madeKind = {}, hints = {} }
 local toggled = {} -- [professionID .. ":" .. band] = open, for the session only: the player's own choices
 local professionInfo
 local wanted = false -- a character's own crafting page is open
@@ -395,6 +395,8 @@ function nav.StickFor(zone)
 	end
 	local ok = pcall(SmartNavigation.SetScrollFrameForFrame, SmartNavigation, info.frame, want)
 	ns.toolkit:Trace(ns.module, "stick scroll", "frame", label, "ok", ok)
+	nav.stickAt = ok and label ~= "restored" and label or nil
+	pool.Hints()
 end
 
 -- Where the cursor is now, read from what it is on: our frames, a Map Pin shield (its control is ours), or Blizzard's.
@@ -617,6 +619,25 @@ function pool.Glow(by)
 	if ours:IsShown() == shown then return end
 	ours:SetShown(shown)
 	ns.toolkit:Trace(ns.module, "glow", "shown", shown, "by", by)
+	pool.Hints()
+end
+
+-- Blizzard's right-stick hint, an instance of its own template on each scroll bar's thumb as the professions window places its own
+-- (Blizzard_ProfessionsFrame.lua:706, Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.xml): shown on the scroll frame the
+-- stick points at while the glow is, so the one global is never touched.
+function pool.Hints()
+	local glow = panel and type(panel.FrameGlow) == "table" and panel.FrameGlow:IsShown()
+	for kind, frame in pairs({ list = scroll, details = detailScroll }) do
+		local hint = win.hints[kind]
+		local on = glow and nav.stickAt == kind
+		local thumb = on and not hint and frame.ScrollBar and frame.ScrollBar.Track and frame.ScrollBar.Track.Thumb
+		if thumb then
+			hint = CreateFrame("Frame", nil, thumb, "GamepadScrollBarHintTemplate")
+			hint:SetOwner(thumb, "CENTER")
+			win.hints[kind] = hint
+		end
+		if hint then hint:SetShown(on and true or false) end
+	end
 end
 
 -- The details bar sits in the box as the list's sits in the list: the box's right column, as far inside the box's frame line as
@@ -2146,7 +2167,7 @@ end
 
 -- Panel show and hide, kept out of CreatePanel, which holds as many outside names as Lua allows.
 local function PanelHidden()
-	nav.zone, nav.holding = "outside", false -- the cursor is gone with the window, and its panel record with it
+	nav.zone, nav.holding, nav.stickAt = "outside", false, nil -- the cursor is gone with the window, and its panel record with it
 	mapOpen = false
 	pool.cursorLost = false -- the cursor follows a pick only while the panel stays up
 	if placeMenu then placeMenu:Hide() end -- it would show again with the panel, with nothing left to close it
