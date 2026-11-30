@@ -1114,7 +1114,7 @@ table.insert(troubleshooting, { "choice", label = "First Choice", button = "Show
 end, quiet = true })
 -- Departure test (docs/client-notes.md, "Departs from Blizzard", 1): Blizzard's own list, a ScrollBox with a data provider, in place
 -- of ours on our own frame, to see on the Deck whether the d-pad walks it and whether anything is blocked. Remove once decided.
-local boxTest = { rows = 200 }
+local boxTest = { sizes = { 12, 60, 800 }, step = 0 } -- fits the window, a few screens, a long list
 function boxTest.Apply()
 	local parts = ns.DevPanelParts()
 	if not (boxTest.on and parts.listArea and parts.scroll) then return end
@@ -1137,10 +1137,13 @@ function boxTest.Apply()
 			row:SetScript("OnClick", function() toolkit:Debug(("Scroll list test: row %d pressed."):format(data.index)) end)
 		end)
 		ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
+		boxTest.box, boxTest.bar = box, bar
+	end
+	if boxTest.filled ~= boxTest.rows then
 		local list = {}
 		for index = 1, boxTest.rows do list[index] = { index = index, name = ("Test row %d of %d"):format(index, boxTest.rows) } end
-		box:SetDataProvider(CreateDataProvider(list))
-		boxTest.box, boxTest.bar = box, bar
+		boxTest.box:SetDataProvider(CreateDataProvider(list))
+		boxTest.filled, boxTest.reached = boxTest.rows, 0
 	end
 	parts.scroll:Hide()
 	boxTest.box:Show()
@@ -1148,11 +1151,15 @@ function boxTest.Apply()
 	toolkit:Trace(ns.module, "scrollbox test", "shown", true, "rows", boxTest.rows, "frames", #boxTest.box:GetFrames())
 end
 toolkit:EventFrame(ns.module, { TRADE_SKILL_SHOW = function() C_Timer.After(1, boxTest.Apply) end })
-table.insert(troubleshooting, { "scrollbox", label = "Scroll List Test", button = "Switch", "Swap in Blizzard's scroll list to test the d-pad", function()
-	boxTest.on = not boxTest.on
+table.insert(troubleshooting, { "scrollbox", label = "Scroll List Test", button = "Switch", "Step Blizzard's scroll list through its test sizes", function()
+	local last = boxTest.rows
+	boxTest.step = (boxTest.step + 1) % (#boxTest.sizes + 1)
+	boxTest.rows, boxTest.on = boxTest.sizes[boxTest.step], boxTest.step > 0
+	if last then toolkit:Trace(ns.module, "scrollbox result", "rows", last, "reached", boxTest.reached or 0) end
 	if boxTest.on then
 		boxTest.Apply()
-		toolkit:Debug("Scroll list test on: the panel's list is Blizzard's scroll list with 200 test rows. Open a profession to see it.")
+		toolkit:Debug(("Scroll list test %d of %d: Blizzard's scroll list with %d test rows%s. Open a profession to see it."):format(
+			boxTest.step, #boxTest.sizes, boxTest.rows, last and (", after reaching row %d of %d"):format(boxTest.reached or 0, last) or ""))
 	else
 		local parts = ns.DevPanelParts()
 		if boxTest.box then
@@ -1160,8 +1167,8 @@ table.insert(troubleshooting, { "scrollbox", label = "Scroll List Test", button 
 			boxTest.bar:Hide()
 		end
 		if parts.scroll then parts.scroll:Show() end
-		toolkit:Trace(ns.module, "scrollbox test", "shown", false, "reached", boxTest.reached or 0)
-		toolkit:Debug(("Scroll list test off. The d-pad reached row %d."):format(boxTest.reached or 0))
+		toolkit:Trace(ns.module, "scrollbox test", "shown", false)
+		toolkit:Debug(("Scroll list test off. The d-pad reached row %d of %d."):format(boxTest.reached or 0, last or 0))
 	end
 end, quiet = true })
 table.insert(troubleshooting, { "scan", label = "Recipe Items", button = "Find", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
