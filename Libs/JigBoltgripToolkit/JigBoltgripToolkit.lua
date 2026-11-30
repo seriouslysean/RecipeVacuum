@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 110
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 111
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -376,11 +376,6 @@ function lib:RegisterModule(addonName, class)
 	table.insert(self.modules, module)
 	return module
 end
-
--- No Open row per module: the AddOns list already shows each module's page under the toolkit, and under the gamepad
--- interface a button could only say where the page is (docs/options.md, "Toolkit page"). Kept empty because
--- MINOR 66 to 69 copies call it from their working-build rows.
-function lib:AddModuleRows() end
 
 -- Selecting our category from addon code is blocked under the gamepad interface (docs/standards.md, "Gamepad UI");
 -- there the player is told where the page is instead.
@@ -953,12 +948,8 @@ end
 function lib:Trace(module, event, ...)
 	local log = self.logs[module.addon]
 	if not (log and log.watching and Kept(log, event)) then return end
-	if IsLogEvent(event) and select("#", ...) % 2 == 0 then
-		if log.tester then return self:Log(module, lib.LogLine(event, Labelled(...))) end
-		self:Log(module, lib.LogLine(event, ...))
-	else -- a copy older than MINOR 83 passes a format string; kept until every module calls the kit's form
-		self:Log(module, select("#", ...) > 0 and event:format(...) or event)
-	end
+	if log.tester then return self:Log(module, lib.LogLine(event, Labelled(...))) end
+	self:Log(module, lib.LogLine(event, ...))
 end
 
 -- Every event a module's frames receive, counted and written once a second as "EVENT name xN", so the log
@@ -1065,13 +1056,6 @@ function lib:EventFrame(module, handlers, options)
 	return frame
 end
 
--- Counts a frame's events by a hook. Kept for older modules; a SetScript("OnEvent") after it drops the
--- count, which is why new frames come from EventFrame.
-function lib:WatchEvents(module, frame)
-	frame:HookScript("OnEvent", function(_, event)
-		lib:CountEvent(module, event)
-	end)
-end
 
 -- A dated line already carries its own date, so it is not stamped again.
 function lib:Log(module, line, dated)
