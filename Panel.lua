@@ -321,11 +321,14 @@ function nav.ApplyIgnore()
 	end
 	for _, entry in ipairs(nav.queued) do nav.Prepare(unpack(entry)) end
 	wipe(nav.queued)
-	local want = {}
-	if nav.zone == "outside" then
+	local want, started = {}, debugprofilestop()
+	local keep
+	if nav.zone == "outside" and not nav.combat then
+		keep = nav.ReturnFrame()
 		want[detail.Output] = true
 		for _, frame in pairs(win.frames) do
-			if not frame.isRow then want[frame] = true end
+			-- Headings are never an entry; with a row to return to, no other row is.
+			if not frame.isRow or (keep and frame ~= keep) then want[frame] = true end
 		end
 	end
 	for frame in pairs(nav.excluded) do
@@ -334,11 +337,33 @@ function nav.ApplyIgnore()
 			nav.excluded[frame] = nil
 		end
 	end
+	local marked = 0
 	for frame in pairs(want) do
 		if not nav.excluded[frame] then
-			SmartNavigation_MarkFrameIgnored(frame)
+			SmartNavigation_MarkFrameIgnored(frame, frame ~= detail.Output) -- a list frame's children carry marks of their own
 			nav.excluded[frame] = true
+			marked = marked + 1
 		end
+	end
+	nav.marked, nav.keep, nav.ms = marked, keep and keep.index or "none", debugprofilestop() - started
+end
+
+-- The row the cursor returns to: the one last on, else the chosen recipe's, if it has a frame with its middle in the view; else none, and
+-- every row is open to the search. It was centred when the cursor left it, so the game's HandleScroll (SmartNavigation.lua:1087-1110) has
+-- nothing to scroll; any other row it landed on was centred in turn, and the list crept (docs/client-notes.md, "Entering the panel").
+function nav.ReturnFrame()
+	local top, bottom = scroll:GetTop(), scroll:GetBottom()
+	if not (top and bottom) then return end
+	local function Visible(frame)
+		local frameTop, frameBottom = frame:GetTop(), frame:GetBottom()
+		if not (frame.recipe and frame:IsShown() and frameTop and frameBottom) then return false end
+		local middle = (frameTop + frameBottom) / 2
+		return middle < top and middle > bottom
+	end
+	local frame = lastFocused and win.frames[lastFocused]
+	if frame and Visible(frame) then return frame end
+	for _, candidate in pairs(win.frames) do
+		if selected and candidate.recipe and candidate.recipe.recipeID == selected.recipeID and Visible(candidate) then return candidate end
 	end
 end
 
@@ -354,6 +379,9 @@ function nav.Evaluate()
 	if zone == nav.zone then return end
 	nav.zone = zone
 	nav.ApplyIgnore()
+	if zone == "outside" and nav.marked then
+		ns.toolkit:Trace(ns.module, "panel left", "return", nav.keep, "marked", nav.marked, "ms", nav.ms)
+	end
 end
 
 -- A frame of ours was selected: a list frame has an index, a control of the details a kind.
@@ -888,27 +916,6 @@ end
 
 local function Finish()
 	win.Warm()
-	--@debug@
-	-- The positions the game's search compares, in scaled coordinates (SmartNavigation.lua:1207-1330): a frame's centre, or its cursor anchor.
-	pcall(function() -- a trace never stops a build
-		local function At(frame, left)
-			if not (frame and frame:IsVisible()) then return "-", "-" end
-			local x, y = frame:GetCenter()
-			if not x then return "-", "-" end
-			local scale = frame:GetEffectiveScale()
-			local width = frame:GetWidth()
-			return math.floor((left and x - width / 2 or x) * scale), math.floor(y * scale)
-		end
-		local blizzard = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
-		local rowX, rowY = At(win.frames[win.low + 1] or win.frames[win.low], true)
-		local reagent = reagentRows[1]
-		local outX, outY = At(blizzard and blizzard.OutputIcon)
-		local madeX, madeY = At(detail.Output)
-		local reagentX, reagentY = At(reagent and reagent:IsShown() and reagent)
-		ns.toolkit:Trace(ns.module, "nav geometry", "blizzard_icon_x", outX, "y", outY, "row_anchor_x", rowX, "y", rowY, "made_x", madeX, "y", madeY,
-			"reagent_x", reagentX, "y", reagentY)
-	end)
-	--@end-debug@
 	pool.ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
 	-- A cursor left on a card that is gone goes to the list's first item, or with an empty list to the button nearest where
 	-- it was, by the game's own call for any caller, out of combat (Blizzard_GamepadSmartNavigation/SecureHelper.lua:162-190,
@@ -2383,6 +2390,9 @@ ns.toolkit:EventFrame(ns.module, {
 		ClosePlaces() -- its key handler calls a function the client restricts in combat
 		ns.HidePinShields()
 		ClearNav()
+		-- The marks are taken off while they still can be (the lockdown refuses it): in combat the search has every row and control.
+		nav.combat = true
+		nav.ApplyIgnore()
 		nav.pending = true
 		-- Map Pin opens the map only through its secure button, which cannot be placed in combat: off until it ends, said once.
 		pool.combat = true
@@ -2399,6 +2409,7 @@ ns.toolkit:EventFrame(ns.module, {
 		if mapButton then mapButton:SetEnabled(mapButton.canPin) end
 		if mapMore then mapMore:Enable() end
 		ns.RestorePinShields()
+		nav.combat = false
 		if nav.pending then SyncNav() end
 		if win.finished then win.Warm() end
 		pool.Resume()
