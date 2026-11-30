@@ -41,7 +41,8 @@ Vendored copies under `Libs/`, loaded in TOC order; nothing is fetched at packag
 | ChatThrottleLib | 32 | Ace3 (with AceComm-3.0) |
 | AceComm-3.0 | MINOR 14 | Ace3 (the toolkit's share sends through it) |
 | AceLocale-3.0 | MINOR 6 | Ace3 commit 075bafb (master; newer than the last release tag, r981, so it is the copy that runs) |
-| JigBoltgripToolkit-1.0 | the toolkit's `MINOR` (line 3 of the file) | the toolkit repository; change it there, raise MINOR, copy the file and the shared files of its `tests/` folder, which conformance compares with the toolkit checkout |
+| JigBoltgripToolkit-2.0 | the toolkit's `MINOR` (line 11 of the file) | the toolkit repository; change it there, raise MINOR, copy the two files and the shared files of its `tests/` folder, which conformance compares with the toolkit checkout |
+| Work.lua | none: it loads into this addon's namespace and sets `ns.toolkit` | the toolkit repository, copied with the core |
 
 The Ace3 copies came from a repository checkout, not a tagged release, and that revision was not recorded; record the release tag at the next update. At run time LibStub uses the highest version of each library among all installed addons, so another addon's newer copy can be the one that runs.
 
@@ -64,7 +65,7 @@ A file must still compile with the marked blocks removed.
 
 ## Development commands
 
-They sit in the debug blocks and a checkout build has them; a tagged build, a tester build, has none, because the kit leaves out every command marked `troubleshooting`; watch stays a command, for working builds only. `/recipevacuum help` lists them. Watch and log are the toolkit's, shared by every Boltgrip addon, and only the kit has them. The log is on from the start in a working build: it records where loot, quest rewards, vendor stock and trainer lists come from, and every sharing step, written by the toolkit (lines starting `SHARE`: probes sent and heard, finds asked for, batches sent and received with row counts, merged or rejected), with one chat line when recipes are involved. `/boltgrip watch off` pauses it and is remembered; `/boltgrip watch on` resumes. `/boltgrip log` shows each addon's current run in a window to copy from; `/boltgrip log all` shows the last 20,000 lines of each; `/boltgrip log clear` empties them. The log is written with the saved variables on `/reload` or logout.
+They sit in the debug blocks and a checkout build has them; a tagged build, a tester build, has none, because the kit leaves out every command marked `troubleshooting`; `/recipevacuum help` lists them. `/boltgrip log` is the toolkit's, shared by every Boltgrip addon, and only the kit has it. The log is on from the start in a working build: it records where loot, quest rewards, vendor stock and trainer lists come from, and every sharing step, written by the toolkit (lines starting `SHARE`: probes sent and heard, finds asked for, batches sent and received with row counts, merged or rejected), with one chat line when recipes are involved. `/boltgrip log` shows each addon's current run in a window to copy from; `/boltgrip log all` shows the last 20,000 lines of each; `/boltgrip log clear` empties them. The log is written with the saved variables on `/reload` or logout.
 
 ## Seeding
 
@@ -93,7 +94,7 @@ Recorded from the review of 2026-11-25 (RecipeVacuum 71f5b09..2e8f755); none is 
 |---|---|---|
 | AceComm buffers a multipart message before Recipe Vacuum checks the sender or its size; the 64 KiB expanded limit is checked after decompression | Any player who can send addon messages to our prefixes | A measured memory or frame cost from it, or a report |
 | Options card rows on Blizzard's pooled settings list may leave hidden buttons when switching between toolkit pages | Switching between two toolkit addons' pages many times | A measured growth in game |
-| Kit calls from versions between MINOR 19 and 29 are not kept | No one: those versions were never released | Not applicable; from the first release the kit keeps every call under `-1.0` (toolkit standards) |
+| Kit calls from versions between MINOR 19 and 29 are not kept | No one: those versions were never released | Not applicable; from the first release the toolkit's core keeps every call under `-2.0` (toolkit standards, "Versions") |
 | The "blocked from an action" popup when learning a recipe from the bags (`cairn:h57tf`) | Seen once | It happening again: the log then names the function |
 | Ranks are not shared with friends | Everyone | A decision to share them (older versions skip a new row kind, so adding one is safe) |
 

@@ -65,7 +65,7 @@ issecretvalue = function() return false end
 debugstack = function() return "" end
 debugprofilestop = os.clock
 
--- What the kit reads and calls (JigBoltgripToolkit.lua).
+-- What the kit reads and calls (JigBoltgripToolkit.lua and Work.lua).
 GetBuildInfo = function() return "1.60.1", "71091", "", 16001 end
 GetTime = os.clock
 GetServerTime = os.time

@@ -21,7 +21,7 @@ describe("options per character", function()
 		ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB = account, character
 		local ns = { Perf = function() end, PerfMs = function() end,
 			StartWorkingLog = function() end, ScheduleFindOffer = function() end }
-		for _, f in ipairs({ "Data/Included.lua", "Core.lua", "Voice.lua", "Finds.lua", "Settings.lua" }) do
+		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Finds.lua", "Settings.lua" }) do
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 		end
 		-- The options page itself needs the client's Settings; the source rows, which set the level a load ends on, do not.
