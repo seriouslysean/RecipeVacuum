@@ -302,7 +302,7 @@ nav.queued = {} -- frames made in combat, prepared (nav.Prepare) once it ends
 -- A list frame is searched for, and the cursor drawn, at its left edge, as Blizzard's wide list rows do (Blizzard_CategoryList.lua:105-106);
 -- its children given here are never focusable, so a row is one stop (docs/client-notes.md, "Entering the panel").
 function nav.Prepare(frame, ...)
-	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_SetCustomCursorAnchorPointForFrame and CreateAnchor) then return end
+	if not (SmartNavigation and SmartNavigation_MarkFrameIgnored and SmartNavigation_SetCustomCursorAnchorPointForFrame and CreateAnchor) then return end
 	if InCombatLockdown() then
 		nav.queued[#nav.queued + 1] = { frame, ... }
 		nav.pending = true
@@ -622,7 +622,8 @@ function pool.Hints()
 	for kind, frame in pairs({ list = scroll, details = detailScroll }) do
 		local hint = win.hints[kind]
 		local on = glow and nav.stickAt == kind
-		local thumb = on and not hint and frame.ScrollBar and frame.ScrollBar.Track and frame.ScrollBar.Track.Thumb
+		-- The game's own instance of the template being there says the template is loaded (ScrollBarHint.xml).
+		local thumb = on and not hint and GamepadScrollBarHint and frame.ScrollBar and frame.ScrollBar.Track and frame.ScrollBar.Track.Thumb
 		if thumb then
 			hint = CreateFrame("Frame", nil, thumb, "GamepadScrollBarHintTemplate")
 			hint:SetOwner(thumb, "CENTER")
