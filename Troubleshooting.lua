@@ -1115,6 +1115,15 @@ end, quiet = true })
 -- Departure test (docs/client-notes.md, "Departs from Blizzard", 1): Blizzard's own list, a ScrollBox with a data provider, in place
 -- of ours on our own frame, to see on the Deck whether the d-pad walks it and whether anything is blocked. Remove once decided.
 local boxTest = { sizes = { 12, 60, 800 }, step = 0 } -- fits the window, a few screens, a long list
+-- Blizzard keeps a list of a panel's buttons and looks again only when asked (SmartNavigation.lua:1773, a call it wraps for any
+-- caller out of combat); rows made after the window opened are not in it until then.
+function boxTest.Refresh()
+	boxTest.refreshed = false
+	if SmartNavigation and SmartNavigation.RefreshButtonGroups and not InCombatLockdown() then
+		SmartNavigation:RefreshButtonGroups()
+		boxTest.refreshed = true
+	end
+end
 function boxTest.Apply()
 	local parts = ns.DevPanelParts()
 	if not (boxTest.on and parts.listArea and parts.scroll) then return end
@@ -1148,7 +1157,8 @@ function boxTest.Apply()
 	parts.scroll:Hide()
 	boxTest.box:Show()
 	boxTest.bar:Show()
-	toolkit:Trace(ns.module, "scrollbox test", "shown", true, "rows", boxTest.rows, "frames", #boxTest.box:GetFrames())
+	boxTest.Refresh()
+	toolkit:Trace(ns.module, "scrollbox test", "shown", true, "rows", boxTest.rows, "frames", #boxTest.box:GetFrames(), "refreshed", boxTest.refreshed)
 end
 toolkit:EventFrame(ns.module, { TRADE_SKILL_SHOW = function() C_Timer.After(1, boxTest.Apply) end })
 table.insert(troubleshooting, { "scrollbox", label = "Scroll List Test", button = "Switch", "Step Blizzard's scroll list through its test sizes", function()
@@ -1167,6 +1177,7 @@ table.insert(troubleshooting, { "scrollbox", label = "Scroll List Test", button 
 			boxTest.bar:Hide()
 		end
 		if parts.scroll then parts.scroll:Show() end
+		boxTest.Refresh()
 		toolkit:Trace(ns.module, "scrollbox test", "shown", false)
 		toolkit:Debug(("Scroll list test off. The d-pad reached row %d of %d."):format(boxTest.reached or 0, last or 0))
 	end
