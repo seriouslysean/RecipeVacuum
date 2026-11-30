@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.0-beta.2 (2026-11-30)
+
+- The README says how to install the beta.
+
 ## v0.1.0-beta.1 (2026-11-30)
 
 First beta.
