@@ -367,6 +367,33 @@ function nav.ReturnFrame()
 	end
 end
 
+-- The right stick scrolls the panel's current scroll frame (SmartNavigation.lua:486), which Blizzard's code sets as its focus changes
+-- (Blizzard_ProfessionsFrame.lua:704, Blizzard_WorldMap.lua:603 and :624) through the wrapped SetScrollFrameForFrame (:1017). While the
+-- cursor is on our list or details it points at ours; the value read first is put back when the cursor leaves, if it is still ours.
+function nav.StickFor(zone)
+	local info = SmartNavigation and SmartNavigation.activeInfo
+	if not (info and SmartNavigation.SetScrollFrameForFrame and scroll and detailScroll) then return end
+	if InCombatLockdown() then
+		nav.pending = true
+		return
+	end
+	local want = (zone == "list" and scroll) or (zone == "details" and detailScroll) or nil
+	local current = info.currentScrollFrame
+	local label
+	if want then
+		if current == want then return end
+		if not nav.holding then nav.saved, nav.holding = current, true end
+		label = zone
+	else
+		if not nav.holding then return end
+		nav.holding = false
+		if current ~= scroll and current ~= detailScroll then return end -- Blizzard moved it meanwhile; it is not ours to change
+		want, label = nav.saved, "restored"
+	end
+	local ok = pcall(SmartNavigation.SetScrollFrameForFrame, SmartNavigation, info.frame, want)
+	ns.toolkit:Trace(ns.module, "stick scroll", "frame", label, "ok", ok)
+end
+
 -- Where the cursor is now, read from what it is on: our frames, a Map Pin shield (its control is ours), or Blizzard's.
 function nav.Evaluate()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
@@ -379,6 +406,7 @@ function nav.Evaluate()
 	if zone == nav.zone then return end
 	nav.zone = zone
 	nav.ApplyIgnore()
+	nav.StickFor(zone)
 	if zone == "outside" and nav.marked then
 		ns.toolkit:Trace(ns.module, "panel left", "return", nav.keep, "marked", nav.marked, "ms", nav.ms)
 	end
@@ -389,6 +417,7 @@ function nav.Entered(frame)
 	local from, kind = nav.zone, frame.navKind
 	nav.zone = kind and "details" or "list"
 	nav.ApplyIgnore()
+	nav.StickFor(nav.zone)
 	if from == "outside" then
 		local at = kind or frame.index
 		ns.toolkit:Trace(ns.module, "panel entered", "from", from, "to", at, "landed", at, "by", "search")
@@ -508,6 +537,7 @@ local function SyncNav()
 		return
 	end
 	nav.ApplyIgnore()
+	nav.StickFor(nav.zone) -- catches up after combat
 	-- Blizzard keeps a panel's buttons until asked to look again (SmartNavigation.lua:1773, wrapped so any caller may ask out of
 	-- combat); only frames newly made are missing from it, since the others are the same frames shown for other items.
 	-- At most once a frame: it walks the whole window's frames, and a second ask in the frame waits for the next.
@@ -2101,7 +2131,7 @@ end
 
 -- Panel show and hide, kept out of CreatePanel, which holds as many outside names as Lua allows.
 local function PanelHidden()
-	nav.zone = "outside" -- the cursor is gone with the window; the next entry is from outside
+	nav.zone, nav.holding = "outside", false -- the cursor is gone with the window, and its panel record with it
 	mapOpen = false
 	pool.cursorLost = false -- the cursor follows a pick only while the panel stays up
 	if placeMenu then placeMenu:Hide() end -- it would show again with the panel, with nothing left to close it
