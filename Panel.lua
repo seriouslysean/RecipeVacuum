@@ -86,6 +86,9 @@ local BUILD_BUDGET_MS = 4
 -- Items kept built past each edge of the view: the next one the d-pad reaches (a jump lands one item on, and the scroll it causes
 -- moves the view by about one) and a few more for a stick or wheel moving ahead of the next fill (docs/client-notes.md, "Window of frames").
 local WINDOW_BUFFER = 6
+-- Frames made early (win.Warm): a full window of rows (the view's, both buffers and a margin) and a few headings; the view's height
+-- is the scroll frame's, or this when it is not measured yet.
+local WARM_MARGIN, WARM_HEADINGS, WARM_VIEW = 4, 5, 400
 local WAIT_SECONDS = 1 -- at most: the client may still be loading names and factions when the window opens; the list waits instead of redrawing
 -- The window's own art under Camelot, which hides the list's inset border and the schematic's inset frame (docs/client-notes.md, "Panel"):
 -- the page atlas at 3, -21 (Blizzard_ProfessionsFrame.xml:71) and the schematic's sliced border (Blizzard_ProfessionsRecipeSchematicForm.xml:8).
@@ -173,7 +176,7 @@ end
 Lap = Lap or function() end
 local items = {} -- what the list shows, in order: { band = n } for a heading, { recipe = info } for a row; each with top and bottom in the child
 -- The frames of the list: win.frames[item index] for the items near the view, and the two pools they come from (docs/client-notes.md, "Window of frames").
-local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, count = 0, made = 0 }
+local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, count = 0, made = 0, madeKind = {} }
 local toggled = {} -- [professionID .. ":" .. band] = open, for the session only: the player's own choices
 local professionInfo
 local wanted = false -- a character's own crafting page is open
@@ -396,9 +399,17 @@ local function SyncNav()
 	end
 	-- Blizzard keeps a panel's buttons until asked to look again (SmartNavigation.lua:1773, wrapped so any caller may ask out of
 	-- combat); only frames newly made are missing from it, since the others are the same frames shown for other items.
+	-- At most once a frame: it walks the whole window's frames, and a second ask in the frame waits for the next.
 	if win.created and SmartNavigation and SmartNavigation.RefreshButtonGroups then
-		win.created = false
+		local now = GetTime()
+		if win.refreshedAt == now then
+			RunNextFrame(SyncNav)
+			return
+		end
+		win.refreshedAt, win.created = now, false
+		local refreshStart = debugprofilestop()
 		SmartNavigation:RefreshButtonGroups()
+		win.refreshMs = (win.refreshMs or 0) + debugprofilestop() - refreshStart
 	end
 	--@debug@
 	local navStarted = debugprofilestop()
@@ -463,7 +474,7 @@ end
 
 -- Made once by the row pool (win.Create) and then reused for other recipes.
 local function InitRow(row)
-	row.isRow, row.band = true, false -- every field a frame reads exists from its making, false where it has no value
+	row.isRow, row.band, row.markCount = true, false, 0 -- every field a frame reads exists from its making, false where it has no value
 	row.SkillUps:Hide()
 	row.SkillUps:ClearAllPoints()
 	row.SkillUps:SetPoint("LEFT", row, "LEFT", SKILL_X, 0)
@@ -789,6 +800,7 @@ function opening.pickOffset()
 end
 
 local function Finish()
+	win.Warm()
 	pool.ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
 	-- A cursor left on a card that is gone goes to the list's first item, or with an empty list to the button nearest where
 	-- it was, by the game's own call for any caller, out of combat (Blizzard_GamepadSmartNavigation/SecureHelper.lua:162-190,
@@ -806,7 +818,7 @@ local function Finish()
 		ns.toolkit:Trace(ns.module, "cursor moved", "to", first and "list" or target and "nearest" or "none")
 	end
 	ns.toolkit:Trace(ns.module, "list shown", "id", builtProfession, "rows", recipeCount, "groups", bandCount, "ms", win.ms, "passes", win.passes,
-		"frames", win.made or 0, "active", win.rows:GetNumActive() + win.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
+		"made", win.madeInFill or 0, "frames", win.made or 0, "active", win.rows:GetNumActive() + win.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
 	if scroll.skillTally then
 		local tally, pairs = scroll.skillTally, {}
 		for _, key in ipairs({ "can", "above", "cap", "trivial", "no_skillup", "locked" }) do
@@ -839,6 +851,7 @@ function pool.MakeWindow()
 		return function(_, frame, new)
 			if new then
 				win.made = (win.made or 0) + 1
+				win.madeKind[init] = (win.madeKind[init] or 0) + 1
 				win.created = true -- Blizzard's cached button list lacks it until SyncNav asks for a fresh one
 				init(frame)
 			else
@@ -871,6 +884,11 @@ local function Search(test, y)
 end
 local function EndsBelow(item, y) return item.bottom > y end
 local function StartsBelow(item, y) return item.top >= y end
+
+-- Frames made and not in use: the pool's own count of those made, less those in use.
+function win.IdleCount(framePool)
+	return (win.madeKind[framePool == win.rows and InitRow or InitHeading] or 0) - framePool:GetNumActive()
+end
 
 function win.PoolOf(frame)
 	return frame.isRow and win.rows or win.headings
@@ -954,6 +972,8 @@ function win.Fill(frameStart)
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local viewLow, viewHigh, low, high, offset = win.Range()
 	local released, placed = 0, 0
+	local madeBefore = win.made
+	win.refreshMs = 0
 	for _, frame in pairs(win.frames) do
 		if (frame.index < low or frame.index > high) and frame ~= cursor then
 			win.Release(frame)
@@ -1001,7 +1021,10 @@ function win.Fill(frameStart)
 		win.PoolOf(win.orphan):Release(win.orphan)
 		win.orphan = nil
 	end
+	local placeMs = debugprofilestop() - started
+	local syncStart = debugprofilestop()
 	if changed then SyncNav() end
+	local syncMs = debugprofilestop() - syncStart
 	local ms = debugprofilestop() - started
 	win.ms = win.ms + ms
 	win.passes = win.passes + 1
@@ -1015,19 +1038,62 @@ function win.Fill(frameStart)
 		win.finished = true
 		Finish()
 	end
+	win.madeInFill = (win.madeInFill or 0) + win.made - madeBefore
 	if placed + released > 0 then
 		win.moves = win.moves + 1
 		local now = GetTime()
 		if now - (win.tracedAt or 0) >= 0.25 then
 			win.tracedAt = now
 			ns.toolkit:Trace(ns.module, "window moved", "offset", offset, "first", low, "last", high, "of", #items, "placed", placed,
-				"released", released, "missing", missing, "moves", win.moves, "frames", win.made or 0, "ms", ms)
+				"made", win.made - madeBefore, "released", released, "missing", missing, "moves", win.moves, "frames", win.made, "ms", ms,
+				"place_ms", placeMs, "sync_ms", syncMs, "refresh_ms", win.refreshMs)
 			win.moves = 0
 		end
 	end
 end
 
 -- The next pass, a frame on: the window still lacks frames, or a size changed after this frame's own work.
+-- Frames for a whole window, made idle so no fill or move makes one (docs/client-notes.md, "Window of frames"). The templates load with
+-- the first window, so its first fill makes the view's and this follows it, in BUILD_BUDGET_MS turns.
+function win.Warm()
+	if win.warming or not win.rows then return end
+	local view = scroll:GetHeight()
+	if not view or view <= 0 then view = WARM_VIEW end
+	local rowsWanted = math.ceil(view / (ROW_HEIGHT + ROW_SPACING)) + 2 * WINDOW_BUFFER + WARM_MARGIN
+	local headingsWanted = WARM_HEADINGS
+	win.warming = true
+	local function Step()
+		if InCombatLockdown() then
+			win.warming = false -- PLAYER_REGEN_ENABLED asks again
+			return
+		end
+		local started, held = debugprofilestop(), {}
+		local madeBefore = win.made
+		for _, kind in ipairs({ { win.rows, rowsWanted }, { win.headings, headingsWanted } }) do
+			local framePool, target = kind[1], kind[2]
+			-- Frames in use count: only the shortfall is made.
+			for _ = 1, target - framePool:GetNumActive() do
+				if #held > 0 and debugprofilestop() - started >= BUILD_BUDGET_MS then break end
+				held[#held + 1] = { framePool, framePool:Acquire() }
+			end
+		end
+		for _, entry in ipairs(held) do entry[1]:Release(entry[2]) end
+		local more = false
+		for _, kind in ipairs({ { win.rows, rowsWanted }, { win.headings, headingsWanted } }) do
+			if kind[1]:GetNumActive() + win.IdleCount(kind[1]) < kind[2] then more = true end
+		end
+		ns.toolkit:Trace(ns.module, "window warm", "made", win.made - madeBefore, "frames", win.made, "ms", debugprofilestop() - started, "more", more)
+		if more then
+			RunNextFrame(Step)
+		else
+			win.warming = false
+			win.created = true -- idle frames are not in Blizzard's button list until it looks again
+			SyncNav()
+		end
+	end
+	RunNextFrame(Step)
+end
+
 function win.Queue()
 	if win.queued then return end
 	win.queued = true
@@ -1780,7 +1846,7 @@ local function Update()
 	recipeCount, bandCount = rowCount, headingCount
 	ClearNav() -- the frames go back to the pools; the fill sets the jumps again
 	lastFocused = nil
-	win.ms, win.passes, win.finished = 0, 0, false
+	win.ms, win.passes, win.finished, win.madeInFill = 0, 0, false, 0
 	win.settingUp = true -- the fill at the end is the one pass for the new list, wherever the scroll frame moves meanwhile
 	win.Reset()
 	scroll.worstStepMs, scroll.mostStepItems = 0, 0
@@ -2188,6 +2254,7 @@ ns.toolkit:EventFrame(ns.module, {
 		if mapMore then mapMore:Enable() end
 		ns.RestorePinShields()
 		if nav.pending then SyncNav() end
+		if win.finished then win.Warm() end
 		pool.Resume()
 		if win.wantCursor or win.orphan then win.Fill() end -- a cursor kept through a rebuild in combat goes to its item now
 	end,
