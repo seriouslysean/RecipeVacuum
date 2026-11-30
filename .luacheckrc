@@ -5,7 +5,7 @@ exclude_files = { "Libs/JigBoltgripToolkit", "Libs/AceLocale-3.0", "Libs/AceComm
 globals = { "RecipeVacuumDB", "RecipeVacuumCharDB", "SlashCmdList", "SLASH_BOLTGRIP1", "BINDING_HEADER_JIGBOLTGRIPTOOLKIT" }
 max_line_length = false
 ignore = { "21./self", "212" }
-read_globals = { "WorldMapFrame", "SLASH_MAPPIN1", "GameTooltip_AddErrorLine", "ERR_NOT_IN_COMBAT",
+read_globals = { "CreateScrollBoxListLinearView", "ScrollUtil", "CreateDataProvider", "WorldMapFrame", "SLASH_MAPPIN1", "GameTooltip_AddErrorLine", "ERR_NOT_IN_COMBAT",
 	"NUM_BAG_SLOTS", "NUM_CONTAINER_FRAMES", "C_Container", "IsAnyBagOpen", "C_Bank", "C_AuctionHouse",
 	"SetTextureWithAddressModeOptions",
 	"RunNextFrame", "geterrorhandler", "WowStyle1FilterDropdownStateEnabled", "WowStyle1FilterDropdownStateOver", "WowStyle1FilterDropdownStateDown", "WowStyle1FilterDropdownStateDownOver", "SmartNavigation_SetDirectionBufferThreshold", "SMART_NAV_INPUT_DIRECTION", "SmartNavigation", "SmartNavigation_AddJumpNavigationOverride", "SmartNavigation_ClearJumpNavigationOverridesInDirection", "TextureKitConstants", "PlaySound", "SOUNDKIT", "ITEM_MIN_SKILL", "MAP_PIN", "PROFESSIONS_NO_JOURNAL_ENTRIES", "GetLootRollItemInfo", "UnitClassification", "GetLootSlotInfo", "SmartNavigation", "GameFontHighlight", "GameFontNormal", "TRADESKILL_REAGENT_COUNT", "PROFESSIONS_REAGENT_CONTAINER_LABEL", "RED_FONT_COLOR", "InCombatLockdown", "GetUIPanel", "DIFFICULT_DIFFICULTY_COLOR", "FAIR_DIFFICULTY_COLOR", "EASY_DIFFICULTY_COLOR", "TRIVIAL_DIFFICULTY_COLOR", "GameTooltip_AddBlankLineToTooltip",

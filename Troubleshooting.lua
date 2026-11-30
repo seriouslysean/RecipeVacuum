@@ -1112,6 +1112,58 @@ table.insert(troubleshooting, { "choice", label = "First Choice", button = "Show
 	ns.options.levelPicked = false
 	ns.SourcesChanged()
 end, quiet = true })
+-- Departure test (docs/client-notes.md, "Departs from Blizzard", 1): Blizzard's own list, a ScrollBox with a data provider, in place
+-- of ours on our own frame, to see on the Deck whether the d-pad walks it and whether anything is blocked. Remove once decided.
+local boxTest = { rows = 200 }
+function boxTest.Apply()
+	local parts = ns.DevPanelParts()
+	if not (boxTest.on and parts.listArea and parts.scroll) then return end
+	if not boxTest.box then
+		local box = CreateFrame("Frame", nil, parts.listArea, "WowScrollBoxList")
+		local bar = CreateFrame("EventFrame", nil, parts.listArea, "MinimalScrollBar")
+		box:SetAllPoints(parts.scroll)
+		bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 0, 0)
+		bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 0, 0)
+		local view = CreateScrollBoxListLinearView()
+		view:SetElementExtent(20)
+		view:SetElementInitializer("ProfessionsRecipeListRecipeTemplate", function(row, data)
+			row.SkillUps:Hide()
+			row.Label:SetText(data.name)
+			row:SetScript("OnEnter", function()
+				boxTest.reached = math.max(boxTest.reached or 0, data.index)
+				toolkit:Trace(ns.module, "scrollbox focus", "index", data.index, "frames", #box:GetFrames())
+			end)
+			row:SetScript("OnLeave", nil)
+			row:SetScript("OnClick", function() toolkit:Debug(("Scroll list test: row %d pressed."):format(data.index)) end)
+		end)
+		ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
+		local list = {}
+		for index = 1, boxTest.rows do list[index] = { index = index, name = ("Test row %d of %d"):format(index, boxTest.rows) } end
+		box:SetDataProvider(CreateDataProvider(list))
+		boxTest.box, boxTest.bar = box, bar
+	end
+	parts.scroll:Hide()
+	boxTest.box:Show()
+	boxTest.bar:Show()
+	toolkit:Trace(ns.module, "scrollbox test", "shown", true, "rows", boxTest.rows, "frames", #boxTest.box:GetFrames())
+end
+toolkit:EventFrame(ns.module, { TRADE_SKILL_SHOW = function() C_Timer.After(1, boxTest.Apply) end })
+table.insert(troubleshooting, { "scrollbox", label = "Scroll List Test", button = "Switch", "Swap in Blizzard's scroll list to test the d-pad", function()
+	boxTest.on = not boxTest.on
+	if boxTest.on then
+		boxTest.Apply()
+		toolkit:Debug("Scroll list test on: the panel's list is Blizzard's scroll list with 200 test rows. Open a profession to see it.")
+	else
+		local parts = ns.DevPanelParts()
+		if boxTest.box then
+			boxTest.box:Hide()
+			boxTest.bar:Hide()
+		end
+		if parts.scroll then parts.scroll:Show() end
+		toolkit:Trace(ns.module, "scrollbox test", "shown", false, "reached", boxTest.reached or 0)
+		toolkit:Debug(("Scroll list test off. The d-pad reached row %d."):format(boxTest.reached or 0))
+	end
+end, quiet = true })
 table.insert(troubleshooting, { "scan", label = "Recipe Items", button = "Find", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
 
 ns.commands = ns.commands or {}
