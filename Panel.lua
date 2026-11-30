@@ -294,39 +294,51 @@ function ns.NoteListFocus(frame)
 	if back and detail:IsShown() and NavAvailable() and not InCombatLockdown() then PointBack(back) end
 end
 
--- Entering the panel from the window: while the cursor is outside, the details are marked ignored so the game's search lands on the
--- list, and the entry row takes the cursor from a list frame's OnSmartNavSelect (docs/client-notes.md, "Entering the panel").
+-- Entering the panel is the game's own nearest-button search, and nothing of ours moves the cursor after it lands. While the cursor is
+-- outside, the made item and the headings are marked ignored so the search does not enter there (docs/client-notes.md, "Entering the panel").
 nav.zone = "outside" -- where the cursor is: outside, list or details
-nav.ignored = false -- the details are marked ignored
+nav.excluded = {} -- [frame] = true while marked ignored for being outside
+nav.queued = {} -- frames to mark never focusable once combat ends
 
--- The item to enter on: the one last on, else the chosen recipe's, else the first row the window holds; always a row with a frame.
-function nav.EntryIndex()
-	local function Row(index)
-		local frame = index and win.frames[index]
-		return frame and frame.recipe and frame:IsShown() and index or nil
+-- A frame the cursor never stops on: a row's skill-up arrow is a Button of its own, and the search stopped there.
+-- SmartNavigation_MarkFrameIgnored (Utility.lua:46) ignores the frame and its children (IsFrameIgnored, :59).
+function nav.NeverFocus(frame)
+	if not (frame and SmartNavigation_MarkFrameIgnored) then return end
+	if InCombatLockdown() then
+		nav.queued[#nav.queued + 1] = frame
+		nav.pending = true
+		return
 	end
-	local index = Row(lastFocused)
-	if index then return index end
-	for at = win.low, win.high do
-		local frame = win.frames[at]
-		if selected and frame and frame.recipe and frame.recipe.recipeID == selected.recipeID and Row(at) then return at end
-	end
-	for at = win.low, win.high do
-		if Row(at) then return at end
-	end
+	SmartNavigation_MarkFrameIgnored(frame)
 end
 
 function nav.ApplyIgnore()
-	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_ClearIgnoreStatus and detail) then return end
+	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_ClearIgnoreStatus and detail and detail.Output) then return end
 	if InCombatLockdown() then
 		nav.pending = true
 		return
 	end
-	if nav.zone == "outside" and not nav.entryIndex then nav.entryIndex = nav.EntryIndex() end
-	local want = nav.zone == "outside" and not nav.combat
-	if nav.ignored == want then return end
-	nav.ignored = want
-	if want then SmartNavigation_MarkFrameIgnored(detail) else SmartNavigation_ClearIgnoreStatus(detail) end
+	for _, frame in ipairs(nav.queued) do SmartNavigation_MarkFrameIgnored(frame) end
+	wipe(nav.queued)
+	local want = {}
+	if nav.zone == "outside" then
+		want[detail.Output] = true
+		for _, frame in pairs(win.frames) do
+			if not frame.isRow then want[frame] = true end
+		end
+	end
+	for frame in pairs(nav.excluded) do
+		if not want[frame] then
+			SmartNavigation_ClearIgnoreStatus(frame)
+			nav.excluded[frame] = nil
+		end
+	end
+	for frame in pairs(want) do
+		if not nav.excluded[frame] then
+			SmartNavigation_MarkFrameIgnored(frame)
+			nav.excluded[frame] = true
+		end
+	end
 end
 
 -- Where the cursor is now, read from what it is on: our frames, a Map Pin shield (its control is ours), or Blizzard's.
@@ -340,31 +352,23 @@ function nav.Evaluate()
 	end
 	if zone == nav.zone then return end
 	nav.zone = zone
-	if zone == "outside" then nav.entryIndex = nav.EntryIndex() end
 	nav.ApplyIgnore()
 end
 
--- A list frame was selected. From outside it is wherever the search landed: the cursor goes to the entry row instead.
+-- A frame of ours was selected: a list frame has an index, a control of the details a kind.
 function nav.Entered(frame)
-	local from = nav.zone
-	nav.zone = "list"
+	local from, kind = nav.zone, frame.navKind
+	nav.zone = kind and "details" or "list"
 	nav.ApplyIgnore()
-	if from ~= "outside" or InCombatLockdown() then return end
-	local target = nav.entryIndex and win.frames[nav.entryIndex]
-	if not (target and target:IsShown() and target.recipe) then target = win.frames[nav.EntryIndex()] end
-	local by = "none"
-	if target and target ~= frame then
-		by = win.Retarget(target) and "retarget" or "refused"
-	elseif target then
-		by = "search"
+	if from == "outside" then
+		local at = kind or frame.index
+		ns.toolkit:Trace(ns.module, "panel entered", "from", from, "to", at, "landed", at, "by", "search")
 	end
-	ns.toolkit:Trace(ns.module, "panel entered", "from", from, "to", (target or frame).index, "landed", frame.index, "by", by)
 end
 
 function nav.Left()
 	RunNextFrame(nav.Evaluate)
 end
-
 
 -- Every jump the list and the details need, set through SetNav; the count of rows and of the controls that lead back.
 function nav.Collect()
@@ -550,6 +554,8 @@ end
 -- Made once by the row pool (win.Create) and then reused for other recipes.
 local function InitRow(row)
 	row.OnSmartNavSelect, row.OnSmartNavDeselect = nav.Entered, nav.Left -- called by SelectButton on a button of ours
+	nav.NeverFocus(row.SkillUps)
+	nav.NeverFocus(row.LockedIcon)
 	row.isRow, row.band, row.markCount = true, false, 0 -- every field a frame reads exists from its making, false where it has no value
 	row.SkillUps:Hide()
 	row.SkillUps:ClearAllPoints()
@@ -944,6 +950,7 @@ function pool.MakeWindow()
 			frame:ClearAllPoints()
 		end
 	end
+	detail.Output.navKind, detail.Output.OnSmartNavSelect, detail.Output.OnSmartNavDeselect = "made", nav.Entered, nav.Left
 	-- Made under a hidden frame, so a new one is not shown, laid out or scripted in the panel; Adopt moves it into the list.
 	win.rows = CreateUnsecuredFramePool("Button", pool.holder, ROW_TEMPLATE, Reset(InitRow))
 	win.headings = CreateUnsecuredFramePool("Button", pool.holder, HEADING_TEMPLATE, Reset(InitHeading))
@@ -1361,6 +1368,7 @@ end
 
 local function MakeReagentRow()
 	local button = CreateFrame("ItemButton", nil, detailChild or pool.holder, "ProfessionsButtonTemplate")
+	button.navKind, button.OnSmartNavSelect, button.OnSmartNavDeselect = "reagent", nav.Entered, nav.Left
 	button:SetScript("OnEnter", function(self)
 		ns.ScrollRowIntoView(self, detailScroll) -- a reagent the d-pad reaches is scrolled into view, as a list row is
 		ns.OwnTooltip(self)
@@ -1482,6 +1490,7 @@ end
 local function MakeMapMore()
 	local art = MenuArt()
 	local button = CreateFrame("Button", nil, detail or pool.holder)
+	button.navKind, button.OnSmartNavSelect, button.OnSmartNavDeselect = "pin", nav.Entered, nav.Left
 	button:SetSize(PANEL_INNER_WIDTH, SOURCE_HEIGHT)
 	button.Background = button:CreateTexture(nil, "BACKGROUND")
 	button.Background:SetPoint("TOPLEFT", -art.bleed, art.bleed)
@@ -1523,6 +1532,7 @@ end
 -- would taint the Gamepad UI (docs/client-notes.md, "Gamepad").
 local function MakeMapButton()
 	local button = CreateFrame("Button", nil, detail or pool.holder, "UIPanelButtonTemplate")
+	button.navKind, button.OnSmartNavSelect, button.OnSmartNavDeselect = "pin", nav.Entered, nav.Left
 	button:SetSize(PANEL_INNER_WIDTH, SOURCE_HEIGHT)
 	button:SetText(MAP_PIN)
 	button:SetScript("OnClick", function(self)
@@ -1943,7 +1953,7 @@ local function Update()
 	shownSignature = signature
 	recipeCount, bandCount = rowCount, headingCount
 	ClearNav() -- the frames go back to the pools; the fill sets the jumps again
-	lastFocused, nav.entryIndex = nil, nil
+	lastFocused = nil
 	win.ms, win.passes, win.finished, win.madeInFill = 0, 0, false, 0
 	win.settingUp = true -- the fill at the end is the one pass for the new list, wherever the scroll frame moves meanwhile
 	win.Reset()
@@ -2047,7 +2057,7 @@ end
 
 -- Panel show and hide, kept out of CreatePanel, which holds as many outside names as Lua allows.
 local function PanelHidden()
-	nav.zone, nav.entryIndex = "outside", nil -- the cursor is gone with the window; the next entry is from outside
+	nav.zone = "outside" -- the cursor is gone with the window; the next entry is from outside
 	mapOpen = false
 	pool.cursorLost = false -- the cursor follows a pick only while the panel stays up
 	if placeMenu then placeMenu:Hide() end -- it would show again with the panel, with nothing left to close it
@@ -2336,8 +2346,6 @@ ns.toolkit:EventFrame(ns.module, {
 		ClosePlaces() -- its key handler calls a function the client restricts in combat
 		ns.HidePinShields()
 		ClearNav()
-		nav.combat = true -- the details are not ignored in combat (nav.ApplyIgnore)
-		nav.ApplyIgnore()
 		nav.pending = true
 		-- Map Pin opens the map only through its secure button, which cannot be placed in combat: off until it ends, said once.
 		pool.combat = true
@@ -2354,7 +2362,6 @@ ns.toolkit:EventFrame(ns.module, {
 		if mapButton then mapButton:SetEnabled(mapButton.canPin) end
 		if mapMore then mapMore:Enable() end
 		ns.RestorePinShields()
-		nav.combat = false
 		if nav.pending then SyncNav() end
 		if win.finished then win.Warm() end
 		pool.Resume()
