@@ -445,7 +445,9 @@ local function ProfilerLine(addon)
 		"peak_ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.PeakTime),
 		"over_1ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver1Ms),
 		"over_5ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver5Ms),
-		"over_10ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver10Ms))
+		"over_10ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver10Ms),
+		"over_50ms", metric.CountTimeOver50Ms and C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver50Ms) or nil,
+		"over_100ms", metric.CountTimeOver100Ms and C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver100Ms) or nil)
 end
 
 -- How the game is being played: language, screen, UI scale and gamepad, so a report reads on its own.
@@ -564,6 +566,7 @@ function work:StartLog(module, saved, handlers)
 		if module.workingSection then core:ShowBuilds() end
 	end
 	WatchFrame(module, handlers)
+	self:StartPeakWatch(module)
 	if fresh then
 		EventUtil.ContinueOnPlayerLogin(function()
 			C_Timer.After(MEMORY_SETTLE_SECONDS, function() SampleMemoryAtLogin(module) end)
@@ -624,25 +627,43 @@ function work:CountEvent(module, event)
 end
 
 -- A module's own work in one frame, in a working build: its event handlers, its coalesced functions and what it reports
--- here. A frame of 5 ms or more is one "slow frame" line naming what ran, written on the frame after and asked for only
--- when the bar is crossed (docs/standards.md, "Working build helpers").
+-- here. A frame of 5 ms or more is one "slow frame" line naming what ran and its tier, written on the frame after and
+-- asked for only when the bar is crossed (docs/standards.md, "Performance" and "Working build helpers").
 local SLOW_FRAME_MS, SLOW_FRAME_LINES, SLOW_FRAME_PARTS, LOGIN_SECONDS = 5, 40, 6, 10
+-- Tiers by milliseconds, largest first; they follow the game's profiler buckets (docs/standards.md, "Performance").
+local TIERS = { { 100, "freeze" }, { 50, "hitch" }, { 10, "slow" }, { SLOW_FRAME_MS, "watch" } }
+local function Tier(ms)
+	for _, tier in ipairs(TIERS) do
+		if ms >= tier[1] then return tier[2] end
+	end
+end
+
 work.frameWork = {}
+-- A module's frame sums, made when its log starts so the login seconds count from there.
+local function FrameState(module)
+	local state = work.frameWork[module.addon]
+	if not state then
+		state = { total = 0, parts = {}, lines = 0, since = GetTime(), seen = 0 }
+		work.frameWork[module.addon] = state
+	end
+	return state
+end
+
 function work:FrameWork(module, name, ms)
 	if not core:IsLogging(module) or module.tester then return end
-	local state = self.frameWork[module.addon]
-	if not state then
-		state = { total = 0, parts = {}, lines = 0, since = GetTime() }
-		self.frameWork[module.addon] = state
-	end
+	local state = FrameState(module)
 	local now = GetTime()
 	if state.at ~= now then
-		state.at, state.total = now, 0
+		state.at, state.total, state.topMs = now, 0, 0
 		for part in pairs(state.parts) do state.parts[part] = nil end
 	end
 	local before = state.total
 	state.total = before + ms
-	state.parts[name] = (state.parts[name] or 0) + ms
+	local partMs = (state.parts[name] or 0) + ms
+	state.parts[name] = partMs
+	if partMs > state.topMs then state.top, state.topMs = name, partMs end
+	-- The largest frame since the peak watch last looked, so a rise it finds reads beside what the kit timed.
+	if state.total > state.seen then state.seen, state.seenPart = state.total, state.top end
 	if before >= SLOW_FRAME_MS or state.total < SLOW_FRAME_MS then return end
 	-- Login's frames are reported apart from play (docs/quality-bar.md), so they are marked and do not use up the lines.
 	local login = now - state.since < LOGIN_SECONDS
@@ -658,9 +679,42 @@ function work:FrameWork(module, name, ms)
 		table.sort(names, function(left, right) return parts[left] > parts[right] end)
 		local ran = {}
 		for index = 1, math.min(#names, SLOW_FRAME_PARTS) do ran[index] = ("%s:%.1f"):format(names[index], parts[names[index]]) end
-		work:Trace(module, "slow frame", "at", stamp, "work_ms", state.at == now and state.total or total, "ran", table.concat(ran, ","),
+		local frameMs = state.at == now and state.total or total
+		work:Trace(module, "slow frame", "at", stamp, "work_ms", frameMs, "tier", Tier(frameMs), "ran", table.concat(ran, ","),
 			"login", login or nil, "capped", (not login and state.lines >= SLOW_FRAME_LINES) or nil)
 	end)
+end
+
+-- The profiler's peak, looked at once a second: the client has no event for a new peak. A rise of 10 ms or more is one
+-- "peak rose" line beside the kit's largest timed frame since the last look, so a gap is code the kit does not time.
+-- The peak carries over a reload (docs/standards.md, "Performance"): only one above the peak at the start is written.
+local PEAK_WATCH_SECONDS, PEAK_WATCH_MS, PEAK_WATCH_LINES = 1, 10, 40
+work.peakWatch = {}
+local function PeakNow(addon)
+	return C_AddOnProfiler.GetAddOnMetric(addon, Enum.AddOnProfilerMetric.PeakTime)
+end
+
+function work:LookAtPeak(module)
+	local watch = self.peakWatch[module.addon]
+	if not (watch and core:IsLogging(module)) then return end
+	local peak, state = PeakNow(module.addon), FrameState(module)
+	local timed, part = state.seen, state.seenPart
+	state.seen, state.seenPart = 0, nil
+	if peak <= watch.peak then return end
+	watch.peak = peak
+	if peak < PEAK_WATCH_MS or watch.lines >= PEAK_WATCH_LINES then return end
+	watch.lines = watch.lines + 1
+	self:Trace(module, "peak rose", "to_ms", peak, "tier", Tier(peak), "timed_ms", timed, "timed_part", part,
+		"login", GetTime() - state.since < LOGIN_SECONDS, "capped", watch.lines >= PEAK_WATCH_LINES or nil)
+end
+
+-- One ticker per module, started with its working log.
+function work:StartPeakWatch(module)
+	if module.tester or self.peakWatch[module.addon] then return end
+	if not (C_AddOnProfiler and C_AddOnProfiler.IsEnabled() and C_Timer.NewTicker) then return end
+	FrameState(module)
+	self.peakWatch[module.addon] = { peak = PeakNow(module.addon), lines = 0 }
+	C_Timer.NewTicker(PEAK_WATCH_SECONDS, function() work:LookAtPeak(module) end)
 end
 
 -- One dispatcher for every event frame.
