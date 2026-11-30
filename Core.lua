@@ -10,7 +10,7 @@ local toolkit = ns.toolkit
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
 -- Saved data layout and migrations: docs/data.md.
-local SCHEMA = 17
+local SCHEMA = 18
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -58,9 +58,10 @@ end
 -- else below is account data. Option defaults for a character's first load; the page's own defaults cover the rest.
 local optionDefaults = {
 	sourceLevel = ns.LEVEL.FRIENDS,
-	shareFinds = true, -- send own finds to party, guild and friends; separate from what the level shows
 }
-local OPTION_KEYS = { "sourceLevel", "shareFinds", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
+-- Share My Finds is not among them: it is one switch for the account, kept and answered by the kit (its decision 0103).
+-- Share My Finds is not one of them: it is the account's, so schema 15 leaves it where it is.
+local OPTION_KEYS = { "sourceLevel", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
 -- What Show Chat Alerts speaks of; each level includes the ones before it (docs/data.md, "Chat alerts").
 ns.ALERT = { SOURCES = 1, SIGHTINGS = 2, ALL = 3 }
 
@@ -308,6 +309,16 @@ migrations[17] = function(db)
 			db.metBy[bucket][id] = db.metBy[bucket][id] or {}
 			db.metBy[bucket][id][ns.BEFORE_MARKS] = true
 		end
+	end
+end
+
+-- Schema 18: Share My Finds is the account's (kit decision 0103). The start value schema 15 set aside for new characters
+-- is taken back, off winning, so a new character can never switch the account's answer.
+migrations[18] = function(db)
+	local start = db.newCharacter
+	if start and start.shareFinds ~= nil then
+		if start.shareFinds == false then db.shareFinds = false end
+		start.shareFinds = nil
 	end
 end
 

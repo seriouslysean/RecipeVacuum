@@ -15,7 +15,7 @@ Where each kind of data lives, and what the saved file holds. Each kind has one 
 | Facts | `RecipeVacuumDB.recipeFacts`, saved | Recipe and item tooltips; a cache | Rebuilt on a new game build |
 | Scan | `RecipeVacuumDB.devScan`, saved by the scan command | `/recipevacuum scan` | Each scan; a layer over the seed for the session |
 
-Options are per character: `sourceLevel`, `shareFinds`, `selfFound` and `announceNewFinds`. Data is shared by the account, so every other key of `RecipeVacuumDB` (sources, `met`, NPCs, ranks, trainer spells, learned reads, links) stays there. A character with no saved options starts from `RecipeVacuumDB.newCharacter`, the values the account held when schema 15 ran, then from the defaults. A choice to share data or keep it self found per character is not built.
+Options are per character: `sourceLevel`, `selfFound` and `announceNewFinds`. Share My Finds (`RecipeVacuumDB.shareFinds`) is the one option kept for the account, since the finds are the account's (kit decision 0103). Data is shared by the account, so every other key of `RecipeVacuumDB` (sources, `met`, NPCs, ranks, trainer spells, learned reads, links) stays there. A character with no saved options starts from `RecipeVacuumDB.newCharacter`, the values the account held when schema 15 ran, then from the defaults. A choice to share data or keep it self found per character is not built.
 
 Seed data is what the game says about itself: which item teaches which recipe, and the skill its item asks for. Found and Shared are what players saw: where things come from. The export holds Found only.
 
@@ -88,7 +88,7 @@ Solo Self Found is not offered (2026-11-29): it is rare, and a third level made 
 
 Self Found is knowing, with the details your own: seeing a recipe anywhere (bags, a tooltip, chat, another player's profession) records only that it exists, and where it comes from (who sells, teaches or drops it, and where) is only ever what the player found in person. Other players' details arrive only through sharing, at Friends.
 
-Everything is recorded at every level, tagged with the level it arrived at; the level decides what is shown and whether friends' finds are taken in. Sending is its own option, Share My Finds (`shareFinds`, on by default, with an opt-out; separate from the source choice). A player who does not share offers revision 0, so no one asks for their finds. Schema 9 turned sending off for anyone who had chosen Self Found, which used to stop sending. The options page sets the level.
+Everything is recorded at every level, tagged with the level it arrived at; the level decides what is shown and whether friends' finds are taken in. Sending is its own option, Share My Finds (`shareFinds`, on by default, with an opt-out; separate from the source choice), one switch for the whole account: off, nothing found on any character is sent (kit decision 0103; kept per character before schema 18, when a character with it on sent what one with it off had found). A player who does not share offers revision 0, so no one asks for their finds. Schema 9 turned sending off for anyone who had chosen Self Found, which used to stop sending. The options page sets the level.
 
 ## Chat alerts
 
@@ -251,6 +251,7 @@ The mark sits right of the window's link button, as our own Button under `UIPare
 | 15 | The options (`sourceLevel`, `shareFinds`, `selfFound`, `announceNewFinds`) move to `RecipeVacuumCharDB`; the account's values are kept as `newCharacter`, the start of each character's first load |
 | 16 | Everything kept for one character is keyed by its number, not its GUID ("Characters"): `unsourcedKnown`, `learnedReads` and `metBy` are emptied and `by` marks dropped. |
 | 17 | Finds and sightings with no character mark get the mark `0`, "from before" ("Characters"); a character whose own table was saved before 17 is `fromBefore` and counts them as its own. |
+| 18 | Share My Finds is the account's: the start value schema 15 set aside for new characters (`newCharacter.shareFinds`) is taken back, off turning the account's off. A character's own older answer is taken by the kit at its next login, off winning. |
 
 ## Learned reads
 

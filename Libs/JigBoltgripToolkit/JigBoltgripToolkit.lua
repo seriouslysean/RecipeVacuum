@@ -2,7 +2,7 @@
 
 -- Shared home for Jig Boltgrip's Toolkit modules. Each module embeds this file; LibStub keeps the newest.
 -- One Settings category for the toolkit, one subcategory per installed module.
-local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 109
+local MAJOR, MINOR = "JigBoltgripToolkit-1.0", 110
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -1375,9 +1375,21 @@ function lib.TakesFriends(options)
 	return (options.sourceLevel or lib.SOURCE_LEVEL.FRIENDS) >= lib.SOURCE_LEVEL.FRIENDS
 end
 
+-- Share My Finds is one switch for the account, as the finds are the account's: kept per character, a character with it on
+-- sent what one with it off had found (decision 0103). A character's own older answer is taken once: off turns the account's off.
+function lib:SharesFinds(module)
+	local account, character = module.saved, module.characterSaved
+	if not account then return true end
+	if character and character.shareFinds ~= nil then
+		if character.shareFinds == false then account.shareFinds = false end
+		character.shareFinds = nil
+	end
+	return account.shareFinds ~= false
+end
+
 -- The Share My Finds row alone, for a module whose finds have no levels (docs/standards.md, "Options"). spec: shareTooltip, shareNote.
 function lib:ShareRow(module, spec)
-	return { kind = "checkbox", key = "shareFinds", label = L["Share My Finds"], default = true, tooltip = spec.shareTooltip,
+	return { kind = "checkbox", key = "shareFinds", account = true, label = L["Share My Finds"], default = true, tooltip = spec.shareTooltip,
 		note = spec.shareNote, onChange = function()
 			local share = self.shares[module.addon]
 			if share then share:Update() end
@@ -1422,7 +1434,12 @@ function lib:BuildOptions(module, db, sections)
 		for _, row in ipairs(section.rows) do
 			local setting, initializer
 			local store, default = db, row.default
-			if row.kind == "choice" then store, default = ChoiceStore(db, row.values, row.default) end
+			-- A row for the whole account is kept in the account's table, whichever character's page this is.
+			if row.account and module.saved then
+				if row.key == "shareFinds" then lib:SharesFinds(module) end
+				store = module.saved
+			end
+			if row.kind == "choice" then store, default = ChoiceStore(store, row.values, row.default) end
 			if row.key then
 				setting = Settings.RegisterAddOnSetting(category, module.addon .. "_" .. row.key, row.key, store,
 					Settings.VarType[VAR_TYPES[type(default)]], row.label, default)
@@ -1853,9 +1870,13 @@ end
 -- optionally changed() after a request's rows were merged and prefix, a shorter name when the addon's is too long.
 function lib:NewShare(module, spec)
 	-- With options (a function returning the table SourceRows writes) the rules are the kit's: own finds are sent while
-	-- Share My Finds is on, and friends' are taken at Friends and above.
+	-- the account's Share My Finds is on, and friends' are taken at Friends and above.
 	if spec.options then
-		spec.sending = spec.sending or function() return spec.options().shareFinds ~= false end
+		-- A module with no saved table of the kit's keeps its answer where its options are.
+		spec.sending = spec.sending or function()
+			if module.saved then return lib:SharesFinds(module) end
+			return spec.options().shareFinds ~= false
+		end
 		spec.receiving = spec.receiving or function() return lib.TakesFriends(spec.options()) end
 	end
 	assert(type(spec.protocol) == "number" and type(spec.kinds) == "table" and type(spec.wire) == "function"

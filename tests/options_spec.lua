@@ -62,7 +62,7 @@ describe("options per character", function()
 		local account = oldAccount()
 		local ns = login(account, nil)
 		assert(ns.options.sourceLevel == 2, "Public is not offered: it loads as Friends")
-		assert(ns.options.shareFinds == false, "the account's sharing choice is copied")
+		assert(ns.toolkit:SharesFinds(ns.module) == false and account.shareFinds == false, "the account's sharing choice holds, for the account")
 		assert(ns.options.announceNewFinds == false, "the account's alerts choice is copied")
 		assert(account.sourceLevel == nil, "the account no longer holds the option")
 		assert(account.met.recipes[101] == 3, "a recipe met at Public stays saved")
@@ -72,7 +72,7 @@ describe("options per character", function()
 	it("a new install waits on Self Found until its player chooses, and a player with options is not asked", function()
 		local fresh = login(nil, nil)
 		assert(fresh.options.levelPicked == false and fresh.options.sourceLevel == 1, "a new install waits on Self Found")
-		assert(fresh.options.shareFinds == true, "its own finds are sent from the start")
+		assert(fresh.toolkit:SharesFinds(fresh.module) == true, "its own finds are sent from the start")
 		local kept = login(RecipeVacuumDB, { schema = 15, sourceLevel = 2 })
 		assert(kept.options.levelPicked == true and kept.options.sourceLevel == 2, "a character with options is not asked")
 		assert(login(oldAccount(), nil).options.levelPicked == true, "an account with options to start from is not asked")
@@ -93,6 +93,29 @@ describe("options per character", function()
 			"a character made after starts with none")
 	end)
 
+	-- Fails if a character with Share My Finds on could send what a character with it off found (kit decision 0103).
+	it("Share My Finds off on one character is off on the next", function()
+		local account = { schema = 17, found = { recipes = {}, items = {} } }
+		local first = login(account, { schema = 17, sourceLevel = 2, shareFinds = false })
+		assert(first.toolkit:SharesFinds(first.module) == false, "off on the character that chose it")
+		local second = login(account, { schema = 17, sourceLevel = 2, shareFinds = true })
+		assert(second.toolkit:SharesFinds(second.module) == false and account.shareFinds == false, "and off on another, whatever that one held")
+		assert(second.share:Offer("O"):find(" 0%-0 0$"), "so a peer is offered no collection and no revision")
+	end)
+
+	-- Fails if the start value an older schema set aside for new characters can switch the account's answer back.
+	it("a new character cannot switch Share My Finds for the account", function()
+		local account = { schema = 17, found = { recipes = {}, items = {} }, shareFinds = true,
+			newCharacter = { sourceLevel = 2, shareFinds = false } }
+		local new = login(account, nil)
+		assert(account.newCharacter.shareFinds == nil and account.shareFinds == false, "the old start value is taken back once, off winning")
+		account.shareFinds = true -- the options' answer, given after
+		local later = login(account, nil)
+		assert(later.toolkit:SharesFinds(later.module) and not later.share:Offer("O"):find(" 0%-0 0$"),
+			"and a character made later leaves the account's answer alone: its finds are offered")
+		assert(new ~= nil)
+	end)
+
 	it("a second character keeps its own option after the first changes it", function()
 		local account = oldAccount()
 		local first = login(account, nil)
@@ -100,8 +123,8 @@ describe("options per character", function()
 		local firstSaved = ClientG.RecipeVacuumCharDB
 		local second = login(account, nil)
 		assert(second.options.sourceLevel == 2, "a new character starts from the account's value, not the first character's change")
-		second.options.shareFinds = true
+		second.options.announceNewFinds = true
 		assert(login(account, firstSaved).options.sourceLevel == 1, "the first character keeps its change")
-		assert(firstSaved.shareFinds == false, "the second character's change stays off the first")
+		assert(firstSaved.announceNewFinds == false, "the second character's change stays off the first")
 	end)
 end)

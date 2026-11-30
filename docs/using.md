@@ -13,7 +13,7 @@ On a profession's rank bar, a mark appears when the next rank has a known place;
 
 ## Sharing
 
-**Share My Finds** (on by default) sends what you find to your party, guild and friends who use Recipe Vacuum; turn it off to keep your finds to yourself.
+**Share My Finds** (on by default) sends what you find to your party, guild and friends who use Recipe Vacuum; turn it off to keep your finds to yourself. It is one switch for all your characters.
 
 What sharing shows them that the game does not: that your characters are one player (your finds carry one ID for the whole account), and, for a drop or a fishing find, where you stood and when. With Share My Finds off, neither is sent.
 
