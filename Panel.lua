@@ -4,7 +4,7 @@ local addonName, ns = ...
 local L = ns.L
 
 -- The player-facing list of unlearned recipes: a panel of our own beside the Professions window, never a write into Blizzard's list (docs/client-notes.md, "Gamepad").
--- A Blizzard scroll frame and one real Button per row, so the Gamepad UI can focus rows and scroll them (docs/client-notes.md, "Panel").
+-- A Blizzard scroll frame holding the list's full height, with real Buttons only for the items near the view (docs/client-notes.md, "Window of frames").
 -- Rows and headings are Blizzard's own recipe list templates, so they look as its list does (docs/client-notes.md, "Panel").
 
 -- Blizzard_ProfessionsCrafting.xml:138-139: the window's recipe list sits 5 px in from its frame's left and bottom.
@@ -80,9 +80,12 @@ local BAR_WIDTH = PANEL_WIDTH - 2 * RANK_BAR_LEFT
 local MAX_MARKS = 1 + #ns.sourceOrder + 1 -- a lock, every source type, or the unknown mark
 local ROW_TEMPLATE = "ProfessionsRecipeListRecipeTemplate"
 local HEADING_TEMPLATE = "ProfessionsRecipeListCategoryTemplate"
--- Rows are made in steps of at most this much time and this many rows, so no frame from the panel nears 16 ms.
+-- The first fill of a list makes its frames in turns of at most this much time (a cold row also reads the client's recipe and tooltip
+-- data, docs/client-notes.md, "Panel"), so no frame from the panel nears 16 ms; the view is placed first and the list shows then.
 local BUILD_BUDGET_MS = 4
-local ROWS_PER_STEP = 40
+-- Items kept built past each edge of the view: the next one the d-pad reaches (a jump lands one item on, and the scroll it causes
+-- moves the view by about one) and a few more for a stick or wheel moving ahead of the next fill (docs/client-notes.md, "Window of frames").
+local WINDOW_BUFFER = 6
 local WAIT_SECONDS = 1 -- at most: the client may still be loading names and factions when the window opens; the list waits instead of redrawing
 -- The window's own art under Camelot, which hides the list's inset border and the schematic's inset frame (docs/client-notes.md, "Panel"):
 -- the page atlas at 3, -21 (Blizzard_ProfessionsFrame.xml:71) and the schematic's sliced border (Blizzard_ProfessionsRecipeSchematicForm.xml:8).
@@ -150,8 +153,7 @@ local mapButton, mapMore -- Show Map: a plain button for one place, the dropdown
 local placeMenu -- the floating list of places under mapMore
 local mapOpen -- that list is open; a press toggles it, focus never does
 local shownDiscovery
-local rows, headings = {}, {}
--- Frames made before the window exists have no panel to sit in; they wait here, hidden, and move into the list when one is built.
+-- Frames of the details made before the panel exists wait on the holder, hidden. One table for the rest too: the file is at the client's limit of locals.
 local pool = { holder = CreateFrame("Frame", nil, UIParent), itemWait = {} } -- itemWait: reagents whose data is awaited, one wait each
 -- The empty list's words: the window's own sentence sits 60 down in a 200 wide box (Blizzard_ProfessionsRecipeList.xml:13-17).
 -- The heading and its line are one size a blank line apart, as the quest log's are (QUEST_LOG_NO_QUESTS, QuestMapFrame.xml:518).
@@ -169,8 +171,9 @@ Lap = function(part)
 end
 --@end-debug@
 Lap = Lap or function() end
-local items = {} -- what the list shows, in order: { band = n } for a heading, { recipe = info } for a row
-local slots = {} -- the frame of each item once built
+local items = {} -- what the list shows, in order: { band = n } for a heading, { recipe = info } for a row; each with top and bottom in the child
+-- The frames of the list: win.frames[item index] for the items near the view, and the two pools they come from (docs/client-notes.md, "Window of frames").
+local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, count = 0, made = 0 }
 local toggled = {} -- [professionID .. ":" .. band] = open, for the session only: the player's own choices
 local professionInfo
 local wanted = false -- a character's own crafting page is open
@@ -181,11 +184,10 @@ local UpdateVisibility -- defined with the window's events; the update shows or 
 local requested = false
 local waitUntil -- when the wait for the client's data ends, for the open profession
 local waitQueued = false
-local generation = 0 -- a newer build ends the steps of an older one
 -- A profession's first draw: what shows while its list is not ready (holdBack), and where the list starts (pickOffset).
 local opening = {}
 local shownSignature, builtProfession
-local nextItem, buildMs, buildSteps, recipeCount, bandCount
+local recipeCount, bandCount
 
 -- Right from a row goes to the details and left from the details goes back to the row, through Blizzard's own jump overrides
 -- (Blizzard_GamepadSmartNavigation/Utility.lua:414-500; docs/client-notes.md, "Gamepad"). An override set from addon code is
@@ -238,7 +240,8 @@ end
 
 -- The list walks in order; its rows lead right to the details, and every control there leads back to the selected row (the
 -- first one when none is). Run whenever the selection, the rows or the details change.
--- The list row the cursor was last on; the way back from the details leads to it.
+
+-- The item index the cursor was last on, not its frame, which may have gone back to the pool; the way back leads to it or the nearest.
 local lastFocused
 
 local function DetailControls()
@@ -265,10 +268,27 @@ local function PointBack(back)
 	return count
 end
 
+-- The frame to go back to: the last one's, else the nearest shown row or heading that has one; with none noted, the first row.
+local function BackFrame()
+	local best, bestGap
+	for index, frame in pairs(win.frames) do
+		if frame:IsShown() and (lastFocused or frame.recipe) then
+			local gap = lastFocused and math.abs(index - lastFocused) or index
+			if not bestGap or gap < bestGap then best, bestGap = frame, gap end
+		end
+	end
+	return best
+end
+
 -- A list row or heading the cursor reaches becomes the way back, so leaving the details returns to where the player was.
 function ns.NoteListFocus(frame)
-	lastFocused = frame
-	if detail:IsShown() and NavAvailable() and not InCombatLockdown() then PointBack(frame) end
+	lastFocused = frame.index
+	if SmartNavigation and SmartNavigation.currentButton == frame then
+		ns.toolkit:Trace(ns.module, "cursor on item", "index", frame.index, "recipe", frame.recipe and frame.recipe.recipeID or 0,
+			"band", frame.band or 0, "of", #items, "first", win.low, "last", win.high, "frames", win.made or 0)
+	end
+	local back = BackFrame()
+	if back and detail:IsShown() and NavAvailable() and not InCombatLockdown() then PointBack(back) end
 end
 
 -- Every jump the list and the details need, set through SetNav; the count of rows and of the controls that lead back.
@@ -281,38 +301,46 @@ function nav.Collect()
 		end
 		return 0, 0
 	end
-	-- Up and down walk the list in its own order: left to itself, the d-pad goes to the nearest button on screen, and a row
-	-- scrolled out of view is farther than the details below, so down would leave the list.
-	local previous
-	for index = 1, math.min((nextItem or 1) - 1, #items) do
-		local frame = slots[index]
+	-- Up and down walk the frames in the list's own order: left to itself, the d-pad goes to the nearest button on screen, and a row
+	-- scrolled out of view is farther than the details below, so down would leave the list. The window's ends stay put unless they
+	-- are the list's own ends; the buffer keeps the cursor from reaching them in view (docs/client-notes.md, "Window of frames").
+	local previous, previousIndex
+	for index = win.low, win.high do
+		local frame = win.frames[index]
 		if frame and frame:IsShown() then
 			if not nav.coned[frame] and SmartNavigation_SetDirectionBufferThreshold then
 				SmartNavigation_SetDirectionBufferThreshold(frame, SMART_NAV_INPUT_DIRECTION.LEFT, nav.leftCone)
 				nav.coned[frame] = true
 			end
-			if previous then
+			if previous and previousIndex == index - 1 then
 				SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, frame)
 				SetNav(frame, SMART_NAV_INPUT_DIRECTION.UP, previous)
+			elseif index > 1 then
+				SetNav(frame, SMART_NAV_INPUT_DIRECTION.UP, frame)
 			end
-			previous = frame
+			previous, previousIndex = frame, index
 		end
 	end
-	-- Down from the last row stays in the list; right is the way to the details.
+	-- Down from the window's last frame stays in the list; right is the way to the details.
 	if previous then SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous) end
 	if not selected then return 0, 0 end
 	local into = detail.Output -- right enters the details at their top, the made item
 	local first, rowCount = nil, 0
-	for index = 1, math.min((nextItem or 1) - 1, #items) do
-		local item = items[index]
-		if item.recipe then
-			SetNav(slots[index], SMART_NAV_INPUT_DIRECTION.RIGHT, into)
+	for index = win.low, win.high do
+		local frame = win.frames[index]
+		if frame and frame.recipe and frame:IsShown() then
+			SetNav(frame, SMART_NAV_INPUT_DIRECTION.RIGHT, into)
 			rowCount = rowCount + 1
-			first = first or slots[index]
+			first = first or frame
 		end
 	end
+	-- The row the cursor is on may lie past the window (a wheel or stick moved the view away): it still leads right.
+	local cursor = SmartNavigation and SmartNavigation.currentButton
+	if cursor and cursor.recipe and win.frames[cursor.index] == cursor and (cursor.index < win.low or cursor.index > win.high) then
+		SetNav(cursor, SMART_NAV_INPUT_DIRECTION.RIGHT, into)
+	end
 	-- Back from the details is the list row last highlighted, else the first.
-	local back = lastFocused and lastFocused:IsShown() and lastFocused or first
+	local back = BackFrame() or first
 	if not back then return rowCount, 0 end
 	-- Reagents walk in order and end at Show Map: a reagent scrolled out of view is farther than something on screen, so left to
 	-- itself the d-pad would leave the details.
@@ -365,6 +393,12 @@ local function SyncNav()
 	if not (panel and panel:IsShown()) then
 		ClearNav()
 		return
+	end
+	-- Blizzard keeps a panel's buttons until asked to look again (SmartNavigation.lua:1773, wrapped so any caller may ask out of
+	-- combat); only frames newly made are missing from it, since the others are the same frames shown for other items.
+	if win.created and SmartNavigation and SmartNavigation.RefreshButtonGroups then
+		win.created = false
+		SmartNavigation:RefreshButtonGroups()
 	end
 	--@debug@
 	local navStarted = debugprofilestop()
@@ -427,8 +461,9 @@ function pool.PlaceDetailBar()
 	detailScroll.ScrollBar:SetPoint("BOTTOMLEFT", detail, "BOTTOMRIGHT", -SCROLLBAR_WIDTH, inset)
 end
 
-local function CreateRow()
-	local row = CreateFrame("Button", nil, child or pool.holder, ROW_TEMPLATE)
+-- Made once by the row pool (win.Create) and then reused for other recipes.
+local function InitRow(row)
+	row.isRow, row.band = true, false -- every field a frame reads exists from its making, false where it has no value
 	row.SkillUps:Hide()
 	row.SkillUps:ClearAllPoints()
 	row.SkillUps:SetPoint("LEFT", row, "LEFT", SKILL_X, 0)
@@ -490,9 +525,6 @@ local function CreateRow()
 		PlaySound(SOUNDKIT.UI_90_BLACKSMITHING_TREEITEMCLICK)
 		SelectRecipe(self.recipe)
 	end)
-	row:Hide() -- hidden until a build places it
-	rows[#rows + 1] = row
-	return row
 end
 
 local Request -- defined below; a heading click asks for a rebuild through it
@@ -508,8 +540,8 @@ local function IsOpen(band)
 	return true -- every band starts open, as the window's categories do; one the player closes stays closed for the session
 end
 
-local function CreateHeading()
-	local heading = CreateFrame("Button", nil, child or pool.holder, HEADING_TEMPLATE)
+local function InitHeading(heading)
+	heading.isRow, heading.recipe = false, false
 	heading.RankBar:Hide() -- Blizzard's skill line progress bar; a band has none
 	-- The count after the name, smaller and dim as Blizzard's rows show theirs, so it is not part of the title font.
 	heading.Count = heading:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
@@ -524,9 +556,6 @@ local function CreateHeading()
 		ns.toolkit:Trace(ns.module, "band toggled", "band", self.band, "open", toggled[BandKey(self.band)] and true or false)
 		Request()
 	end)
-	heading:Hide()
-	headings[#headings + 1] = heading
-	return heading
 end
 
 -- White when the character's skill can learn it now, grey when not yet or not at all. Skill-up colors would
@@ -735,18 +764,17 @@ function pool.ShowEmpty()
 	empty:SetShown(none)
 end
 
--- Shows the list once every item that intersects the view, and one view below it, is placed; the rest is built behind it
--- (docs/client-notes.md, "Panel"). Nothing visible is half-placed, and the nav jumps cover the rows built so far.
+-- Shows the list once every item in the view is placed; the rest of the window is filled behind it (win.Fill).
+-- Nothing visible is half-placed (docs/client-notes.md, "Panel").
 local function Reveal()
 	if scroll.revealed then return end
 	scroll.revealed = true
 	pool.ShowEmpty()
 	scroll:SetAlpha(1)
-	SyncNav()
-	ns.toolkit:Trace(ns.module, "list visible", "rows", math.min((nextItem or 1) - 1, #items), "ms", buildMs)
+	ns.toolkit:Trace(ns.module, "list visible", "frames", win.made or 0, "ms", win.ms)
 end
 
--- Where the list starts for the chosen recipe: its row in the middle of the view, though the rows down to it are not built yet.
+-- Where the list starts for the chosen recipe: its row in the middle of the view, though no frame is made for it yet.
 function opening.pickOffset()
 	local room = scroll:GetHeight()
 	if not selected or not room or room <= 0 then return 0 end
@@ -760,28 +788,16 @@ function opening.pickOffset()
 	return 0
 end
 
--- True once the items to the end of the view below the visible one are built. An unmeasured view waits for the whole list.
-local function VisiblePartBuilt()
-	local height = scroll:GetHeight()
-	if not height or height <= 0 then return false end
-	return items[nextItem].top >= scroll:GetVerticalScroll() + 2 * height
-end
-
 local function Finish()
-	Reveal()
 	pool.ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
-	if scroll.refreshWanted then
-		scroll.refreshWanted = false
-		Request() -- an update that came during the build; its refresh gets a frame of its own
-	end
-	SyncNav() -- the rows built after the list showed
 	-- A cursor left on a card that is gone goes to the list's first item, or with an empty list to the button nearest where
 	-- it was, by the game's own call for any caller, out of combat (Blizzard_GamepadSmartNavigation/SecureHelper.lua:162-190,
 	-- SmartNavigation.lua:1004-1015). The target is cleared again, so the window does not open on it next time.
 	if pool.cursorLost and not InCombatLockdown() then
 		local at, info = pool.cursorLost, SmartNavigation.activeInfo
 		pool.cursorLost = false
-		local first = #items > 0 and slots[1] and slots[1]:IsShown() and slots[1]
+		local first = #items > 0 and (win.frames[1] or win.frames[win.low])
+		first = first and first:IsShown() and first
 		local target = first or (info and pool.Nearest(info, at))
 		if info and target then
 			SmartNavigation:SetTargetButtonForFrame(info.frame, target)
@@ -789,7 +805,8 @@ local function Finish()
 		end
 		ns.toolkit:Trace(ns.module, "cursor moved", "to", first and "list" or target and "nearest" or "none")
 	end
-	ns.toolkit:Trace(ns.module, "list shown", "id", builtProfession, "rows", recipeCount, "groups", bandCount, "ms", buildMs, "frames", buildSteps, "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
+	ns.toolkit:Trace(ns.module, "list shown", "id", builtProfession, "rows", recipeCount, "groups", bandCount, "ms", win.ms, "passes", win.passes,
+		"frames", win.made or 0, "active", win.rows:GetNumActive() + win.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
 	if scroll.skillTally then
 		local tally, pairs = scroll.skillTally, {}
 		for _, key in ipairs({ "can", "above", "cap", "trivial", "no_skillup", "locked" }) do
@@ -808,87 +825,243 @@ local function Finish()
 	ns.toolkit:Trace(ns.module, "build parts", unpack(parts))
 	--@end-debug@
 	--@debug@
-	--@end-debug@
-	--@debug@
-	ns.PerfMs("panel build", buildMs)
+	ns.PerfMs("panel build", win.ms)
 	--@end-debug@
 end
 
--- One frame per item, all in the scroll child: the Gamepad UI moves between frames that exist and scrolls the
--- frame to reach one out of view, so a screenful of relabelled rows left it stuck at the last one shown.
--- Frames are kept and reused across professions, and made a few a frame so opening the window never stalls.
-local function BuildStep(buildGeneration, frameStart)
-	if buildGeneration ~= generation then return end
-	if not panel:IsShown() then
-		shownSignature = nil -- an unfinished build is made again when the panel shows
-		return
+-- The scroll child has the list's full height, so the bar and the Gamepad UI's centring (SmartNavigation.lua HandleScroll, engine calls
+-- only) behave as with every row present; Buttons exist only for items near the view, at their true tops, from Blizzard's frame
+-- pools (Blizzard_SharedXMLBase/Pools.lua). Why and how: docs/client-notes.md, "Window of frames".
+
+-- Made once, with the template's parts set up; reset on every release.
+function pool.MakeWindow()
+	local function Reset(init)
+		return function(_, frame, new)
+			if new then
+				win.made = (win.made or 0) + 1
+				win.created = true -- Blizzard's cached button list lacks it until SyncNav asks for a fresh one
+				init(frame)
+			else
+				-- Out of the view: whatever the mouse or the gamepad's cursor lit on it goes dark with it.
+				if GameTooltip and GameTooltip:IsOwned(frame) then GameTooltip_Hide() end
+				if frame.isRow then
+					for slot = 1, frame.markCount or 0 do ns.SetMarkStrength(frame.marks[slot], false) end
+				end
+				frame.recipe, frame.band, frame.index = false, false, false
+			end
+			frame:Hide()
+			frame:ClearAllPoints()
+		end
 	end
+	win.rows = CreateUnsecuredFramePool("Button", child, ROW_TEMPLATE, Reset(InitRow))
+	win.headings = CreateUnsecuredFramePool("Button", child, HEADING_TEMPLATE, Reset(InitHeading))
+	-- The frames follow the view: the wheel, the bar, the stick and the d-pad's own scroll all end in these (docs/client-notes.md, "Window of frames").
+	scroll:HookScript("OnVerticalScroll", win.Moved)
+	scroll:HookScript("OnSizeChanged", win.Moved)
+end
+
+-- Items are in order of top, and bottoms follow: the first one a test holds for, by halving.
+local function Search(test, y)
+	local low, high = 1, #items + 1
+	while low < high do
+		local mid = math.floor((low + high) / 2)
+		if test(items[mid], y) then high = mid else low = mid + 1 end
+	end
+	return low
+end
+local function EndsBelow(item, y) return item.bottom > y end
+local function StartsBelow(item, y) return item.top >= y end
+
+function win.PoolOf(frame)
+	return frame.isRow and win.rows or win.headings
+end
+
+function win.Release(frame)
+	win.frames[frame.index] = nil
+	win.count = win.count - 1
+	win.PoolOf(frame):Release(frame)
+end
+
+function win.Place(index)
+	local item = items[index]
+	local isRow = item.recipe ~= nil
+	local frame = (isRow and win.rows or win.headings):Acquire()
+	frame.index = index
+	frame:SetPoint("TOPLEFT", child, "TOPLEFT", isRow and ROW_INDENT or 0, -item.top)
+	frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
+	frame:SetHeight(item.bottom - item.top)
+	Lap()
+	if isRow then ShowRow(frame, item.recipe) else ShowHeading(frame, item) end
+	Lap()
+	frame:Show()
+	Lap("show")
+	win.frames[index] = frame
+	win.count = win.count + 1
+end
+
+-- The cursor, kept where it was when its frame was reassigned: by the game's own call out of combat, and cleared again.
+function win.Retarget(target)
+	local info = SmartNavigation and SmartNavigation.activeInfo
+	if not (info and target) or InCombatLockdown() then return false end
+	if SmartNavigation.currentButton ~= target then
+		SmartNavigation:SetTargetButtonForFrame(info.frame, target)
+		SmartNavigation:SetTargetButtonForFrame(info.frame, nil)
+	end
+	return true
+end
+
+-- The list changed under its frames: they go back to the pools. The one the cursor is on stays, hidden but anchored (a cursor on an
+-- unanchored frame has no place for SmartNavigation to move from), until the cursor is put on the same item of the new list.
+function win.Reset()
+	local cursor = SmartNavigation and SmartNavigation.currentButton
+	local keep = cursor and cursor.index and win.frames[cursor.index] == cursor and cursor or nil
+	if win.orphan and win.orphan ~= keep then
+		win.PoolOf(win.orphan):Release(win.orphan)
+		win.orphan = nil
+	end
+	for _, frame in pairs(win.frames) do
+		if frame ~= keep then win.Release(frame) end
+	end
+	wipe(win.frames)
+	win.count = 0
+	win.low, win.high = 1, 0
+	win.wantCursor = keep and keep.index or nil
+	if keep then
+		keep:Hide()
+		win.orphan = keep
+	end
+end
+
+-- The view's range of items and the window's around it, from where the scroll frame is.
+function win.Range()
+	local view = scroll:GetHeight()
+	if not view or view < 0 then view = 0 end
+	local offset = scroll:GetVerticalScroll() or 0
+	local viewLow = Search(EndsBelow, offset)
+	local viewHigh = Search(StartsBelow, offset + view) - 1
+	local count = #items
+	return viewLow, viewHigh, math.max(1, viewLow - WINDOW_BUFFER), math.min(count, viewHigh + WINDOW_BUFFER), offset, view
+end
+
+-- Brings the frames to the window: those past it go back to the pool (never the one the cursor is on), and those it lacks are
+-- placed, the view first, in turns of BUILD_BUDGET_MS while the list is not yet shown. Frames that stay in the window are never
+-- reassigned, so the cursor's button keeps showing the recipe it was on. The jumps and the game's button list follow, out of combat.
+function win.Fill(frameStart)
+	win.queued = false
+	if not (panel and scroll and win.rows and panel:IsShown()) then return end
 	local started = debugprofilestop()
-	-- The budget runs from the start of the frame the step shares with the update's other work; one item is always done.
 	local budgetStart = frameStart or started
-	-- A frame ends at the budget whether it made frames or filled them (a cold row reads the client's recipe and tooltip data).
-	local made, done = 0, 0
-	while nextItem <= #items do
-		if done > 0 then
-			if made >= ROWS_PER_STEP or debugprofilestop() - budgetStart >= BUILD_BUDGET_MS then break end
-		end
-		done = done + 1
-		local item = items[nextItem]
-		local frame
-		if item.recipe then
-			if not rows[item.rowIndex] then made = made + 1 end
-			Lap()
-			frame = rows[item.rowIndex] or CreateRow()
-			Lap("create")
-			if frame:GetParent() ~= child then frame:SetParent(child) end
-			frame:SetPoint("TOPLEFT", child, "TOPLEFT", ROW_INDENT, -item.top)
-			frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
-			frame:SetHeight(ROW_HEIGHT)
-			Lap("place")
-			ShowRow(frame, item.recipe)
-		else
-			if not headings[item.headingIndex] then made = made + 1 end
-			frame = headings[item.headingIndex] or CreateHeading()
-			if frame:GetParent() ~= child then frame:SetParent(child) end
-			frame:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -item.top)
-			frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
-			frame:SetHeight(HEADING_HEIGHT)
-			ShowHeading(frame, item)
-		end
-		Lap()
-		frame:Show()
-		Lap("show")
-		slots[nextItem] = frame
-		nextItem = nextItem + 1
-	end
-	-- Rows built after the reveal join the jumps now, inside the step's time, so down never ends at the last row built so far.
-	-- Only while the step has time left: SyncNav walks every built row, and the build's end sets the jumps for all of them anyway.
-	if scroll.revealed and nextItem <= #items then
-		if debugprofilestop() - budgetStart < BUILD_BUDGET_MS then
-			--@debug@
-			local navStart = debugprofilestop()
-			--@end-debug@
-			SyncNav()
-			--@debug@
-			ns.Perf("panel nav sync", navStart)
-			--@end-debug@
-		else
-			ns.toolkit:Trace(ns.module, "nav sync deferred", "row", nextItem - 1, "budget_ms", BUILD_BUDGET_MS)
+	local cursor = SmartNavigation and SmartNavigation.currentButton
+	local viewLow, viewHigh, low, high, offset = win.Range()
+	local released, placed = 0, 0
+	for _, frame in pairs(win.frames) do
+		if (frame.index < low or frame.index > high) and frame ~= cursor then
+			win.Release(frame)
+			released = released + 1
 		end
 	end
-	local stepMs = debugprofilestop() - started
-	buildMs = buildMs + stepMs
-	scroll.worstStepMs, scroll.mostStepItems = math.max(scroll.worstStepMs or 0, stepMs), math.max(scroll.mostStepItems or 0, done)
+	-- The order frames are wanted in: the cursor's item, the view top down, then below it, then above it.
+	local order = win.order or {}
+	win.order = order
+	wipe(order)
+	local want = win.wantCursor and math.min(win.wantCursor, #items)
+	if want and want >= 1 then order[1] = want else win.wantCursor, want = nil, nil end
+	for index = math.max(viewLow, 1), math.min(viewHigh, #items) do order[#order + 1] = index end
+	for index = math.max(viewHigh + 1, 1), high do order[#order + 1] = index end
+	for index = math.min(viewLow - 1, #items), low, -1 do order[#order + 1] = index end
+	for _, index in ipairs(order) do
+		if not win.frames[index] then
+			local inView = index >= viewLow and index <= viewHigh
+			-- Once shown, an item in view is placed whatever the time: a blank row in view is worse than a long frame.
+			if placed > 0 and debugprofilestop() - budgetStart >= BUILD_BUDGET_MS and not (inView and scroll.revealed) then break end
+			win.Place(index)
+			placed = placed + 1
+		end
+	end
+	local missing, viewMissing = 0, 0
+	for _, index in ipairs(order) do
+		if not win.frames[index] then
+			missing = missing + 1
+			if index >= viewLow and index <= viewHigh then viewMissing = viewMissing + 1 end
+		end
+	end
+	win.low, win.high = low, high
+	local changed = placed > 0 or released > 0
+	if viewMissing == 0 and not scroll.revealed then
+		Reveal()
+		changed = true
+	end
+	-- The cursor's old item, now placed again: the cursor goes to it, and the hidden frame it was on is let go.
+	if win.wantCursor and win.frames[want] then
+		local moved = win.Retarget(win.frames[want])
+		if moved then win.wantCursor = nil end
+		ns.toolkit:Trace(ns.module, "cursor kept", "index", want, "moved", moved)
+	end
+	if win.orphan and not win.wantCursor and win.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then
+		win.PoolOf(win.orphan):Release(win.orphan)
+		win.orphan = nil
+	end
+	if changed then SyncNav() end
+	local ms = debugprofilestop() - started
+	win.ms = win.ms + ms
+	win.passes = win.passes + 1
+	scroll.worstStepMs, scroll.mostStepItems = math.max(scroll.worstStepMs or 0, ms), math.max(scroll.mostStepItems or 0, placed)
 	--@debug@
 	lapMs.worstStep = scroll.worstStepMs
 	--@end-debug@
-	buildSteps = buildSteps + 1
-	if nextItem <= #items then
-		if not scroll.revealed and VisiblePartBuilt() then Reveal() end
-		RunNextFrame(function() BuildStep(buildGeneration) end)
-	else
+	if missing > 0 then
+		win.Queue()
+	elseif not win.finished then
+		win.finished = true
 		Finish()
 	end
+	if placed + released > 0 then
+		win.moves = win.moves + 1
+		local now = GetTime()
+		if now - (win.tracedAt or 0) >= 0.25 then
+			win.tracedAt = now
+			ns.toolkit:Trace(ns.module, "window moved", "offset", offset, "first", low, "last", high, "of", #items, "placed", placed,
+				"released", released, "missing", missing, "moves", win.moves, "frames", win.made or 0, "ms", ms)
+			win.moves = 0
+		end
+	end
+end
+
+-- The next pass, a frame on: the window still lacks frames, or a size changed after this frame's own work.
+function win.Queue()
+	if win.queued then return end
+	win.queued = true
+	RunNextFrame(function() win.Fill() end)
+end
+
+-- Rows kept in place show a new skill, count or find without moving (a rebuild is for changed content only).
+function win.Refresh()
+	for index, frame in pairs(win.frames) do
+		local item = items[index]
+		if item and item.recipe and frame.isRow then ShowRow(frame, item.recipe) end
+	end
+end
+
+-- Keeps an item inside the view by scrolling the frame, for an item that may have no frame: the same move ScrollIntoView makes from a frame.
+function win.ScrollTo(index)
+	local item = items[index]
+	local view = scroll:GetHeight()
+	if not (item and view and view > 0) then return end
+	local offset = scroll:GetVerticalScroll()
+	if item.top < offset then
+		offset = item.top
+	elseif item.bottom > offset + view then
+		offset = item.bottom - view
+	else
+		return
+	end
+	scroll:SetVerticalScroll(math.max(0, math.min(offset, scroll:GetVerticalScrollRange())))
+end
+
+-- The scroll frame moved or resized: the window follows. Scrolling is the engine's, so this runs inside the game's own calls
+-- (the d-pad's HandleScroll, the stick, the wheel, the bar); it only places frames and sets jumps, out of combat for the latter.
+function win.Moved()
+	if not win.settingUp then win.Fill() end
 end
 
 -- The window's own filters, read where they can apply to a recipe not yet learned (docs/client-notes.md, "Panel"). The third value says
@@ -923,14 +1096,14 @@ local function LayOut(found, search)
 		while found[last + 1] and ns.BandOf(ns.SkillOf(found[last + 1])) == band do last = last + 1 end
 		local open = IsOpen(band)
 		headingCount = headingCount + 1
-		newItems[#newItems + 1] = { band = band, open = open, count = last - index + 1, top = top, headingIndex = headingCount }
+		newItems[#newItems + 1] = { band = band, open = open, count = last - index + 1, top = top, bottom = top + HEADING_HEIGHT }
 		parts[#parts + 1] = (open and "+" or "-") .. band .. "x" .. (last - index + 1)
 		top = top + HEADING_HEIGHT + ROW_SPACING
 		if open then
 			top = top + TOP_PAD + ROW_SPACING
 			for at = index, last do
 				rowCount = rowCount + 1
-				newItems[#newItems + 1] = { recipe = found[at], top = top, rowIndex = rowCount }
+				newItems[#newItems + 1] = { recipe = found[at], top = top, bottom = top + ROW_HEIGHT }
 				parts[#parts + 1] = found[at].recipeID
 				top = top + ROW_HEIGHT + ROW_SPACING
 			end
@@ -1340,9 +1513,8 @@ FillDetail = function()
 	if selected and not wasOpen then
 		-- The list just got shorter: once the frames have their new size, bring the chosen row back into view.
 		RunNextFrame(function()
-			for index = 1, math.min((nextItem or 1) - 1, #items) do
-				local item = items[index]
-				if item.recipe and selected and item.recipe.recipeID == selected.recipeID then ScrollIntoView(slots[index]) end
+			for index, item in ipairs(items) do
+				if item.recipe and selected and item.recipe.recipeID == selected.recipeID then win.ScrollTo(index) break end
 			end
 		end)
 	end
@@ -1456,8 +1628,8 @@ SelectRecipe = function(recipeInfo)
 	if professionInfo then lastPick[professionInfo.professionID] = recipeInfo.recipeID end
 	ClosePlaces()
 	ns.toolkit:Trace(ns.module, "recipe selected", "id", recipeInfo.recipeID)
-	for index = 1, math.min((nextItem or 1) - 1, #items) do
-		if items[index].recipe then slots[index]:SetSelected(items[index].recipe.recipeID == recipeInfo.recipeID) end
+	for _, frame in pairs(win.frames) do
+		if frame.recipe then frame:SetSelected(frame.recipe.recipeID == recipeInfo.recipeID) end
 	end
 	FillDetail()
 	SyncNav() -- the details may be unchanged while the row to go back to is not
@@ -1471,22 +1643,6 @@ local function ReconcileSelection(found)
 		if recipeInfo.recipeID == selected.recipeID then kept = recipeInfo break end
 	end
 	selected = kept
-end
-
--- The in-place refresh, in steps within the build's budget like the build itself; a newer refresh or a rebuild takes over.
-local refreshToken = 0
-local function RefreshStep(token, index, last, frameStart)
-	if token ~= refreshToken then return end
-	local started = debugprofilestop()
-	local budgetStart = frameStart or started
-	while index <= last and (index == 1 or debugprofilestop() - budgetStart < BUILD_BUDGET_MS) do
-		if items[index].recipe then ShowRow(slots[index], items[index].recipe) end
-		index = index + 1
-	end
-	--@debug@
-	ns.PerfMs("panel refresh step", debugprofilestop() - started)
-	--@end-debug@
-	if index <= last then RunNextFrame(function() RefreshStep(token, index, last) end) end
 end
 
 -- The list of a profession just switched to is not ready: nothing of the last profession stays up to be read or chosen.
@@ -1609,41 +1765,31 @@ local function Update()
 		end
 		selected = last or first
 	end
-	-- The same content while a build runs: the build's next step is queued, so this frame does no refresh work of its own;
-	-- the details and the rows already built are read again once the build ends (Finish).
-	if signature == shownSignature and nextItem and nextItem <= #items then
-		items = newItems
-		scroll.refreshWanted = true
-		ns.toolkit:Trace(ns.module, "refresh deferred", "item", nextItem, "of", #items, "reason", "build_running")
-		return
-	end
 	FillDetail()
 	--@debug@
 	ns.PerfMs("panel update details", debugprofilestop() - stage)
 	--@end-debug@
-	local built = nextItem or 1
 	items = newItems
 	if signature == shownSignature then
-		-- Same content: refresh what is shown in place and leave every frame where it is.
-		refreshToken = refreshToken + 1
-		RefreshStep(refreshToken, 1, math.min(built - 1, #items), frameStart)
+		-- Same content: the frames stay where they are, refreshed in place, and any the view lacks are placed.
+		win.Refresh()
+		win.Fill(frameStart)
 		return
 	end
 	shownSignature = signature
 	recipeCount, bandCount = rowCount, headingCount
-	generation = generation + 1
-	refreshToken = refreshToken + 1
-	ClearNav() -- the rows are reused for other recipes; the build's end sets them again
+	ClearNav() -- the frames go back to the pools; the fill sets the jumps again
 	lastFocused = nil
-	nextItem, buildMs, buildSteps = 1, 0, 0
-	scroll.refreshWanted = false -- the new build shows current data
+	win.ms, win.passes, win.finished = 0, 0, false
+	win.settingUp = true -- the fill at the end is the one pass for the new list, wherever the scroll frame moves meanwhile
+	win.Reset()
 	scroll.worstStepMs, scroll.mostStepItems = 0, 0
 	wipe(lapMs)
 	child:SetHeight(math.max(height, 1))
 	empty:Hide()
 	empty.Head:Hide()
 	-- A new profession stays hidden until the frames in view are placed (Reveal). A shown list of the same profession keeps
-	-- showing while its rows are relabelled in place, a few frames at most, so a content change never blanks it.
+	-- showing while its frames are filled in place, so a content change never blanks it.
 	local keepShown = scroll.revealed and builtProfession == professionInfo.professionID
 	if not keepShown then
 		scroll:SetAlpha(0)
@@ -1656,9 +1802,8 @@ local function Update()
 		opening.held = nil
 		scroll:SetVerticalScroll(opening.pickOffset())
 	end
-	for index = rowCount + 1, #rows do rows[index]:Hide() end
-	for index = headingCount + 1, #headings do headings[index]:Hide() end
-	BuildStep(generation, frameStart)
+	win.settingUp = false
+	win.Fill(frameStart)
 end
 --@debug@
 -- The whole redraw in one frame: the list read, the unlearned recipes, the signature and the start of the build.
@@ -1672,8 +1817,7 @@ do
 end
 --@end-debug@
 
--- The details' frames are made ahead like the list's rows: the first draw of a session made them in its own frame (21.6 ms measured).
--- They wait on the holder, hidden, and the details adopt them. The reagent rows made ahead are a handful; a recipe with more makes the rest.
+-- The reagent rows made ahead (pool.Ahead) are a handful; a recipe with more makes the rest. A frame made waits hidden for the details.
 pool.detailRows = 8
 function pool.MakeDetailFrame()
 	local frame
@@ -1713,243 +1857,21 @@ function pool.RedrawDetail()
 	end)
 end
 
--- Frames made ahead of need, out of combat, in slices of BUILD_BUDGET_MS (docs/client-notes.md, "Panel"), so a profession only fills
--- frames that exist. The target is what the character's professions would list now, plus these margins for finds that arrive meanwhile.
-pool.rowMargin = 10
-pool.headingMargin = 1
-pool.startDelay = 5 -- seconds after login, so the pool never competes with the login's own work
-pool.scanStep = 50 -- recipes counted between clock reads
-pool.templates = "Blizzard_ProfessionsTemplates" -- holds both templates; the window loads it with Blizzard_Professions
--- Frames ahead of need: the target is the widest list any profession would show, counted from saved finds and never shrunk
--- (docs/client-notes.md, "Panel", "Frame pool"). Fields of one table: this file is at the client's limit of local variables.
-pool.rowTarget, pool.headingTarget = 0, 0
-pool.scan = nil -- { ids, at, rows = { [line] = n }, bands = { [line] = { [band] = true } }, caps } while a count is running
-pool.running, pool.started, pool.dirty, pool.made, pool.ms = false, false, false, 0, 0
--- Quiet time the pool waits after the professions window's own work (its open, a list update, a shown profession's walk), when a
--- frame costs far more to make (docs/client-notes.md, "Frame pool").
-pool.settleSeconds = 1
-pool.windowEventAt = nil -- GetTime() of the window's last open or list update
-pool.waitReason = nil -- why the pool is waiting, traced once a wait
-
--- Why the pool should wait now, or nil when the window is quiet.
-function pool.settling()
-	local now = GetTime()
-	if pool.windowEventAt and now - pool.windowEventAt < pool.settleSeconds then return "window_loading" end
-	if ns.shownStepAt and now - ns.shownStepAt < pool.settleSeconds then return "shown_profession_reading" end
-	if ProfessionsFrame and ProfessionsFrame:IsShown()
-		and (C_TradeSkillUI.IsTradeSkillLinked() or C_TradeSkillUI.IsTradeSkillGuild()) then
-		return "linked_or_guild"
-	end
-end
-
-function pool.ids()
-	local ids, seen = {}, {}
-	local function add(recipeID)
-		if recipeID and not seen[recipeID] then
-			seen[recipeID] = true
-			ids[#ids + 1] = recipeID
-		end
-	end
-	-- The layers the list reads at the chosen level (ns.GetSources).
-	local chosen = math.max(ns.options.sourceLevel, ns.LEVEL.SELF) -- never fewer frames than Self Found lists
-	local layers = chosen >= ns.LEVEL.PUBLIC and { ns.db.found, ns.db.shared, ns.included }
-		or chosen >= ns.LEVEL.FRIENDS and { ns.db.found, ns.db.shared } or { ns.db.found }
-	for _, layer in ipairs(layers) do
-		for recipeID in pairs(layer.recipes) do add(recipeID) end
-		for itemID in pairs(layer.items) do add(ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]) end
-	end
-	for recipeID, level in pairs(ns.db.met.recipes) do
-		if level <= chosen then add(recipeID) end
-	end
-	for itemID, level in pairs(ns.db.met.items) do
-		if level <= chosen then add(ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]) end
-	end
-	return ids
-end
-
--- The first rank band of a recipe's required skill, as the list groups it; a recipe the seed gives none for is counted in the first (the
--- client's trivial level, which places such a recipe, is not readable before login finishes).
-function pool.band(recipeID)
-	local seed = ns.seed
-	local skill = seed and seed.learnSkill and seed.learnSkill[recipeID]
-	return ns.BandOf(skill or 1)
-end
-
-function pool.finishScan()
-	local scan = pool.scan
-	pool.scan = nil
-	local rowsWanted, headingsWanted = 0, 0
-	for line, count in pairs(scan.rows) do
-		local bands = 0
-		for _ in pairs(scan.bands[line]) do bands = bands + 1 end
-		rowsWanted = math.max(rowsWanted, count)
-		headingsWanted = math.max(headingsWanted, bands)
-	end
-	-- Only a profession that lists something has a margin; none means no frames.
-	local rowTarget = rowsWanted > 0 and rowsWanted + pool.rowMargin or 0
-	local headingTarget = headingsWanted > 0 and headingsWanted + pool.headingMargin or 0
-	rowTarget, headingTarget = math.max(rowTarget, pool.rowTarget), math.max(headingTarget, pool.headingTarget)
-	ns.toolkit:Trace(ns.module, "pool target", "recipes", #scan.ids, "professions", scan.lines, "widest_rows", rowsWanted, "widest_groups", headingsWanted, "rows", rowTarget, "rows_was", pool.rowTarget, "headings", headingTarget, "headings_was", pool.headingTarget, "made_rows", #rows, "made_headings", #headings)
-	pool.rowTarget, pool.headingTarget = rowTarget, headingTarget
-	if pool.dirty then
-		pool.dirty = false
-		ns.toolkit:Trace(ns.module, "pool recount", "reason", "finds_changed")
-		pool.rescan()
-	end
-end
-
-function pool.kick()
-	if not pool.running then
-		pool.running = true
-		RunNextFrame(pool.step)
-	end
-end
-
-function pool.step()
+-- The details' frames are made one a frame, out of combat, once the panel exists: the first draw of a session made them in its own
+-- frame (21.6 ms measured, docs/client-notes.md, "Panel"). A pause in combat ends with PLAYER_REGEN_ENABLED, which asks again.
+function pool.Ahead()
 	pool.running = false
-	if InCombatLockdown() then
-		ns.toolkit:Trace(ns.module, "pool paused", "reason", "combat")
-		return -- PLAYER_REGEN_ENABLED starts it again
-	end
-	local reason = pool.settling()
-	if reason then
-		if pool.waitReason ~= reason then
-			pool.waitReason = reason
-			ns.toolkit:Trace(ns.module, "pool waits", "reason", reason)
-		end
+	if InCombatLockdown() then return end
+	if pool.MakeDetailFrame() then
 		pool.running = true
-		C_Timer.After(pool.settleSeconds, function() pool.step() end)
-		return
+		RunNextFrame(pool.Ahead)
 	end
-	if pool.waitReason then
-		pool.waitReason = nil
-		ns.toolkit:Trace(ns.module, "pool resumes")
-	end
-	local gc -- Lua memory around the slice, read in the debug block (docs/client-notes.md, "Frame pool")
-	--@debug@
-	local gcBefore = collectgarbage("count")
-	--@end-debug@
-	local started = debugprofilestop()
-	-- The details' frames come first: they are what the first recipe picked needs.
-	local detailMade = 0
-	while (detailMade == 0 or debugprofilestop() - started < BUILD_BUDGET_MS) and pool.MakeDetailFrame() do
-		detailMade = detailMade + 1
-	end
-	if detailMade > 0 then
-		local ms = debugprofilestop() - started
-		--@debug@
-		gc = collectgarbage("count")
-		--@end-debug@
-		ns.toolkit:Trace(ns.module, "pool details", "made", detailMade, "ms", ms, "reagent_rows", #reagentRows,
-			"lua_kb_before", gcBefore and math.floor(gcBefore + 0.5), "lua_kb_after", gc and math.floor(gc + 0.5))
-		pool.kick()
-		return
-	end
-	if pool.scan then
-		local scan = pool.scan
-		local counted = 0
-		while scan.at <= #scan.ids do
-			local recipeID = scan.ids[scan.at]
-			scan.at = scan.at + 1
-			local line = ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))
-			if line and scan.caps[line] then
-				if not scan.rows[line] then
-					scan.rows[line], scan.bands[line] = 0, {}
-					scan.lines = scan.lines + 1
-				end
-				scan.rows[line] = scan.rows[line] + 1
-				scan.bands[line][pool.band(recipeID)] = true
-			end
-			counted = counted + 1
-			if counted % pool.scanStep == 0 and debugprofilestop() - started >= BUILD_BUDGET_MS then break end
-		end
-		if scan.at > #scan.ids then pool.finishScan() end
-		pool.kick()
-		return
-	end
-	if #rows >= pool.rowTarget and #headings >= pool.headingTarget then
-		if pool.made > 0 then
-			ns.toolkit:Trace(ns.module, "pool ready", "rows", #rows, "headings", #headings, "made", pool.made, "ms", pool.ms)
-			pool.made, pool.ms = 0, 0
-		end
-		return -- idle until the target grows
-	end
-	if nextItem and nextItem <= #items then
-		ns.toolkit:Trace(ns.module, "pool waits", "reason", "build_running")
-		pool.running = true
-		C_Timer.After(WAIT_SECONDS, pool.step)
-		return
-	end
-	local made = 0
-	while made == 0 or (made < ROWS_PER_STEP and debugprofilestop() - started < BUILD_BUDGET_MS) do
-		if #headings < pool.headingTarget then
-			CreateHeading()
-		elseif #rows < pool.rowTarget then
-			CreateRow()
-		else
-			break
-		end
-		made = made + 1
-	end
-	local ms = debugprofilestop() - started
-	pool.made, pool.ms = pool.made + made, pool.ms + ms
-	--@debug@
-	gc = collectgarbage("count")
-	--@end-debug@
-	ns.toolkit:Trace(ns.module, "pool slice", "rows", #rows, "row_target", pool.rowTarget, "headings", #headings,
-		"heading_target", pool.headingTarget, "made", made, "ms", ms, "lua_kb_before", gcBefore and math.floor(gcBefore + 0.5),
-		"lua_kb_after", gc and math.floor(gc + 0.5))
-	pool.kick()
-end
---@debug@
--- The slice's own cost in the timing table, so a frame over the budget is named (docs/client-notes.md, "Panel").
-do
-	local slice = pool.step
-	pool.step = function()
-		local started = debugprofilestop()
-		slice()
-		ns.Perf("pool slice", started)
-	end
-end
---@end-debug@
-
--- Counts again what the professions would list; the frames already made stay.
-function pool.rescan()
-	if not pool.started or not ns.db then return end
-	if pool.scan then
-		pool.dirty = true
-		return
-	end
-	local caps = ns.GetProfessionCaps()
-	--@debug@
-	local idsStarted = debugprofilestop()
-	--@end-debug@
-	pool.scan = { ids = pool.ids(), at = 1, rows = {}, bands = {}, lines = 0, caps = caps }
-	--@debug@
-	ns.Perf("pool ids", idsStarted)
-	--@end-debug@
-	pool.kick()
 end
 
-function pool.start()
-	if pool.started or not ns.db then return end
-	-- The row templates live in a load-on-demand Blizzard addon; loading it from our code would run Blizzard's files tainted
-	-- (docs/client-notes.md), so the pool waits for the game to load it (the first professions window of the session).
-	if not C_AddOns.IsAddOnLoaded(pool.templates) then
-		if not pool.waiting then
-			pool.waiting = true
-			ns.toolkit:Trace(ns.module, "pool waits", "addon", pool.templates, "reason", "loads_with_first_window")
-			EventUtil.ContinueOnAddOnLoaded(pool.templates, pool.start)
-		end
-		return
-	end
-	pool.started = true
-	pool.rescan()
-end
-
-function pool.afterLogin() C_Timer.After(pool.startDelay, pool.start) end
-function pool.resume()
-	if pool.started then pool.kick() else pool.start() end
+function pool.Resume()
+	if pool.running then return end
+	pool.running = true
+	RunNextFrame(pool.Ahead)
 end
 
 -- However many times the window rebuilds its page in a frame, the panel asks once, on the next.
@@ -2167,6 +2089,7 @@ local function CreatePanel()
 	scroll:SetPoint("TOPLEFT", listArea, "TOPLEFT", LIST_LEFT, 0)
 	scroll.ScrollBar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 0, -LIST_BOTTOM_INSET) -- clear of the list's top edge, as of its bottom
 	child:SetWidth(LIST_WIDTH)
+	pool.MakeWindow() -- through pool: this function is at Lua's limit of 60 upvalues
 
 	empty = listArea:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 	empty:SetWidth(pool.emptyWidth)
@@ -2201,7 +2124,6 @@ end
 
 function ns.RequestPanel()
 	Request()
-	pool.rescan()
 end
 
 -- Another window beside Professions takes the center slot, or one before it (the world map) pushes Professions out of the left
@@ -2220,7 +2142,7 @@ local function OnInit(_, info)
 	if not panel then
 		panel = CreatePanel()
 		pool.PlaceDetailBar()
-		pool.start() -- the window opened before the login start came, or in combat: the remainder is made now
+		pool.Resume()
 	end
 	local changed = not (professionInfo and professionInfo.professionID == info.professionID)
 	professionInfo = info
@@ -2266,9 +2188,9 @@ ns.toolkit:EventFrame(ns.module, {
 		if mapMore then mapMore:Enable() end
 		ns.RestorePinShields()
 		if nav.pending then SyncNav() end
-		pool.resume()
+		pool.Resume()
+		if win.wantCursor or win.orphan then win.Fill() end -- a cursor kept through a rebuild in combat goes to its item now
 	end,
-	PLAYER_LOGIN = function() pool.afterLogin() end,
 	-- The next draw reads the bank's counts again; a bank change alone asks for no redraw.
 	PLAYERBANKSLOTS_CHANGED = function() wipe(craftable.held) end,
 	-- Bags change the counts; the same content refreshes rows in place.
@@ -2278,11 +2200,7 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 	NEW_RECIPE_LEARNED = RedrawFor,
 	SKILL_LINES_CHANGED = RedrawFor,
-	TRADE_SKILL_SHOW = function() pool.windowEventAt = GetTime() end,
-	TRADE_SKILL_LIST_UPDATE = function()
-		pool.windowEventAt = GetTime()
-		RedrawFor()
-	end,
+	TRADE_SKILL_LIST_UPDATE = RedrawFor,
 	TRADE_SKILL_DATA_SOURCE_CHANGED = RedrawFor,
 })
 
@@ -2311,7 +2229,23 @@ end)
 --@debug@
 -- The layout command measures our frames beside Blizzard's (Troubleshooting.lua, docs/development.md "Working build").
 function ns.DevPanelParts()
+	local order, rows, headings = {}, {}, {}
+	for index in pairs(win.frames) do order[#order + 1] = index end
+	table.sort(order)
+	for _, index in ipairs(order) do
+		local list = win.frames[index].isRow and rows or headings
+		list[#list + 1] = win.frames[index]
+	end
 	return { panel = panel, listArea = listArea, scroll = scroll, detailScroll = detailScroll, rankBar = rankBar, detail = detail, rows = rows, headings = headings,
 		reagentRows = reagentRows, mapButton = mapButton, mapMore = mapMore }
+end
+-- The game's own refusal of a move it cannot trust (SmartNavigation.lua, EnsureIsSecure): a log line with what the cursor was on, so a
+-- Deck run shows whether a move onto one of the window's frames was refused.
+if DisplayInterfaceActionBlockedMessage then
+	hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
+		local cursor = SmartNavigation and SmartNavigation.currentButton
+		ns.toolkit:Trace(ns.module, "action blocked", "index", cursor and cursor.index or 0, "recipe", cursor and cursor.recipe and cursor.recipe.recipeID or 0,
+			"frames", win.made or 0, "first", win.low, "last", win.high)
+	end)
 end
 --@end-debug@
