@@ -49,7 +49,7 @@ The short form of the shared standards, as they apply here.
 | `Panel.lua` | The unlearned recipes panel beside the Professions window: follows its search and filters, groups by rank band under the game's rank spell names, shows a discovery bar and the selected recipe's details with a Map Pin button, says why an empty list is empty, builds rows a few a frame, rebuilds only when its content changes |
 | `Settings.lua` | Options page and player commands |
 | `Troubleshooting.lua` | Development commands and their log, in debug blocks; a tagged build keeps them as a tester build |
-| `Libs/JigBoltgripToolkit` | Shared toolkit page, commands, help, copy window and the sharing transport |
+| `Libs/JigBoltgripToolkit` | The toolkit's core (shared page, `/boltgrip`, copy window, log views) and `Work.lua`, which loads into this addon's namespace as `ns.toolkit` (commands, help, voice, options rows, the log's lines and the sharing transport) |
 
 ## Docs
 

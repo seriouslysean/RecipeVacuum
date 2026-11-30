@@ -3,7 +3,7 @@
 --   lua Libs/JigBoltgripToolkit/tests/conformance.lua <addon folder>
 -- Style is checked here, at commit time; the library itself refuses only what would break the page or
 -- the line at runtime (docs/standards.md, "Enforced by").
--- Also: lua conformance.lua --comments <file.lua>, the comment rule alone (the kit's own checks use it).
+-- Also: lua conformance.lua --comments <file.lua>..., the comment rule alone (the kit's own checks use it).
 
 -- Comments give the reason only: no history, at most three lines a block (docs/standards.md, "Comments").
 -- Debug-only blocks are exempt; a packager marker line is not a comment.
@@ -261,10 +261,16 @@ if arg[1] == "--voice" then
 end
 
 if arg[1] == "--comments" then
-	local problems = CommentProblems(assert(io.open(assert(arg[2])):read("*a")))
-	for _, problem in ipairs(problems) do print("FAIL " .. arg[2] .. ": " .. problem) end
-	print(#problems == 0 and "COMMENTS PASS" or (#problems .. " COMMENT PROBLEMS"))
-	os.exit(#problems == 0 and 0 or 1)
+	local count = 0
+	for index = 2, #arg do
+		for _, problem in ipairs(CommentProblems(assert(io.open(arg[index])):read("*a"))) do
+			print("FAIL " .. arg[index] .. ": " .. problem)
+			count = count + 1
+		end
+	end
+	assert(arg[2], "usage: lua conformance.lua --comments <file.lua>...")
+	print(count == 0 and "COMMENTS PASS" or (count .. " COMMENT PROBLEMS"))
+	os.exit(count == 0 and 0 or 1)
 end
 
 local addonDir = assert(arg[1], "usage: lua conformance.lua <addon folder>")
@@ -392,9 +398,13 @@ for _, file in ipairs(files) do
 		end
 	end
 end
+-- The kit is two files: the core, which exists once per game session, and the work file each addon loads into its own namespace.
+local KIT_FILES = { "JigBoltgripToolkit.lua", "Work.lua" }
 local kitNotice = LICENSE_NOTICE:gsub("README", "the toolkit's README")
-check("the embedded kit opens with the license notice",
-	(Read(kitDir .. "/JigBoltgripToolkit.lua") or ""):sub(1, #kitNotice) == kitNotice, kitNotice)
+for _, file in ipairs(KIT_FILES) do
+	check("the embedded " .. file .. " opens with the license notice",
+		(Read(kitDir .. "/" .. file) or ""):sub(1, #kitNotice) == kitNotice, kitNotice)
+end
 
 -- A file-level constant read above its own `local NAME =` line reads the global of that name instead: nil, and the
 -- lint cannot see it because reading globals is allowed (113). Found in the kit, 2026-11-27 (MEMORY_SETTLE_SECONDS).
@@ -428,9 +438,9 @@ local function EachFile(what, rule)
 	end
 end
 EachFile("constants are declared before they are read", ConstantOrder)
-do
-	local problems = ConstantOrder(Read(kitDir .. "/JigBoltgripToolkit.lua") or "")
-	check("JigBoltgripToolkit.lua: constants are declared before they are read", #problems == 0, table.concat(problems, "; "))
+for _, file in ipairs(KIT_FILES) do
+	local problems = ConstantOrder(Read(kitDir .. "/" .. file) or "")
+	check(file .. ": constants are declared before they are read", #problems == 0, table.concat(problems, "; "))
 end
 
 -- Every log line is built by the kit (docs/standards.md, "Working build"): a Trace, Log or LogAll call names its event as a
@@ -474,11 +484,12 @@ local function LogCallProblems(text)
 end
 EachFile("log lines go through the kit's event and pairs", LogCallProblems)
 
-local kitLookups = 0
+-- The work file sets ns.toolkit when the TOC loads it, so no module file looks the kit up.
+local kitLookups = {}
 for _, file in ipairs(files) do
-	kitLookups = kitLookups + select(2, (Read(addonDir .. "/" .. file) or ""):gsub('LibStub%("JigBoltgripToolkit%-1%.0"%)', ""))
+	if (Read(addonDir .. "/" .. file) or ""):find('LibStub%(%s*"JigBoltgripToolkit') then kitLookups[#kitLookups + 1] = file end
 end
-check("the kit is looked up once and kept on the namespace", kitLookups <= 1, ("%d lookups"):format(kitLookups))
+check("no module file looks the kit up: the work file sets ns.toolkit", #kitLookups == 0, table.concat(kitLookups, ", "))
 
 -- Frames that listen for events come from lib:EventFrame, which sets the one OnEvent and counts events for
 -- the working-build log inside it (docs/standards.md, "Working build helpers"). A module's own
@@ -563,7 +574,7 @@ local toolkitCheckout = addonDir .. "/../JigBoltgripToolkit"
 -- The embedded tests folder holds these shared files only: a stray copy is checked by nothing and goes stale.
 local SHARED = { "stubs.lua", "conformance.lua", "module-check.sh", "check-steps.sh", "deploy-deck.sh", "agents-opening.md", "readme-license.md",
 	"deprecated.lua", "globalstrings.lua" }
-local embedded, strays = { "JigBoltgripToolkit.lua" }, {}
+local embedded, strays = { unpack(KIT_FILES) }, {}
 for _, name in ipairs(SHARED) do
 	SHARED[name] = true
 	embedded[#embedded + 1] = "tests/" .. name
@@ -659,11 +670,23 @@ for _, file in ipairs({ unpack(libraries) }) do
 		if name then client.unset[name] = true end
 	end
 end
--- The embedded libraries, in the TOC's order (LibStub, the kit, AceComm and so on).
-for _, file in ipairs(libraries) do
-	if file:find("%.lua$") then dofile(addonDir .. "/" .. file) end
+-- The embedded libraries, in the TOC's order (LibStub, the kit's core, its work file, AceComm and so on). The work file
+-- is loaded as the client loads every TOC file, into the addon's namespace.
+local ns = {}
+local workAt, coreAt
+for index, file in ipairs(libraries) do
+	if file == "Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua" then coreAt = index end
+	if file == "Libs/JigBoltgripToolkit/Work.lua" then
+		workAt = index
+		local ok, problem = pcall(assert(loadfile(addonDir .. "/" .. file)), addonName, ns)
+		check("the work file loads after the core", ok, tostring(problem))
+	elseif file:find("%.lua$") then
+		dofile(addonDir .. "/" .. file)
+	end
 end
-local kit = LibStub("JigBoltgripToolkit-1.0")
+check("the TOC loads the kit's core, then its work file", coreAt ~= nil and workAt ~= nil and coreAt < workAt,
+	"list Libs\\JigBoltgripToolkit\\JigBoltgripToolkit.lua and then Libs\\JigBoltgripToolkit\\Work.lua")
+local kit = ns.toolkit or {}
 -- One page and one command table per module: a second call replaces the first, so nothing is checked twice.
 local pages, commandTables = {}, {}
 local buildOptions, registerCommands = kit.BuildOptions, kit.RegisterCommands
@@ -676,7 +699,6 @@ function kit:RegisterCommands(module, name, entries)
 	commandTables[module.addon] = entries
 	return registerCommands(self, module, name, entries)
 end
-local ns = {}
 local loaded, problem = pcall(function()
 	for _, file in ipairs(files) do
 		if file:find("%.lua$") then
