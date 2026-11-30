@@ -852,8 +852,9 @@ function pool.MakeWindow()
 			if new then
 				win.made = (win.made or 0) + 1
 				win.madeKind[init] = (win.madeKind[init] or 0) + 1
-				win.created = true -- Blizzard's cached button list lacks it until SyncNav asks for a fresh one
+				local initStart = debugprofilestop()
 				init(frame)
+				win.initMs = (win.initMs or 0) + debugprofilestop() - initStart
 			else
 				-- Out of the view: whatever the mouse or the gamepad's cursor lit on it goes dark with it.
 				if GameTooltip and GameTooltip:IsOwned(frame) then GameTooltip_Hide() end
@@ -866,8 +867,9 @@ function pool.MakeWindow()
 			frame:ClearAllPoints()
 		end
 	end
-	win.rows = CreateUnsecuredFramePool("Button", child, ROW_TEMPLATE, Reset(InitRow))
-	win.headings = CreateUnsecuredFramePool("Button", child, HEADING_TEMPLATE, Reset(InitHeading))
+	-- Made under a hidden frame, so a new one is not shown, laid out or scripted in the panel; Adopt moves it into the list.
+	win.rows = CreateUnsecuredFramePool("Button", pool.holder, ROW_TEMPLATE, Reset(InitRow))
+	win.headings = CreateUnsecuredFramePool("Button", pool.holder, HEADING_TEMPLATE, Reset(InitHeading))
 	-- The frames follow the view: the wheel, the bar, the stick and the d-pad's own scroll all end in these (docs/client-notes.md, "Window of frames").
 	scroll:HookScript("OnVerticalScroll", win.Moved)
 	scroll:HookScript("OnSizeChanged", win.Moved)
@@ -900,10 +902,27 @@ function win.Release(frame)
 	win.PoolOf(frame):Release(frame)
 end
 
+-- A frame from the pool, its making timed apart from anything done with it.
+function win.Take(framePool)
+	local start = debugprofilestop()
+	local frame, new = framePool:Acquire()
+	if new then win.makeMs = (win.makeMs or 0) + debugprofilestop() - start end
+	return frame
+end
+
+-- Under the list's child, where Blizzard's search for buttons looks: a frame moved there is not in its cached list until it looks again.
+function win.Adopt(frame)
+	if frame:GetParent() ~= child then
+		frame:SetParent(child)
+		win.created = true
+	end
+end
+
 function win.Place(index)
 	local item = items[index]
 	local isRow = item.recipe ~= nil
-	local frame = (isRow and win.rows or win.headings):Acquire()
+	local frame = win.Take(isRow and win.rows or win.headings)
+	win.Adopt(frame)
 	frame.index = index
 	frame:SetPoint("TOPLEFT", child, "TOPLEFT", isRow and ROW_INDENT or 0, -item.top)
 	frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
@@ -973,7 +992,7 @@ function win.Fill(frameStart)
 	local viewLow, viewHigh, low, high, offset = win.Range()
 	local released, placed = 0, 0
 	local madeBefore = win.made
-	win.refreshMs = 0
+	win.refreshMs, win.makeMs, win.initMs = 0, 0, 0
 	for _, frame in pairs(win.frames) do
 		if (frame.index < low or frame.index > high) and frame ~= cursor then
 			win.Release(frame)
@@ -1046,7 +1065,7 @@ function win.Fill(frameStart)
 			win.tracedAt = now
 			ns.toolkit:Trace(ns.module, "window moved", "offset", offset, "first", low, "last", high, "of", #items, "placed", placed,
 				"made", win.made - madeBefore, "released", released, "missing", missing, "moves", win.moves, "frames", win.made, "ms", ms,
-				"place_ms", placeMs, "sync_ms", syncMs, "refresh_ms", win.refreshMs)
+				"place_ms", placeMs, "sync_ms", syncMs, "refresh_ms", win.refreshMs, "make_ms", win.makeMs, "init_ms", win.initMs)
 			win.moves = 0
 		end
 	end
@@ -1056,8 +1075,9 @@ end
 -- Frames for a whole window, made idle so no fill or move makes one (docs/client-notes.md, "Window of frames"). The templates load with
 -- the first window, so its first fill makes the view's and this follows it, in BUILD_BUDGET_MS turns.
 function win.Warm()
-	if win.warming or not win.rows then return end
-	local view = scroll:GetHeight()
+	if win.warming or win.warmed or not win.rows then return end
+	-- The most one window can use: the list is never taller than the panel, so the target is fixed once and never grows.
+	local view = panel:GetHeight()
 	if not view or view <= 0 then view = WARM_VIEW end
 	local rowsWanted = math.ceil(view / (ROW_HEIGHT + ROW_SPACING)) + 2 * WINDOW_BUFFER + WARM_MARGIN
 	local headingsWanted = WARM_HEADINGS
@@ -1069,12 +1089,14 @@ function win.Warm()
 		end
 		local started, held = debugprofilestop(), {}
 		local madeBefore = win.made
+		win.makeMs, win.initMs = 0, 0
 		for _, kind in ipairs({ { win.rows, rowsWanted }, { win.headings, headingsWanted } }) do
 			local framePool, target = kind[1], kind[2]
 			-- Frames in use count: only the shortfall is made.
 			for _ = 1, target - framePool:GetNumActive() do
 				if #held > 0 and debugprofilestop() - started >= BUILD_BUDGET_MS then break end
-				held[#held + 1] = { framePool, framePool:Acquire() }
+				held[#held + 1] = { framePool, win.Take(framePool) }
+				win.Adopt(held[#held][2])
 			end
 		end
 		for _, entry in ipairs(held) do entry[1]:Release(entry[2]) end
@@ -1082,13 +1104,12 @@ function win.Warm()
 		for _, kind in ipairs({ { win.rows, rowsWanted }, { win.headings, headingsWanted } }) do
 			if kind[1]:GetNumActive() + win.IdleCount(kind[1]) < kind[2] then more = true end
 		end
-		ns.toolkit:Trace(ns.module, "window warm", "made", win.made - madeBefore, "frames", win.made, "ms", debugprofilestop() - started, "more", more)
+		ns.toolkit:Trace(ns.module, "window warm", "made", win.made - madeBefore, "frames", win.made, "ms", debugprofilestop() - started, "make_ms", win.makeMs, "init_ms", win.initMs, "more", more)
 		if more then
 			RunNextFrame(Step)
 		else
-			win.warming = false
-			win.created = true -- idle frames are not in Blizzard's button list until it looks again
-			SyncNav()
+			win.warming, win.warmed = false, true
+			SyncNav() -- the adopted frames are not in Blizzard's button list until it looks again
 		end
 	end
 	RunNextFrame(Step)

@@ -1228,6 +1228,9 @@ describe("simulation", function()
 			meta.__index = function(_, key)
 				if key == "IsShown" then return function(o) local parent = rawget(o, "parent"); return rawget(o, "shown") ~= false and (not parent or parent:IsShown()) end end
 				if key == "Show" or key == "Hide" then return function(o) o.shown = key == "Show" end end
+				if key == "SetParent" then return function(o, parent) o.parent = parent end end
+				if key == "GetNumPoints" then return function() return 0 end end
+				if key == "GetParent" then return function(o) return rawget(o, "parent") end end
 				if key == "SetShown" then return function(o, v) o.shown = v end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
