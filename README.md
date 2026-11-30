@@ -1,12 +1,16 @@
 # Recipe Vacuum
 
+[![CurseForge](https://img.shields.io/badge/CurseForge-Recipe%20Vacuum-F16436?logo=curseforge&logoColor=white)](https://www.curseforge.com/wow/addons/recipe-vacuum)
+[![Version](https://img.shields.io/github/v/tag/seriouslysean/RecipeVacuum?label=version&sort=semver)](https://github.com/seriouslysean/RecipeVacuum/releases)
+[![GitHub stars](https://img.shields.io/github/stars/seriouslysean/RecipeVacuum?style=social)](https://github.com/seriouslysean/RecipeVacuum)
+
 A WoW Forever addon for tracking the recipes you don't know yet and where they come from.
 
 Part of [Jig Boltgrip's Toolkit](https://github.com/seriouslysean/JigBoltgripToolkit), the main repository: the shared library, the standards and the list of addons. What it does and how to use it: [docs/using.md](docs/using.md).
 
 ## Install
 
-Get the beta from CurseForge, or download the latest [release](https://github.com/seriouslysean/RecipeVacuum/releases) and put the `RecipeVacuum` folder in the game's `Interface/AddOns` folder.
+Get it from [CurseForge](https://www.curseforge.com/wow/addons/recipe-vacuum), or download the latest [release](https://github.com/seriouslysean/RecipeVacuum/releases) and put the `RecipeVacuum` folder in the game's `Interface/AddOns` folder.
 
 A copy of this repository in that folder, named `RecipeVacuum`, runs as a working build: it logs and shows Lua errors.
 
