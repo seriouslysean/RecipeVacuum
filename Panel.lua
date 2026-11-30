@@ -604,6 +604,18 @@ local function CreateSlimScroll(parent, place)
 	return frame, content
 end
 
+-- The panel's own FrameGlow (a child PortraitFrameTemplate gives every frame made from it, Blizzard_SharedXML/Mainline/
+-- SharedUIPanelTemplates.xml:599, with the atlas, colour and opacity Blizzard's windows use, FocusEffects.lua:8-91) shows while the
+-- Professions window's does, so the two read as one window in focus. Blizzard's is only read, by hooks that replace nothing.
+function pool.Glow(by)
+	local ours, theirs = panel and panel.FrameGlow, ProfessionsFrame and ProfessionsFrame.FrameGlow
+	if type(ours) ~= "table" or type(theirs) ~= "table" then return end
+	local shown = theirs:IsShown() and panel:IsShown()
+	if ours:IsShown() == shown then return end
+	ours:SetShown(shown)
+	ns.toolkit:Trace(ns.module, "glow", "shown", shown, "by", by)
+end
+
 -- The details bar sits in the box as the list's sits in the list: the box's right column, as far inside the box's frame line as
 -- the list's stands inside its edge, alike at top and bottom.
 function pool.PlaceDetailBar()
@@ -2356,6 +2368,7 @@ local function CreatePanel()
 		placedKey = nil -- the window may have changed size
 		shownDiscovery = nil
 		RequestAndNav()
+		pool.Glow("panel shown")
 	end)
 	return panel
 end
@@ -2455,6 +2468,10 @@ ns.toolkit:EventFrame(ns.module, {
 	NEW_RECIPE_LEARNED = RedrawFor,
 	SKILL_LINES_CHANGED = RedrawFor,
 	TRADE_SKILL_LIST_UPDATE = RedrawFor,
+	-- The craft prompt has no button context (docs/client-notes.md, "Focus glow"): note a craft that starts with the cursor in our panel.
+	TRADE_SKILL_CRAFT_BEGIN = function()
+		if nav.zone ~= "outside" then ns.toolkit:Trace(ns.module, "craft started", "cursor", "panel", "zone", nav.zone) end
+	end,
 	TRADE_SKILL_DATA_SOURCE_CHANGED = RedrawFor,
 })
 
@@ -2463,6 +2480,11 @@ hooksecurefunc("UpdateUIPanelPositions", UpdateVisibility)
 EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	local page = ProfessionsFrame.CraftingPage
 	hooksecurefunc(page, "Init", OnInit)
+	local glow = ProfessionsFrame.FrameGlow
+	if type(glow) == "table" then
+		glow:HookScript("OnShow", function() pool.Glow("OnShow") end)
+		glow:HookScript("OnHide", function() pool.Glow("OnHide") end)
+	end
 	-- The window's search box drives the same filter the list uses.
 	page.RecipeList.SearchBox:HookScript("OnTextChanged", Request)
 	-- The overview page has no profession to list.
