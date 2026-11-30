@@ -7,7 +7,7 @@ local L = ns.L
 ns.voice = {
 	-- The voiced line: the noise, then the report (the toolkit's docs/standards.md, "Voice"); the library
 	-- puts "Boltgrip's Recipe Vacuum" in front and the period after the noise.
-	-- Report arguments: count, "recipe" or "recipes", who or where.
+	-- Report arguments: count, who or where.
 	intake = { noise = L["whirs and rattles"], report = L["Extraction complete! %d sources siphoned from %s!"],
 		reportOne = L["Extraction complete! %d source siphoned from %s!"] },
 	-- The same, when recipes only seen before now have their first source. Arguments: count, who or where, how many of them.

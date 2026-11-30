@@ -91,7 +91,7 @@ local function Where()
 	local inInstance, kind = IsInInstance()
 	if inInstance then
 		local name, _, _, _, _, _, _, id = GetInstanceInfo()
-		-- zone_text is what the panel shows for a dungeon drop (Sources.lua), unmeasured: the call is documented for a map's ID.
+		-- zone_text is what the panel shows for a dungeon drop (Sources.lua; docs/client-notes.md, "Drops").
 		for _, value in ipairs({ "instance_type", kind, "instance_id", Describe(id), "instance_name", Describe(name),
 			"zone_text", Describe(Readable(id) and id and GetRealZoneText(id)) }) do
 			place[#place + 1] = value
@@ -165,10 +165,12 @@ local handlers = {
 	CHAT_MSG_LOOT = function(text, ...)
 		local looter = select(11, ...) -- the looter's GUID, the event's twelfth value
 		local who = not Readable(looter) and "hidden" or looter == UnitGUID("player") and "mine" or looter and "other" or "none"
-		local link = Readable(text) and text:match("|H.-|h") or nil
-		if not NewShape("chat", who, LinkKind(Readable(text) and (link or "") or text), InstanceID(), HasMap()) then return end
+		local link = Readable(text) and text:match("|H.-|h.-|h") or nil
+		local recipe = link ~= nil and IsRecipeItem(link) ~= nil
+		-- A recipe's line is always logged, as its slot and roll are; any other only when its kind is new.
+		if not (recipe or NewShape("chat", who, LinkKind(Readable(text) and (link or "") or text), InstanceID(), HasMap())) then return end
 		toolkit:Trace(ns.module, "loot chat", "who", who, "link", link and LinkKind(link) or Readable(text) and "none" or "secret",
-			"recipe", link ~= nil and IsRecipeItem(link) ~= nil, "values", Types(text, ...), "has_map", HasMap(), "instance", InstanceID())
+			"recipe", recipe, "values", Types(text, ...), "has_map", HasMap(), "instance", InstanceID())
 	end,
 	LOOT_READY = function(...)
 		if lootLogged then return end
@@ -197,7 +199,7 @@ local handlers = {
 			if recipe then
 				toolkit:Trace(ns.module, "loot slot", "n", slot, "type", Describe(GetLootSlotType(slot)),
 					"link", Describe(link), "sources", DescribeAll(GetLootSourceInfo(slot)), "container_item", container or nil)
-			elseif NewShape("slot", GetLootSlotType(slot), LinkKind(link), SourceKinds(GetLootSourceInfo(slot)), InstanceID()) then
+			elseif NewShape("slot", Describe(GetLootSlotType(slot)), LinkKind(link), SourceKinds(GetLootSourceInfo(slot)), InstanceID()) then
 				toolkit:Trace(ns.module, "loot shape", "type", Describe(GetLootSlotType(slot)), "link", LinkKind(link),
 					"source_kinds", SourceKinds(GetLootSourceInfo(slot)), "sources", Types(GetLootSourceInfo(slot)),
 					"info", Types(GetLootSlotInfo(slot)), "container", container ~= nil and container ~= false, "instance", InstanceID())
