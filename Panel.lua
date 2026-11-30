@@ -1050,13 +1050,24 @@ function pool.MakeWindow()
 	end
 	detail.Output.navKind, detail.Output.OnSmartNavSelect, detail.Output.OnSmartNavDeselect = "made", nav.Entered, nav.Left
 	--@debug@
-	-- Where the cursor goes when it leaves the made item, written after a move the game made (SmartNavigation.lua:1573-1575, the
-	-- outgoing callbacks): a press that moves nothing writes nothing.
+	-- Where the cursor goes when it leaves the made item: by a d-pad move the game made, the outgoing callbacks name the direction
+	-- (SmartNavigation.lua:1573-1575); any other move (the stick following its scroll, UpdateScrollSelection :62) is named "other" a
+	-- frame after the made item is deselected. A press that moves nothing writes nothing.
 	if SmartNavigation_RegisterOutgoingDirNavCallback and SMART_NAV_INPUT_DIRECTION and not InCombatLockdown() then
 		for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do
 			SmartNavigation_RegisterOutgoingDirNavCallback(detail.Output, direction, function()
+				nav.madeNoted = true
 				local to = SmartNavigation.currentButton
 				ns.toolkit:Trace(ns.module, "made left", "dir", name, "to", to and (to.navKind or to.index) or "none")
+			end)
+		end
+		detail.Output.OnSmartNavDeselect = function()
+			nav.Left()
+			nav.madeNoted = false
+			RunNextFrame(function()
+				if nav.madeNoted then return end
+				local to = SmartNavigation.currentButton
+				ns.toolkit:Trace(ns.module, "made left", "dir", "other", "to", to and (to.navKind or to.index) or "none")
 			end)
 		end
 	end
