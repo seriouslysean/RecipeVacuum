@@ -119,10 +119,6 @@ function work:Debug(text)
 	core:Debug(text)
 end
 
-function work:PrintBlock(header, rows)
-	core:PrintBlock(header, rows)
-end
-
 function work.LogLine(...)
 	return core.LogLine(...)
 end
@@ -667,8 +663,7 @@ function work:FrameWork(module, name, ms)
 	end)
 end
 
--- One dispatcher for every event frame, looked up when the event comes, so a frame made by an older copy of the library
--- runs the newest one.
+-- One dispatcher for every event frame.
 function work:DispatchEvent(module, handlers, event, ...)
 	self:CountEvent(module, event)
 	local handler = handlers[event]
@@ -1101,7 +1096,7 @@ function work:PrintHelp(name)
 	local rows = {}
 	AddEntries(rows, command, false)
 	AddEntries(rows, command, true)
-	self:PrintBlock(L["%s commands:"]:format(command.title), rows)
+	core:PrintBlock(L["%s commands:"]:format(command.title), rows)
 end
 
 function work:Dispatch(name, message)

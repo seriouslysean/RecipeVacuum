@@ -6,7 +6,7 @@
 -- A module's own code is Work.lua, loaded into the module's namespace. It calls only the calls declared here
 -- (tests/public-api.txt) and never reaches into this file's tables.
 
--- The module record's fields this file reads: addon, title, short, workingSection, tester, state and stateCVars. It
+-- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
 local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 113
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
@@ -159,7 +159,6 @@ local WORKING_CVARS = {
 -- helpers"). Trimming LOG_TRIM at once means a full log is not shifted on every new line.
 local LOG_LINES, LOG_TRIM = 20000, 1000
 local LOG_REFRESH_SECONDS = 0.25 -- an open log window rebuilds at most this often
-lib.LOG_LINES, lib.LOG_TRIM = LOG_LINES, LOG_TRIM
 lib.logs = lib.logs or {}
 lib.logOrder = lib.logOrder or {} -- addon names in the order their logs started, for /boltgrip log
 
@@ -278,20 +277,20 @@ function lib:OnLuaError(message, stack)
 	LogBlamed(lib.LogLine("lua error", "message", message), stack or tostring(message))
 end
 
-function lib:EnableWorkingBuild(tester)
+local function EnableWorkingBuild(tester)
 	-- A tester build changes none of the player's settings and watches no d-pad (docs/standards.md, "Tester build").
 	if not tester then
 		lib.fullBuild = true
 		ApplyWorkingCVars()
 	end
-	local first = not self.blockedListener
+	local first = not lib.blockedListener
 	if first then
-		self.blockedListener = CreateFrame("Frame")
-		self.blockedListener:RegisterEvent("ADDON_ACTION_BLOCKED")
-		self.blockedListener:RegisterEvent("ADDON_ACTION_FORBIDDEN")
-		self.blockedListener:RegisterEvent("CVAR_UPDATE")
+		lib.blockedListener = CreateFrame("Frame")
+		lib.blockedListener:RegisterEvent("ADDON_ACTION_BLOCKED")
+		lib.blockedListener:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+		lib.blockedListener:RegisterEvent("CVAR_UPDATE")
 	end
-	self.blockedListener:SetScript("OnEvent", function(_, event, addon, action)
+	lib.blockedListener:SetScript("OnEvent", function(_, event, addon, action)
 		if event == "CVAR_UPDATE" then
 			if lib.fullBuild and WORKING_CVARS[addon] then ApplyWorkingCVars() end -- another addon reverted one
 			return
@@ -496,7 +495,7 @@ end
 -- working rows. Returns whether this call started the log; a module with no saved table keeps none.
 function lib:StartLog(module, saved)
 	local tester = module.tester == true
-	self:EnableWorkingBuild(tester)
+	EnableWorkingBuild(tester)
 	if type(saved) ~= "table" then
 		self:Debug(lib.LogLine("log off", "module", module.title, "reason", "no_saved_table"))
 		return false
