@@ -120,11 +120,13 @@ describe("simulation", function()
 
 		debugprofilestop = function() return 0 end -- the checkout build times itself
 		-- The kit's Trace writes nothing unless a log is open, so a malformed line would pass; this one builds every line with the
-		-- kit's own LogLine, which refuses a bad key, so each traced path any spec runs is checked.
+		-- kit's own LogLine, which refuses a bad key, so each traced path any spec runs is checked. A log counts as open, so
+		-- values read only while logging are built too: a learned trainer pass with no row chosen once put a number where a key goes.
 		function load(file, ns)
 			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
 			if file:find("Work.lua", 1, true) then
-				ns.toolkit = setmetatable({ Trace = function(self, _, event, ...) self.LogLine(event, ...) end }, { __index = ns.toolkit })
+				ns.toolkit = setmetatable({ Trace = function(self, _, event, ...) self.LogLine(event, ...) end,
+					IsLogging = function() return true end }, { __index = ns.toolkit })
 			end
 		end
 		function boot(saved)

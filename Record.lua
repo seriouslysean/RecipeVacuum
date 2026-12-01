@@ -405,13 +405,14 @@ local function EndOwnWindow(reason)
 	ns.toolkit:Trace(ns.module, "trainer updates", "npc", ownNpc, "count", ownUpdates or 0, "reason", reason, "used_filter", (GetTrainerServiceTypeFilter("used")))
 end
 
--- Read only, to compare before and after our filter calls.
+-- Read only, to compare before and after our filter calls. No value may be nil: a hole in the list
+-- shortens it, and the next key then lands where a value goes.
 local function SelectionPairs(prefix)
 	local window = ClassTrainerFrame
 	local button = window and window.isFocused and SmartNavigation and SmartNavigation:GetCurrentButton()
 	prefix = prefix or ""
-	return { prefix .. "selection", GetTrainerSelectionIndex(), prefix .. "window_service", window and window.selectedService,
-		prefix .. "focused", window and window.isFocused or false, prefix .. "cursor_service", button and button.displayIndex }
+	return { prefix .. "selection", GetTrainerSelectionIndex() or "-", prefix .. "window_service", window and window.selectedService or "-",
+		prefix .. "focused", window and window.isFocused or false, prefix .. "cursor_service", button and button.displayIndex or "-" }
 end
 
 local function Joined(first, second)

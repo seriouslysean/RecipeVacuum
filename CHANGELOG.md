@@ -13,6 +13,7 @@
 - Name the boss a dungeon recipe dropped from when the game provides it
 - Keep the gamepad's row when the mouse rests on another
 - Keep the list's scroll bar when every recipe fits
+- Finish reading a trainer's learned recipes without an error
 
 ## v0.1.0-beta.3 (2026-11-30)
 
