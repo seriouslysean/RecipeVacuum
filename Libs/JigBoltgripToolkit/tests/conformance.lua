@@ -958,6 +958,7 @@ local function IconProblem(icon)
 	-- icon"; decision 0105).
 	if found:find("%.tga$") then
 		local data = Read(addonDir .. "/" .. found)
+		if #data < 18 then return found .. " is not a TGA file" end
 		local kind, depth = data:byte(3), data:byte(17)
 		local width, height = data:byte(13) + data:byte(14) * 256, data:byte(15) + data:byte(16) * 256
 		if not (kind == 2 and depth == 32 and width == 128 and height == 128) then

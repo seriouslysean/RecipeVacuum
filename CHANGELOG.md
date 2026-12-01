@@ -12,6 +12,7 @@
 
 - Show creature names in your own language
 - Show chat alerts in any chat tab with System Messages
+- Redraw the addon icon
 
 ### Fixed
 
