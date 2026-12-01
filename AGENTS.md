@@ -19,15 +19,15 @@ A module of Jig Boltgrip's Toolkit. Every module follows the toolkit's shared [s
 The short form of the shared standards, as they apply here.
 
 - Build on Blizzard's frames and look: its templates, atlases, fonts, colors, global strings, enums and APIs. Copy a Blizzard value only when no API exposes it, and mark the copy with the file it came from.
-- Patterns follow Blizzard's own code, cited by file in a short comment; nothing names another addon as a source (toolkit decision 0086). Nothing custom without a real need.
+- Patterns follow Blizzard's own code, which needs no citation; nothing names another addon as a source (toolkit decision 0086). Nothing custom without a real need.
 - Keep it simple and in one place (DRY). Data lives in tables, not in branches.
 - Fast: no per-row or per-rebuild work that can be cached. Non-recipe loot costs one item-class check.
 - Quiet: no chat output except the voiced lines in `docs/voice.md`, all turned off by Show Chat Alerts and limited by Alert Me About (`docs/data.md`, "Chat alerts").
 - Never write into Blizzard's frames, lists, menus or panels, and open none of its windows except the world map, which Map Pin opens out of combat through the game's own `/mappin` in a secure button (kit decision 0068); while the map pushes the profession window out of the left slot the panel steps aside (kit decision 0077): it taints Blizzard's gamepad navigation and secure code (docs/client-notes.md, "Gamepad"). Reading Blizzard's state through post-hooks is fine.
-- No named magic numbers inline: name them at the top of the file.
+- Name every path, and every number used twice, copied from Blizzard or measured, at the top of the file; a one-off layout offset may stay inline.
 - Works in every client language: identify things by ID, never by matching English text. Names are for display only. Where the game gives no ID, say so in a comment and list it under known gaps.
-- Sit nicely with other addons: hooks that read Blizzard's state run after its code (`hooksecurefunc`), and the only globals are the saved variables, slash commands and one named frame (see `.luacheckrc`).
-- Comments say why, in a line or two. Explanations, measurements and history go in `docs/`, and the comment points there.
+- Sit nicely with other addons: hooks that read Blizzard's state run after its code (`hooksecurefunc`), and the only globals are the saved variables, slash commands and names the game looks up (see `.luacheckrc`).
+- Comments say only what the code cannot: why, a measured number with its build and device, or a trap; never what or history. Explanations go in `docs/`, pointed to at most once a function.
 - Write docs and comments imperatively in one voice: no third person, no attributions or quotes of who decided (toolkit decision 0081).
 
 ## Layout
