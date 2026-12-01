@@ -127,20 +127,28 @@ local function Here()
 	return mapInfo and mapInfo.name
 end
 
-local function Announce(count, name, ...)
+-- "from" a giver, "in" a place (docs/voice.md, "In and from"); chosen by which kind of value fills the slot.
+local INTAKE = {
+	giver = { line = ns.voice.intake, located = ns.voice.intakeLocated, locatedOne = ns.voice.intakeLocatedOne },
+	place = { line = ns.voice.intakeIn, located = ns.voice.intakeInLocated, locatedOne = ns.voice.intakeInLocatedOne },
+}
+
+-- giver: the creature, NPC, object or quest the sources came from, nil when none may be shown; the line then says
+-- the place, or where the player stands. The rest are the kinds whose first sources this visit traced.
+local function Announce(count, giver, place, ...)
 	local first = 0
 	for index = 1, select("#", ...) do
 		local kind = select(index, ...)
 		first, located[kind] = first + (located[kind] or 0), nil
 	end
-	name = name or Here() or GetRealZoneText()
 	if count > 0 and ns.options.announceNewFinds then
+		local lines = giver and INTAKE.giver or INTAKE.place
+		local name = giver or place or Here() or GetRealZoneText() or UNKNOWN
 		if first > 0 then
 			local origins = math.min(first, count)
-			ns.toolkit:Say(ns.module, origins == 1 and count > 1 and ns.voice.intakeLocatedOne or ns.voice.intakeLocated,
-				count, name or UNKNOWN, origins)
+			ns.toolkit:Say(ns.module, origins == 1 and count > 1 and lines.locatedOne or lines.located, count, name, origins)
 		else
-			ns.toolkit:Say(ns.module, ns.voice.intake, count, name or UNKNOWN)
+			ns.toolkit:Say(ns.module, lines.line, count, name)
 		end
 	end
 end
@@ -778,7 +786,7 @@ local function FinishVisit()
 		EndLearned(learnedJob, "the visit ended")
 	end
 	EndOwnWindow("the visit ended")
-	Announce(newSources, visitNPC and ns.NPCName(visitNPC.npcID), "trainer", "vendor")
+	Announce(newSources, visitNPC and ns.NPCName(visitNPC.npcID), nil, "trainer", "vendor")
 	newSources, visitNPC, record = 0, nil, nil
 	wipe(missingItems)
 	frame:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -1249,7 +1257,7 @@ local function ReadLoot()
 	local count, onlyName = 0, nil
 	for _ in pairs(newItems) do count = count + 1 end
 	for name in pairs(names) do onlyName = onlyName == nil and name or false end
-	Announce(count, not unnamed and onlyName or Here(), "drop")
+	Announce(count, not unnamed and onlyName or nil, nil, "drop")
 	if changed then
 		ns.SourcesChanged()
 	end
@@ -1299,7 +1307,7 @@ local function ReadQuest(event)
 			end
 		end
 	end
-	Announce(count, C_QuestLog.GetTitleForQuestID(questID), "quest")
+	Announce(count, C_QuestLog.GetTitleForQuestID(questID), nil, "quest")
 	if changed then
 		ns.SourcesChanged()
 	end
@@ -1314,7 +1322,7 @@ local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is t
 local function SaveInstanceDrop(itemID, instance)
 	NotePendingItem(itemID)
 	local isNew, updated = Save("items", itemID, "drop", Source("instance", instance), { instance = instance })
-	Announce(isNew and 1 or 0, GetRealZoneText(instance), "drop")
+	Announce(isNew and 1 or 0, nil, GetRealZoneText(instance), "drop")
 	if updated then
 		ns.SourcesChanged()
 	end
@@ -1343,7 +1351,7 @@ local function ReadRoll(itemID)
 	end
 	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area })
 	local mapInfo = C_Map.GetMapInfo(mapID)
-	Announce(isNew and 1 or 0, mapInfo and mapInfo.name, "drop")
+	Announce(isNew and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
 	if updated then
 		ns.SourcesChanged()
 	end

@@ -6,6 +6,7 @@ The addon's voiced lines show the Vacuum at work. Each starts "Boltgrip's Recipe
 |---|---|---|
 | "Extraction complete! 8 sources siphoned from Stephen Ryback!" | A vendor, trainer, quest or loot window, or a group roll, recorded new sources | Sources |
 | "Extraction complete! 8 sources siphoned from Stephen Ryback! 2 entries traced!" | The same, when recipes only seen before now have their first source | Sources |
+| "Extraction complete! 1 source siphoned in The Deadmines!" (also with "entries traced") | The same, when no giver may be shown: an unnamed creature or object, a group roll, a drop inside a dungeon | Sources |
 | "Signal received! 3 sources siphoned from friends!" | Other players' finds, merged from any number of peers and batches, brought sources the player's own finds do not hold, for recipes of the character's professions; said at the next transition | Sources |
 | "Signal received! 3 sources siphoned from friends! 1 entry traced!" | The same, when recipes only seen before now have the first source the player can see | Sources |
 | "2 recipes seen at the auction house!" (bags, bank, guild bank, trade, mail) | That window closes on recipes first met while it was open | Sightings |
@@ -17,6 +18,17 @@ The addon's voiced lines show the Vacuum at work. Each starts "Boltgrip's Recipe
 A shared source counts once it is new to the shared layer and the player's own layer has no same source (the same dungeon drop said with or without its creature is one, as the list shows it), and only when the recipe it teaches is already known; one that only refreshes a shared source (a later time, a name) does not. A drop everyone in the group saw for themselves says nothing.
 
 Show Chat Alerts turns every one of them off. The lines said at the next transition keep their counts only until it, in memory: with alerts off the transition drops them, and a reload loses them. A line never says "Unknown": a source with no name is said by its place.
+
+## In and from
+
+A line says "from" a giver (a creature, NPC, object, container, quest, fishing, or friends) and "in" a place (a zone, a subzone or a dungeon), as Blizzard's own strings do: `TALENT_GRANTED_BY_ITEM` ("Learned from %s.") for who gave it, `CONTENT_TRACKING_BOSS_DROP_MINIMAL_FORMAT` ("Boss Drop: %s in %s") and `BIND_ZONE_DISPLAY` ("You are bound in %s.") for where (the Forever client's enUS global strings). The line is chosen by which kind of value fills the slot, never by its text (`Announce`, `Record.lua`).
+
+| Line | Giver | Place |
+|---|---|---|
+| Extraction complete! (`intake`, `intakeLocated`, `intakeLocatedOne`) | "siphoned from %s" | "siphoned in %s" (`intakeIn`, `intakeInLocated`, `intakeInLocatedOne`) |
+| Signal received! (`shared` and its traced forms) | "siphoned from friends" | never a place |
+| Coordinates locked! (`pinned`, `pinnedPlace`) | "%s triangulated in %s" | "%s triangulated!", no preposition |
+| The seen and heard lines | none | fixed text: "at the auction house", "in the mail", "from your group" |
 
 Every line is in `Voice.lua`; a new or changed line goes there, never inline in code. The rules and the delivery are the toolkit's, in the library repository's `docs/standards.md` ("Voice"); this page holds what is the Vacuum's own.
 

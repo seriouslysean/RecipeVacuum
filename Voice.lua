@@ -7,17 +7,26 @@ local NOISE = L["whirs and rattles"]
 -- Every line the Vacuum says; read docs/voice.md before adding one.
 ns.voice = {
 	-- The library puts "Boltgrip's Recipe Vacuum" before the noise and the period after it.
-	-- Report arguments: count, who or where.
+	-- Report arguments: count, who gave them.
 	intake = { noise = NOISE, report = L["Extraction complete! %d sources siphoned from %s!"],
 		reportOne = L["Extraction complete! %d source siphoned from %s!"] },
 	-- When recipes only seen before have their first source.
-	-- Arguments: count, who or where, how many of them.
+	-- Arguments: count, who gave them, how many of them.
 	intakeLocated = { noise = NOISE,
 		report = L["Extraction complete! %d sources siphoned from %s! %d entries traced!"],
 		reportOne = L["Extraction complete! %d source siphoned from %s! %d entry traced!"] },
 	-- The count picks the first word's number, so the second's needs a line of its own.
 	intakeLocatedOne = { noise = NOISE,
 		report = L["Extraction complete! %d sources siphoned from %s! %d entry traced!"] },
+	-- The same three, when the slot is a place and not a giver: "from" a giver, "in" a place, as Blizzard's own strings
+	-- say (docs/voice.md, "In and from"). Arguments: count, where[, how many of them].
+	intakeIn = { noise = NOISE, report = L["Extraction complete! %d sources siphoned in %s!"],
+		reportOne = L["Extraction complete! %d source siphoned in %s!"] },
+	intakeInLocated = { noise = NOISE,
+		report = L["Extraction complete! %d sources siphoned in %s! %d entries traced!"],
+		reportOne = L["Extraction complete! %d source siphoned in %s! %d entry traced!"] },
+	intakeInLocatedOne = { noise = NOISE,
+		report = L["Extraction complete! %d sources siphoned in %s! %d entry traced!"] },
 	-- Other players' finds brought sources the player did not hold; said at the next transition.
 	-- Argument: count.
 	shared = { noise = NOISE, report = L["Signal received! %d sources siphoned from friends!"],

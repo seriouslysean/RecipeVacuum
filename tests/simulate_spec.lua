@@ -229,7 +229,7 @@ describe("simulation", function()
 	-- Fails if a drop whose source has no name (a dungeon hides its creatures') is announced as "from Unknown".
 	it("a drop from a source with no name says the place", function()
 		local last = messages[#messages]
-		assert(last and last:find("from Map1429!", 1, true) and not last:find("Unknown", 1, true), "said " .. tostring(last))
+		assert(last and last:find("1 source siphoned in Map1429!", 1, true) and not last:find("Unknown", 1, true), "said " .. tostring(last))
 	end)
 	-- Fails if a recipe only seen before gets its first source without the line saying so.
 	it("a seen recipe's first source is said as located", function()
@@ -492,7 +492,7 @@ describe("simulation", function()
 		assert(dungeon and #dungeon == 1 and dungeon[1].kind == "drop" and dungeon[1].instance == 36 and dungeon[1].npc == nil
 			and dungeon[1].zone == nil and dungeon[1].count == 2, "a roll in a dungeon saves one drop placed by the dungeon")
 		local said = messages[#messages]
-		assert(said and said:find("1 source siphoned from Instance36!", 1, true), "said " .. tostring(said))
+		assert(said and said:find("1 source siphoned in Instance36!", 1, true), "said " .. tostring(said))
 	end)
 	-- A dungeon drop with no creature name was said as the zone text while its details named the instance.
 	it("a dungeon drop with no creature name is said by the place its details show", function()
@@ -500,7 +500,7 @@ describe("simulation", function()
 		loot = { { type = 1, link = "item:3210", sources = { "Creature-0-1-0-1-3201-G", 1 } } }
 		noMap(36, function() fire("LOOT_READY"); fire("LOOT_CLOSED") end)
 		local shown, said = a.PlaceName(db.found.items[3210][1]), messages[#messages]
-		assert(said and said:find("siphoned from " .. shown .. "!", 1, true), "said " .. tostring(said) .. ", shown " .. shown)
+		assert(said and said:find("siphoned in " .. shown .. "!", 1, true), "said " .. tostring(said) .. ", shown " .. shown)
 	end)
 	-- Fails if the item is read after the wait: a roll everyone answers at once is gone by then and its link with it.
 	it("a roll that ends before it is read is still recorded", function()
@@ -1017,6 +1017,45 @@ describe("simulation", function()
 			C_TooltipInfo.GetHyperlink, C_Timer.NewTimer = function() end, realTimer
 			assert(held and during == nil and run.NPCName(943) == "Fight 943", ("held %s, during %s, after %s"):format(tostring(held),
 				tostring(during), tostring(run.NPCName(943))))
+		end)
+		-- The report a player reads after the noise.
+		local function Report(message) return message and message:match("whirs and rattles%. (.-)$") end
+		-- "from" a giver, "in" a place, as Blizzard's own strings say (docs/voice.md, "In and from").
+		-- Fails if a line says "from" a place, or "in" a creature or NPC.
+		it("a source line says from whom it came, or in which place when no giver may be shown", function()
+			local run, event = bootRun()
+			run.options.announceNewFinds = true
+			local visit
+			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+			GetMerchantNumItems, GetMerchantItemID = function() return 1 end, function() return 2141 end
+			C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
+			local function looted(item, creature, name, instance)
+				target.target, target.targetname, place.instance = name and "Creature-0-1-0-1-" .. creature .. "-H", name, instance
+				loot = { { type = 1, link = "item:" .. item, sources = { "Creature-0-1-0-1-" .. creature .. "-H", 1 } } }
+				event("LOOT_READY"); event("LOOT_CLOSED")
+			end
+			local cases = {
+				{ case = "a named creature", run = function() looted(2140, 950, "Murloc Lurker") end,
+					said = "Extraction complete! 1 source siphoned from Murloc Lurker!" },
+				{ case = "a vendor", run = function()
+					target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
+					visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+					target.npc, target.npcname = nil, nil
+				end, said = "Extraction complete! 1 source siphoned from Stephen Ryback!" },
+				{ case = "an unnamed dungeon creature", run = function() looted(2142, 952, nil, 36) end,
+					said = "Extraction complete! 1 source siphoned in Instance36!" },
+				{ case = "an unnamed open-world creature", run = function() looted(2143, 953) end,
+					said = "Extraction complete! 1 source siphoned in Map1429!" },
+				{ case = "a roll", run = function() rollLinks[9] = "item:2144"; event("START_LOOT_ROLL", 9) end,
+					said = "Extraction complete! 1 source siphoned in Map1429!" },
+			}
+			for _, row in ipairs(cases) do
+				local earlier = #messages
+				row.run()
+				place.instance, target.target, target.targetname = nil, nil, nil
+				local said = Report(messages[#messages])
+				assert(#messages == earlier + 1 and said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
+			end
 		end)
 		it("three zones is a world drop", function()
 			local world = d.DropScope({ { kind = "drop", npc = 1, map = 1 }, { kind = "drop", npc = 2, map = 2 }, { kind = "drop", npc = 3, map = 3 } })
