@@ -149,6 +149,54 @@ function ns.DevRoll(rollID, link)
 	end
 end
 
+-- Another player's recipe loot line is only logged, with what the client tells about it, to learn
+-- whether a corpse's loot can be told from a container's, a chest's or a lockbox's.
+local OTHER_LOOT_FORMATS = { "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ITEM_WHILE_PLAYER_INELIGIBLE", "LOOT_ITEM_PUSHED_MULTIPLE",
+	"LOOT_ITEM_PUSHED", "LOOT_ITEM_BONUS_ROLL_MULTIPLE", "LOOT_ITEM_BONUS_ROLL" }
+local LOOT_FORMATS = { LOOT_ITEM_MULTIPLE = true, LOOT_ITEM = true, LOOT_ITEM_WHILE_PLAYER_INELIGIBLE = true }
+local GROUP_LOOT_WINDOW = 120 -- seconds within which a roll or an encounter's end counts as just before
+local linePatterns
+local rolledAt, encounterAt, lootAt, diedAt, lootOpen = {}, nil, nil, nil, false
+
+-- A multiple format is listed before its single one, which would also match it.
+local function LinePattern(format)
+	format = format:gsub("%%%d*%$?s", "\1"):gsub("%%%d*%$?d", "\2")
+	format = format:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+	return "^" .. format:gsub("\1", ".+"):gsub("\2", "%%d+") .. "$"
+end
+
+local function MatchedFormat(text)
+	if not linePatterns then
+		linePatterns = {}
+		for _, name in ipairs(OTHER_LOOT_FORMATS) do
+			if type(_G[name]) == "string" then linePatterns[#linePatterns + 1] = { name = name, pattern = LinePattern(_G[name]) } end
+		end
+	end
+	for _, line in ipairs(linePatterns) do
+		if text:find(line.pattern) then return line.name end
+	end
+end
+
+local function SecondsSince(at)
+	return at and math.floor(GetTime() - at) or "-"
+end
+
+local function GroupLoot(text, looter, itemID)
+	local format = MatchedFormat(text)
+	if not format or (Readable(looter) and looter == UnitGUID("player")) then return end
+	local kind = Readable(looter) and toolkit.GUID(looter)
+	local looterKind = looter == nil and "none" or not Readable(looter) and "hidden" or kind and kind ~= "" and kind or "other"
+	local instance = InstanceID()
+	local rolled = rolledAt[itemID] ~= nil and GetTime() - rolledAt[itemID] < GROUP_LOOT_WINDOW
+	local reason = not instance and "not_instance" or not LOOT_FORMATS[format] and "format" or looterKind ~= "Player" and "looter_unknown"
+		or rolled and "rolled" or "instance"
+	toolkit:Trace(ns.module, "group loot", "item", itemID, "instance", instance or "-", "in_instance", (IsInInstance()) and true or false,
+		"would_record", reason == "instance", "reason", reason, "format", format, "looter", looterKind,
+		"after_roll", rolled, "roll_s", SecondsSince(rolledAt[itemID]),
+		"after_encounter", encounterAt ~= nil and GetTime() - encounterAt < GROUP_LOOT_WINDOW, "encounter_s", SecondsSince(encounterAt),
+		"loot_open", lootOpen, "loot_s", SecondsSince(lootAt), "death_s", (SecondsSince(diedAt)))
+end
+
 -- One entry per loot window (both loot events can arrive for one),
 -- with the last spell target, which names gathered and chest objects.
 local castTarget, lootLogged
@@ -158,22 +206,26 @@ local handlers = {
 		if unit == "player" then castTarget = target end
 	end,
 	LOOT_CLOSED = function()
-		lootLogged, castTarget = nil, nil
+		lootLogged, castTarget, lootOpen = nil, nil, false
 	end,
 	-- A loot line in chat, once for each kind: the player's own, another
 	-- player's, or one whose looter the client hides, in the world or a dungeon.
 	-- Another player's plain loot shows nowhere else; no name is logged.
 	CHAT_MSG_LOOT = function(text, ...)
 		local looter = select(11, ...) -- the looter's GUID, the event's twelfth value
-		local who = not Readable(looter) and "hidden" or looter == UnitGUID("player") and "mine" or looter and "other" or "none"
 		local link = Readable(text) and text:match("|H.-|h.-|h") or nil
-		local recipe = link ~= nil and IsRecipeItem(link) ~= nil
+		local itemID = link and IsRecipeItem(link)
+		if itemID then GroupLoot(text, looter, itemID) end
+		if ns.tester then return end
+		local who = not Readable(looter) and "hidden" or looter == UnitGUID("player") and "mine" or looter and "other" or "none"
+		local recipe = itemID ~= nil
 		-- A recipe's line is always logged, as its slot and roll are; any other only when its kind is new.
 		if not (recipe or NewShape("chat", who, LinkKind(Readable(text) and (link or "") or text), InstanceID(), HasMap())) then return end
 		toolkit:Trace(ns.module, "loot chat", "who", who, "link", link and LinkKind(link) or Readable(text) and "none" or "secret",
 			"recipe", recipe, "values", Types(text, ...), "has_map", HasMap(), "instance", (InstanceID()))
 	end,
 	LOOT_READY = function(...)
+		lootAt, lootOpen = GetTime(), true
 		if lootLogged then return end
 		lootLogged = true
 		local recipes = 0
@@ -252,10 +304,15 @@ handlers.START_LOOT_ROLL = function(rollID, rollTime, lootHandle)
 	toolkit:Trace(ns.module, "roll", "id", rollID, "item", Describe(link), "handle", Describe(lootHandle), "time", rollTime,
 		"target", Describe(UnitGUID("target")), Where())
 	local itemID = link and Readable(link) and C_Item.GetItemInfoInstant(link)
-	WatchFound(IsRecipeItem(itemID) and 1 or 0)
+	local recipe = IsRecipeItem(itemID)
+	if recipe then rolledAt[recipe] = GetTime() end
+	WatchFound(recipe and 1 or 0)
 end
 -- Whether a boss's loot names the boss for everyone in the group. Nothing about the players is logged.
+-- Only the time: the dead unit's GUID is hidden where unit identity is restricted, as in a dungeon.
+handlers.UNIT_DIED = function() diedAt = GetTime() end
 handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, groupSize, success, units)
+	encounterAt = GetTime()
 	toolkit:Trace(ns.module, "boss end", "encounter", Describe(encounterID), "name", Describe(encounterName), "difficulty", Describe(difficultyID),
 		"group", Describe(groupSize), "success", Describe(success), "units", type(units) == "table" and #units or nil, Where())
 	for index, unit in ipairs(type(units) == "table" and units or {}) do
@@ -311,10 +368,10 @@ handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
 -- choice, what a list holds and costs. Nothing about whom the player talks to.
 ns.module.testerFacts = { place = true, position = true }
 ns.tester = toolkit.IsTester(ns.module)
-ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true,
+ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true, CHAT_MSG_LOOT = true, UNIT_DIED = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
-for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
+for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "group loot", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
 	"level choice", "level chosen", "cursor moved", "item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped" }) do
 	ns.module.testerKeep[event] = true
 end

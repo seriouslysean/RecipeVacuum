@@ -994,6 +994,21 @@ describe("simulation", function()
 			assert(met.items[1001] == 1 and met.items[1002] == 1, "every channel counts at Self Found")
 			C_TradeSkillUI = known
 		end)
+		-- The line reads the same for a corpse, a chest or a lockbox, so it says nothing of where the recipe came from.
+		it("another player's loot line records only a sighting, inside a dungeon too", function()
+			LOOT_ITEM = "%s receives loot: %s."
+			place.instance = 36
+			for _, f in ipairs(frames) do
+				if f.events.CHAT_MSG_LOOT then
+					f.script(f, "CHAT_MSG_LOOT", "Someone receives loot: |Hitem:1003::::|h[Pattern: Fourth]|h.", "Someone-Realm",
+						"", "", "", "", 0, 0, "", 0, 0, "Player-1-00000002")
+				end
+			end
+			place.instance, LOOT_ITEM = nil, nil
+			local sighted = met.items[1003]
+			met.items[1003] = nil -- the bag spec below counts the items met
+			assert(sighted == 1 and h.db.found.items[1003] == nil, "another player's loot line records only a sighting")
+		end)
 		-- Fails if a recipe item in the bags is not listed at Self Found, or if a non-recipe item or an unanswered tooltip changes anything.
 		it("a recipe item in the bags is listed at Self Found", function()
 			h.scanned = { [2000] = 6000, [2001] = 6001 }
