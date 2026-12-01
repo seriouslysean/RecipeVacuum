@@ -116,7 +116,7 @@ function ns.RowMixin:OnRowEnter()
 	for slot = 1, self.markCount do
 		ns.SetMarkStrength(self.marks[slot], true)
 	end
-	-- The game's own item tooltip, so other addons' tooltip hooks run, then our source lines.
+	-- The game's own item tooltip, so other addons' tooltip hooks run; our source lines come from AddRowSources.
 	local recipeID = self.recipe.recipeID
 	local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
 	local itemID = schematic and schematic.outputItemID
@@ -126,10 +126,22 @@ function ns.RowMixin:OnRowEnter()
 	else
 		GameTooltip:SetSpellByID(recipeID)
 	end
-	GameTooltip_AddBlankLineToTooltip(GameTooltip)
-	ns.AddSourceLines(GameTooltip, self.recipe, true, true)
 	GameTooltip:Show()
 end
+
+-- The game builds an item's tooltip again when its data arrives (TOOLTIP_DATA_UPDATE) and drops any line added
+-- after the first build; a post call runs on every build (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua;
+-- docs/client-notes.md, "Panel").
+local function AddRowSources(tooltip)
+	if tooltip ~= GameTooltip then return end
+	local owner = tooltip:GetOwner()
+	if not (owner and owner.OnRowEnter == ns.RowMixin.OnRowEnter and owner.recipe) then return end
+	GameTooltip_AddBlankLineToTooltip(tooltip)
+	ns.AddSourceLines(tooltip, owner.recipe, true, true)
+	tooltip:Show() -- sizes the tooltip to the added lines
+end
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, AddRowSources)
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, AddRowSources)
 
 function ns.RowMixin:OnRowLeave()
 	if self.recipe then

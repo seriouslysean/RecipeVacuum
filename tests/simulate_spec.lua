@@ -53,7 +53,7 @@ describe("simulation", function()
 		function CopyTable(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
 		function strsplit(sep, s) local out = {} for part in (s .. sep):gmatch("(.-)%" .. sep) do out[#out + 1] = part end return unpack(out) end
 		issecretvalue = function() return false end
-		Enum = { TooltipDataType = { Item = 0 }, ItemClass = { Recipe = 9 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
+		Enum = { TooltipDataType = { Item = 0, Spell = 1 }, ItemClass = { Recipe = 9 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
 		  ItemRecipeSubclass = { Tailoring = TAILORING_PATTERN },
 		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {} }
 		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end }
@@ -74,7 +74,11 @@ describe("simulation", function()
 		  GetItemNameByID = function(id) return itemNames[id] end,
 		  RequestLoadItemDataByID = function() end }
 		tooltipPostCalls = {}
-		TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) tooltipPostCalls[kind] = fn end }
+		-- Every post call of a kind runs, in the order registered, as the game runs them.
+		TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn)
+			local earlier = tooltipPostCalls[kind]
+			tooltipPostCalls[kind] = earlier and function(...) earlier(...); fn(...) end or fn
+		end }
 		C_Spell = { GetSpellName = function() return "Fishing" end }
 		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
@@ -2607,6 +2611,28 @@ describe("simulation", function()
 				Scroll(0)
 				Scroll(1)
 				assert(not (cursor:IsShown() and rawget(cursor, "recipe") and cursor.recipe.recipeID == recipeID), "and goes back once the cursor leaves it")
+			end)
+			-- Fails if a row's sources are added once at the hover: the game builds an item's tooltip again when its data
+			-- arrives and drops them, so an uncached item showed none (Mac, build 71139).
+			it("a row's tooltip gets its sources on every build of the tooltip", function()
+				Scroll(0)
+				local row, added = Shown()[3], 0
+				local realTip, realBlank, realOwn, realLines = GameTooltip, GameTooltip_AddBlankLineToTooltip, pns.OwnTooltip, pns.AddSourceLines
+				local tip
+				tip = setmetatable({ GetOwner = function() return row end,
+					SetItemByID = function() tooltipPostCalls[Enum.TooltipDataType.Item](tip, {}) end,
+					SetSpellByID = function() tooltipPostCalls[Enum.TooltipDataType.Spell](tip, {}) end,
+				}, { __index = function() return function() end end })
+				GameTooltip, GameTooltip_AddBlankLineToTooltip, pns.OwnTooltip = tip, function() end, function() end
+				pns.AddSourceLines = function(tooltip, recipe) if tooltip == tip and recipe == row.recipe then added = added + 1 end end
+				local entered, err = pcall(row.scripts.OnEnter, row)
+				local atHover = added
+				tooltipPostCalls[Enum.TooltipDataType.Item](tip, {}) -- the item's data arrives: the game builds the tooltip again
+				local rebuilt = added
+				tooltipPostCalls[Enum.TooltipDataType.Item]({ GetOwner = function() return row end }, {}) -- another tooltip
+				GameTooltip, GameTooltip_AddBlankLineToTooltip, pns.OwnTooltip, pns.AddSourceLines = realTip, realBlank, realOwn, realLines
+				assert(entered, err)
+				assert(atHover == 1 and rebuilt == 2 and added == 2, ("sources added at the hover %d, after the rebuild %d, on another tooltip %d"):format(atHover, rebuilt, added - rebuilt))
 			end)
 			-- Fails if a panel with every band closed gives the gamepad nothing to land on: a heading was never a way in
 			-- (the Deck, build 89cf20e: right from the window's pane stayed put).

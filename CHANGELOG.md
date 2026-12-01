@@ -19,6 +19,7 @@
 - Keep the list's scroll bar when every recipe fits
 - Finish reading a trainer's learned recipes without an error
 - Reach the list on a gamepad when every heading is closed
+- Keep a recipe's sources in its tooltip after the game reloads the item
 
 ## v0.1.0-beta.3 (2026-11-30)
 
