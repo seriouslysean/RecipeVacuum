@@ -1198,7 +1198,7 @@ describe("simulation", function()
 
 	-- 6c. The unlearned recipes panel, built on the Steam Deck as a prototype.
 	describe("panel", function()
-		local pns, queue, buttons, traces, init, Fake, inLine, clientDifficulty, clientCapped, skillRank
+		local pns, queue, buttons, traces, init, Fake, inLine, learnedIDs, clientDifficulty, clientCapped, skillRank
 		local made = {} -- every stand-in frame, in creation order
 		local strings = {} -- every stand-in font string
 		local function Flush() while #queue > 0 do table.remove(queue, 1)() end end
@@ -1259,6 +1259,7 @@ describe("simulation", function()
 				if key == "GetNumPoints" then return function() return 0 end end
 				if key == "GetParent" then return function(o) return rawget(o, "parent") end end
 				if key == "SetShown" then return function(o, v) o.shown = v end end
+				if key == "SetWidth" then return function(o, v) o.width = v end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
@@ -1363,7 +1364,7 @@ describe("simulation", function()
 			TextureKitConstants = { IgnoreAtlasSize = 1 }
 			-- The details: every list opens with a recipe chosen, so every panel spec draws them.
 			PlaySound, SOUNDKIT = function() end, { UI_90_BLACKSMITHING_TREEITEMCLICK = 1 }
-			ITEM_MIN_SKILL, TRADESKILL_REAGENT_COUNT, PROFESSIONS_REAGENT_CONTAINER_LABEL = "%s %d", "%d/%d", "Reagents:"
+			ITEM_MIN_SKILL, TRADESKILL_REAGENT_COUNT, PROFESSIONS_REAGENT_CONTAINER_LABEL, PROFESSIONS_CATEGORY_UNLEARNED = "%s %d", "%d/%d", "Reagents:", "Unlearned"
 			RED_FONT_COLOR, GameTooltip_Hide = HIGHLIGHT_FONT_COLOR, function() end
 			Enum.CraftingReagentType = { Basic = 1 }
 			WowStyle1FilterDropdownStateEnabled = "classic"
@@ -1378,9 +1379,15 @@ describe("simulation", function()
 			  [105] = "Plans: No Skill", [106] = "Plans: Later Expansion", [107] = "Plans: High" }
 			clientDifficulty, clientCapped = {}, {} -- what the client answers per recipe, set by the skill-up test
 			inLine = { [106] = 999 } -- every other recipe is in the open skill line
+			learnedIDs = {} -- recipes the character knows, set by the discovery bar's test
 			C_TradeSkillUI = { IsTradeSkillReady = function() return true end,
-			  GetAllRecipeIDs = function() return { 101, 102, 103, 104, 105, 106, 107 } end,
-			  GetRecipeInfo = function(id) return { recipeID = id, name = recipes[id], categoryID = 1, learned = false, maxTrivialLevel = id, icon = 1,
+			  GetAllRecipeIDs = function()
+				  local ids = { 101, 102, 103, 104, 105, 106, 107 }
+				  for id in pairs(learnedIDs) do ids[#ids + 1] = id end
+				  return ids
+			  end,
+			  GetRecipeInfo = function(id) if learnedIDs[id] then return { recipeID = id, name = "Known " .. id, categoryID = 1, learned = true } end
+				  return { recipeID = id, name = recipes[id], categoryID = 1, learned = false, maxTrivialLevel = id, icon = 1,
 				  relativeDifficulty = clientDifficulty[id] or Enum.TradeskillRelativeDifficulty.Trivial, canSkillUp = clientDifficulty[id] ~= nil and not clientCapped[id] } end,
 			  IsRecipeInSkillLine = function(id, line) return (inLine[id] or line) == line end,
 			  GetCategoryInfo = function() return { categoryID = 1, name = "Category", uiOrder = 1 } end,
@@ -1394,6 +1401,7 @@ describe("simulation", function()
 			load("Unlearned.lua", pns)
 			pns.GetRecipeFaction = function() return false end -- read from tooltip data
 			pns.GetRecipeLock = function() return false end
+			pns.NoteKnown, pns.NoteUnsourced = function() return false end, function() return false end -- Record.lua
 			pns.SourceRows, pns.SortTargets = function() return {} end, function() end -- nor RecipePanel.lua
 			pns.PinShield, pns.HidePinShields, pns.RestorePinShields = function() end, function() end, function() end
 			pns.PinNavFrame = function(control) return control end
@@ -1459,8 +1467,8 @@ describe("simulation", function()
 						built[#built + 1] = { recipes = recipes }
 					end
 					pns.GetUnlearnedRecipes = function() return built end
-					local list, _, total = pns.GetListedRecipes({ professionID = 164 })
-					assert(#list == case.found and total == case.total, case.name .. ": " .. #list .. "/" .. total)
+					local list = pns.GetListedRecipes({ professionID = 164 })
+					assert(#list == case.found, case.name .. ": " .. #list)
 				end
 			end)
 			pns.GetUnlearnedRecipes, pns.IsListed = categories, isListed
@@ -1648,7 +1656,7 @@ describe("simulation", function()
 			local schematic = {} -- these stand-ins stay for the specs after: the selection and its details stay too
 			local ok, err = pcall(function()
 				PlaySound, SOUNDKIT = function() end, { UI_90_BLACKSMITHING_TREEITEMCLICK = 1 }
-				ITEM_MIN_SKILL, TRADESKILL_REAGENT_COUNT, PROFESSIONS_REAGENT_CONTAINER_LABEL = "%s %d", "%d/%d", "Reagents:"
+				ITEM_MIN_SKILL, TRADESKILL_REAGENT_COUNT, PROFESSIONS_REAGENT_CONTAINER_LABEL, PROFESSIONS_CATEGORY_UNLEARNED = "%s %d", "%d/%d", "Reagents:", "Unlearned"
 				RED_FONT_COLOR, TextureKitConstants, GameTooltip_Hide = HIGHLIGHT_FONT_COLOR, { IgnoreAtlasSize = 1 }, function() end
 				Enum.CraftingReagentType = { Basic = 1 }
 				WowStyle1FilterDropdownStateEnabled = "classic"
@@ -1753,9 +1761,18 @@ describe("simulation", function()
 			Settle()
 			assert(ok, err)
 		end)
-		-- Fails if the bar shows a total or a fill below Public: the total spoils what is left for a player who chose no public data.
-		it("the discovery bar shows the total and the fill only at Public", function()
-			local bar
+		-- Fails if the bar's count or fill is wrong: the text is the list's count, the fill is learned over learned plus listed, nothing
+		-- stays the empty frame, and a recipe learned moves both.
+		it("the discovery bar counts the unlearned and fills with the learned", function()
+			local bar, fullWidth
+			-- The client's NEW_RECIPE_LEARNED clears the read, which is the only way the learned count changes.
+			local function Relearned()
+				for _, frame in ipairs(made) do
+					local scripts = rawget(frame, "scripts")
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "NEW_RECIPE_LEARNED") end
+				end
+				pns.ClearUnlearnedCache(); pns.RequestPanel(); Flush()
+			end
 			for _, frame in ipairs(made) do if rawget(frame, "Fill") and rawget(frame, "text") then bar = frame end end
 			local foundBefore, metBefore, levelBefore = pns.db.found.recipes, pns.db.met.recipes, pns.options.sourceLevel
 			local ok, err = pcall(function()
@@ -1763,19 +1780,37 @@ describe("simulation", function()
 				pns.db.met.recipes = { [102] = pns.LEVEL.FRIENDS, [103] = pns.LEVEL.PUBLIC }
 				-- Six unlearned candidates in the skill line; 101 is known, 102 heard from friends, 103 in public chat.
 				local cases = {
-					{ level = pns.LEVEL.SELF, text = "1 discovered", fill = false },
-					{ level = pns.LEVEL.FRIENDS, text = "2 discovered", fill = false },
-					{ level = pns.LEVEL.PUBLIC, text = "3 / 6 discovered", fill = true },
+					{ name = "nothing learned", level = pns.LEVEL.SELF, learned = {}, text = "1 Unlearned" },
+					{ name = "some learned", level = pns.LEVEL.FRIENDS, learned = { 901 }, text = "2 Unlearned", share = 1 / 3 },
+					{ name = "learned recipes at any level", level = pns.LEVEL.PUBLIC, learned = { 901, 902, 903, 904, 905, 906 }, text = "3 Unlearned", share = 6 / 9 },
 				}
 				for _, case in ipairs(cases) do
 					pns.options.sourceLevel = case.level
-					pns.ClearUnlearnedCache(); pns.RequestPanel(); Flush()
-					assert(bar.text.text == case.text, ("level %d says %q"):format(case.level, bar.text.text))
-					assert((bar.Fill.shown == true) == case.fill, ("level %d fill shown: %s"):format(case.level, tostring(bar.Fill.shown)))
+					learnedIDs = {}
+					for _, id in ipairs(case.learned) do learnedIDs[id] = true end
+					Relearned()
+					assert(bar.text.text == case.text, ("%s says %q"):format(case.name, bar.text.text))
+					assert((bar.Fill.shown == true) == (case.share ~= nil), ("%s fill shown: %s"):format(case.name, tostring(bar.Fill.shown)))
+					-- The mask is the bar's width times the share, so two shares keep their ratio.
+					if case.share then
+						local full = bar.Mask.width / case.share
+						fullWidth = fullWidth or full
+						assert(math.abs(full - fullWidth) < 0.01, ("%s fill %s is not %s of %s"):format(case.name, tostring(bar.Mask.width), tostring(case.share), tostring(fullWidth)))
+					end
 				end
+				-- A recipe learned after the bar was drawn: the count drops by one and the fill rises (NEW_RECIPE_LEARNED clears the read).
+				pns.options.sourceLevel = pns.LEVEL.PUBLIC
+				learnedIDs = {}
+				Relearned()
+				local was = bar.text.text
+				pns.db.found.recipes[102] = { { kind = "trainer", count = 1, skill = 30 } }
+				learnedIDs[102] = true
+				Relearned()
+				assert(bar.text.text ~= was and bar.Fill.shown, ("learning did not move the bar: %s then %s"):format(was, bar.text.text))
 			end)
+			learnedIDs = {}
 			pns.db.found.recipes, pns.db.met.recipes, pns.options.sourceLevel = foundBefore, metBefore, levelBefore
-			pns.ClearUnlearnedCache(); pns.RequestPanel(); Flush()
+			Relearned()
 			assert(ok, err)
 		end)
 		-- The list's frames are those near the view, at their true tops, and follow the scroll (List.lua, ListMixin:Fill). A long list stands in:

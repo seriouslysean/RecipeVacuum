@@ -43,12 +43,10 @@ L["Hostiles detected! Refusing to triangulate under fire!"] = true
 -- Panel (Panel.lua, List.lua, Details.lua)
 L["Skill %d to %d"] = true
 L["[%d]"] = true
-L["%d / %d discovered"] = true
-L["%d discovered"] = true
+L["%d %s"] = true
 L["No recipes discovered yet"] = true
 L["Visit a trainer or vendor to discover recipes."] = true
 L["Recipes you have found and can still learn in this profession."] = true
-L["Recipes you have found, out of those Recipe Vacuum knows you can still learn."] = true
 L["Press to mark this place on your map."] = true
 L["dev"] = true
 

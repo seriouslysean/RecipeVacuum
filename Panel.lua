@@ -58,36 +58,27 @@ function ns.PanelMixin:ShowDetails()
 	self.Details:Fill(self.selected, self.profession)
 end
 
--- Discovery, as a challenge's progress: found of every recipe the character could still learn here. The total, and the fill that
--- encodes it, show only at Public: below it the player has not chosen public data, and the total would spoil what is left
--- (docs/data.md, "Discovery"). Made with the panel, on the bar's frame.
+-- Discovery, as a challenge's progress: the recipes learned over those plus the ones found and still unlearned, so the bar fills as the
+-- character learns them (docs/data.md, "Discovery"). The count is the list's own, so it names nothing the show rule hides. Made
+-- with the panel, on the bar's frame.
 ns.DiscoveryBarMixin = {}
 
-local function ShowsTotal()
-	return ns.options.sourceLevel >= ns.LEVEL.PUBLIC
-end
-
-function ns.DiscoveryBarMixin:UpdateDiscovery(found, total)
-	local withTotal = ShowsTotal()
-	local key = ("%s:%d:%d:%s"):format(self.panel.profession.professionID, found, total, tostring(withTotal))
+function ns.DiscoveryBarMixin:UpdateDiscovery(unlearned, learned)
+	local key = ("%s:%d:%d"):format(self.panel.profession.professionID, unlearned, learned)
 	if key == self.shownKey then return end
 	self.shownKey = key
-	if not withTotal then
-		self.Fill:Hide() -- the empty frame and the count
-		self.text:SetText(L["%d discovered"]:format(found))
-		return
-	end
-	-- The fill's width is the share found, as the skill bar's mask shows its share.
-	local share = total > 0 and math.min(found / total, 1) or 0
+	local total = learned + unlearned
+	-- The fill's width is the share learned, as the skill bar's mask shows its share; nothing at all stays the empty frame.
+	local share = total > 0 and learned / total or 0
 	self.Fill:SetShown(share > 0)
 	self.Mask:SetWidth(math.max(BAR_WIDTH * share, 1)) -- GetMaskWidth: the bar's width times the share
-	self.text:SetText(L["%d / %d discovered"]:format(found, total))
+	-- The word is the game's own label for these recipes (Blizzard_ProfessionsRecipeList.xml), so every language has it.
+	self.text:SetText(L["%d %s"]:format(unlearned, PROFESSIONS_CATEGORY_UNLEARNED))
 end
 
 function ns.DiscoveryBarMixin:OnEnter()
 	ns.OwnTooltip(self)
-	GameTooltip_AddNormalLine(GameTooltip, ShowsTotal() and L["Recipes you have found, out of those Recipe Vacuum knows you can still learn."]
-		or L["Recipes you have found and can still learn in this profession."])
+	GameTooltip_AddNormalLine(GameTooltip, L["Recipes you have found and can still learn in this profession."])
 	GameTooltip:Show()
 end
 
@@ -173,7 +164,7 @@ function ns.PanelMixin:Update()
 	--@debug@
 	local stage = debugprofilestop()
 	--@end-debug@
-	local list, complete, total = ns.GetListedRecipes(self.profession)
+	local list, complete, learned = ns.GetListedRecipes(self.profession)
 	--@debug@
 	ns.PerfMs("panel update list", debugprofilestop() - stage)
 	stage = debugprofilestop()
@@ -215,7 +206,7 @@ function ns.PanelMixin:Update()
 	self:UpdateVisibility()
 	if not self:IsShown() then return end -- another window holds the center
 	self.List:PlaceList()
-	self.DiscoveryBar:UpdateDiscovery(#list, total)
+	self.DiscoveryBar:UpdateDiscovery(#list, learned)
 	self:ReconcileSelection(found)
 	local newItems, signature, rowCount, headingCount, height = self.List:LayOut(found, search)
 	--@debug@

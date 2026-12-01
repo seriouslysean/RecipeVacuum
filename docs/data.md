@@ -153,14 +153,9 @@ The panel groups the found recipes by rank band of their required skill (`ns.Ban
 
 ## Discovery
 
-The panel's discovery bar is found over total for the open skill line (`ns.GetListedRecipes`, `Unlearned.lua`). Found is the recipes the show rule lists, ignoring the search and filters. Total is every unlearned candidate of the skill line before the show rule: not the other faction's, nothing of another expansion's. Those candidates come from Recipe Vacuum's own data (the seed, the layers and what the client lists), not from every recipe in the game, so the Public tooltip says "Recipes you have found, out of those Recipe Vacuum knows you can still learn." (the total is every recipe we know about, not every one that exists). The Self Found and Friends tooltip, "Recipes you have found and can still learn in this profession.", claims no total and stays. The bar says how much of what the character could still learn has been found, and the panel keeps no list of the rest.
+The panel's discovery bar counts what is left to learn and fills with what is learned (`ns.GetListedRecipes`, `Unlearned.lua`). The text is the number of recipes the show rule lists, ignoring the search and filters, with the game's own word for them (`PROFESSIONS_CATEGORY_UNLEARNED`, the label of the window's own list category; no game string counts them, so the locale's `"%d %s"` holds the order). The fill is learned over learned plus listed: learned is the recipe chains the character knows in the open skill line, counted in the same read as the candidates (`learned`, `ReadClient`; a recipe learned clears the read, `NEW_RECIPE_LEARNED`). A character with 40 learned and 10 listed sees 80%; the bar is full when nothing found is left to learn, and empty, with no fill, when nothing is learned or listed (0 and 0). The tooltip reads "Recipes you have found and can still learn in this profession." at every level.
 
-The total is a spoiler for a player who has not chosen public data, so it follows the source level (`sourceLevel`):
-
-| Level | Bar text | Fill | Tooltip |
-|---|---|---|---|
-| Self Found, Friends | "%d discovered" | none, the empty frame | the recipes found that can still be learned |
-| Public | "%d / %d discovered" | found over total | found out of all that can still be learned |
+The bar reveals no total of what exists: the listed count is what the source level already shows, and the candidates before the show rule are never counted, so the bar is the same at every source level. The bar changes when the setting does and when a recipe is learned.
 
 Known gap: the alts' lists and counts grow account-wide, since a recipe any character on the account knows is met at Self Found (`ns.NoteKnown`).
 

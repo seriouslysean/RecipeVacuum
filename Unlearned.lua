@@ -17,7 +17,7 @@ local cache = {} -- stage two, [professionID] = categories of a complete read
 -- The read runs in slices, a few ms a frame, as a coroutine, so a long read never stalls a frame; one job per profession.
 local jobs = {} -- [professionID] = { co, slices, ms, worst, stage, stageMs }
 local partial = {} -- [professionID] = categories of a finished read whose data was incomplete, handed to the next call once
-local listed = {} -- [professionID] = { categories, list, total }, built with the read
+local listed = {} -- [professionID] = { categories, list, learned }, built with the read
 -- The read shares its first frame with the panel's other work, so that slice stays well under the 5 ms frame bar; the frames
 -- after are its own and take more, which shortens the wait for a profession's first list (docs/client-notes.md, "Panel").
 local SLICE_MS, LATER_SLICE_MS = 2, 3
@@ -106,11 +106,10 @@ local function Yield(job)
 end
 
 -- What the panel lists for a profession: the unlearned recipes of the open skill line that pass the show rule (ns.IsListed), in one flat
--- list in skill-up order, and the total of the discovery count, every candidate before the show rule (docs/data.md, "Discovery").
-local function BuildListed(professionID, categories, job)
-	local list, total = {}, 0
+-- list in skill-up order, and how many recipes the character has learned in it, the discovery bar's other half (docs/data.md, "Discovery").
+local function BuildListed(professionID, categories, learned, job)
+	local list = {}
 	for _, category in ipairs(categories) do
-		total = total + #category.recipes
 		for _, recipeInfo in ipairs(category.recipes) do
 			Yield(job)
 			if ns.IsListed(recipeInfo) then
@@ -119,7 +118,7 @@ local function BuildListed(professionID, categories, job)
 		end
 	end
 	table.sort(list, SortRecipes)
-	local entry = { categories = categories, list = list, total = total }
+	local entry = { categories = categories, list = list, learned = learned }
 	listed[professionID] = entry
 	return entry
 end
@@ -131,6 +130,7 @@ local function ReadClient(professionID, job)
 	local playerFaction = UnitFactionGroup("player")
 	local indexComplete, factionsComplete = true, true
 	local knownCount, knownNew, unsourced, line = 0, 0, 0, nil
+	local learnedChains, learnedCount = {}, 0 -- one per recipe chain, as a candidate is, so a rank's versions count once
 	Stage(job, "ids")
 	local ids = C_TradeSkillUI.GetAllRecipeIDs()
 	Stage(job, "client")
@@ -157,6 +157,10 @@ local function ReadClient(professionID, job)
 			recipeInfo = Professions.GetFirstRecipe(recipeInfo)
 			if recipeInfo and recipeInfo.learned then
 				established[recipeInfo.categoryID] = true
+				if not learnedChains[recipeInfo.recipeID] then
+					learnedChains[recipeInfo.recipeID] = true
+					learnedCount = learnedCount + 1
+				end
 			elseif recipeInfo then
 				local faction = ns.GetRecipeFaction(recipeInfo.recipeID)
 				if faction == nil then
@@ -170,7 +174,7 @@ local function ReadClient(professionID, job)
 		end
 	end
 	ns.toolkit:Trace(ns.module, "known", "id", professionID, "found", knownCount, "new", knownNew, "no_trainer", unsourced, "line", line)
-	return { candidates = candidates, established = established, complete = indexComplete and factionsComplete, skillChanges = skillChanges }
+	return { candidates = candidates, established = established, learned = learnedCount, complete = indexComplete and factionsComplete, skillChanges = skillChanges }
 end
 
 -- A rank or cap change moves only each recipe's difficulty and whether it can raise skill, so those are read again for the candidates.
@@ -232,7 +236,7 @@ local function Summarize(professionID, read, job)
 		end
 	end
 
-	BuildListed(professionID, categories, job)
+	BuildListed(professionID, categories, read.learned, job)
 	return categories
 end
 
@@ -334,7 +338,7 @@ function ns.GetUnlearnedRecipes(professionInfo)
 end
 
 -- What the panel lists for a profession (BuildListed, built with the read). The second result is true once the client's data was
--- complete; the third is the discovery total.
+-- complete; the third is how many recipes the character has learned in it (the discovery bar's fill).
 function ns.GetListedRecipes(professionInfo)
 	local categories = ns.GetUnlearnedRecipes(professionInfo)
 	if not categories then
@@ -343,9 +347,9 @@ function ns.GetListedRecipes(professionInfo)
 	local professionID = professionInfo.professionID
 	local entry = listed[professionID]
 	if not (entry and entry.categories == categories) then
-		entry = BuildListed(professionID, categories)
+		entry = BuildListed(professionID, categories, reads[professionID] and reads[professionID].learned or 0)
 	end
-	return entry.list, cache[professionID] ~= nil, entry.total
+	return entry.list, cache[professionID] ~= nil, entry.learned
 end
 
 -- The panel groups recipes by the rank caps of a profession (75, 150, 225, 300); band 1 is skill 1 to 75.
