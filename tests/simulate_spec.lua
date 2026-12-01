@@ -2221,6 +2221,44 @@ describe("simulation", function()
 				Scroll(1)
 				assert(not (cursor:IsShown() and rawget(cursor, "recipe") and cursor.recipe.recipeID == recipeID), "and goes back once the cursor leaves it")
 			end)
+			-- Fails if a panel with every band closed gives the gamepad nothing to land on: a heading was never a way in
+			-- (the Deck, build 89cf20e: right from the window's pane stayed put).
+			it("a heading is the gamepad's way in only when no row is shown", function()
+				local nav, list, ignored = pns.panel.Nav, pns.panel.List, {}
+				local realMark, realClear = SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus
+				SmartNavigation_MarkFrameIgnored = function(frame) ignored[frame] = true end
+				SmartNavigation_ClearIgnoreStatus = function(frame) ignored[frame] = nil end
+				local function Headings()
+					local shown, barred = 0, 0
+					for _, button in ipairs(buttons) do
+						if button:IsShown() and rawget(button, "isRow") == false then
+							shown = shown + 1
+							if ignored[button] then barred = barred + 1 end
+						end
+					end
+					return shown, barred
+				end
+				nav.zone, nav.combat = "outside", false
+				Scroll(0)
+				nav:ApplyIgnore()
+				local shown, barred = Headings()
+				for _ = 1, 10 do
+					if #Shown() == 0 then break end
+					for _, button in ipairs(buttons) do
+						if button:IsShown() and rawget(button, "isRow") == false and list:IsOpen(button.band) then button.scripts.OnClick(button) end
+					end
+					Flush()
+				end
+				nav:ApplyIgnore()
+				local closedShown, closedBarred = Headings()
+				local rowsLeft = #Shown()
+				list.toggled = {}
+				Reread()
+				SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus = realMark, realClear
+				assert(shown > 0 and barred == shown, ("with rows shown no heading is a way in (%d of %d barred)"):format(barred, shown))
+				assert(rowsLeft == 0 and closedShown > 0 and closedBarred == 0,
+					("with every band closed each heading is a way in (%d rows, %d of %d barred)"):format(rowsLeft, closedBarred, closedShown))
+			end)
 			-- Fails if the selection follows frames, not the recipe: scrolled away and back, the chosen recipe's row must look chosen.
 			it("the chosen recipe looks chosen on whichever frame shows it", function()
 				Scroll(0)

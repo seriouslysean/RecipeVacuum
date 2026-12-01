@@ -151,13 +151,18 @@ function ns.NavigationMixin:ApplyIgnore()
 	for _, entry in ipairs(self.queued) do self:Prepare(unpack(entry)) end
 	wipe(self.queued)
 	local want, started = {}, debugprofilestop()
-	local keep
+	local keep, anyRow = nil, false
 	if self.zone == "outside" and not self.combat then
 		keep = self:ReturnFrame()
 		want[details.Output] = true
-		for _, frame in pairs(self.panel.List.frames) do
-			-- Headings are never an entry; with a row to return to, no other row is.
-			if not frame.isRow or (keep and frame ~= keep) then want[frame] = true end
+		local frames = self.panel.List.frames
+		for _, frame in pairs(frames) do
+			if frame.isRow and frame:IsShown() then anyRow = true break end
+		end
+		for _, frame in pairs(frames) do
+			-- With a row to return to, no other row is an entry. A heading is one only when no row
+			-- is shown: every band closed would leave the panel with nothing to land on.
+			if (not frame.isRow and anyRow) or (frame.isRow and keep and frame ~= keep) then want[frame] = true end
 		end
 	end
 	for frame in pairs(self.excluded) do
@@ -174,7 +179,7 @@ function ns.NavigationMixin:ApplyIgnore()
 			marked = marked + 1
 		end
 	end
-	self.marked, self.keep, self.ms = marked, keep and keep.index or "none", debugprofilestop() - started
+	self.marked, self.keep, self.ms = marked, keep and keep.index or (anyRow and "none" or "heading"), debugprofilestop() - started
 end
 
 -- The row last on, else the chosen recipe's, if its middle is in view; else none. That row was
