@@ -1077,14 +1077,6 @@ local function ReadRoll(rollID, link)
 	end
 end
 
-local function ReadLootWindow()
-	ReadLoot()
-end
-
-local function ReadQuestWindow(event)
-	ReadQuest(event)
-end
-
 ns.toolkit:EventFrame(ns.module, {
 	START_LOOT_ROLL = function(rollID)
 		-- Read now: a roll everyone answers at once is gone, and its link with it, before the wait ends.
@@ -1098,12 +1090,12 @@ ns.toolkit:EventFrame(ns.module, {
 			castTarget, castAt = target ~= "" and target or nil, GetTime()
 		end
 	end,
-	LOOT_READY = ReadLootWindow,
-	LOOT_OPENED = ReadLootWindow,
+	LOOT_READY = ReadLoot,
+	LOOT_OPENED = ReadLoot,
 	LOOT_CLOSED = function()
 		lootRead, castTarget, castAt = nil, nil, nil
 	end,
-	QUEST_DETAIL = function() ReadQuestWindow("QUEST_DETAIL") end,
-	QUEST_COMPLETE = function() ReadQuestWindow("QUEST_COMPLETE") end,
+	QUEST_DETAIL = function() ReadQuest("QUEST_DETAIL") end,
+	QUEST_COMPLETE = function() ReadQuest("QUEST_COMPLETE") end,
 	ENCOUNTER_END = function(_, _, _, _, _, units) NoteBosses(units) end,
 })
