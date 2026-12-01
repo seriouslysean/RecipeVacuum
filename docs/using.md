@@ -26,22 +26,6 @@ You'll find these under AddOns, in Jig Boltgrip's Toolkit.
 - **Friends** includes recipes your friends, guild and group have found
 - **Self Found** only includes recipes your characters have found
 
-**Share My Finds** sends your finds to your party, guild and friends.
-
-- One switch for all your characters
-- Shows them your characters are one player
-- Shows where you stood for a drop or a fishing find
-
-**Show Chat Alerts** turns the chat lines on or off.
-
-**Alert Me About** picks how much is said.
-
-- **Sources** for recipes with a new source
-- **Sightings** adds recipes seen in bags, banks, mail, trades and the auction house
-- **Everything** adds recipes linked in chat
-
-**Open Map With Pin** opens the map when you press Map Pin.
-
 ## Bugs, Suggestions?
 
 Open an issue on [GitHub](https://github.com/seriouslysean/RecipeVacuum/issues) and attach your log.
