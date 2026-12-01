@@ -9,7 +9,7 @@
 ## X-Curse-Project-ID: 1838985
 ## SavedVariables: RecipeVacuumDB
 ## SavedVariablesPerCharacter: RecipeVacuumCharDB
-## IconTexture: Interface\Icons\INV_Gizmo_01
+## IconTexture: Interface\AddOns\RecipeVacuum\Art\Icon
 ## AddonCompartmentFunc: RecipeVacuum_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: RecipeVacuum_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: RecipeVacuum_OnAddonCompartmentLeave
