@@ -182,7 +182,6 @@ local wanted = false -- a character's own crafting page is open
 -- still shows, and says why it is empty (docs/client-notes.md, "Panel").
 local bare = true
 local UpdateVisibility -- defined with the window's events; the update shows or hides the panel through it
-local requested = false
 local waitUntil -- when the wait for the client's data ends, for the open profession
 local waitQueued = false
 -- A profession's first draw: what shows while its list is not ready (holdBack), and where the list starts (pickOffset).
@@ -1143,7 +1142,6 @@ end
 -- placed, the view first, in turns of BUILD_BUDGET_MS while the list is not yet shown. Frames that stay in the window are never
 -- reassigned, so the cursor's button keeps showing the recipe it was on. The jumps and the game's button list follow, out of combat.
 function win.Fill(frameStart)
-	win.queued = false
 	if not (panel and scroll and win.rows and panel:IsShown()) then return end
 	local started = debugprofilestop()
 	local budgetStart = frameStart or started
@@ -1274,11 +1272,7 @@ function win.Warm()
 end
 
 -- The next pass, a frame on: the window still lacks frames, or a size changed after this frame's own work.
-function win.Queue()
-	if win.queued then return end
-	win.queued = true
-	RunNextFrame(function() win.Fill() end)
-end
+win.Queue = ns.toolkit:Coalesce(ns.module, function() win.Fill() end, nil, "window fill")
 
 -- Rows kept in place show a new skill, count or find without moving (a rebuild is for changed content only).
 function win.Refresh()
@@ -1937,7 +1931,6 @@ function pool.ShowChoice(shown)
 end
 
 local function Update()
-	requested = false
 	local frameStart = debugprofilestop() -- the build and refresh steps below spend what this frame has left
 	-- Runs while the panel is hidden too: a find, a learned recipe or a search can bring it back.
 	if not (panel and wanted and professionInfo) then return end
@@ -2065,7 +2058,7 @@ do
 end
 --@end-debug@
 
--- The reagent rows made ahead (pool.Ahead) are a handful; a recipe with more makes the rest. A frame made waits hidden for the details.
+-- The reagent rows made ahead (pool.Resume) are a handful; a recipe with more makes the rest. A frame made waits hidden for the details.
 pool.detailRows = 8
 function pool.MakeDetailFrame()
 	local frame
@@ -2107,27 +2100,13 @@ end
 
 -- The details' frames are made one a frame, out of combat, once the panel exists: the first draw of a session made them in its own
 -- frame (docs/client-notes.md, "Frame pool"). A pause in combat ends with PLAYER_REGEN_ENABLED, which asks again.
-function pool.Ahead()
-	pool.running = false
+pool.Resume = ns.toolkit:Coalesce(ns.module, function()
 	if InCombatLockdown() then return end
-	if pool.MakeDetailFrame() then
-		pool.running = true
-		RunNextFrame(pool.Ahead)
-	end
-end
-
-function pool.Resume()
-	if pool.running then return end
-	pool.running = true
-	RunNextFrame(pool.Ahead)
-end
+	if pool.MakeDetailFrame() then pool.Resume() end
+end, nil, "details ahead")
 
 -- However many times the window rebuilds its page in a frame, the panel asks once, on the next.
-Request = function()
-	if requested then return end
-	requested = true
-	RunNextFrame(Update)
-end
+Request = ns.toolkit:Coalesce(ns.module, Update, nil, "panel update")
 
 -- Panel show and hide, kept out of CreatePanel, which holds as many outside names as Lua allows.
 local function PanelHidden()
