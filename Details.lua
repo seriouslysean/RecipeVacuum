@@ -206,7 +206,8 @@ function ns.PinsMixin:MakeMapMore()
 	local function Look(control)
 		local over, down = control:IsMouseOver(), control:GetButtonState() == "PUSHED"
 		local atlas = WowStyle1FilterDropdownStateEnabled
-		if over and down then atlas = WowStyle1FilterDropdownStateDownOver
+		if not control:IsEnabled() then atlas = WowStyle1FilterDropdownStateDisabled -- as MenuTemplates.lua:1037 picks it
+		elseif over and down then atlas = WowStyle1FilterDropdownStateDownOver
 		elseif over then atlas = WowStyle1FilterDropdownStateOver
 		elseif down then atlas = WowStyle1FilterDropdownStateDown end
 		control.Background:SetAtlas(atlas, TextureKitConstants.UseAtlasSize)
@@ -218,6 +219,8 @@ function ns.PinsMixin:MakeMapMore()
 		pins.mapOpen = not pins.mapOpen
 		pins:Update()
 	end)
+	button:HookScript("OnDisable", Look)
+	button:HookScript("OnEnable", Look)
 	button:HookScript("OnMouseDown", Look)
 	button:HookScript("OnMouseUp", Look)
 	button:SetScript("OnEnter", function(control) Look(control); pins:ShowTooltip(control) end)
@@ -560,6 +563,16 @@ function ns.DetailsMixin:CropBackground()
 	local shareY = math.min(self:GetHeight() / paneHeight, 1)
 	local du, dv = info.rightTexCoord - info.leftTexCoord, info.bottomTexCoord - info.topTexCoord
 	self.Background:SetTexture(info.file)
+	--@debug@
+	-- Once a session: what decides the border's look (docs/client-notes.md, "Panel"), read when the pane first has a size.
+	if not self.artTraced and self:GetWidth() > 0 then
+		self.artTraced = true
+		local border = C_Texture.GetAtlasInfo(FORM_BORDER_ATLAS) or {}
+		ns.toolkit:Trace(ns.module, "details frame art", "border_w", border.width, "border_h", border.height, "slice", FORM_SLICE,
+			"back_w", info.width, "back_h", info.height, "pane_w", self:GetWidth(), "pane_h", self:GetHeight(),
+			"form_w", paneWidth, "form_h", paneHeight)
+	end
+	--@end-debug@
 	self.Background:SetTexCoord(info.rightTexCoord - du * shareX, info.rightTexCoord, info.bottomTexCoord - dv * shareY, info.bottomTexCoord)
 	ns.toolkit:Trace(ns.module, "details art", "share_x", shareX, "share_y", shareY, "pane_width", paneWidth, "pane_height", paneHeight)
 end
