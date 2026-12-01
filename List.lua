@@ -69,18 +69,6 @@ local WARM_MARGIN, WARM_HEADINGS, WARM_VIEW = 4, 5, 400
 -- The window's own empty sentence sits 60 down in a 200 wide box (Blizzard_ProfessionsRecipeList.xml).
 local EMPTY_TOP, EMPTY_WIDTH, EMPTY_GAP = 60, 200, 12
 
-local Lap -- a working build times the parts of a row's work
-local lapMs, lapStart = {}, 0
---@debug@
-Lap = function(part)
-	if ns.tester then return end -- ns.tester is set after this file loads, so it is read here
-	local now = debugprofilestop()
-	if part then lapMs[part] = (lapMs[part] or 0) + now - lapStart end
-	lapStart = now
-end
---@end-debug@
-Lap = Lap or function() end
-
 -- A plain scroll frame: a ScrollBox would hold our data in Blizzard's secure code.
 -- The bar's column is reserved only while it shows, so `place(frame, barShown)` anchors the far corner.
 function ns.CreateSlimScroll(parent, place)
@@ -240,13 +228,10 @@ end
 
 -- What a row shows that does not move it, so a skill rise or a new source needs no rebuild.
 function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
-	Lap()
 	local list = self.list
 	self.recipe = recipeInfo
 	self:SetSelected(selected and selected.recipeID == recipeInfo.recipeID)
-	Lap("selected")
 	recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil
-	Lap("lock")
 	local name = recipeInfo.name
 	if self.shownName ~= name then
 		self.Label:SetText(name)
@@ -257,9 +242,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.Label:SetVertexColor(self.color:GetRGB())
 		self.Count:SetVertexColor(self.color:GetRGB())
 	end
-	Lap("name")
 	local count = list:CraftableCount(recipeInfo.recipeID)
-	Lap("count")
 	if self.shownCount ~= count then
 		self.shownCount = count
 		self.Count:SetShown(count > 0)
@@ -279,7 +262,6 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 			self.SkillUps.Text:Hide()
 		end
 	end
-	Lap("skill")
 	local markCount = ns.GetMarks(recipeInfo, self.markNames)
 	self.markCount = markCount
 	local marksWidth = 0
@@ -295,7 +277,6 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		end
 		if markName then marksWidth = marksWidth + ns.MarkWidth(markName) + (slot > 1 and ROW_PAD or 0) end
 	end
-	Lap("marks")
 	local widths = list.textWidths
 	local countWidth = 0
 	if count > 0 then
@@ -316,7 +297,6 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.shownWidth = width
 		self.Label:SetWidth(width)
 	end
-	Lap("width")
 end
 
 function ns.HeadingMixin:ShowBand(item, profession)
@@ -517,17 +497,6 @@ function ns.ListMixin:Finish()
 	ns.toolkit:Trace(ns.module, "list shown", "id", host.built, "rows", self.recipeCount, "groups", self.bandCount, "ms", self.ms, "passes", self.passes,
 		"made", self.madeInFill, "frames", self.made, "active", self.rows:GetNumActive() + self.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
 	--@debug@
-	if not ns.tester then -- the parts are timed in a working build only
-		local names, parts = {}, {}
-		for part in pairs(lapMs) do names[#names + 1] = part end
-		table.sort(names)
-		for _, part in ipairs(names) do
-			parts[#parts + 1], parts[#parts + 2] = part:gsub("(%u)", function(c) return "_" .. c:lower() end) .. "_ms", lapMs[part]
-		end
-		ns.toolkit:Trace(ns.module, "build parts", unpack(parts))
-	end
-	--@end-debug@
-	--@debug@
 	ns.PerfMs("panel build", self.ms)
 	--@end-debug@
 end
@@ -589,12 +558,9 @@ function ns.ListMixin:Place(index)
 	frame:SetPoint("TOPLEFT", child, "TOPLEFT", isRow and ROW_INDENT or 0, -item.top)
 	frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
 	frame:SetHeight(item.bottom - item.top)
-	Lap()
 	local host = self.panel
 	if isRow then frame:ShowRecipe(item.recipe, host.selected, host.profession) else frame:ShowBand(item, host.profession) end
-	Lap()
 	frame:Show()
-	Lap("show")
 	self.frames[index] = frame
 end
 
@@ -702,9 +668,6 @@ function ns.ListMixin:Fill(frameStart)
 	self.ms = self.ms + ms
 	self.passes = self.passes + 1
 	scroll.worstStepMs, scroll.mostStepItems = math.max(scroll.worstStepMs or 0, ms), math.max(scroll.mostStepItems or 0, placed)
-	--@debug@
-	if not ns.tester then lapMs.worstStep = scroll.worstStepMs end
-	--@end-debug@
 	if missing > 0 then
 		self.Queue()
 	elseif not self.finished then
@@ -819,7 +782,6 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self.settingUp = true
 	self:Reset()
 	scroll.worstStepMs, scroll.mostStepItems = 0, 0
-	wipe(lapMs)
 	self.child:SetHeight(math.max(height, 1))
 	self.empty:Hide()
 	self.empty.Head:Hide()
