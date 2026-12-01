@@ -35,7 +35,7 @@ function ns.GetNPC(npcID)
 end
 
 -- The NPC's name for display, nil when it may not be shown (ns.NameShown); one this client did not read in its
--- language is asked for by ID (Record.lua).
+-- language, a fight's name among them, is asked for by ID (Record.lua).
 function ns.NPCName(npcID)
 	local npc = ns.GetNPC(npcID)
 	if npc and ns.NameStanding(npc) ~= "own" then ns.QueueNameLookup(npcID) end

@@ -906,8 +906,8 @@ local function NoteBosses(units)
 	ns.toolkit:Trace(ns.module, "encounter names", "readable", named > 0, "count", named, "units", listed)
 end
 
--- When ENCOUNTER_END lists no readable bosses, the fight's own name still is (Deadmines, build 71139): a recipe
--- the encounter's loot event names takes it. The two events came in the same second, in either order.
+-- When ENCOUNTER_END lists no readable bosses, the fight's own name still is (Deadmines, build 71139): it is held for the
+-- creature that dropped a recipe the encounter's loot event names. The two events came in the same second, in either order.
 local ENCOUNTER_LOOT_SECONDS = 5
 local encounterNames = {} -- [encounterID] = name of a won encounter, for the session
 local unnamedDrops = {} -- [itemID] = { id = creatureID, at = GetTime() }, the last unnamed dungeon creature it dropped from
@@ -930,22 +930,21 @@ local lookupFailed = false -- the client refused the link once: no more asks thi
 local batch = { asked = 0, named = 0, unnamed = 0, longest = 0, updates = 0, matched = 0 }
 local waitingData = {} -- [dataInstanceID] = true, of an ask still waiting
 local watchingUpdates = false
+-- Creatures that left a dungeon with no name, this session: named by lookup, showing their fight's name, or neither.
+-- final once none of them is still being asked.
+local dungeon = { named = 0, fellBack = 0, unnamed = 0, final = true }
 
 local function NameTrace(id, route, result, attempt, had, first)
 	ns.toolkit:Trace(ns.module, "creature name", "id", id, "route", route, "result", result, "attempt", attempt,
 		"after_s", first and math.floor(GetTime() - first + 0.5) or 0, "had", had, "instance", (InDungeon()))
 end
 
--- Returns the name given, or nil. A name this client read in its own language is never replaced.
+-- A fight can name a group of creatures, so its name is only held: it shows inside as nothing, and outside only if the
+-- creature's lookups end with no name of its own (docs/data.md, "Observations").
 local function NameFromEncounter(id, encounterID)
 	local had, name = ns.NameStanding(ns.GetNPC(id)), encounterNames[encounterID]
-	local result = had == "own" and "kept" or name and "named" or "hidden"
-	if result == "named" then
-		ns.NoteNPC(ns.db.npcs, id, name)
-		lookups[id] = nil
-	end
+	local result = not name and "hidden" or ns.NoteFightName(ns.db.npcs, id, name) and "held" or "kept"
 	NameTrace(id, "encounter", result, 1, had)
-	return result == "named" and name or nil
 end
 
 local function NewLookup()
@@ -954,6 +953,7 @@ end
 
 local function NoteUnnamedDrop(itemID, id)
 	if not lookups[id] or lookups[id].closed then lookups[id] = NewLookup() end -- each run out of a dungeon asks again
+	lookups[id].dungeon, dungeon.instance, dungeon.final = true, Visible((select(8, GetInstanceInfo()))), false
 	local loot = encounterLoot[itemID]
 	if loot and GetTime() - loot.at <= ENCOUNTER_LOOT_SECONDS then
 		encounterLoot[itemID] = nil
@@ -972,7 +972,7 @@ local function OnEncounterLoot(encounterID, itemID, _, _, looter)
 	local drop = unnamedDrops[itemID]
 	if drop and GetTime() - drop.at <= ENCOUNTER_LOOT_SECONDS then
 		unnamedDrops[itemID] = nil
-		if NameFromEncounter(drop.id, encounterID) then ns.SourcesChanged() end
+		NameFromEncounter(drop.id, encounterID)
 	else
 		encounterLoot[itemID] = { encounter = encounterID, at = GetTime() }
 	end
@@ -986,10 +986,20 @@ local function OnEncounterEnd(encounterID, encounterName, _, _, success, units)
 	NoteBosses(units)
 end
 
--- Ends the creature's window with no name.
+-- Ends the creature's window with no name: a fight's name held for it shows from now on. Returns whether one did.
 local function CloseLookup(id, entry, now)
 	entry.closed, entry.shownAt = true, now
 	batch.unnamed = batch.unnamed + 1
+	local npc = ns.db.npcs[id]
+	local had = ns.NameStanding(npc)
+	if had == "held" then
+		ns.ShowFightName(npc)
+		NameTrace(id, "fallback", "shown", entry.tries, had, entry.first)
+	end
+	if entry.dungeon then
+		if had == "held" or had == "fallback" then dungeon.fellBack = dungeon.fellBack + 1 else dungeon.unnamed = dungeon.unnamed + 1 end
+	end
+	return had == "held"
 end
 
 -- One ask of the client. Returns whether a shown name changed.
@@ -1000,12 +1010,13 @@ local function LookUp(id, entry, now)
 		entry.asks = entry.asks + 1
 		if entry.asks == 1 then entry.first, batch.asked = now, batch.asked + 1 end
 	end
-	local had, result = ns.NameStanding(ns.GetNPC(id)), "kept"
+	local had, result, shown = ns.NameStanding(ns.GetNPC(id)), "kept", false
 	if had == "own" then
 		lookups[id] = nil
 		if not entry.closed then batch.named = batch.named + 1 end
 	elseif lookupFailed then
-		if entry.closed then entry.shownAt = now else CloseLookup(id, entry, now) end
+		if not entry.closed then return CloseLookup(id, entry, now) end
+		entry.shownAt = now
 		return false
 	else
 		-- The link is made up from the ID, which no client documentation promises to accept.
@@ -1024,6 +1035,7 @@ local function LookUp(id, entry, now)
 			lookups[id] = nil
 			if not entry.closed then
 				batch.named, batch.longest = batch.named + 1, math.max(batch.longest, now - (entry.first or now))
+				if entry.dungeon then dungeon.named = dungeon.named + 1 end
 			end
 		else
 			local dataID = data and Visible(data.dataInstanceID)
@@ -1031,14 +1043,14 @@ local function LookUp(id, entry, now)
 			if again then
 				entry.shownAt = now
 			elseif entry.asks >= LOOKUP_ASKS or not ok then
-				CloseLookup(id, entry, now)
+				shown = CloseLookup(id, entry, now)
 			else
 				entry.due = now + LOOKUP_FIRST_GAP * 2 ^ (entry.asks - 1)
 			end
 		end
 	end
 	NameTrace(id, again and "shown" or "lookup", result, entry.tries, had, entry.first)
-	return result == "named"
+	return result == "named" or shown
 end
 
 -- Counted only while a lookup waits: whether the game's own signal could stand in for the timer.
@@ -1068,11 +1080,17 @@ local function Schedule()
 	if lookupTimer then lookupTimer:Cancel() end
 	lookupTimer = nil
 	if not ns.db or InDungeon() or InCombatLockdown() then return WatchUpdates(false) end
-	local now, soonest, open = GetTime(), nil, false
+	local now, soonest, open, fromDungeon = GetTime(), nil, false, false
 	for _, entry in pairs(lookups) do
 		local due = entry.again and now or not entry.closed and entry.due
 		if due then soonest = math.min(soonest or due, due) end
 		open = open or not entry.closed
+		fromDungeon = fromDungeon or entry.dungeon and not entry.closed
+	end
+	if not (fromDungeon or dungeon.final) then
+		dungeon.final = true
+		ns.toolkit:Trace(ns.module, "dungeon names", "instance", dungeon.instance or "-", "named", dungeon.named,
+			"fell_back", dungeon.fellBack, "unnamed", dungeon.unnamed)
 	end
 	WatchUpdates(open)
 	if not open and batch.asked > 0 then
@@ -1102,6 +1120,14 @@ function Pass(at)
 	end
 	if named then ns.SourcesChanged() end
 	Schedule()
+end
+
+-- Creatures that left a dungeon with no name since the last call: how many a lookup named, how many show their fight's
+-- name, the dungeon's instance ID, and whether the counts are final (none of them is still being asked).
+function ns.DungeonNamesResolved()
+	local named, fellBack = dungeon.named, dungeon.fellBack
+	dungeon.named, dungeon.fellBack, dungeon.unnamed = 0, 0, 0
+	return named, fellBack, dungeon.instance, dungeon.final
 end
 
 -- A creature a player is shown, or a peer just sent, whose name this client did not read in its own language. After
@@ -1174,8 +1200,7 @@ local function ReadLoot()
 			for index = 1, #sources, 2 do
 				local source, details, name = LootSource(sources[index])
 				if source and source.field == "npc" and details.instance and ns.NameStanding(ns.db.npcs[source.value]) ~= "own" then
-					name = NoteUnnamedDrop(itemID, source.value)
-					changed = changed or name ~= nil
+					NoteUnnamedDrop(itemID, source.value)
 				end
 				local key = source and ("%d %s %s"):format(itemID, source.field, tostring(source.value))
 				if not key then ns.toolkit:Trace(ns.module, "drop skipped", "item", itemID, "reason", "no_source") end

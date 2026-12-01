@@ -776,11 +776,13 @@ describe("simulation", function()
 			assert(npcs[903].name == "The Boss" and npcs[904] and npcs[904].name == nil and npcs[905] and npcs[905].name == nil
 				and #d.db.found.items[2100] == 3, "a boss looted in a dungeon takes the encounter's name for it")
 		end)
-		-- Deadmines, build 71139: the corpse's name and the encounter's bosses were hidden, the fight's own name readable.
-		it("a recipe looted from a boss whose name is hidden takes the encounter's name, in either event order", function()
+		-- Deadmines, build 71139: the corpse's name and the encounter's bosses were hidden, the fight's own name readable. A fight
+		-- can name a group of creatures, so its name is held for the creature, saved and never shown inside.
+		-- Fails if the fight's name shows inside, is not kept for later, or is taken from a groupmate's loot.
+		it("a recipe looted from a boss whose name is hidden holds the fight's name unshown, in either event order", function()
 			local secret, readable = {}, issecretvalue
 			issecretvalue = function(value) return value == secret end
-			-- The loot event comes for every looter in the group: a groupmate's must not name the player's creature.
+			-- The loot event comes for every looter in the group: a groupmate's must not hold a name for the player's creature.
 			local bosses = { { order = "drop first", creature = 910, item = 2110, encounter = 20, looter = "Me" },
 				{ order = "loot event first", creature = 911, item = 2111, encounter = 21, looter = "Me-Realm" },
 				{ order = "a groupmate's loot event", creature = 912, item = 2112, encounter = 22, looter = "Other", unnamed = true },
@@ -795,11 +797,13 @@ describe("simulation", function()
 				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
 				if not first then lf.script(lf, "ENCOUNTER_LOOT_RECEIVED", row.encounter, row.item, "item:" .. row.item, 1, row.looter) end
 			end
+			for _, row in ipairs(bosses) do
+				local npc = d.db.npcs[row.creature]
+				assert(d.NPCName(row.creature) == nil and npc.name == (not row.unnamed and "Boss " .. row.creature or nil)
+					and d.NameStanding(npc) == (row.unnamed and "none" or "held"), row.order)
+			end
 			issecretvalue, target.target, place.instance = readable, nil, nil
 			target.playername = nil
-			for _, row in ipairs(bosses) do
-				assert(d.db.npcs[row.creature].name == (not row.unnamed and "Boss " .. row.creature or nil), row.order)
-			end
 		end)
 		-- A trash creature has no encounter: its name is asked for by ID once the player is out of the dungeon, at once and
 		-- then after gaps that double from a second, eight asks in about two minutes. The clock and the one timer are faked.
@@ -827,10 +831,9 @@ describe("simulation", function()
 			target.target, place.instance = nil, nil
 			lf.script(lf, "PLAYER_ENTERING_WORLD")
 		end
-		it("an unnamed dungeon creature is asked by ID outside at 1, 2, 4 ... seconds, named on a late ask, then left", function()
-			local secret, readable = {}, issecretvalue
-			issecretvalue = function(value) return value == secret end
-			realTimer = C_Timer.NewTimer
+		-- The one timer, and the client's answers by creature: answersBy[id][n] is the nth ask's, or answersBy[id].rest.
+		local function fakeLookups()
+			realTimer = realTimer or C_Timer.NewTimer
 			C_Timer.NewTimer = function(seconds, fn)
 				local timer = { at = clock + seconds, fn = fn }
 				function timer:Cancel() self.cancelled = true end
@@ -846,6 +849,11 @@ describe("simulation", function()
 				if not answer then return nil end
 				return { lines = { { leftText = answer } } }
 			end
+		end
+		it("an unnamed dungeon creature is asked by ID outside at 1, 2, 4 ... seconds, named on a late ask, then left", function()
+			local secret, readable = {}, issecretvalue
+			issecretvalue = function(value) return value == secret end
+			fakeLookups()
 			local start
 			local creatures = {
 				{ case = "readable", creature = 920, answers = { "Defias Lookout" }, name = "Defias Lookout", asks = 1 },
@@ -911,9 +919,92 @@ describe("simulation", function()
 			C_TooltipInfo.GetHyperlink = function() refused = refused + 1; error("bad link") end
 			for creature = 926, 927 do lootInside(creature) end
 			local quiet, problem = pcall(function() leave(); advance(200) end)
-			C_TooltipInfo.GetHyperlink, C_Timer.NewTimer = function() end, realTimer
+			C_TooltipInfo.GetHyperlink = function() end
 			assert(quiet and refused == 1 and d.db.npcs[926].name == nil and d.db.npcs[927].name == nil,
 				("a refused link fails quietly, once (%s, %d asks)"):format(tostring(problem), refused))
+		end)
+		-- A boss's fight name, held inside (above), against what the lookups outside find. Each instance here is its own boot.
+		local function bootRun(saved)
+			local ns
+			if saved then
+				RecipeVacuumDB, loaded, frames = saved, {}, {}
+				ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+				for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
+				ns.SourcesChanged = function() end
+				for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
+			else
+				ns = boot(nil)
+			end
+			ns.options.selfFound = true
+			local frame
+			for _, f in ipairs(frames) do if f.events.LOOT_READY then frame = f end end
+			return ns, function(...) frame.script(frame, ...) end
+		end
+		local function killBoss(event, creature, secret)
+			event("ENCOUNTER_END", creature, "Fight " .. creature, 1, 5, 1, secret)
+			target.target, place.instance, target.playername = secret, 36, "Me"
+			loot = { { type = 1, link = "item:2130", sources = { "Creature-0-1-0-1-" .. creature .. "-G", 1 } } }
+			event("LOOT_READY"); event("LOOT_CLOSED")
+			event("ENCOUNTER_LOOT_RECEIVED", creature, 2130, "item:2130", 1, "Me")
+		end
+		-- Fails if the fight's name outlives the creature's own, never shows when no name comes, shows in another
+		-- language, or keeps showing once a later lookup names the creature.
+		it("a boss's held fight name gives way to its own name outside, and shows only when the lookups find none", function()
+			local secret, readable, realLocale = {}, issecretvalue, GetLocale
+			issecretvalue = function(value) return value == secret end
+			fakeLookups()
+			local run, event = bootRun()
+			local bosses = {
+				{ case = "named by lookup outside", creature = 940, answers = { "", "Sneed's Shredder" }, shown = "Sneed's Shredder" },
+				{ case = "no name through the window", creature = 941, answers = { rest = "" }, shown = "Fight 941" },
+				{ case = "held in another language", creature = 942, answers = { rest = "" }, locale = "deDE" },
+			}
+			for _, row in ipairs(bosses) do
+				answersBy[row.creature] = row.answers
+				GetLocale = row.locale and function() return row.locale end or realLocale
+				killBoss(event, row.creature, secret)
+			end
+			GetLocale, target.playername = realLocale, nil
+			local inside = run.NPCName(940) or run.NPCName(941)
+			target.target, place.instance = nil, nil
+			event("PLAYER_ENTERING_WORLD")
+			advance(200)
+			for _, row in ipairs(bosses) do
+				local npc = run.db.npcs[row.creature]
+				assert(run.NPCName(row.creature) == row.shown and (row.case ~= "named by lookup outside" or npc.fight == nil),
+					("%s: shown %s"):format(row.case, tostring(run.NPCName(row.creature))))
+			end
+			local named, fellBack, instance, final = run.DungeonNamesResolved()
+			-- A shown fight's name is still replaced by a later answer, here the ask made when a player is shown it.
+			answersBy[941] = { rest = "Defias Pirate" }
+			advance(31)
+			run.NPCName(941)
+			issecretvalue = readable
+			assert(inside == nil and run.NPCName(941) == "Defias Pirate" and run.db.npcs[941].fight == nil,
+				"a later lookup replaces a shown fight's name: shown " .. tostring(run.NPCName(941)))
+			assert(named == 1 and fellBack == 1 and instance == 36 and final,
+				("dungeon names: %s named, %s fell back, instance %s, final %s"):format(named, fellBack, tostring(instance), tostring(final)))
+		end)
+		-- Fails if a reload or logout inside the dungeon loses the fight's name, or it shows before the lookups outside end.
+		-- A name held from an earlier session is asked for when a player is shown it, as any other.
+		it("a reload inside the dungeon keeps a boss's fight name held until the lookups outside find no name", function()
+			local secret, readable = {}, issecretvalue
+			issecretvalue = function(value) return value == secret end
+			local first, event = bootRun()
+			answersBy[943] = { rest = "" }
+			killBoss(event, 943, secret)
+			local run
+			run, event = bootRun(first.db)
+			local held = run.NameStanding(run.db.npcs[943]) == "held" and run.NPCName(943) == nil
+			target.target, place.instance, target.playername = nil, nil, nil
+			event("PLAYER_ENTERING_WORLD")
+			advance(100)
+			local during = run.NPCName(943)
+			advance(100)
+			issecretvalue = readable
+			C_TooltipInfo.GetHyperlink, C_Timer.NewTimer = function() end, realTimer
+			assert(held and during == nil and run.NPCName(943) == "Fight 943", ("held %s, during %s, after %s"):format(tostring(held),
+				tostring(during), tostring(run.NPCName(943))))
 		end)
 		it("three zones is a world drop", function()
 			local world = d.DropScope({ { kind = "drop", npc = 1, map = 1 }, { kind = "drop", npc = 2, map = 2 }, { kind = "drop", npc = 3, map = 3 } })

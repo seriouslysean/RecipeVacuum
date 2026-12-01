@@ -101,9 +101,11 @@ function ns.ZonePosition(mapID, x, y)
 end
 
 -- Whether a name may be shown: known to be in this client's language. A name of another or unknown language
--- is kept, never shown; what shows instead is what an unnamed source shows.
+-- is kept, never shown; what shows instead is what an unnamed source shows. A fight's name held for a creature
+-- shows only once its lookups end with no name (docs/data.md, "Observations").
 function ns.NameShown(entry)
-	return ns.NameStanding(entry) == "own"
+	local standing = ns.NameStanding(entry)
+	return standing == "own" or standing == "fallback"
 end
 
 -- peerLocale: the language a peer says its name is in, if it says.
@@ -116,7 +118,7 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	-- A name is this client's own reading, kept with the language it was read in; a peer brings none
 	-- (docs/data.md, "Observations").
 	if name and not fromPeer then
-		npc.name, npc.locale, npc.peer = name, GetLocale(), nil
+		npc.name, npc.locale, npc.peer, npc.fight = name, GetLocale(), nil, nil
 	end
 	if mapID and x and y then
 		mapID, x, y = ns.ZonePosition(mapID, x, y) -- a peer's or an older build's continent position
@@ -127,11 +129,30 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	end
 end
 
+-- A fight's name stands in for a dungeon creature the client would not name: `fight` marks the entry's name as one,
+-- "held" until the creature's lookups outside end with no name, then "shown". The client's own reading replaces it.
+local FIGHT_HELD, FIGHT_SHOWN = "held", "shown"
+
 -- "own": read by this client in its language, as is a name saved before names were marked;
--- "other_locale": read in another language; "none": no name.
+-- "held" and "fallback": a fight's name, not yet shown and shown; "other_locale": read in another language; "none": no name.
 function ns.NameStanding(entry)
 	if not (entry and entry.name) then return "none" end
-	return entry.locale and entry.locale ~= GetLocale() and "other_locale" or "own"
+	if entry.locale and entry.locale ~= GetLocale() then return "other_locale" end
+	if entry.fight then return entry.fight == FIGHT_SHOWN and "fallback" or "held" end
+	return "own"
+end
+
+-- True when the fight's name is now held for the creature: one with no name, or with a fight's name not shown here.
+function ns.NoteFightName(npcs, npcID, name)
+	local npc = npcs[npcID]
+	if not npc or (npc.name and not (npc.fight and ns.NameStanding(npc) ~= "fallback")) then return false end
+	npc.name, npc.locale, npc.fight = name, GetLocale(), FIGHT_HELD
+	return true
+end
+
+-- The creature's lookups ended with no name: a held fight's name is shown from now on.
+function ns.ShowFightName(npc)
+	if ns.NameStanding(npc) == "held" then npc.fight = FIGHT_SHOWN end
 end
 
 function ns.NoteNPCFaction(npcID, faction)
