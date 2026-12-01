@@ -299,14 +299,14 @@ end
 local function NextSlice(professionID, job)
 	if Slice(professionID, job) then
 		-- The panel held back while the read ran; it draws now.
-		if ns.RequestUpdate then ns.RequestUpdate() end
+		if ns.RequestPanel then ns.RequestPanel() end
 	else
 		RunNextFrame(function() NextSlice(professionID, job) end)
 	end
 end
 
 -- This profession's unlearned recipes as categories, each { info, recipes }, unsorted: the panel's flat list is sorted once (BuildListed).
--- nil while the client loads or while the read runs across frames; the panel asks again when it ends (ns.RequestUpdate).
+-- nil while the client loads or while the read runs across frames; the panel asks again when it ends (ns.RequestPanel).
 function ns.GetUnlearnedRecipes(professionInfo)
 	local professionID = professionInfo.professionID
 	if not C_TradeSkillUI.IsTradeSkillReady() then

@@ -2361,17 +2361,12 @@ local function CreatePanel()
 	return panel
 end
 
--- A find, or the data level changing, can change what the panel lists (called from ns.SourcesChanged).
--- The sliced read of the unlearned recipes ended (Unlearned.lua): the held-back panel draws.
-function ns.RequestUpdate()
-	Request()
-end
-
 -- Open Map With Pin changed: the secure buttons are placed or taken away with the details' next draw.
 function ns.RedrawDetail()
 	if panel then pool.RedrawDetail() end
 end
 
+-- A find, a change of the data level, or the end of the sliced read of the unlearned recipes (Unlearned.lua) asks for a draw here.
 function ns.RequestPanel()
 	Request()
 end
@@ -2413,7 +2408,6 @@ end
 
 -- The events that change what the window lists: its own list update (also sent by a filter change), the data
 -- source switching, and learning or a skill change (docs/client-notes.md, "Panel").
-local function RedrawFor() Request() end
 ns.toolkit:EventFrame(ns.module, {
 	-- Our jumps are refused in combat and block the d-pad there; this event comes just before the lockdown, while they can
 	-- still be cleared (SmartNavigation.lua, the override handling in Navigate). They are set again after combat.
@@ -2453,14 +2447,14 @@ ns.toolkit:EventFrame(ns.module, {
 		wipe(craftable.held)
 		Request()
 	end,
-	NEW_RECIPE_LEARNED = RedrawFor,
-	SKILL_LINES_CHANGED = RedrawFor,
-	TRADE_SKILL_LIST_UPDATE = RedrawFor,
+	NEW_RECIPE_LEARNED = Request,
+	SKILL_LINES_CHANGED = Request,
+	TRADE_SKILL_LIST_UPDATE = Request,
 	-- The craft prompt has no button context (docs/client-notes.md, "Focus glow"): note a craft that starts with the cursor in our panel.
 	TRADE_SKILL_CRAFT_BEGIN = function()
 		if nav.zone ~= "outside" then ns.toolkit:Trace(ns.module, "craft started", "cursor", "panel", "zone", nav.zone) end
 	end,
-	TRADE_SKILL_DATA_SOURCE_CHANGED = RedrawFor,
+	TRADE_SKILL_DATA_SOURCE_CHANGED = Request,
 })
 
 hooksecurefunc("UpdateUIPanelPositions", UpdateVisibility)
