@@ -157,6 +157,7 @@ local LOOT_FORMATS = { LOOT_ITEM_MULTIPLE = true, LOOT_ITEM = true, LOOT_ITEM_WH
 local GROUP_LOOT_WINDOW = 120 -- seconds within which a roll or an encounter's end counts as just before
 local linePatterns
 local rolledAt, encounterAt, lootAt, diedAt, lootOpen = {}, nil, nil, nil, false
+local openingAt, castAt, castSpell -- another player's "opening" chat line and last finished cast, to see whether a container shows
 
 -- A multiple format is listed before its single one, which would also match it.
 local function LinePattern(format)
@@ -195,7 +196,8 @@ local function GroupLoot(text, looter, itemID)
 		"would_record", reason == "instance", "reason", reason, "format", format, "looter", looterKind,
 		"after_roll", rolled, "roll_s", SecondsSince(rolledAt[itemID]),
 		"after_encounter", encounterAt ~= nil and GetTime() - encounterAt < GROUP_LOOT_WINDOW, "encounter_s", SecondsSince(encounterAt),
-		"loot_open", lootOpen, "loot_s", SecondsSince(lootAt), "death_s", (SecondsSince(diedAt)))
+		"loot_open", lootOpen, "loot_s", SecondsSince(lootAt), "death_s", (SecondsSince(diedAt)),
+		"opening_s", (SecondsSince(openingAt)), "cast_s", (SecondsSince(castAt)), "cast_spell", castSpell or "-")
 end
 
 -- One entry per loot window (both loot events can arrive for one),
@@ -312,6 +314,11 @@ end
 -- Whether a boss's loot names the boss for everyone in the group. Nothing about the players is logged.
 -- Only the time: the dead unit's GUID is hidden where unit identity is restricted, as in a dungeon.
 handlers.UNIT_DIED = function() diedAt = GetTime() end
+handlers.CHAT_MSG_OPENING = function() openingAt = GetTime() end
+handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
+	if Readable(unit) and unit == "player" then return end
+	castAt, castSpell = GetTime(), Describe(spellID)
+end
 handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, groupSize, success, units)
 	encounterAt = GetTime()
 	toolkit:Trace(ns.module, "boss end", "encounter", Describe(encounterID), "name", Describe(encounterName), "difficulty", Describe(difficultyID),
@@ -369,7 +376,7 @@ handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
 -- choice, what a list holds and costs. Nothing about whom the player talks to.
 ns.module.testerFacts = { place = true, position = true }
 ns.tester = toolkit.IsTester(ns.module)
-ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true, CHAT_MSG_LOOT = true, UNIT_DIED = true,
+ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true, CHAT_MSG_LOOT = true, UNIT_DIED = true, CHAT_MSG_OPENING = true, UNIT_SPELLCAST_SUCCEEDED = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
 for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "group loot", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
