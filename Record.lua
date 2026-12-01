@@ -1044,14 +1044,10 @@ local function SaveInstanceDrop(itemID, instance)
 	end
 end
 
-local function ReadRoll(rollID, link, itemID)
+local function ReadRoll(itemID)
 	if not (ns.db and ns.options.selfFound) then
 		return
 	end
-	--@debug@
-	-- An error in the log line must not lose the roll.
-	if ns.DevRoll then pcall(ns.DevRoll, rollID, link) end
-	--@end-debug@
 	local mapID, x, y = GetPlayerLocation()
 	local area, instance = DropPlace(mapID, x, y)
 	local looted = lootedAt[itemID]
@@ -1081,9 +1077,13 @@ ns.toolkit:EventFrame(ns.module, {
 	START_LOOT_ROLL = function(rollID)
 		-- Read now: a roll everyone answers at once is gone, and its link with it, before the wait ends.
 		local link = GetLootRollItemLink(rollID)
+		--@debug@
+		-- Every roll's shape, recipe or not; an error in the log line must not lose the roll.
+		if ns.DevRoll and Readable(link) then pcall(ns.DevRoll, rollID, link) end
+		--@end-debug@
 		local itemID = Readable(link) and ns.IsRecipeItem(link)
 		if itemID then
-			C_Timer.After(ROLL_SETTLE, function() ReadRoll(rollID, link, itemID) end)
+			C_Timer.After(ROLL_SETTLE, function() ReadRoll(itemID) end)
 		end
 	end,
 	UNIT_SPELLCAST_SENT = function(unit, target)
