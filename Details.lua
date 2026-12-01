@@ -10,7 +10,8 @@ local FORM_BORDER_ATLAS, FORM_SLICE = "common-insideframe", 53
 -- Hangs off the pane as the portrait ring off the window: its corner art at -13, 16
 -- (NineSliceLayouts.lua), the ring spanning 5 to 71 of the 95 px art.
 local RING_FROM = 5
-local OUTPUT_RING_INSET = (58 - 47) / 2 -- the output ring's drawn edge to its 47 px button
+local OUTPUT_BUTTON_SIZE, OUTPUT_RING_SIZE = 47, 58
+local OUTPUT_RING_INSET = (OUTPUT_RING_SIZE - OUTPUT_BUTTON_SIZE) / 2 -- the output ring's drawn edge to its button
 local OUTPUT_BACKING_SIZE = 56 -- a disc inside the 58 px ring, over the 53 px icon (Blizzard_ProfessionsCrafting.lua)
 -- The frame line sits inside the box's edge (measured against the window's portrait on the Deck).
 local LINE_IN_LEFT, LINE_IN_TOP = 2, 5
@@ -24,7 +25,7 @@ local ICON_LEVEL = 600 -- above the gold (500), its glow (505) and the list's wh
 -- icons 25.5 under the label, 28 in, 45 apart, each name 46 right of its icon.
 local OUTPUT_LEFT = -RING_LEFT + OUTPUT_RING_INSET
 local NAME_TOP = 27.5
-local NAME_LEFT = OUTPUT_LEFT + 47 + 14
+local NAME_LEFT = OUTPUT_LEFT + OUTPUT_BUTTON_SIZE + 14
 local OUTPUT_SUB_GAP = 5
 -- The pane's own wrap limit (Blizzard_ProfessionsRecipeSchematicFormOverride.lua,
 -- GetOutputItemMaxWidth), never under the details' scroll bar.
