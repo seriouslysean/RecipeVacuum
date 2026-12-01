@@ -778,7 +778,7 @@ local function FinishVisit()
 		EndLearned(learnedJob, "the visit ended")
 	end
 	EndOwnWindow("the visit ended")
-	Announce(newSources, visitNPC and (ns.GetNPC(visitNPC.npcID) or {}).name, "trainer", "vendor")
+	Announce(newSources, visitNPC and ns.NPCName(visitNPC.npcID), "trainer", "vendor")
 	newSources, visitNPC, record = 0, nil, nil
 	wipe(missingItems)
 	frame:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -1055,13 +1055,13 @@ local function LootSource(guid)
 		name = name or bossNames[id]
 		ns.NoteNPC(ns.db.npcs, id, name, mapID, x, y, GetServerTime())
 		local area, instance = DropPlace(mapID, x, y)
-		return Source("npc", id), { map = mapID, x = x, y = y, area = area, instance = instance }, ns.db.npcs[id].name
+		return Source("npc", id), { map = mapID, x = x, y = y, area = area, instance = instance }, ns.NPCName(id)
 	elseif unitType == "GameObject" and id then
 		local name = castAt and GetTime() - castAt <= OPEN_CAST_SECONDS and castTarget or nil
 		ns.NoteNPC(ns.db.objects, id, name, mapID, x, y, GetServerTime())
 		local area, instance = DropPlace(mapID, x, y)
 		return Source("object", id), { map = mapID, x = x, y = y, area = area, instance = instance },
-			name or ns.db.objects[id].name
+			name or ns.NameShown(ns.db.objects[id]) and ns.db.objects[id].name or nil
 	elseif unitType == "Item" then
 		local itemID = C_Item.GetItemIDByGUID(guid)
 		return itemID and Source("container", itemID), {}, itemID and C_Item.GetItemNameByID(itemID)

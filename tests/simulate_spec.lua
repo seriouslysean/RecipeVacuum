@@ -644,8 +644,10 @@ describe("simulation", function()
 		for _, o in ipairs(s or {}) do kinds[o.npc and "npc" or o.object and "object" or o.container and "container" or o.fishing and "fishing"] = true end
 		assert(kinds.npc and kinds.object and kinds.container and kinds.fishing, "shared drop kinds intact")
 	end)
-	it("shared object name", function()
-		assert(b.db.objects[106318] and b.db.objects[106318].name == "Battered Chest", "shared object name")
+	-- Fails if a name's language is not sent: the receiver would then never show it.
+	it("shared object name, shown in the sender's language", function()
+		assert(b.db.objects[106318] and b.db.objects[106318].name == "Battered Chest" and b.NameShown(b.db.objects[106318]),
+			"shared object name, shown in the sender's language")
 	end)
 	it("shared quest intact", function()
 		sq = b.db.shared.items[2000]
@@ -660,18 +662,27 @@ describe("simulation", function()
 		badFaction = CopyTable(rows[1]); badFaction.nf = "Pirates"
 	end)
 
-	-- A peer's creature name is in the peer's language; the client's own, asked for by ID, takes its place.
-	it("a creature's name is the client's own once its lookup answers, and a name it read itself is never replaced", function()
-		local template
+	-- A name is shown only in the client's own language: a peer's in another or an unsaid one shows as an unnamed
+	-- source does, until the client's own, asked for by ID, takes its place. Objects have no such lookup.
+	it("a name is shown only when known to be in the client's language, and the client's own lookup replaces any other", function()
+		local templates = {}
 		for _, row in ipairs(rows) do
-			if row.n and not row.o and row.k == "drop" then template = row break end
+			local kind = row.k == "drop" and (row.o and "object" or row.n and "npc")
+			if kind then templates[kind] = templates[kind] or row end
 		end
 		local cases = {
-			{ case = "a peer's name, lookup answers", id = 5001, wire = "Defias Guard", answer = "Defias-Wache", shown = "Defias-Wache" },
-			{ case = "a peer's name, lookup empty", id = 5002, wire = "Defias Guard", shown = "Defias Guard" },
-			{ case = "a name read here", id = 5003, own = "Murloc Lurker", wire = "Other", answer = "Looked up", shown = "Murloc Lurker" },
-			{ case = "a name read here in another language", id = 5004, own = "Murloc-Lauerer", locale = "deDE", answer = "Murloc Lurker",
-				shown = "Murloc Lurker" },
+			{ case = "a peer's name in this language", id = 5001, wire = "Defias Guard", nl = "enUS", shown = "Defias Guard" },
+			{ case = "a peer's name in another language", id = 5002, wire = "Defias-Wache", nl = "deDE" },
+			{ case = "a peer's name in an unsaid language", id = 5003, wire = "Defias Guard" },
+			{ case = "a peer's name in this language, looked up", id = 5004, wire = "Defias Guard", nl = "enUS", answer = "Defias Watcher",
+				shown = "Defias Watcher" },
+			{ case = "a peer's name in another language, looked up", id = 5005, wire = "Defias-Wache", nl = "deDE", answer = "Defias Guard",
+				shown = "Defias Guard" },
+			{ case = "a name read here", id = 5006, own = "Murloc Lurker", wire = "Other", nl = "enUS", answer = "Looked up", shown = "Murloc Lurker" },
+			{ case = "a name read here in another language, looked up", id = 5007, own = "Murloc-Lauerer", locale = "deDE",
+				answer = "Murloc Lurker", shown = "Murloc Lurker" },
+			{ case = "an object's name in another language", id = 5008, object = true, wire = "Truhe", nl = "deDE" },
+			{ case = "an object's name in this language", id = 5009, object = true, wire = "Chest", nl = "enUS", shown = "Chest" },
 		}
 		local c, answers, batch = boot(nil), {}, {}
 		C_TooltipInfo.GetHyperlink = function(link)
@@ -684,19 +695,19 @@ describe("simulation", function()
 				c.NoteNPC(c.db.npcs, case.id, case.own)
 				c.db.npcs[case.id].locale = case.locale or c.db.npcs[case.id].locale
 			end
-			local row = CopyTable(template)
-			row.n, row.nm = case.id, case.wire or case.own
+			local row = CopyTable(templates[case.object and "object" or "npc"])
+			if case.object then row.o, row.on = case.id, case.wire else row.n, row.nm = case.id, case.wire end
+			row.nl = case.nl
 			batch[#batch + 1] = row
 		end
 		c.share:Merge(batch, #batch)
 		C_TooltipInfo.GetHyperlink = function() end
-		local bucket = template.r and c.db.shared.recipes[template.r] or c.db.shared.items[template.i]
 		for _, case in ipairs(cases) do
-			local shown
-			for _, observation in ipairs(bucket) do
-				if observation.npc == case.id then shown = c.SourceInfo(observation) end
+			local template, shown, found = templates[case.object and "object" or "npc"], nil, false
+			for _, observation in ipairs(c.db.shared.items[template.i]) do
+				if (case.object and observation.object or observation.npc) == case.id then shown, found = c.SourceInfo(observation), true end
 			end
-			assert(shown == case.shown, case.case .. ": shown " .. tostring(shown))
+			assert(found and shown == case.shown, case.case .. ": shown " .. tostring(shown))
 		end
 	end)
 
@@ -921,6 +932,10 @@ describe("simulation", function()
 	end)
 	it("an unknown NPC faction is rejected", function()
 		assert(Rejected(boot(nil), badFaction), "an unknown NPC faction is rejected")
+	end)
+	it("a name language that is not a client locale is rejected", function()
+		local badLanguage = CopyTable(rows[1]); badLanguage.nl = "English"
+		assert(Rejected(boot(nil), badLanguage), "a name language that is not a client locale is rejected")
 	end)
 	-- A source both received and seen firsthand is listed once: the same creature in the same place.
 	it("own and shared find of one source listed once", function()

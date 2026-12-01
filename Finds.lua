@@ -48,6 +48,7 @@ local function WireRow(observation, context)
 		n = observation.npc, nm = not observation.object and WireName(named.name) or nil,
 		nf = not observation.object and named.faction or nil,
 		o = observation.object, on = observation.object and WireName(named.name) or nil,
+		nl = WireName(named.name) and named.locale or nil, -- the language of nm or on, when known (docs/data.md, "Sharing")
 		ci = observation.container, fi = observation.fishing, z = observation.zone, q = observation.quest,
 		m = mapID or observation.map, x = position and position.x, y = position and position.y,
 		f = observation.faction, s = observation.seen, b = observation.build,
@@ -101,6 +102,7 @@ local function ValidRow(row)
 	if not (OptionalID(row.a) and OptionalID(row.di) and OptionalID(row.cn)) then return false, "bad area, instance or count" end
 	if (row.x == nil) ~= (row.y == nil) then return false, "position has one coordinate" end
 	if not (wire.Optional(wire.Name, row.nm, MAX_NAME_LENGTH) and wire.Optional(wire.Name, row.on, MAX_NAME_LENGTH)) then return false, "bad name" end
+	if row.nl ~= nil and not (type(row.nl) == "string" and row.nl:find("^%l%l%u%u$")) then return false, "bad name language" end
 	if not (OptionalID(row.n) and OptionalID(row.fn) and OptionalID(row.gi)) then return false, "bad NPC, finisher or giver item" end
 	if row.m ~= nil and not (PositiveID(row.m) and C_Map.GetMapInfo(row.m)) then return false, "unknown map" end
 	if row.fi ~= nil and not (PositiveID(row.fi) and C_Map.GetMapInfo(row.fi)) then return false, "unknown fishing zone" end
@@ -180,12 +182,12 @@ local function MergeFinds(rows)
 			capped = capped + 1
 		else
 			if row.n then
-				ns.NoteNPC(db.npcs, row.n, row.nm, not row.o and row.m, row.x, row.y, row.s, true)
+				ns.NoteNPC(db.npcs, row.n, row.nm, not row.o and row.m, row.x, row.y, row.s, true, not row.o and row.nl or nil)
 				-- A peer only fills in a faction we have not seen ourselves.
 				if not db.npcs[row.n].faction then ns.NoteNPCFaction(row.n, row.nf) end
 				ns.QueueNameLookup(row.n) -- a peer's name is in the peer's language
 			end
-			if row.o then ns.NoteNPC(db.objects, row.o, row.on, row.m, row.x, row.y, row.s, true) end
+			if row.o then ns.NoteNPC(db.objects, row.o, row.on, row.m, row.x, row.y, row.s, true, row.nl) end
 			-- Asked before the source joins the shared layer, which the first-source test reads.
 			local candidate, first, own = false, false, nil
 			if not observation then

@@ -34,11 +34,12 @@ function ns.GetNPC(npcID)
 	return npcID and (ns.db.npcs[npcID] or ns.included.npcs[npcID])
 end
 
--- The NPC's name for display; one this client did not read in its language is asked for by ID (Record.lua).
+-- The NPC's name for display, nil when it may not be shown (ns.NameShown); one this client did not read in its
+-- language is asked for by ID (Record.lua).
 function ns.NPCName(npcID)
 	local npc = ns.GetNPC(npcID)
 	if npc and ns.NameStanding(npc) ~= "own" then ns.QueueNameLookup(npcID) end
-	return npc and npc.name
+	return ns.NameShown(npc) and npc.name or nil
 end
 
 local OTHER_FACTION = { Alliance = "Horde", Horde = "Alliance" }
@@ -71,7 +72,7 @@ function ns.SourceInfo(observation)
 		local object = GetObject(observation.object)
 		local positions = OwnPosition(observation)
 		if observation.kind ~= "drop" then positions = positions or object and object.positions end
-		return object and object.name, positions, observation.map
+		return ns.NameShown(object) and object.name or nil, positions, observation.map
 	elseif observation.container then
 		return C_Item.GetItemNameByID(observation.container), nil, nil
 	elseif observation.fishing then

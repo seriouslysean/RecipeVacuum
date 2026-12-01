@@ -100,16 +100,26 @@ function ns.ZonePosition(mapID, x, y)
 	return zone.mapID, (x - minX) / (maxX - minX), (y - minY) / (maxY - minY)
 end
 
-function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
+-- Whether a name may be shown: known to be in this client's language. A name of another or unknown language
+-- is kept, never shown; what shows instead is what an unnamed source shows.
+function ns.NameShown(entry)
+	return entry ~= nil and entry.name ~= nil and (entry.locale == GetLocale() or (entry.locale == nil and not entry.peer))
+end
+
+-- peerLocale: the language a peer says its name is in, if it says.
+function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer, peerLocale)
 	local npc = npcs[npcID]
 	if not npc then
 		npc = { positions = {} }
 		npcs[npcID] = npc
 	end
-	-- A peer only fills gaps: never our NPC name or a position the player saw. A name keeps the language
-	-- it was read in, and a peer's is marked as one (docs/data.md, "Observations").
-	if name and not (fromPeer and npc.name) then
-		npc.name, npc.locale, npc.peer = name, not fromPeer and GetLocale() or nil, fromPeer or nil
+	-- A peer only fills gaps, or a name that may not be shown with one that may: never our NPC name or a
+	-- position the player saw. A name keeps the language it was read in, and a peer's is marked as one
+	-- (docs/data.md, "Observations").
+	if name and not (fromPeer and npc.name and (ns.NameShown(npc) or peerLocale ~= GetLocale())) then
+		local locale = GetLocale()
+		if fromPeer then locale = peerLocale end
+		npc.name, npc.locale, npc.peer = name, locale, fromPeer or nil
 	end
 	if mapID and x and y then
 		mapID, x, y = ns.ZonePosition(mapID, x, y) -- a peer's or an older build's continent position
