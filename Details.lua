@@ -44,12 +44,13 @@ local REAGENT_NAME_WIDTH, REAGENT_NAME_HEIGHT = 108, 36 -- Blizzard_ProfessionsR
 -- Show Map sits in the strip under the box as the window's Create button does: 7 above the bottom, the pane ending 38 above it
 -- (Blizzard_ProfessionsCrafting.lua:1036; 594 less the pane's 72 top and 484 height).
 local BUTTON_BOTTOM = 7
--- The window's Create button: SharedButtonSmallTemplate, 28 tall (Camelot/Blizzard_ProfessionsCrafting.lua:30). Its row starts flush
--- with its pane's left (Create All at -362, :34): ours spans the box's edges too (docs/client-notes.md, "Map Pin row").
+-- The window's Create button: SharedButtonSmallTemplate, 28 tall (Camelot/Blizzard_ProfessionsCrafting.lua:30). Its row spans the pane's
+-- decoration: from the pane's left to 7 inside its right, where the flourishes end (docs/client-notes.md, "Map Pin row"); ours does too.
 local SOURCE_HEIGHT = 28
 local BUTTON_SIDE = FRAME_INSET
+local DECORATION_RIGHT = 7
 local BUTTON_TEMPLATE = "SharedButtonSmallTemplate"
-local BUTTON_WIDTH = ns.layout.PANEL_WIDTH - 2 * BUTTON_SIDE
+local BUTTON_WIDTH = ns.layout.PANEL_WIDTH - BUTTON_SIDE - FRAME_INSET - DECORATION_RIGHT
 ns.layout.STRIP_HEIGHT = 38
 local REAGENTS_VIEW_TOP = REAGENTS_TOP + REAGENT_ICON_BELOW_LABEL -- the first reagent icon, from the box's top
 -- Everything under the hanging icon scrolls as one, the header with the reagents, as the quest log's details scroll their title
