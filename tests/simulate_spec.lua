@@ -100,6 +100,7 @@ describe("simulation", function()
 		C_Timer = { NewTimer = function() return { Cancel = function() end } end, After = function(_, fn) fn() end }
 		GetTime = function() return clock end
 		UNKNOWN, UNKNOWNOBJECT = "Unknown", "Unknown"
+		RETRIEVING_DATA, RETRIEVING_ITEM_INFO = "Retrieving data", "Retrieving item information"
 		-- A creature's name asked for by ID: nothing comes back unless a spec answers.
 		C_TooltipInfo = { GetHyperlink = function() end }
 		InCombatLockdown, RunNextFrame = function() return false end, function(fn) fn() end
@@ -811,6 +812,8 @@ describe("simulation", function()
 				{ case = "hidden twice", creature = 923, answers = { secret, secret } },
 				{ case = "empty twice", creature = 924, answers = { "", "" } },
 				{ case = "unknown twice", creature = 925, answers = { "Unknown", "Unknown" } },
+				{ case = "the client's wait text twice", creature = 928, answers = { "Retrieving data", "Retrieving item information" } },
+				{ case = "the client's wait text, then readable", creature = 929, answers = { "Retrieving data", "Defias Taskmaster" }, name = "Defias Taskmaster" },
 			}
 			local byCreature, asked = {}, {}
 			for _, row in ipairs(creatures) do byCreature[row.creature] = row end

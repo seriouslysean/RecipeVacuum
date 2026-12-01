@@ -992,7 +992,9 @@ local function LookUp(id)
 		local line = lines and Visible(lines[1])
 		local text = line and line.leftText
 		result = not ok and "error" or text == nil and "empty" or not Readable(text) and "hidden" or text == "" and "empty"
-			or text == UNKNOWNOBJECT and "unknown" or "named"
+			or text == UNKNOWNOBJECT and "unknown"
+			-- The client's own wait text while it loads the creature: never a name.
+			or (text == RETRIEVING_DATA or text == RETRIEVING_ITEM_INFO) and "retrieving" or "named"
 		if not ok then lookupFailed = true end
 		if result == "named" then
 			ns.NoteNPC(ns.db.npcs, id, text)

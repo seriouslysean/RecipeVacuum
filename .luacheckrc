@@ -26,7 +26,7 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 	"Professions", "ProfessionsFrame", "QUEST", "RAID_CLASS_COLORS", "REQUIRES_LABEL",
 	"SetTrainerServiceTypeFilter", "GetTrainerSelectionIndex", "ClassTrainerFrame", "FRIENDS", "GetProfessions", "GetProfessionInfo", "C_Container", "SOURCE", "strcmputf8i", "strjoin", "strsplit",
 	"tContains", "tDeleteItem", "tostringall", "UiMapPoint",
-	"UIParent", "UnitFactionGroup", "UnitGUID", "UnitLevel", "UnitName", "UNKNOWN", "UNKNOWNOBJECT", "wipe", }
+	"UIParent", "UnitFactionGroup", "UnitGUID", "UnitLevel", "UnitName", "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO", "UNKNOWN", "UNKNOWNOBJECT", "wipe", }
 
 -- The offline tests stand in for the client, so they define its globals on purpose.
 files["tests"] = { std = "+busted", ignore = { "111", "112", "113", "121", "122", "142", "143", "211" } }
