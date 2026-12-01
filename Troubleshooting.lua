@@ -1,15 +1,15 @@
 -- GPL-3.0 with additional terms under section 7: README.md, "License".
 
--- Development commands and their log, all in debug blocks. A tagged build keeps them as a tester build, whose log keeps only listed lines (docs/development.md, "Working build").
+-- Development commands and their log, all in debug blocks. A tagged build keeps them as a tester build,
+-- whose log keeps only listed lines (docs/development.md, "Working build").
 local addonName, ns = ...
 
 --@debug@
 
 local UseScan -- defined below
 local toolkit = ns.toolkit
-local LV = toolkit.LogValue -- a logfmt value (kit docs/standards.md, "Working build")
+local LV = toolkit.LogValue -- a logfmt value
 
--- Timing is kept by the library per module.
 function ns.PerfMs(name, ms)
 	toolkit:TimeMs(ns.module, name, ms)
 end
@@ -22,7 +22,7 @@ local function PerfLines()
 	return toolkit:TimingLines(ns.module)
 end
 
--- Times the profession window's opening for the perf command.
+-- The profession window's opening, for the perf command.
 local openStarted, openMs
 toolkit:EventFrame(ns.module, {
 	TRADE_SKILL_SHOW = function()
@@ -41,9 +41,8 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	end)
 end)
 
--- The log, watch and log commands are the toolkit's working-build log (its docs/standards.md, "Working
--- build helpers"); the lines live in this addon's saved data (devLog, devLogRun, watch).
--- A troubleshooting answer in the log, as text; facts go through toolkit:Trace with their own keys.
+-- The log lines live in this addon's saved data (devLog, devLogRun, watch).
+-- A troubleshooting answer goes in as text; facts go through toolkit:Trace with their own keys.
 local function Append(text)
 	toolkit:Trace(ns.module, "command output", "text", text)
 end
@@ -51,19 +50,18 @@ end
 -- Watch lines go to the log only, so chat stays clear.
 local logOnly
 
--- A line from Voice.lua goes to chat and to the saved log with the same tag.
 local LOG_TAG = ns.module.title .. ": "
 local voice = ns.voice
 
--- Says one of the Vacuum's lines: logged, and shown in chat unless a watch callback is running.
+-- Logged, and shown in chat unless a watch callback is running.
 local function Say(line, ...)
 	line = select("#", ...) > 0 and line:format(...) or line
 	Append(LOG_TAG .. line)
 	if not logOnly then toolkit:Debug(line) end
 end
 
--- What a watch event found, in the log only: the working build always watches, so a chat line here would repeat on every
--- window; the player's own line is the release one for new finds (docs/voice.md).
+-- The working build always watches, so a chat line here would repeat on every window;
+-- the player's own line for new finds is the release one.
 local function WatchFound(count)
 	if count > 0 then
 		toolkit:Trace(ns.module, "watch found", "recipes", count)
@@ -84,14 +82,14 @@ local function DescribeAll(...)
 	return table.concat(parts, " ")
 end
 
--- The player's place, and inside an instance what names it: a dungeon has no map, so a drop there is placed by the
--- instance's ID (docs/client-notes.md, "Drops"). Logged for every loot window and roll, recipe or not, to see it work.
+-- A dungeon has no map, so a drop there is placed by the instance's ID.
+-- Logged for every loot window and roll, recipe or not, to see it work.
 local function Where()
 	local place = { toolkit:Place(ns.module) }
 	local inInstance, kind = IsInInstance()
 	if inInstance then
 		local name, _, _, _, _, _, _, id = GetInstanceInfo()
-		-- zone_text is what the panel shows for a dungeon drop (Sources.lua; docs/client-notes.md, "Drops").
+		-- zone_text is what the panel shows for a dungeon drop.
 		for _, value in ipairs({ "instance_type", kind, "instance_id", Describe(id), "instance_name", Describe(name),
 			"zone_text", Describe(Readable(id) and id and GetRealZoneText(id)) }) do
 			place[#place + 1] = value
@@ -100,8 +98,8 @@ local function Where()
 	return unpack(place)
 end
 
--- The Lua type of each value a call gave, in order: the shape of the data, to write the code against (docs/client-notes.md,
--- "Drops"). A value the client hides reads "secret".
+-- The Lua type of each value a call gave, in order: the shape of the data, to write the code against.
+-- A value the client hides reads "secret".
 local function Types(...)
 	local types = {}
 	for index = 1, select("#", ...) do
@@ -123,7 +121,7 @@ local function LinkKind(link)
 	if not Readable(link) then return "secret" end
 	return link:match("|H(%a+):") or "text"
 end
--- The dungeon or raid the player is in, as a drop's place reads it (Record.lua, DropPlace); false anywhere else.
+-- As a drop's place reads it; false anywhere else.
 local function InstanceID()
 	local inInstance, kind = IsInInstance()
 	local id = inInstance and (kind == "party" or kind == "raid") and select(8, GetInstanceInfo())
@@ -132,7 +130,7 @@ end
 local function HasMap()
 	return C_Map.GetBestMapForUnit("player") ~= nil
 end
--- The kind of each thing a slot's loot came from, in order: area loot gives several.
+-- In order: area loot gives several.
 local function SourceKinds(...)
 	local kinds = {}
 	for index = 1, select("#", ...), 2 do
@@ -141,7 +139,7 @@ local function SourceKinds(...)
 	end
 	return #kinds > 0 and table.concat(kinds, ",") or "none"
 end
--- A roll's shape, from Record.lua's read of it: any item, since a recipe is rare and the place is read the same way.
+-- Any item, since a recipe is rare and the place is read the same way.
 function ns.DevRoll(rollID, link)
 	local recipe = Readable(link) and IsRecipeItem(link) ~= nil
 	if recipe or NewShape("roll", LinkKind(link), InstanceID(), HasMap()) then
@@ -150,7 +148,7 @@ function ns.DevRoll(rollID, link)
 	end
 end
 
--- One entry per loot window (both loot events can arrive for one window), with the last spell target, which names gathered and chest objects.
+-- One entry per loot window (both loot events can arrive for one), with the last spell target, which names gathered and chest objects.
 local castTarget, lootLogged
 local corpsesNamed = {}
 local handlers = {
@@ -204,9 +202,9 @@ local handlers = {
 					"source_kinds", SourceKinds(GetLootSourceInfo(slot)), "sources", Types(GetLootSourceInfo(slot)),
 					"info", Types(GetLootSlotInfo(slot)), "container", container ~= nil and container ~= false, "instance", (InstanceID()))
 			end
-			-- What dropped it. In the world, once for each kind and rank (the rank read from the target, when the target is the
-			-- source and not hidden). In a dungeon the target is hidden, so a boss cannot be told from the rest here: each kind
-			-- of creature or object is logged once by its ID, to set beside the boss lines (docs/client-notes.md, "Drops").
+			-- What dropped it. In the world, once for each kind and rank (read from the target, when it is the source and not hidden).
+			-- In a dungeon the target is hidden, so a boss cannot be told from the rest: each kind of creature or object is logged once
+			-- by its ID, to set beside the boss lines.
 			local targetGUID = UnitGUID("target")
 			local instance = InstanceID()
 			local _, sourceID = toolkit.GUID(source)
@@ -226,7 +224,7 @@ local handlers = {
 		end
 		WatchFound(recipes)
 	end,
-	QUEST_DETAIL = function() end, -- filled below
+	QUEST_DETAIL = function() end,
 }
 handlers.LOOT_OPENED = handlers.LOOT_READY
 local function Quest(event)
@@ -251,7 +249,7 @@ handlers.START_LOOT_ROLL = function(rollID, rollTime, lootHandle)
 	local itemID = link and Readable(link) and C_Item.GetItemInfoInstant(link)
 	WatchFound(IsRecipeItem(itemID) and 1 or 0)
 end
--- Whether a boss's loot names the boss for everyone in the group: measured here, recorded nowhere. Nothing about the players is logged.
+-- Whether a boss's loot names the boss for everyone in the group. Nothing about the players is logged.
 handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, groupSize, success, units)
 	toolkit:Trace(ns.module, "boss end", "encounter", Describe(encounterID), "name", Describe(encounterName), "difficulty", Describe(difficultyID),
 		"group", Describe(groupSize), "success", Describe(success), "units", type(units) == "table" and #units or nil, Where())
@@ -277,7 +275,7 @@ end
 handlers.MERCHANT_SHOW = function()
 	toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
 		"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), Where())
-	-- Each item with its class, since only the Recipe class (9) is recorded; log only.
+	-- Each item with its class, since only the Recipe class (9) is recorded.
 	local recipes = 0
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
@@ -287,7 +285,7 @@ handlers.MERCHANT_SHOW = function()
 	end
 	WatchFound(recipes)
 end
--- A plain conversation, to tell an NPC that only talks from one that sells, trains or gives quests.
+-- To tell an NPC that only talks from one that sells, trains or gives quests.
 handlers.GOSSIP_SHOW = function()
 	local options = {}
 	for _, option in ipairs(C_GossipInfo.GetOptions()) do
@@ -303,8 +301,8 @@ handlers.TRAINER_SHOW = function()
 end
 handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
 
--- What a tester build answers (the kit's docs/standards.md, "Tester build"): drops and bosses with their place, the first choice,
--- what a list holds and costs. Nothing about whom the player talks to.
+-- What a tester build answers: drops and bosses with their place, the first choice, what a list holds and costs.
+-- Nothing about whom the player talks to.
 ns.module.testerFacts = { place = true, position = true }
 ns.tester = toolkit.IsTester(ns.module)
 ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true,
@@ -315,8 +313,7 @@ for _, event in ipairs({ "drop kept", "drop skipped", "roll kept", "loot name", 
 	ns.module.testerKeep[event] = true
 end
 
--- The watch runs these handlers through the toolkit; their lines go to the log only, and an error is
--- reported by the toolkit as a malfunction.
+-- Their lines go to the log only, and the toolkit reports an error as a malfunction.
 local function WatchHandlers()
 	local wrapped = {}
 	for event, handler in pairs(handlers) do
@@ -330,7 +327,7 @@ local function WatchHandlers()
 	return wrapped
 end
 
--- Called by Core once saved data is loaded (an ADDON_LOADED callback here could run before it).
+-- Called by Core once saved data is loaded; an ADDON_LOADED callback here could run before it.
 -- A scan from this game build is used from the session start, ahead of the seed.
 local function UseKeptScan()
 	local scan = ns.db.devScan
@@ -346,7 +343,7 @@ end
 
 
 -- Seeding scan: every recipe item and the recipe it teaches (docs/development.md, "Seeding").
-local SCAN_FRAME_MS = 4 -- work per frame
+local SCAN_FRAME_MS = 4 -- ms of work per frame
 local SCAN_STEP = 500 -- IDs between clock checks
 local SCAN_GAP = 50000 -- stop after this many IDs in a row with no item
 local SCAN_CAP = 2000000
@@ -357,7 +354,7 @@ local NO_ANSWER = 0 -- saved for an item the game never answered
 local ITEM_LIMIT = 10000 -- more than this means the walk went wrong; load nothing
 local MISSING_LINES = 200 -- unlearned recipes without an item listed in the log
 
--- Makes a scan this session's layer over the seed (ns.scanned): only items that teach a recipe; nothing is written to the seed or saved links.
+-- Only items that teach a recipe; nothing is written to the seed or the saved links.
 function UseScan(scan)
 	local scanned = {}
 	for itemID, recipeID in pairs(scan.teaches) do
@@ -370,7 +367,7 @@ function UseScan(scan)
 end
 
 local scanning
--- When the running scan began, and its phase timings (kept in devScan.timing).
+-- Phase timings are kept in devScan.timing.
 local scanStarted
 
 local function Timing(scan)
@@ -378,7 +375,7 @@ local function Timing(scan)
 	return scan.timing
 end
 
--- The open profession's unlearned recipes against the table: how many have a recipe item.
+-- How many of the open profession's unlearned recipes have a recipe item.
 local function Report(scan)
 	scanning = nil
 	local reportStart = debugprofilestop()
@@ -416,7 +413,7 @@ local function Report(scan)
 	for index = 1, math.min(#without, MISSING_LINES) do
 		toolkit:Trace(ns.module, "scan no item", "id", without[index][1], "name", without[index][2])
 	end
-	-- The scan result is used at once as this session's layer, so the list redraws with the items it found.
+	-- Used at once as this session's layer, so the list redraws with the items it found.
 	UseScan(scan)
 	ns.SourcesChanged()
 	local timing = Timing(scan)
@@ -425,7 +422,7 @@ local function Report(scan)
 	Say(voice.scanDone, withItem, unlearned, profession.professionName or UNKNOWN, timing.totalSeconds)
 end
 
--- Loads each unanswered recipe item and reads its recipe; an item is asked once per build.
+-- An item is asked once per build.
 local function ReadTaught(scan)
 	local pending = {}
 	for _, itemID in ipairs(scan.items) do
@@ -484,7 +481,7 @@ end
 local function WalkItems()
 	local found = {}
 	local id, lastItem, existing, cpu, started = 0, 0, 0, 0, GetTime()
-	-- One slice of the walk; each pass ends on the clock or on done, and done is certain by SCAN_CAP.
+	-- Each pass ends on the clock or on done, and done is certain by SCAN_CAP.
 	local function Walk()
 		local frameStart = debugprofilestop()
 		local done = false
@@ -529,7 +526,7 @@ local function WalkItems()
 	end)
 end
 
--- Runs only with a profession open; the item list and what each item teaches are kept per game build, so a second profession asks the server nothing.
+-- The item list and what each item teaches are kept per game build, so a second profession asks the server nothing.
 local function Scan()
 	if scanning then
 		Say(voice.scanBusy)
@@ -566,8 +563,8 @@ end
 
 toolkit:EventFrame(ns.module, {
 	PLAYER_LOGOUT = function()
-		-- Retired probes' data, so it does not stay in the saved file.
-		if ns.db.devScan then ns.db.devScan.ranks = nil end -- the scan no longer reads rank books
+		-- Data of removed probes, so it does not stay in the saved file.
+		if ns.db.devScan then ns.db.devScan.ranks = nil end
 		ns.db.devHover, ns.db.devHoverLog, ns.db.devSpecLines, ns.db.devChatColors = nil, nil, nil, nil
 	end,
 })
@@ -584,9 +581,9 @@ end
 
 local troubleshooting = {}
 
--- Development commands, each removed once its question is answered; perf backs the performance claims (release regression checks).
+-- Development commands, each removed once its question is answered; perf backs the performance claims.
 -- Item probe: saves an item's tooltip lines with every plain field, to learn what the game says about
--- items the addon cannot place yet (profession rank books first). Remove once answered.
+-- items the addon cannot place yet (profession rank books first).
 table.insert(troubleshooting, { "item", label = "Item Tooltip Data", button = "Save", "Save an item's tooltip data to the log", function(text)
 	local itemID = tonumber(text)
 	if not itemID then
@@ -616,8 +613,7 @@ table.insert(troubleshooting, { "item", label = "Item Tooltip Data", button = "S
 	ns.db.devItems[itemID] = lines
 	ns.toolkit:Debug(("item probe saved_lines=%d id=%d next=reload"):format(#lines - 1, itemID))
 end, quiet = true })
--- Rank book test data, for this session only (not saved): the Expert book vendors from Wowhead's WoW Forever
--- pages (npc and item pages read 2026-11-25), so the rank mark can be checked without visiting them.
+-- Expert book vendors, for this session only, so the rank mark can be checked without visiting them.
 local MOCK_BOOK_VENDORS = {
 	-- item, npc, name, faction, uiMapID, x, y
 	{ 16072, 3955, "Shandrina", "Alliance", 1440, 0.494, 0.670 },
@@ -625,10 +621,9 @@ local MOCK_BOOK_VENDORS = {
 	{ 16084, 2805, "Deneb Walker", "Alliance", 1417, 0.270, 0.588 },
 	{ 16084, 13476, "Balai Lok'Wein", "Horde", 1445, 0.364, 0.304 },
 }
--- The rank each book raises, as a witnessed use would record it: skill line, cap it raises from.
+-- As a witnessed use would record it: skill line, cap it raises from.
 local MOCK_BOOK_RANKS = { [16072] = { 185, 150 }, [16084] = { 129, 150 } } -- Cooking, First Aid
--- Artisan Fishing: quest 6607 "Nat Pagle, Angler Extreme" from Nat Pagle (npc 12919, both factions), rewards
--- spell 18248 (Wowhead WoW Forever quest and npc pages, read 2026-11-25). Fishing skill line 356, from 225.
+-- Artisan Fishing: quest 6607 from Nat Pagle (npc 12919, both factions) rewards spell 18248; skill line 356, from 225.
 local MOCK_QUEST_RANK = { quest = 6607, npc = 12919, name = "Nat Pagle", map = 1445, x = 0.584, y = 0.600,
 	skillLine = 356, fromCap = 225 }
 table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button = "Add", "Add test rank sources for this session", function()
@@ -639,7 +634,7 @@ table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button
 		ns.included.items[itemID] = ns.included.items[itemID] or {}
 		table.insert(ns.included.items[itemID], { kind = "vendor", npc = npcID, faction = faction, seen = now })
 	end
-	-- Rank links go in a session-only overlay, so a real rank learned meanwhile is never touched.
+	-- A session-only overlay, so a real rank learned meanwhile is never touched.
 	ns.rankOverlay = {}
 	local function Add(skillLine, fromCap)
 		ns.rankOverlay[skillLine] = ns.rankOverlay[skillLine] or {}
@@ -657,8 +652,8 @@ table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button
 	ns.toolkit:Debug("mock ranks added=expert_books,nat_pagle_quest scope=session next=reopen_window")
 end, quiet = true })
 
--- Facts cache test: drops the cache, so the next unlearned-recipe build runs cold without it.
--- Compare that build's "unlearned recipes" timing with one after a plain reload (cache kept).
+-- Drops the facts cache, so the next unlearned-recipe build runs cold.
+-- Compare that build's "unlearned recipes" timing with one after a plain reload.
 table.insert(troubleshooting, { "nofacts", label = "Recipe Facts Cache", button = "Drop", "Drop the recipe facts cache for a timing test", function()
 	ns.db.recipeFacts = nil
 	ns.ClearRecipeLocks()
@@ -682,9 +677,8 @@ table.insert(troubleshooting, { "perf", label = "Window Timings", button = "Show
 		Say(voice.perfNoScan)
 	end
 end })
--- Area capture; remove once it has answered: do several area IDs come back at one spot, and which is
--- the subzone; do unexplored areas return anything; what does a dungeon report. One entry per zone or
--- subzone change, to the saved file only.
+-- Area capture: do several area IDs come back at one spot, and which is the subzone; do unexplored areas return
+-- anything; what does a dungeon report. One entry per zone or subzone change, to the saved file only.
 local AREA_LOG_LIMIT = 400
 local lastArea
 
@@ -726,14 +720,14 @@ for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_
 	end
 end
 toolkit:EventFrame(ns.module, areaHandlers)
--- Layout measuring: Blizzard's profession window and our panel, each element relative to its pane's own top-left in the pane's own
--- scale, read only (docs/development.md, "Working build"; tools/layout-diff.lua prints the differences).
+-- Layout measuring: Blizzard's profession window and our panel, each element relative to its pane's own top-left
+-- in the pane's own scale, read only (tools/layout-diff.lua prints the differences).
 
 local function Number(value)
 	if type(value) == "number" and Readable(value) then return value end
 end
 
--- A value read from a frame that may not have the method or may hold a secret.
+-- The object may not have the method, or may hold a secret.
 local function Read(object, method, ...)
 	if not (object and object[method]) then return end
 	local ok, first, second, third, fourth = pcall(object[method], object, ...)
@@ -744,7 +738,7 @@ local function ScaleOf(region)
 	return Number(Read(region, "GetEffectiveScale") or Read(Read(region, "GetParent"), "GetEffectiveScale"))
 end
 
--- Walks a dotted path of keys; nil as soon as one is missing.
+-- nil as soon as one key is missing.
 local function Path(root, path)
 	local value = root
 	for key in path:gmatch("[^.]+") do
@@ -754,7 +748,7 @@ local function Path(root, path)
 	return value
 end
 
--- One region's geometry from the pane's top-left (y grows downward), in the pane's scale, plus text or art facts.
+-- From the pane's top-left (y grows downward), in the pane's scale, plus text or art facts.
 local function Measure(region, pane)
 	if not (region and pane) then return { missing = true } end
 	local scale, paneScale = ScaleOf(region), ScaleOf(pane)
@@ -780,7 +774,7 @@ local function Measure(region, pane)
 		result.atlas = Read(region, "GetAtlas")
 		local texture = Read(region, "GetTexture")
 		result.texture = result.atlas == nil and (type(texture) == "string" or type(texture) == "number") and texture or nil
-		-- How an art is cut and drawn: the atlas's own size, and the slice margins only where it is nine-sliced.
+		-- The atlas's own size, and the slice margins only where it is nine-sliced.
 		local info = result.atlas and C_Texture.GetAtlasInfo(result.atlas)
 		result.atlasWidth, result.atlasHeight = info and info.width, info and info.height
 		local cutLeft, cutTop, cutRight, cutBottom = Read(region, "GetTextureSliceMargins")
@@ -819,7 +813,7 @@ local function AdjacentRows(rowList, headingList)
 	return rowList[1]
 end
 
--- Blizzard's recipe frames, split into headings and rows by the keys their templates declare (Blizzard_ProfessionsRecipeList.xml).
+-- Split into headings and rows by the keys their templates declare.
 local function BlizzardListFrames(scrollBox)
 	local headings, rows = {}, {}
 	if scrollBox and scrollBox.ForEachFrame then
@@ -830,7 +824,6 @@ local function BlizzardListFrames(scrollBox)
 	return ShownFrames(headings), ShownFrames(rows)
 end
 
--- A region of a frame found by its atlas, where it has no key.
 local function RegionBy(frame, atlas)
 	for _, region in ipairs({ frame and frame.GetRegions and frame:GetRegions() or nil }) do
 		if region.GetAtlas and region:GetAtlas() == atlas then return region end
@@ -847,7 +840,6 @@ local function LayoutRecord(parts, view)
 			if values.missing and not view then toolkit:Trace(ns.module, "layout missing", "measure", measure, "side", side, "pane", pane) end
 		end
 	end
-	-- Both sides of one measure, each from its own pane.
 	local function Both(pane, measure, blizzardPane, blizzardRegion, oursPane, oursRegion)
 		Pair(pane, measure, Measure(blizzardRegion, blizzardPane), Measure(oursRegion, oursPane))
 	end
@@ -858,7 +850,7 @@ local function LayoutRecord(parts, view)
 		Both("detail", measure, form, blizzardRegion, detail, oursRegion)
 	end
 	Detail("pane", form, detail)
-	-- The pane's border and art: drawn size, atlas size and slice margins (Blizzard draws the border whole; ours is nine-sliced).
+	-- Blizzard draws the border whole; ours is nine-sliced.
 	Detail("pane border", RegionBy(form, "common-insideframe"), detail.Border)
 	Detail("pane art", form.Background, detail.Background)
 	Detail("icon", form.OutputIcon, detail.Output)
@@ -948,7 +940,7 @@ local function LayoutRecord(parts, view)
 	end
 	Pair("list", "row-to-row pitch", Pitch(blizzardRows, blizzardHeadings, list), Pitch(oursRows, oursHeadings, area))
 
-	-- The skill bar in its window, and the portrait; the details' icon is the pane's own portrait, so it pairs with the window's.
+	-- The details' icon is the pane's own portrait, so it pairs with the window's.
 	local rank = page.RankBar
 	local function Rank(measure, blizzardRegion, oursRegion)
 		Both("rank bar", measure, window, blizzardRegion, parts.panel, oursRegion)
@@ -965,15 +957,15 @@ local function LayoutRecord(parts, view)
 	return record
 end
 
--- One record of the window and our panel beside it; nil with the reason when the two are not both on screen with a recipe selected.
+-- nil with the reason when the two are not both on screen with a recipe selected.
 local function RecordLayout(view)
 	local parts = ns.DevPanelParts()
 	local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
 	-- The details are measured only while a recipe is selected in ours; the rest is measured either way.
-	-- The overview tab: its section edges, so our list and details can split where its bottom row starts.
+	-- The overview tab's section edges, so our list and details can split where its bottom row starts.
 	local book = ProfessionsFrame and ProfessionsFrame.BookPage
 	if book and book:IsVisible() then
-		-- The sections sit in the page's content frame (Camelot/Blizzard_ProfessionsBookTemplates.xml, ProfessionsContentFrame).
+		-- The sections sit in the page's content frame (ProfessionsContentFrame).
 		local content = book.ProfessionsContentFrame or book
 		local found = 0
 		for _, key in ipairs({ "PrimaryProfession1", "PrimaryProfession2", "SecondaryProfession1" }) do
@@ -1002,8 +994,8 @@ local function RecordLayout(view)
 	record.build = select(2, GetBuildInfo())
 	record.version = C_AddOns.GetAddOnMetadata(addonName, "Version")
 	record.windowScale, record.panelScale = ProfessionsFrame:GetEffectiveScale(), parts.panel:GetEffectiveScale()
-	-- Section edges on screen, in pixels from the bottom, so ours can be lined up with the crafting page's own sections by a
-	-- script (kit standards, "Side panels": measure, then draw). Each is top and bottom, or nil when not shown.
+	-- On screen, in pixels from the bottom, so ours can be lined up with the crafting page's own sections by a script.
+	-- Each is top and bottom, or nil when not shown.
 	local function Edge(name, region)
 		-- A texture has no scale of its own: its frame's.
 		local scale = region and (region.GetEffectiveScale and region:GetEffectiveScale() or region:GetParent():GetEffectiveScale())
@@ -1064,7 +1056,7 @@ local function RecordLayout(view)
 				"text", not isTexture and region.GetText and region:GetText() or nil)
 		end
 	end
-	-- Scroll arrows: Blizzard's list bar against ours, and the details bar (MinimalScrollBar's Back and Forward buttons).
+	-- Blizzard's list bar against ours, and the details bar.
 	local function Bar(name, bar)
 		Edge(name .. " up arrow", bar and bar.Back)
 		Edge(name .. " down arrow", bar and bar.Forward)
@@ -1075,8 +1067,7 @@ local function RecordLayout(view)
 	Bar("ours details bar", parts.detailScroll and parts.detailScroll.ScrollBar)
 	Edge("ours first heading", parts.headings and parts.headings[1])
 	Edge("ours details box", parts.detail)
-	-- The art and clip edges around the list and the recipe pane, the buttons and the frames' own rects, for both windows (read only;
-	-- a region with no key is found by its atlas).
+	-- The art and clip edges around the list and the recipe pane, the buttons and the frames' own rects, for both windows.
 	Edge("blizzard list art", page.RecipeList and page.RecipeList.Background)
 	Edge("blizzard list inset", page.RecipeList and page.RecipeList.BackgroundNineSlice)
 	Edge("blizzard schematic border", RegionBy(form, "common-insideframe"))
@@ -1094,8 +1085,8 @@ local function RecordLayout(view)
 	Edge("ours more places", parts.mapMore)
 	Edge("ours panel bg", parts.panel and parts.panel.Bg)
 	Edge("ours panel nine slice", parts.panel and parts.panel.NineSlice)
-	-- The pieces of each gold border, so its inner boundary is a measure: the top edge's bottom, the bottom edge's top, the left
-	-- edge's right and the right edge's left (Blizzard_SharedXML/NineSlice.lua:135, the piece names). Corners only for the windows.
+	-- The pieces of each gold border, so its inner boundary is a measure: the top edge's bottom, the bottom edge's top,
+	-- the left edge's right and the right edge's left. Corners only for the windows.
 	local function Pieces(name, nineSlice, withCorners)
 		for _, piece in ipairs({ "TopEdge", "BottomEdge", "LeftEdge", "RightEdge" }) do
 			Edge(name .. " " .. piece, type(nineSlice) == "table" and nineSlice[piece] or nil)
@@ -1108,8 +1099,7 @@ local function RecordLayout(view)
 	Pieces("ours panel", parts.panel and parts.panel.NineSlice, true)
 	Pieces("blizzard list inset", page.RecipeList and page.RecipeList.BackgroundNineSlice)
 	Pieces("blizzard schematic", form and form.NineSlice)
-	-- Frame level and strata, which decide what draws over the gold border (docs/client-notes.md, "Panel"): a texture takes its
-	-- frame's.
+	-- Frame level and strata decide what draws over the gold border; a texture takes its frame's.
 	record.levels = {}
 	local function Level(name, object)
 		local frame = object and (object.GetFrameLevel and object or object.GetParent and object:GetParent())
@@ -1131,12 +1121,11 @@ local function RecordLayout(view)
 	Level("ours made item ring", detail and detail.Output)
 	Level("ours map pin", parts.mapButton)
 	ns.db.devLayout = ns.db.devLayout or {}
-	-- Every record is kept, by view and time, so each view and each build of it stays to be read: debugging data, nothing is
-	-- dropped.
+	-- Every record is kept, by view and time, so each view and each build of it stays to be read.
 	record.recipe = parts.detail.recipeID and parts.detail.Name:GetText() or "no recipe selected"
 	record.when = date("%Y-%m-%d %H:%M:%S")
-	-- A record taken by itself is keyed by its view, so a later session's replaces the earlier one: at most one per view
-	-- (LAYOUT_VIEWS), however many sessions. Typed records keep the key above and are all kept.
+	-- A record taken by itself is keyed by its view, so a later session's replaces the earlier one: at most one per view.
+	-- Typed records keep the key above and are all kept.
 	record.view = view
 	local key = view and ("view / " .. view) or (record.profession .. " / " .. record.recipe .. " @ " .. record.when)
 	ns.db.devLayout[key] = record
@@ -1155,10 +1144,9 @@ table.insert(troubleshooting, { "layout", label = "Window Layout", button = "Rec
 	ns.toolkit:Debug(("layout recorded measures=%d profession=%s next=reload"):format(#record.pairs, LV(record.profession)))
 end, quiet = true })
 
--- The working build also records the layout by itself, once per session for each view named here, a frame after the view is
--- fully drawn (docs/development.md, "Working build"; LayoutViews.lua). A tester build runs none of it: ns.tester is the TOC's
--- `X-Toolkit-Build: tester`, which the release workflow stamps on every tag, and a release build has no debug blocks at all.
--- Each view's `ready` reads the panel's own state, never changing it.
+-- The working build also records the layout by itself, once per session for each view named here, a frame after
+-- the view is fully drawn. A tester build runs none of it: ns.tester is the TOC's `X-Toolkit-Build: tester`,
+-- which the release workflow stamps on every tag. Each view's `ready` reads the panel's state, never changing it.
 local function PanelPart(key)
 	local panel = ns.panel
 	return panel and panel:IsShown() and panel[key]
@@ -1168,27 +1156,26 @@ local LAYOUT_VIEWS = {
 		local panel = ns.panel
 		return panel and panel:IsShown() and panel.choice and panel.choice:IsShown() or false
 	end },
-	-- The list drawn with nothing in it: the empty text is showing.
+	-- The empty text is showing.
 	{ name = "empty", ready = function()
 		local list = PanelPart("List")
 		return list and list.scroll.revealed and list.empty:IsShown() or false
 	end },
-	-- The list drawn with a recipe chosen, the details filled and every reagent's item data arrived, no menu over them.
+	-- A recipe chosen, the details filled and every reagent's item data arrived, no menu over them.
 	{ name = "details", ready = function()
 		local list, detail = PanelPart("List"), PanelPart("Details")
 		return list and detail and list.scroll.revealed and not list.empty:IsShown() and detail:IsShown() and detail.recipeID
 			and next(detail.itemWait) == nil and not (detail.Pins.placeMenu and detail.Pins.placeMenu:IsShown()) and true or false
 	end },
-	-- The places menu open over the details.
 	{ name = "places", ready = function()
 		local detail = PanelPart("Details")
 		return detail and detail.Pins.placeMenu and detail.Pins.placeMenu:IsShown() or false
 	end },
 }
 if not ns.tester then
-	-- The game's own refusal of a move it cannot trust (SmartNavigation.lua, EnsureIsSecure): a log line with what the cursor was on, so a
-	-- Deck run shows whether a move onto one of the window's frames was refused. A tester's log has the kit's own "interface blocked"
-	-- line for the same message (the kit's docs/standards.md, "Working build"), so a tester build hooks nothing here.
+	-- The game's own refusal of a move it cannot trust (EnsureIsSecure), logged with what the cursor was on, so a Deck run
+	-- shows whether a move onto one of the window's frames was refused. A tester's log has the kit's own "interface blocked"
+	-- line for the same message, so a tester build hooks nothing here.
 	if DisplayInterfaceActionBlockedMessage then
 		hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
 			local cursor, panel = SmartNavigation and SmartNavigation.currentButton, ns.panel
@@ -1201,14 +1188,14 @@ if not ns.tester then
 	end, function() return not (ns.tester or InCombatLockdown()) end, RunNextFrame, function(view, tries) -- combat is a wait, not a failed try
 		ns.toolkit:Trace(ns.module, "layout gave up", "view", view, "tries", tries)
 	end)
-	-- After each step that can finish a view: the panel's redraw, a choice shown, the empty text, the details, the places menu.
+	-- After each step that can finish a view.
 	for _, hook in ipairs({ { ns.PanelMixin, "Update" }, { ns.PanelMixin, "ShowChoice" }, { ns.ListMixin, "ShowEmpty" },
 		{ ns.DetailsMixin, "Fill" }, { ns.PinsMixin, "Update" } }) do
 		hooksecurefunc(hook[1], hook[2], check)
 	end
 end
--- Sharing self-test for one account: the toolkit's share builds, checks and whispers every reply (its docs/sharing.md,
--- "Working build"); the merge goes into a scratch copy of the data and the line counts what arrived.
+-- Sharing self-test for one account: the toolkit's share builds, checks and whispers every reply;
+-- the merge goes into a scratch copy of the data and the line counts what arrived.
 local function CountFinds(layer)
 	local count = 0
 	for _, bucket in pairs({ layer.recipes, layer.items }) do
@@ -1237,8 +1224,7 @@ table.insert(troubleshooting, { "sharetest", label = "Sharing", button = "Test",
 		return ("%d of this character's %d finds arrive%s"):format(arrived, own, arrived == own and "" or " (MISMATCH)")
 	end)
 end, quiet = true })
--- Seeding test; remove with the scan code once seeding is decided.
--- Forces one read of the open trainer's learned services, to see on the Deck whether "used" rows appear at all (docs/client-notes.md, "Trainers").
+-- Forces one read of the open trainer's learned services, to see on the Deck whether "used" rows appear at all.
 table.insert(troubleshooting, { "learned", label = "Learned Services", button = "Read", "Read the open trainer's learned services once", function()
 	ns.ReadLearnedNow()
 end })
@@ -1257,8 +1243,8 @@ for _, command in ipairs(troubleshooting) do
 		run = command.quiet and run or toolkit:LoggedCommand(ns.module, action, run, ProfessionLine) })
 end
 
--- Saved variables load time: the client reads them after the addon's last file (this one) and before
--- ADDON_LOADED, so the gap between the two is that read (plus any other addon's files in between).
+-- The client reads saved variables after the addon's last file (this one) and before ADDON_LOADED,
+-- so the gap between the two is that read, plus any other addon's files in between.
 local filesDone = debugprofilestop()
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	ns.PerfMs("saved variables load", debugprofilestop() - filesDone)

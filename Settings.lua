@@ -4,7 +4,7 @@ local addonName, ns = ...
 local L = ns.L
 
 
--- Player commands; Troubleshooting.lua adds diagnostics. One table drives the chat help and the Commands rows.
+-- Player commands. One table drives the chat help and the Commands rows.
 ns.commands = ns.commands or {}
 table.insert(ns.commands, 1, { action = "export", label = L["Export Recipe Sources"], button = L["Export"],
 	description = L["Copy the recipe sources you found"],
@@ -12,8 +12,7 @@ table.insert(ns.commands, 1, { action = "export", label = L["Export Recipe Sourc
 	ns.ExportFinds()
 end })
 
--- The kit's two source rows; Recipe Vacuum names what it tracks (the toolkit's docs/standards.md, "Options"). Public is not
--- among them while no data ships, so the kit loads a saved Public as Friends (docs/data.md, "Levels").
+-- The kit's two source rows. Public is not among them while no data ships, so the kit loads a saved Public as Friends.
 function ns.LevelRows()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
 		self = L["Tracks only recipes you see for yourself."], friends = true,
@@ -25,7 +24,6 @@ function ns.LevelRows()
 		end })
 end
 
--- Called once saved variables load. Sections follow Blizzard's pages; labels are capitalized as Blizzard's are.
 function ns.InitSettings()
 	local toolkit = ns.toolkit
 	local module = toolkit:RegisterModule(addonName)
@@ -53,9 +51,8 @@ function ns.InitSettings()
 	toolkit:FinishModule(module)
 end
 
--- The game's addon menu calls these three global names, read from the TOC (Blizzard_Minimap/Mainline/AddonCompartment.lua,
--- RegisterAddons), with the addon's name first; docs/client-notes.md, "Addon menu". It runs our code insecurely by design
--- (`forceinsecure`), so a press only opens our own options page by the kit's path and never selects Blizzard's frames.
+-- The game's addon menu calls these globals, named in the TOC, with the addon's name first.
+-- It runs them insecurely by design, so a press only opens our own options page and never selects Blizzard's frames.
 function RecipeVacuum_OnAddonCompartmentClick()
 	if InCombatLockdown() then return end
 	ns.toolkit:OpenOptions(ns.module)
