@@ -683,6 +683,24 @@ describe("simulation", function()
 			assert(d.db.found.items[2000][4].instance == 36 and d.db.found.items[2000][4].area == nil,
 				"a dungeon drop keeps the dungeon, not the subzone")
 		end)
+		-- A dungeon hides the corpse's name, so a boss's drop showed only the place.
+		it("a boss looted in a dungeon takes the encounter's name for it, and a hidden or absent name changes nothing", function()
+			local secret, readable = {}, issecretvalue
+			issecretvalue = function(value) return value == secret end
+			lf.script(lf, "ENCOUNTER_END", 1, "Encounter", 1, 5, 1, { { creatureID = 903, creatureName = "The Boss", remainingHealthPercent = 0 },
+				{ creatureID = 904, creatureName = secret, remainingHealthPercent = 0 }, { creatureID = 905, remainingHealthPercent = 0 } })
+			lf.script(lf, "ENCOUNTER_END", 2, "Encounter", 1, 5, 1, secret)
+			lf.script(lf, "ENCOUNTER_END", 3, "Encounter", 1, 5, 1, nil)
+			target.target, place.instance = secret, 36
+			for id = 903, 905 do
+				loot = { { type = 1, link = "item:2100", sources = { "Creature-0-1-0-1-" .. id .. "-D", 1 } } }
+				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
+			end
+			issecretvalue, target.target, place.instance = readable, nil, nil
+			local npcs = d.db.npcs
+			assert(npcs[903].name == "The Boss" and npcs[904] and npcs[904].name == nil and npcs[905] and npcs[905].name == nil
+				and #d.db.found.items[2100] == 3, "a boss looted in a dungeon takes the encounter's name for it")
+		end)
 		it("three zones is a world drop", function()
 			local world = d.DropScope({ { kind = "drop", npc = 1, map = 1 }, { kind = "drop", npc = 2, map = 2 }, { kind = "drop", npc = 3, map = 3 } })
 			assert(world.scope == "world" and world.places == 3, "three zones is a world drop")

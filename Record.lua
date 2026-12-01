@@ -897,6 +897,23 @@ local function DropPlace(mapID, x, y)
 	return areas and areas[1], nil
 end
 
+-- A dungeon hides its corpses' names; an encounter's end lists its bosses by creature ID and name.
+local bossNames = {} -- [creatureID] = name, until the next loading screen
+
+local function NoteBosses(units)
+	local named, listed = 0, 0
+	for _, entry in ipairs(Readable(units) and type(units) == "table" and units or {}) do
+		listed = listed + 1
+		local unit = Visible(entry)
+		local id = type(unit) == "table" and Visible(unit.creatureID)
+		local name = type(unit) == "table" and Visible(unit.creatureName)
+		if type(id) == "number" and type(name) == "string" and name ~= "" then
+			bossNames[id], named = name, named + 1
+		end
+	end
+	ns.toolkit:Trace(ns.module, "encounter names", "readable", named > 0, "count", named, "units", listed)
+end
+
 local function LootSource(guid)
 	if not Readable(guid) then
 		return nil
@@ -912,6 +929,7 @@ local function LootSource(guid)
 		local targetGUID = UnitGUID("target")
 		local name = Readable(targetGUID) and targetGUID == guid and UnitName("target") or nil
 		if not Readable(name) then name = nil end
+		name = name or bossNames[id]
 		ns.NoteNPC(ns.db.npcs, id, name, mapID, x, y, GetServerTime())
 		local area, instance = DropPlace(mapID, x, y)
 		return Source("npc", id), { map = mapID, x = x, y = y, area = area, instance = instance }, (ns.GetNPC(id) or {}).name
@@ -1102,4 +1120,8 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 	QUEST_DETAIL = function() ReadQuestWindow("QUEST_DETAIL") end,
 	QUEST_COMPLETE = function() ReadQuestWindow("QUEST_COMPLETE") end,
+	ENCOUNTER_END = function(_, _, _, _, _, units) NoteBosses(units) end,
+	PLAYER_ENTERING_WORLD = function()
+		wipe(bossNames)
+	end,
 })
