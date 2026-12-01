@@ -54,11 +54,6 @@ local SKILL_UP_ATLAS = {
 	[Enum.TradeskillRelativeDifficulty.Medium] = "Professions-Icon-Skill-Medium",
 	[Enum.TradeskillRelativeDifficulty.Easy] = "Professions-Icon-Skill-Low",
 }
--- For the trace only: which difficulty the client gave.
-local DIFFICULTY_NAMES = {
-	[Enum.TradeskillRelativeDifficulty.Optimal] = "Optimal", [Enum.TradeskillRelativeDifficulty.Medium] = "Medium",
-	[Enum.TradeskillRelativeDifficulty.Easy] = "Easy", [Enum.TradeskillRelativeDifficulty.Trivial] = "Trivial",
-}
 local SKILL_WIDTH = 26
 local SKILL_X = -9
 local LABEL_GAP = 4
@@ -753,29 +748,10 @@ local function NameColor(recipeInfo)
 	return HIGHLIGHT_FONT_COLOR
 end
 
--- Why a row has the arrow it has, as trace formats: the log formats a line only while logging, so a row passes numbers and a key,
--- never a built string (docs/client-notes.md, "Panel").
--- The skillups summary's key for each reason a row shows or lacks an arrow (one line per build, docs/standards.md, "Working build").
-local SKILL_REASON = { above = "above", locked = "locked", cap = "cap", client = "no_skillup", difficulty = "trivial", arrow = "can" }
-
--- The arrow for a row, and the key and numbers of why: the first branch that decides. The dim name already says the recipe is above
--- the skill or locked.
+-- The arrow for a row: none for a dim name (the recipe is above the skill or locked) or when the client says it gives no skill-up.
 local function SkillUpArrow(recipeInfo, dim)
-	local skill, cap = professionInfo and professionInfo.skillLevel or 0, professionInfo and professionInfo.maxSkillLevel or 0
-	if dim then
-		local required = recipeInfo.requiredSkill or 0
-		if required > skill then return nil, "above", required, skill end
-		return nil, "locked"
-	elseif not recipeInfo.canSkillUp then
-		if cap > 0 and skill >= cap then return nil, "cap", skill, cap end
-		return nil, "client", skill, cap
-	end
-	local arrow = SKILL_UP_ATLAS[recipeInfo.relativeDifficulty]
-	local name = DIFFICULTY_NAMES[recipeInfo.relativeDifficulty]
-	if not arrow then
-		return nil, "difficulty", name or tostring(recipeInfo.relativeDifficulty), skill
-	end
-	return arrow, "arrow", name
+	if dim or not recipeInfo.canSkillUp then return nil end
+	return SKILL_UP_ATLAS[recipeInfo.relativeDifficulty]
 end
 
 -- How many the bags and bank could make, as Blizzard's rows show it in brackets (Blizzard_ProfessionsRecipeList.lua, SetCraftableCount).
@@ -836,7 +812,7 @@ local function ShowRow(row, recipeInfo)
 	end
 	-- Blizzard's skill-up arrow (Blizzard_ProfessionsRecipeList.lua, SetRecipeInfo) from the client's own answer for this recipe at this
 	-- skill, which for unlearned recipes follows the thresholds and the rank cap (docs/client-notes.md, "Panel"). The row never shows a number.
-	local arrow, why = SkillUpArrow(recipeInfo, row.color == DISABLED_FONT_COLOR)
+	local arrow = SkillUpArrow(recipeInfo, row.color == DISABLED_FONT_COLOR)
 	if row.shownArrow ~= (arrow or false) then
 		row.shownArrow = arrow or false
 		row.SkillUps:SetShown(arrow ~= nil)
@@ -847,10 +823,6 @@ local function ShowRow(row, recipeInfo)
 			row.SkillUps.Icon:SetAtlas(arrow, TextureKitConstants.UseAtlasSize)
 			row.SkillUps.Text:Hide()
 		end
-	end
-	if scroll.skillTally then
-		local key = SKILL_REASON[why] or tostring(why)
-		scroll.skillTally[key] = (scroll.skillTally[key] or 0) + 1
 	end
 	Lap("skill")
 	local markCount = ns.GetMarks(recipeInfo, row.markNames)
@@ -993,14 +965,6 @@ local function Finish()
 	end
 	ns.toolkit:Trace(ns.module, "list shown", "id", builtProfession, "rows", recipeCount, "groups", bandCount, "ms", win.ms, "passes", win.passes,
 		"made", win.madeInFill or 0, "frames", win.made or 0, "active", win.rows:GetNumActive() + win.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
-	if scroll.skillTally then
-		local tally, pairs = scroll.skillTally, {}
-		for _, key in ipairs({ "can", "above", "cap", "trivial", "no_skillup", "locked" }) do
-			if tally[key] then pairs[#pairs + 1], pairs[#pairs + 2] = key, tally[key] end
-		end
-		ns.toolkit:Trace(ns.module, "skillups", "id", builtProfession, "skill", professionInfo and professionInfo.skillLevel,
-			"max", professionInfo and professionInfo.maxSkillLevel, unpack(pairs))
-	end
 	--@debug@
 	local names, parts = {}, {}
 	for part in pairs(lapMs) do names[#names + 1] = part end
@@ -2080,7 +2044,6 @@ local function Update()
 		scroll:SetAlpha(0)
 		scroll.revealed = false
 	end
-	scroll.skillTally = {}
 	ns.toolkit:Trace(ns.module, "list build", "id", professionInfo.professionID, "rows", rowCount, "shown", keepShown and "kept" or "hidden_until_placed")
 	if builtProfession ~= professionInfo.professionID then
 		builtProfession = professionInfo.professionID
