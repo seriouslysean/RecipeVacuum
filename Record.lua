@@ -35,10 +35,16 @@ local function Visible(value)
 	return Readable(value) and value or nil
 end
 
+-- The ID of the creature being talked to, nil for anything else or when the client hides it.
+local function TalkedNPCID()
+	local unitType, npcID = GUID(UnitGUID("npc"))
+	if unitType == "Creature" then return npcID end
+end
+
 -- The NPC being talked to, or nil when the client hides it (secret values); saved by NoteVisit only for an NPC with a recipe.
 local function CurrentNPC()
-	local unitType, npcID = GUID(UnitGUID("npc"))
-	if unitType ~= "Creature" then
+	local npcID = TalkedNPCID()
+	if not npcID then
 		return nil
 	end
 	local seen = GetServerTime()
@@ -442,8 +448,7 @@ local function Joined(first, second)
 end
 
 local function AtTrainer(npc)
-	local unitType, npcID = GUID(UnitGUID("npc"))
-	return unitType == "Creature" and npcID == npc.npcID
+	return TalkedNPCID() == npc.npcID
 end
 
 local function LearnedState(npcID)
@@ -974,9 +979,7 @@ local function ReadLoot()
 	local count, onlyName = 0, nil
 	for _ in pairs(newItems) do count = count + 1 end
 	for name in pairs(names) do onlyName = onlyName == nil and name or false end
-	local mapID = C_Map.GetBestMapForUnit("player")
-	local mapInfo = mapID and C_Map.GetMapInfo(mapID)
-	Announce(count, not unnamed and onlyName or (mapInfo and mapInfo.name), "drop")
+	Announce(count, not unnamed and onlyName or Here(), "drop")
 	if changed then
 		ns.SourcesChanged()
 	end

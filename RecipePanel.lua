@@ -85,8 +85,8 @@ local function Place(shield)
 	local control = shield.control
 	if InCombatLockdown() then return end
 	if shield.target and control:IsVisible() then
-		shield:SetAttribute("macrotext", ("%s %d %.1f %.1f"):format(SLASH_MAPPIN1, shield.target.mapID, shield.target.x * 100,
-			shield.target.y * 100))
+		shield:SetAttribute("macrotext", ("%s %d %.1f %.1f"):format(SLASH_MAPPIN1, shield.target.mapID, shield.target.x * ns.COORDINATE_SCALE,
+			shield.target.y * ns.COORDINATE_SCALE))
 		shield:ClearAllPoints()
 		shield:SetAllPoints(control)
 		shield:SetFrameStrata(control:GetFrameStrata())

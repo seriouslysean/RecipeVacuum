@@ -85,22 +85,18 @@ function ns.MakeChoice(parent, picked)
 		line:SetBlendMode("ADD")
 		line:SetVertexColor(NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
 		-- A soft light spread over the card's face, from its top and foot, on the cursor's card with the glow round it.
-		for _, layer in ipairs({ "HIGHLIGHT" }) do
-			do
-				local top, bottom = card:CreateTexture(nil, layer), card:CreateTexture(nil, layer)
-				top:SetAtlas(LIGHT.top)
-				top:SetPoint("TOPLEFT", margin + LIGHT_INSET, -(margin + LIGHT_INSET))
-				top:SetPoint("TOPRIGHT", -(margin + LIGHT_INSET), -(margin + LIGHT_INSET))
-				top:SetHeight(LIGHT_TOP_HEIGHT)
-				bottom:SetAtlas(LIGHT.bottom)
-				bottom:SetPoint("BOTTOMLEFT", margin + LIGHT_INSET, margin + LIGHT_INSET)
-				bottom:SetPoint("BOTTOMRIGHT", -(margin + LIGHT_INSET), margin + LIGHT_INSET)
-				bottom:SetHeight(LIGHT_BOTTOM_HEIGHT)
-				for _, light in ipairs({ top, bottom }) do
-					light:SetBlendMode("ADD")
-					light:SetAlpha(LIGHT_ALPHA)
-				end
-			end
+		local top, bottom = card:CreateTexture(nil, "HIGHLIGHT"), card:CreateTexture(nil, "HIGHLIGHT")
+		top:SetAtlas(LIGHT.top)
+		top:SetPoint("TOPLEFT", margin + LIGHT_INSET, -(margin + LIGHT_INSET))
+		top:SetPoint("TOPRIGHT", -(margin + LIGHT_INSET), -(margin + LIGHT_INSET))
+		top:SetHeight(LIGHT_TOP_HEIGHT)
+		bottom:SetAtlas(LIGHT.bottom)
+		bottom:SetPoint("BOTTOMLEFT", margin + LIGHT_INSET, margin + LIGHT_INSET)
+		bottom:SetPoint("BOTTOMRIGHT", -(margin + LIGHT_INSET), margin + LIGHT_INSET)
+		bottom:SetHeight(LIGHT_BOTTOM_HEIGHT)
+		for _, light in ipairs({ top, bottom }) do
+			light:SetBlendMode("ADD")
+			light:SetAlpha(LIGHT_ALPHA)
 		end
 		local inner = cardWidth - 2 * (margin + TEXT_PAD)
 		local name = Text(card, "GameFontNormalLarge", inner)

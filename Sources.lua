@@ -457,6 +457,7 @@ ns.FISHING_SPELL_ID = 7620
 -- Indent in pixels for tooltip lines under a source.
 local SUBLINE_INDENT = 10
 local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
+ns.COORDINATE_SCALE = COORDINATE_SCALE
 
 -- From Blizzard's strings (SOURCE, UNKNOWN), as journals label sources.
 ns.SOURCE_LABEL = SOURCE or "Source:"

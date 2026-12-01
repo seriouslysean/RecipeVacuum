@@ -119,7 +119,7 @@ local DETAIL_GAP = RING_RISE - LIST_BOTTOM_INSET
 local DETAIL_BOTTOM = 20 -- content ends this far above the pane's bottom (:62), clear of the border's corner art
 -- Our icon hangs above the box, so our header ends at its requirement line (one line of name, 14, then 5 and 12): the label sits the
 -- window's 33 below that, at the same place in the scrolled content for every recipe.
-local HEADER_BOTTOM = 27.5 + 14 + 5 + 12
+local HEADER_BOTTOM = NAME_TOP + 14 + OUTPUT_SUB_GAP + 12
 local REAGENTS_TOP, REAGENTS_LEFT = HEADER_BOTTOM + 33, 27
 local REAGENTS_LABEL_HEIGHT = 20
 local REAGENT_ICON_BELOW_LABEL = 25.5
