@@ -858,15 +858,36 @@ for _, file in ipairs(libraries) do embedsAce = embedsAce or file:find("^Libs/Ac
 check("an embedded Ace3 library comes with Libs/Ace3-LICENSE.txt", not embedsAce or Read(addonDir .. "/Libs/Ace3-LICENSE.txt") ~= nil)
 local fields = {}
 for _, field in ipairs({ { "Title", "." }, { "Notes", "." }, { "Author", "." }, { "Category", "^Jig Boltgrip's Toolkit$" },
-	{ "Version", "^@project%-version@$" }, { "X-License", "^GPL%-3%.0$" }, { "IconTexture", "^Interface\\Icons\\." } }) do
+	{ "Version", "^@project%-version@$" }, { "X-License", "^GPL%-3%.0$" } }) do
 	local value = tocText:match("## " .. field[1]:gsub("%-", "%%-") .. ":%s*([^\r\n]*)")
 	if not (value and value:find(field[2])) then fields[#fields + 1] = field[1] end
 end
+-- IconTexture is one of Blizzard's icons, or the module's own texture inside its folder: the file has to exist and ship,
+-- so the packager's ignore list is read from .pkgmeta (standards.md, "Repository").
+local pkgmeta = Read(addonDir .. "/.pkgmeta") or ""
+local function IconProblem(icon)
+	if icon:find("^Interface\\Icons\\.") then return nil end
+	local inside = icon:match("^Interface\\AddOns\\" .. addonName:gsub("%p", "%%%0") .. "\\(.+)$")
+	if not inside then return "is neither Blizzard's own icon nor a texture in " .. addonName .. "'s folder" end
+	inside = inside:gsub("\\", "/"):gsub("%.[tbp][glnb][gap]$", "")
+	local found
+	for _, extension in ipairs({ ".tga", ".blp", ".png" }) do
+		if Read(addonDir .. "/" .. inside .. extension) then found = inside .. extension break end
+	end
+	if not found then return "has no .tga, .blp or .png file at " .. inside end
+	for entry in (pkgmeta:match("\nignore:[^\n]*\n(.*)") or ""):gmatch("\n%s*%- ([^\r\n]+)") do
+		if found == entry or found:find("^" .. entry:gsub("%p", "%%%0") .. "/") then
+			return found .. " is left out by .pkgmeta (" .. entry .. ")"
+		end
+	end
+end
+local iconProblem = IconProblem(tocText:match("## IconTexture:%s*([^\r\n]*)") or "")
+if iconProblem then fields[#fields + 1] = "IconTexture " .. iconProblem end
 check("the TOC has the fields every module sets", #fields == 0, table.concat(fields, ", "))
 local workflow = Read(addonDir .. "/.github/workflows/ci.yml") or ""
 check("CI calls the toolkit's workflow at one pinned commit",
 	workflow:find("uses: seriouslysean/JigBoltgripToolkit/%.github/workflows/module%-ci%.yml@" .. ("%x"):rep(40) .. "%s") ~= nil)
-local unpackaged, pkgmeta = {}, Read(addonDir .. "/.pkgmeta") or ""
+local unpackaged = {}
 for _, entry in ipairs({ "AGENTS.md", "CLAUDE.md", "docs", "scripts", "tests", "tools", "Libs/JigBoltgripToolkit/tests" }) do
 	if not pkgmeta:find("\n%s*%- " .. entry:gsub("%p", "%%%0") .. "%s*\n") then unpackaged[#unpackaged + 1] = entry end
 end
