@@ -579,8 +579,15 @@ check("events are listened for through lib:EventFrame, never SetScript(\"OnEvent
 -- constant that is a contract (a message prefix, an export format); its saved variables are read in the one
 -- file that keeps them on the namespace.
 local tocText = Read(tocPath)
-local savedNames = {}
-for name in (tocText:match("## SavedVariables[%w]*:%s*([^\r\n]+)") or ""):gmatch("[%w_]+") do savedNames[#savedNames + 1] = name end
+-- Every saved variable the TOC names, on its SavedVariables and its SavedVariablesPerCharacter line alike.
+local function SavedNames(toc)
+	local names = {}
+	for list in (toc or ""):gmatch("## SavedVariables[%w]*:%s*([^\r\n]+)") do
+		for name in list:gmatch("[%w_]+") do names[#names + 1] = name end
+	end
+	return names
+end
+local savedNames = SavedNames(tocText)
 local nameProblems, savedReaders = {}, {}
 for _, file in ipairs(files) do
 	if file:find("%.lua$") and not file:find("^Locales/") then
@@ -979,7 +986,7 @@ check("the embedded tests folder holds only the toolkit's shared files", #strays
 
 -- 3. Load the addon on the kit's stand-ins and read what it hands the kit.
 local client = dofile(kitDir .. "/tests/stubs.lua")
-for name in (Read(tocPath):match("## SavedVariables[%w]*:%s*([^\r\n]+)") or ""):gmatch("[%w_]+") do
+for _, name in ipairs(savedNames) do
 	client.unset[name] = true
 end
 -- Globals the libraries and the addon set themselves stay nil until they do (a library checks for an
@@ -1032,6 +1039,35 @@ check("the addon's start-up events run without errors on the stand-ins", #client
 	table.concat(client.errors, "; "))
 for _, limit in ipairs(client.standInLimits) do
 	print("SKIP a start-up handler needs a number the stand-ins cannot give: " .. limit)
+end
+
+-- Temporary lines (docs/standards.md, "Working build"): Troubleshooting.lua names each once, `-- question <event>:
+-- <question>`. An entry no Trace writes is answered and goes; a listed Trace outside a debug block must be one a tester
+-- build keeps (read from the module as loaded above), or release code carries a line nobody reads.
+local questions, traced = {}, {}
+for line in ((Read(addonDir .. "/Troubleshooting.lua") or "") .. "\n"):gmatch("(.-)\n") do
+	local event, question = line:match("^%s*%-%- question ([a-z][a-z0-9 ]-): (%S.*)$")
+	if event then questions[#questions + 1], traced[event] = { event = event, question = question }, {} end
+end
+for _, file in ipairs(files) do
+	local inDebug = false
+	for line in ((Read(addonDir .. "/" .. file) or "") .. "\n"):gmatch("(.-)\n") do
+		local marker = line:match("^%s*%-%-@([%a%-]+)@%s*$")
+		if marker then inDebug = marker == "debug" end
+		local event = line:gsub("%-%-.*$", ""):match("[:.]Trace%s*%([^,]+,%s*[\"']([^\"']+)[\"']")
+		if event and traced[event] then table.insert(traced[event], { file = file, debug = inDebug }) end
+	end
+end
+local kept = type(ns.module) == "table" and type(ns.module.testerKeep) == "table" and ns.module.testerKeep or {}
+for _, entry in ipairs(questions) do
+	local loose = {}
+	for _, at in ipairs(traced[entry.event]) do
+		if not (at.debug or kept[entry.event]) then loose[#loose + 1] = at.file end
+	end
+	check(("temporary line %q is still written"):format(entry.event), #traced[entry.event] > 0,
+		"no Trace writes it: its question is answered, so delete its entry")
+	check(("temporary line %q is in a debug block or kept by a tester build"):format(entry.event), #loose == 0,
+		table.concat(loose, ", "))
 end
 
 -- Style rules, as standards.md words them ("Plain text", "Options"): WoW-style plain language, simple

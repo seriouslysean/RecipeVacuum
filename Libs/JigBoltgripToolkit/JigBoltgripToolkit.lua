@@ -8,7 +8,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 114
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 115
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -16,8 +16,6 @@ end
 
 lib.title = "Jig Boltgrip's Toolkit"
 
--- Player-facing text goes through AceLocale-3.0 so other languages can register; without it English stands
--- (docs/standards.md, "Translations").
 local L
 do
 	local AceLocale = LibStub("AceLocale-3.0", true)
@@ -35,8 +33,6 @@ lib.modules = lib.modules or {}
 lib.commands = lib.commands or {} -- by slash word: { module, run }
 lib.commandOrder = lib.commandOrder or {}
 
--- A value in a log line, logfmt style (docs/standards.md, "Working build"): bare, or quoted when it holds a space, a quote
--- or an equals sign.
 function lib.LogValue(value)
 	local text = tostring(value)
 	if text == "" or text:find('[%s"=]') then return '"' .. text:gsub('"', "'") .. '"' end
@@ -51,9 +47,7 @@ local function LogNumber(key, value)
 	return ("%.0f"):format(value) -- %d is 32-bit on some clients; IDs and times run past it
 end
 
--- One log line, built here so every module writes the one form: an event of one to three lowercase words, then ordered
--- key=value pairs (docs/standards.md, "Working build"). nil is "-", booleans read true or false, and a value with a space,
--- quote or equals sign is quoted (LogValue).
+-- The one place a log line is built, so every module writes the same form.
 function lib.LogLine(event, ...)
 	local parts = { event }
 	for index = 1, select("#", ...), 2 do
@@ -72,19 +66,18 @@ end
 BINDING_HEADER_JIGBOLTGRIPTOOLKIT = lib.title
 
 -- Every page, the toolkit's own included, uses only Blizzard's vertical-layout initializers: a canvas page came up
--- empty and broke the controller on the Deck (docs/options.md, "Toolkit page").
+-- empty and broke the controller on the Deck.
 local function GetCategory()
 	if not lib.category then
 		lib.category, lib.layout = Settings.RegisterVerticalLayoutCategory(lib.title)
-		-- Open in the AddOns list, so the modules show; Blizzard reads the flag securely (Blizzard_Category.lua:114-123).
+		-- Open in the AddOns list, so the modules show; Blizzard reads the flag securely (Blizzard_Category.lua).
 		lib.category:SetExpanded(true)
 		Settings.RegisterAddOnCategory(lib.category)
 	end
 	return lib.category, lib.layout
 end
 
--- One subcategory per module, once per addon: a second copy loading the same module cannot add a second page. The record
--- comes from the module's work file with its title; the first record registered for an addon is the one kept.
+-- One page per addon, so a second copy of the same module cannot add a second one.
 function lib:RegisterModule(module)
 	for _, existing in ipairs(self.modules) do
 		if existing.addon == module.addon then
@@ -97,11 +90,8 @@ function lib:RegisterModule(module)
 	return module
 end
 
--- Chat. The family's lines go through the module's work file; the plain lines here are the library's own
--- (docs/standards.md, "Voice").
 local MARK = "|TInterface\\WorldMap\\GEAR_64GREY:0|t" -- the world map's gear, at the line's height
--- A blank the gear's size (Blizzard's inline spacer), so rows under a marked line start where its text
--- does, as a tooltip's lines sit under its heading.
+-- Blizzard's inline spacer, the gear's size, so rows under a marked line start where its text does.
 local ALIGN = "|TInterface\\Common\\spacer:0|t "
 -- The family's own line color: a teal that matches none of the game's chat colors.
 lib.LINE_COLOR = { r = 0x5B / 255, g = 0xD9 / 255, b = 0xDE / 255 }
@@ -111,20 +101,17 @@ local function AddLine(text, color)
 	DEFAULT_CHAT_FRAME:AddMessage(text, color.r, color.g, color.b)
 end
 
--- A plain line with the mark: a notice, an error's text, a development command's answer. Blizzard's light grey sets it
--- apart from the device's voice and is lighter than the working build's GRAY_FONT_COLOR (decision 0091). A voiced line
--- passes the family's color.
+-- Blizzard's light grey sets a plain line apart from the device's voice and from the working build's darker
+-- GRAY_FONT_COLOR. A voiced line passes the family's color.
 function lib:Print(text, color)
 	AddLine(MARK .. " " .. text, color or LIGHTGRAY_FONT_COLOR)
 end
 
--- A working-build line, never a player's: grey with a [Debug] tag, so it reads apart from the module's own lines in chat
--- and in a screenshot (docs/standards.md, "Working build"). Blizzard's grey, GRAY_FONT_COLOR (SharedColorConstants.lua).
+-- Never a player's line: grey with a [Debug] tag, so it reads apart from the module's own lines in chat and in a screenshot.
 function lib:Debug(text)
 	AddLine(MARK .. " " .. GRAY_FONT_COLOR:WrapTextInColorCode("[Debug] " .. text))
 end
 
--- Several lines that belong together: the header carries the mark, the rows sit under its text.
 function lib:PrintBlock(header, rows)
 	self:Print(header)
 	for _, row in ipairs(rows) do
@@ -139,15 +126,13 @@ local function GamepadUI()
 end
 lib.IsGamepadUI = GamepadUI
 
--- False for nil and for a value the client hides from addons (issecretvalue).
 function lib.Readable(value)
 	return value ~= nil and not (issecretvalue and issecretvalue(value))
 end
 
--- Working builds. A module calls these through its work file from its own debug-only block, so a release never does.
--- One listener and one record serve every module.
+-- Working builds: one listener and one log record serve every module.
 
--- Temporary values, never saved (docs/standards.md, "Game settings"): asked on only, and put back when something reverts them.
+-- Temporary values, never saved: asked on only, and put back when something reverts them.
 local WORKING_CVARS = {
 	scriptErrors = "1",
 	-- Logs/taint.log names the access that tainted a blocked call, which no event or stack shows; level 2
@@ -155,18 +140,16 @@ local WORKING_CVARS = {
 	taintLog = "2",
 }
 
--- The log lives in the module's own saved table, since the library has none (docs/standards.md, "Working build
--- helpers"). Trimming LOG_TRIM at once means a full log is not shifted on every new line.
+-- The log lives in the module's own saved table, since the library has none. Trimming LOG_TRIM at once means a full
+-- log is not shifted on every new line.
 local LOG_LINES, LOG_TRIM = 20000, 1000
-local LOG_REFRESH_SECONDS = 0.25 -- an open log window rebuilds at most this often
+local LOG_REFRESH_SECONDS = 0.25
 lib.logs = lib.logs or {}
 lib.logOrder = lib.logOrder or {} -- addon names in the order their logs started, for /boltgrip log
 
--- A tester build, handed to players by hand, is stamped in the copy's TOC (docs/standards.md, "Tester build"); its log is capped lower.
 local TESTER_LINES, TESTER_TRIM = 4000, 500
 
--- A line for every log that takes a build's own lines: the library's own context, such as a setting it changed. A tester's
--- log keeps none of these.
+-- The library's own context, such as a setting it changed, for every full build's log; a tester's keeps none.
 function lib:LogAll(event, ...)
 	local line = lib.LogLine(event, ...)
 	for _, addon in ipairs(self.logOrder) do
@@ -221,6 +204,11 @@ end
 -- The module an error or block belongs to, from its stack: the game blames whichever module's kit copy ran. Returns the
 -- module (first frame in a module's own file; else the module whose kit copy ran it; else the game's pick) and a tag
 -- (docs/client-notes.md, taint blame).
+-- A line's key=value pairs on their own, to append to it: LogLine's form with its event cut off.
+local function Tag(...)
+	return " " .. lib.LogLine("x", ...):sub(3)
+end
+
 local function BlameFromStack(stack, gameAddon)
 	local kitVia
 	for folder, rest in tostring(stack or ""):gmatch("AddOns[/\\]([^/\\]+)[/\\]([^\n:\"]*)") do
@@ -228,16 +216,15 @@ local function BlameFromStack(stack, gameAddon)
 			if rest:find("^Libs[/\\]JigBoltgripToolkit") then
 				kitVia = kitVia or folder
 			else
-				return folder, " " .. lib.LogLine("x", "owner", folder):sub(3)
+				return folder, Tag("owner", folder)
 			end
 		end
 	end
-	if kitVia then return kitVia, " " .. lib.LogLine("x", "owner", "kit", "copy", kitVia):sub(3) end
-	if gameAddon and lib.logs[gameAddon] then return gameAddon, " " .. lib.LogLine("x", "owner", gameAddon, "source", "game"):sub(3) end
-	return lib.logOrder[1], " " .. lib.LogLine("x", "owner", "unknown", "blamed", gameAddon):sub(3)
+	if kitVia then return kitVia, Tag("owner", "kit", "copy", kitVia) end
+	if gameAddon and lib.logs[gameAddon] then return gameAddon, Tag("owner", gameAddon, "source", "game") end
+	return lib.logOrder[1], Tag("owner", "unknown", "blamed", gameAddon)
 end
 
--- One error or block, written once, to the log of the module its stack names, with the stack under it.
 local function LogBlamed(line, stack, gameAddon, extra)
 	local owner, tag = BlameFromStack(stack, gameAddon)
 	local log = owner and lib.logs[owner]
@@ -278,7 +265,7 @@ function lib:OnLuaError(message, stack)
 end
 
 local function EnableWorkingBuild(tester)
-	-- A tester build changes none of the player's settings and watches no d-pad (docs/standards.md, "Tester build").
+	-- A tester build changes none of the player's settings and watches no d-pad.
 	if not tester then
 		lib.fullBuild = true
 		ApplyWorkingCVars()
@@ -325,9 +312,8 @@ local function EnableWorkingBuild(tester)
 	-- An older copy that made the listener hooked the d-pad too; only a tester build leaves it for a full one.
 	if not (first or lib.padHooked == false) then return end
 	lib.padHooked = true
-	-- Gamepad navigation, one line per d-pad release: where the cursor landed, and whether its state is
-	-- tainted and by which addon (issecurevariable), since tainted state makes it drop the move
-	-- (SmartNavigation.lua, HandleNavigationInput calls EnsureIsSecure first).
+	-- One line per d-pad release: where the cursor landed and who tainted its state, since SmartNavigation's
+	-- HandleNavigationInput calls EnsureIsSecure first and drops a tainted move.
 	EventUtil.ContinueOnAddOnLoaded("Blizzard_GamepadSmartNavigation", function()
 		local directions = {}
 		for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do directions[direction] = name end
@@ -350,7 +336,7 @@ local function EnableWorkingBuild(tester)
 end
 
 -- The game's memory figures are read after one walk of every addon, which costs a frame: however many modules ask, it
--- runs at most once in a frame (docs/standards.md, "Performance").
+-- runs at most once in a frame.
 function lib:UpdateMemory()
 	if not UpdateAddOnMemoryUsage then return end
 	local now = GetTime()
@@ -359,7 +345,6 @@ function lib:UpdateMemory()
 	UpdateAddOnMemoryUsage()
 end
 
--- Whether the module started a log, so a caller can skip building a line.
 function lib:IsLogging(module)
 	return self.logs[module.addon] ~= nil
 end
@@ -478,9 +463,8 @@ local function KitCommand(name, word)
 	return true
 end
 
--- Working builds get buttons, since a gamepad has no keyboard. The toolkit's page holds only the log viewer and the
--- once-only reset, named with the verb on the button as Blizzard's rows are; no reload row, the game menu has one
--- (docs/options.md, "Toolkit page"). A module's own development commands go on its own page.
+-- Working builds get buttons, since a gamepad has no keyboard; no reload row, the game menu has one. A module's own
+-- development commands go on its own page.
 local function AddKitWorkingRows()
 	local _, layout = GetCategory()
 	layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L["Working Build"],
@@ -513,12 +497,11 @@ function lib:StartLog(module, saved)
 		EventUtil.ContinueOnPlayerLogin(AddKitWorkingRows)
 	end
 	saved.devLog = saved.devLog or {}
-	-- A working build always logs: there is no switch to turn it off (docs/standards.md, "Working build").
+	-- A working build always logs: there is no switch to turn it off.
 	saved.watch = nil
 	return fresh
 end
 
--- The next line starts a new run, which the saved flag marks as running.
 function lib:StartRun(module)
 	local log = self.logs[module.addon]
 	if not log then return end
@@ -526,7 +509,7 @@ function lib:StartRun(module)
 end
 
 -- Every once-ever flag a module keeps is listed in its saved table (module.once is that table), so a working build can clear
--- them all and say each line again (docs/standards.md, "Working build").
+-- them all and say each line again.
 function lib:ResetOnce()
 	local cleared = 0
 	for _, module in ipairs(self.modules) do
@@ -559,9 +542,8 @@ function lib:ShowBuilds()
 	self.buildText:SetText(table.concat(parts, " / "))
 end
 
--- Movable window with selectable text for copying out of the game. Blizzard parts only; Escape closes
--- it through UISpecialFrames.
--- refresh: replace the text of a window already open, without taking focus or reselecting.
+-- Escape closes the copy window through UISpecialFrames. refresh: replace the text of a window already open, without
+-- taking focus or reselecting.
 function lib:ShowText(title, text, refresh)
 	local frame = self.textFrame
 	if not frame then

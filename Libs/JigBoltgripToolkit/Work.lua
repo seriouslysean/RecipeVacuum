@@ -8,8 +8,6 @@ local core = LibStub("JigBoltgripToolkit-2.0")
 local work = {}
 ns.toolkit = work
 
--- Player-facing text goes through AceLocale-3.0 so other languages can register; without it English stands
--- (docs/standards.md, "Translations").
 local L
 do
 	local AceLocale = LibStub("AceLocale-3.0", true)
@@ -44,13 +42,10 @@ local function ModuleLinks(addonName)
 	return links
 end
 
--- Chat. Everything a toolkit addon prints goes through work:Say, work:Print or work:PrintBlock, so the
--- family reads as one (docs/standards.md, "Voice").
 local ALIGN = "|TInterface\\Common\\spacer:0|t " -- Blizzard's inline spacer, so a sub-heading's rows sit one step in
 local NAME_LINE_MIX = 0.25 -- share of the line color in a device's name, so the names sit together
 
--- Text in the module's class color (RAID_CLASS_COLORS, read when printing), mixed a little toward the
--- line color: the device's name, and its commands in help.
+-- The device's name, and its commands in help, in its class color mixed toward the line color.
 local function InDeviceColor(module, text)
 	local class = module and module.class and RAID_CLASS_COLORS[module.class]
 	if not class then
@@ -66,9 +61,8 @@ local function DeviceName(module)
 	return InDeviceColor(module, module.title)
 end
 
--- A voiced line: the mark, "Boltgrip's", the device's name and the noise it makes (no end mark; the library adds
--- the period), then the report, robot-speak beats each ending in "!". line is a Voice.lua entry
--- ({ noise, report, reportOne }): the arguments format the report, and a first argument of 1 picks reportOne.
+-- line is a Voice.lua entry ({ noise, report, reportOne }): the arguments format the report, and a first argument of 1
+-- picks reportOne.
 function work:Say(module, line, ...)
 	local noise, report = line, ...
 	if type(line) == "table" then
@@ -81,8 +75,7 @@ function work:Say(module, line, ...)
 	core:Print(("%s %s"):format(L["Boltgrip's %s %s."]:format(DeviceName(module), noise), report), core.LINE_COLOR)
 end
 
--- An item in a chat line, as the game names items in chat: its link, else its name while it loads, else "item:<id>"
--- (docs/standards.md, "Voice").
+-- An item in a chat line, as the game names items in chat: its link, else its name while it loads.
 function work.ItemText(itemID)
 	local name, link = C_Item.GetItemInfo(itemID)
 	if link then return link end
@@ -91,7 +84,7 @@ function work.ItemText(itemID)
 end
 
 -- A voiced line said once ever: db[key] remembers it, for the first time a module changes something the
--- player did not set (docs/standards.md, "Game settings"). Returns whether it spoke.
+-- player did not set. Returns whether it spoke.
 function work:SayOnce(module, db, key, line, ...)
 	self:RememberOnce(module, db, key)
 	if db[key] then
@@ -103,14 +96,14 @@ function work:SayOnce(module, db, key, line, ...)
 end
 
 -- Every once-ever flag a module keeps (SayOnce keys and any of its own, such as a tip shown), listed in its saved table
--- (module.once) so a working build can clear them all and say each line again (docs/standards.md, "Working build").
+-- (module.once) so a working build can clear them all and say each line again.
 function work:RememberOnce(module, db, key)
 	db.onceKeys = db.onceKeys or {}
 	db.onceKeys[key] = true
 	module.once = db
 end
 
--- The chat, copy window, log format and gamepad check are the core's; a module reaches them here.
+-- Forwarders: a module reaches the core only through this file.
 function work:Print(text)
 	core:Print(text)
 end
@@ -152,9 +145,6 @@ local function ShowLink(title, url)
 	end
 end
 
--- Values the client may hide from addons (issecretvalue). Readable is false for nil and for a hidden value;
--- Describe is tostring that never touches one; GUID gives a GUID's kind and its numeric ID ("Creature",
--- 1234), nothing for an unreadable or missing GUID. An Item or Player GUID has no ID field, so its ID is nil.
 function work.Readable(value)
 	return core.Readable(value)
 end
@@ -166,6 +156,7 @@ function work.Describe(value)
 	return tostring(value)
 end
 
+-- An Item or Player GUID has no ID field, so its ID is nil.
 function work.GUID(guid)
 	if not core.Readable(guid) or type(guid) ~= "string" then
 		return nil
@@ -188,8 +179,6 @@ function work:NewModule(addonName, class, command)
 	return module
 end
 
--- Saved data: schema, ordered migrations and defaults, run once the saved variable has loaded (docs/standards.md,
--- "Data"). A save from a newer build is left untouched and the module runs on an empty copy.
 local function CopyDefault(value)
 	if type(value) ~= "table" then return value end
 	local copy = {}
@@ -225,7 +214,7 @@ local function UsableSave(self, module, globalName, current)
 end
 
 -- Each table runs the steps above its own schema number, so a character table is brought up on its own login, whatever the
--- account's table has already done. A character table with no number is taken as current: it was made before the number was kept, and no step ran for it.
+-- account's table has already done.
 local function Upgrade(target, steps, from, to, ...)
 	for step = from + 1, to do
 		if steps and steps[step] then steps[step](target, ...) end
@@ -262,7 +251,8 @@ function work:LoadSaved(module, globalName, spec)
 	_G[globalName] = db
 	if characterDb then _G[spec.character] = characterDb end
 	local version = type(db.schema) == "number" and db.schema or (spec.legacy and spec.legacy(db)) or spec.schema
-	-- An unnumbered character table is taken as current (docs/standards.md, "Saved data"), whatever the account's number is.
+	-- A character table with no number is taken as current: it was made before the number was kept, and no step ran
+	-- for it.
 	local characterVersion = characterDb and (type(characterDb.schema) == "number" and characterDb.schema or spec.schema)
 	-- The account's steps get the character table too, as the first character's login runs them (once, for the account).
 	Upgrade(db, spec.migrations, version, spec.schema, characterDb)
@@ -272,7 +262,6 @@ function work:LoadSaved(module, globalName, spec)
 	return db, characterDb
 end
 
--- One registration per addon, so a second copy loading the same module cannot add a second page.
 -- class is a RAID_CLASS_COLORS key ("DRUID") for the device's name; without one the line color is used.
 function work:RegisterModule(addonName, class)
 	local module = self.records[addonName] or { addon = addonName }
@@ -284,8 +273,8 @@ function work:RegisterModule(addonName, class)
 	return module
 end
 
--- Selecting our category from addon code is blocked under the gamepad interface (docs/standards.md, "Gamepad UI");
--- there the player is told where the page is instead.
+-- Selecting our category from addon code is blocked under the gamepad interface; there the player is told where the
+-- page is instead.
 function work:OpenOptions(module)
 	if core.IsGamepadUI() then
 		core:Print(L["Find it in Options, then %s, %s, %s."]:format(ADDONS, core.title, module.title))
@@ -294,12 +283,11 @@ function work:OpenOptions(module)
 	end
 end
 
--- A tester build, handed to players by hand, is stamped in the copy's TOC (docs/standards.md, "Tester build"). Its log keeps
--- only what is listed here, by the share, and by the module (module.testerKeep).
+-- A tester build's log keeps only these, the share's lines and the module's own (module.testerKeep).
 local TESTER_KEEP = { input = true, ["handler error"] = true, state = true, character = true }
 
 -- A fact a tester build's log takes only when the module asks for it (module.testerFacts): "place", the map and area on the
--- session and zone lines; "position", the spot on the module's own lines (docs/standards.md, "Tester build").
+-- session and zone lines; "position", the spot on the module's own lines.
 local function Fact(module, name)
 	return module.testerFacts ~= nil and module.testerFacts[name] == true
 end
@@ -315,7 +303,7 @@ local function Kept(module, event)
 end
 
 -- This character's number on the account. The number is kept in the character's own saved table and the account's keeps
--- only how many were given, so the account's file, the one a player sends, names no character (docs/standards.md, "Tester build").
+-- only how many were given, so the account's file, the one a player sends, names no character.
 function work:Character(module)
 	local own, account = module.characterSaved, module.saved
 	if not (own and account) then return nil end
@@ -385,8 +373,8 @@ local function ZoneLine()
 		"subzone", GetSubZoneText() or "", "instance_type", kind, "instance_id", work.Describe((select(8, GetInstanceInfo())))
 end
 
--- Context every log keeps while watching: where the player is, which input is in use (a report reads
--- each line against it), and each screenshot, which is the player's way to mark a moment worth reading.
+-- Context every log keeps while watching: the zone, the input in use, and each screenshot, the player's way to mark
+-- a moment.
 local CONTEXT_EVENTS = {
 	ZONE_CHANGED_NEW_AREA = function() return "zone", ZoneLine() end,
 	ZONE_CHANGED = function() return "zone", ZoneLine() end,
@@ -403,8 +391,8 @@ local function LinePlace(module)
 	return ZoneLine()
 end
 
--- Where the player stands, as pairs for a module's own line, so every module says it one way. A working build gives the
--- map and the spot; a tester build gives each only to a module that takes it (module.testerFacts).
+-- Where the player stands, as pairs, so every module says it one way; a tester build gives each fact only to a module
+-- that takes it (module.testerFacts).
 function work:Place(module)
 	local tester = work.IsTester(module)
 	local pairsList = {}
@@ -418,8 +406,7 @@ function work:Place(module)
 	return unpack(pairsList)
 end
 
--- The character's level and profession ranks, which the game does not have yet when the session line is written
--- (docs/client-notes.md). Written when the world loads, and again only when it changes.
+-- The character's level and profession ranks, which the game does not have yet when the session line is written.
 local characterLines = {}
 local function LogCharacter(module)
 	if not core:IsLogging(module) then return end
@@ -450,7 +437,6 @@ local function ProfilerLine(addon)
 		"over_100ms", metric.CountTimeOver100Ms and C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver100Ms) or nil)
 end
 
--- How the game is being played: language, screen, UI scale and gamepad, so a report reads on its own.
 local function DeviceLine()
 	local width, height = GetPhysicalScreenSize()
 	local pad = C_GamePad and C_GamePad.IsEnabled()
@@ -459,10 +445,9 @@ local function DeviceLine()
 		"pad_device", pad and C_GamePad.GetActiveDeviceID() or nil)
 end
 
--- Memory as Blizzard's AddOns list reads it (UpdateAddOnMemoryUsage, then GetAddOnMemoryUsage, AddonList.lua:775), once
--- MEMORY_SETTLE_SECONDS after login and once at logout, so a session's growth shows; the walk is the core's, at most once
--- a frame (docs/standards.md, "Performance").
-local MEMORY_SETTLE_SECONDS = 10 -- seconds after login before the first memory reading, so loading has settled
+-- Memory as Blizzard's AddOns list reads it (AddonList.lua: UpdateAddOnMemoryUsage, then GetAddOnMemoryUsage), once
+-- MEMORY_SETTLE_SECONDS after login and once at logout, so a session's growth shows.
+local MEMORY_SETTLE_SECONDS = 10
 local memoryAtLogin = {}
 
 local function OwnMemory(addon)
@@ -545,8 +530,6 @@ local function WatchFrame(module, handlers)
 	frame:RegisterEvent("PLAYER_LOGOUT")
 end
 
--- Starts the module's log once its saved table is loaded: the core keeps the lines, this file writes the module's own
--- header, watches its events and writes its timings at logout.
 function work:StartLog(module, saved, handlers)
 	local tester = work.IsTester(module)
 	module.tester = tester
@@ -572,7 +555,6 @@ function work:StartLog(module, saved, handlers)
 			C_Timer.After(MEMORY_SETTLE_SECONDS, function() SampleMemoryAtLogin(module) end)
 		end)
 	end
-	-- Session header: one line per load, so each log reads on its own.
 	local version, build = GetBuildInfo()
 	local class, race, level = work.CharacterFacts()
 	core:Log(module, "")
@@ -590,18 +572,15 @@ function work:StartLog(module, saved, handlers)
 	end
 end
 
--- A line for the module's log while it is logging; nothing otherwise, and nothing in a release, where no
--- log is started. For events worth reading back but not worth a chat line (sharing, timers). With format
--- arguments the line is built only while logging, so a call costs nothing otherwise.
+-- A line for the module's log while it is logging, built only then; a release starts no log, so there it costs nothing.
 function work:Trace(module, event, ...)
 	if not (core:IsLogging(module) and Kept(module, event)) then return end
 	if module.tester then return core:Log(module, core.LogLine(event, Labelled(...))) end
 	core:Log(module, core.LogLine(event, ...))
 end
 
--- Every event a module's frames receive, counted and written once a second as "EVENT name xN", so the log
--- shows what fired around a problem without each handler tracing it. The kit's own frames call this from
--- their one dispatcher; the count costs nothing while not logging.
+-- Every event a module's frames receive, counted and written once a second, so the log shows what fired around a
+-- problem without each handler tracing it.
 work.eventCounts = {}
 function work:CountEvent(module, event)
 	if not core:IsLogging(module) or module.tester then return end
@@ -628,9 +607,9 @@ end
 
 -- A module's own work in one frame, in a working build: its event handlers, its coalesced functions and what it reports
 -- here. A frame of 5 ms or more is one "slow frame" line naming what ran and its tier, written on the frame after and
--- asked for only when the bar is crossed (docs/standards.md, "Performance" and "Working build helpers").
+-- asked for only when the bar is crossed.
 local SLOW_FRAME_MS, SLOW_FRAME_LINES, SLOW_FRAME_PARTS, LOGIN_SECONDS = 5, 40, 6, 10
--- Tiers by milliseconds, largest first; they follow the game's profiler buckets (docs/standards.md, "Performance").
+-- Tiers by milliseconds, largest first; they follow the game's profiler buckets.
 local TIERS = { { 100, "freeze" }, { 50, "hitch" }, { 10, "slow" }, { SLOW_FRAME_MS, "watch" } }
 local function Tier(ms)
 	for _, tier in ipairs(TIERS) do
@@ -665,7 +644,7 @@ function work:FrameWork(module, name, ms)
 	-- The largest frame since the peak watch last looked, so a rise it finds reads beside what the kit timed.
 	if state.total > state.seen then state.seen, state.seenPart = state.total, state.top end
 	if before >= SLOW_FRAME_MS or state.total < SLOW_FRAME_MS then return end
-	-- Login's frames are reported apart from play (docs/quality-bar.md), so they are marked and do not use up the lines.
+	-- Login's frames are reported apart from play, so they are marked and do not use up the lines.
 	local login = now - state.since < LOGIN_SECONDS
 	if not login then
 		if state.lines >= SLOW_FRAME_LINES then return end
@@ -687,7 +666,7 @@ end
 
 -- The profiler's peak, looked at once a second: the client has no event for a new peak. A rise of 10 ms or more is one
 -- "peak rose" line beside the kit's largest timed frame since the last look, so a gap is code the kit does not time.
--- The peak carries over a reload (docs/standards.md, "Performance"): only one above the peak at the start is written.
+-- The peak carries over a reload: only one above the peak at the start is written.
 local PEAK_WATCH_SECONDS, PEAK_WATCH_MS, PEAK_WATCH_LINES = 1, 10, 40
 work.peakWatch = {}
 local function PeakNow(addon)
@@ -708,7 +687,6 @@ function work:LookAtPeak(module)
 		"login", GetTime() - state.since < LOGIN_SECONDS, "capped", watch.lines >= PEAK_WATCH_LINES or nil)
 end
 
--- One ticker per module, started with its working log.
 function work:StartPeakWatch(module)
 	if module.tester or self.peakWatch[module.addon] then return end
 	if not (C_AddOnProfiler and C_AddOnProfiler.IsEnabled() and C_Timer.NewTicker) then return end
@@ -717,7 +695,6 @@ function work:StartPeakWatch(module)
 	C_Timer.NewTicker(PEAK_WATCH_SECONDS, function() work:LookAtPeak(module) end)
 end
 
--- One dispatcher for every event frame.
 function work:DispatchEvent(module, handlers, event, ...)
 	self:CountEvent(module, event)
 	local handler = handlers[event]
@@ -728,8 +705,8 @@ function work:DispatchEvent(module, handlers, event, ...)
 	self:FrameWork(module, event, debugprofilestop() - started)
 end
 
--- A frame that listens for events (docs/standards.md, "Working build helpers"): the kit sets its one OnEvent, which
--- counts the event for the log and runs handlers[event](...). options: unit = { EVENT = "player" }, later = { EVENT = true }.
+-- The kit sets the frame's one OnEvent, which counts the event for the log and runs handlers[event](...).
+-- options: unit = { EVENT = "player" }, later = { EVENT = true }.
 function work:EventFrame(module, handlers, options)
 	options = options or {}
 	local frame = CreateFrame("Frame")
@@ -750,8 +727,7 @@ function work:EventFrame(module, handlers, options)
 	return frame
 end
 
--- Wraps a working-build command: logs a header (time, command, client, addon version, character, then
--- the module's own lines from details()), runs it, and shows its lines in the copy window.
+-- Wraps a working-build command: a header with the module's own lines from details(), the command, then its lines shown.
 function work:LoggedCommand(module, action, run, details)
 	return function(text)
 		if not core:IsLogging(module) then return run(text) end
@@ -772,7 +748,6 @@ function work:LoggedCommand(module, action, run, details)
 	end
 end
 
--- Timing: each name keeps its run count, total and slowest run, per module, for the session.
 work.timings = {}
 
 function work:TimeMs(module, name, ms)
@@ -796,7 +771,6 @@ function work:Time(module, name, started)
 	self:TimeMs(module, name, debugprofilestop() - started)
 end
 
--- The module's timings as lines, for its log or a window.
 function work:TimingLines(module)
 	local lines, record = {}, self.timings[module.addon]
 	for _, name in ipairs(record and record.order or {}) do
@@ -807,8 +781,8 @@ function work:TimingLines(module)
 	return lines
 end
 
--- Any number of calls run fn once, with no arguments: on the next frame (Blizzard's RunNextFrame, FunctionUtil.lua:126),
--- or after delay seconds. A burst of events then costs one run. While the module logs, each run is timed under name.
+-- Any number of calls run fn once, with no arguments: on the next frame, as Blizzard's RunNextFrame does, or after
+-- delay seconds. A burst of events then costs one run. While the module logs, each run is timed under name.
 function work:Coalesce(module, fn, delay, name)
 	local queued
 	local function Run()
@@ -862,12 +836,12 @@ end
 
 local VAR_TYPES = { boolean = "Boolean", number = "Number", string = "String" }
 
--- One order on every page (docs/standards.md, "Options"); each section says its place.
--- Key bindings come after the game's other settings, as Blizzard's Keybindings page does (docs/options.md, "Order and grouping").
+-- One order on every page; each section says its place. Key bindings come after the game's other settings, as
+-- Blizzard's Keybindings page does.
 local SECTION_PLACES = { sources = 1, features = 2, blizzard = 3, keys = 4 }
 
 -- Blizzard's sections in the order of its own Settings pages, read from the game's order table
--- (Blizzard_SettingsDefinitions_Frame, GameplaySettingsGroup.lua); a page not in it, such as Audio,
+-- (GameplaySettingsGroup.lua); a page not in it, such as Audio,
 -- comes after those, in the order the module lists it.
 local function BlizzardOrder(heading)
 	local order = CUSTOM_GAMEPLAY_SETTINGS_ORDER
@@ -907,7 +881,7 @@ end
 
 -- Source choices are the kit's: names, openings and the friends line, so every module reads the same.
 -- The module gives its own whole sentences, since a sentence built around a slotted word cannot be
--- translated well; spec's fields are in docs/standards.md, "Options".
+-- translated well.
 
 -- Solo is below Self Found: this character alone, where Self Found is every character of the player's.
 work.SOURCE_LEVEL = { SOLO = 0, SELF = 1, FRIENDS = 2, PUBLIC = 3 }
@@ -942,7 +916,7 @@ function work.TakesFriends(options)
 end
 
 -- Share My Finds is one switch for the account, as the finds are the account's: kept per character, a character with it on
--- sent what one with it off had found (decision 0103). A character's own older answer is taken once: off turns the account's off.
+-- sent what one with it off had found. A character's own older answer is taken once: off turns the account's off.
 function work:SharesFinds(module)
 	local account, character = module.saved, module.characterSaved
 	if not account then return true end
@@ -953,7 +927,7 @@ function work:SharesFinds(module)
 	return account.shareFinds ~= false
 end
 
--- The Share My Finds row alone, for a module whose finds have no levels (docs/standards.md, "Options"). spec: shareTooltip, shareNote.
+-- The Share My Finds row alone, for a module whose finds have no levels. spec: shareTooltip, shareNote.
 function work:ShareRow(module, spec)
 	return { kind = "checkbox", key = "shareFinds", account = true, label = L["Share My Finds"], default = true, tooltip = spec.shareTooltip,
 		note = spec.shareNote, onChange = function()
@@ -963,7 +937,7 @@ function work:ShareRow(module, spec)
 end
 
 -- The two rows a module that keeps finds puts first in its sources section: whose finds show (sourceLevel) and whether its
--- own are sent (shareFinds), under the same keys, defaults and label in every module (docs/standards.md, "Options").
+-- own are sent (shareFinds), under the same keys, defaults and label in every module.
 -- spec: SourceChoices' fields, label ("Track Recipes From"), shareTooltip, shareNote and onChange for the level.
 function work:SourceRows(module, options, spec)
 	local choices = self:SourceChoices(spec)
@@ -985,8 +959,8 @@ function work:SourceRows(module, options, spec)
 end
 
 -- Greys a row while the checkbox it belongs to is off, the way Blizzard's child rows grey, without
--- SetParentInitializer: that writes a field Options search reads unprotected, and the taint reaches what search shows
--- (decision 0100). The change is heard by the parent setting's variable, the same event Blizzard's children listen for.
+-- SetParentInitializer: that writes a field Options search reads unprotected, and the taint reaches what search shows.
+-- The change is heard by the parent setting's variable, the same event Blizzard's children listen for.
 local function PutUnder(initializer, variable, parent)
 	initializer:Indent()
 	initializer:AddModifyPredicate(function() return parent:GetValue() end)
@@ -1014,7 +988,7 @@ function work:BuildOptions(module, db, sections)
 			if row.kind == "checkbox" then
 				initializer = Settings.CreateCheckbox(category, setting, RowTooltip(row))
 			elseif row.kind == "choice" then
-				-- Blizzard's standard slider: addon-owned dropdowns and rows taint the Gamepad UI (docs/standards.md, "Gamepad UI").
+				-- Blizzard's standard slider: addon-owned dropdowns and rows taint the Gamepad UI.
 				local options = Settings.CreateSliderOptions(1, #row.values, 1)
 				options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(index)
 					return row.values[index] and row.values[index].label or ""
@@ -1024,9 +998,9 @@ function work:BuildOptions(module, db, sections)
 				-- Blizzard's own key binding row, as the Controls page shows the Interact Key (Controls.lua).
 				local bindingIndex = C_KeyBindings.GetBindingIndex(row.binding)
 				if bindingIndex then
-					-- No search tag of ours either: one written by addon code taints the search that reads it (decision 0075).
+					-- No search tag of ours either: one written by addon code taints the search that reads it.
 					-- Not CreateKeybindingEntryInitializer: run by an addon, it leaves functions of ours on the row that
-					-- Options search calls unprotected (decision 0100). The template and data are the ones it passes.
+					-- Options search calls unprotected. The template and data are the ones it passes.
 					initializer = Settings.CreateElementInitializer("KeyBindingFrameBindingTemplate",
 						{ bindingIndex = bindingIndex, search = true })
 					layout:AddInitializer(initializer)
@@ -1052,7 +1026,7 @@ function work:BuildOptions(module, db, sections)
 	return settings
 end
 
--- A module's own development commands get buttons on its page, since a gamepad has no keyboard (docs/options.md, "Toolkit page").
+-- A module's own development commands get buttons on its page, since a gamepad has no keyboard.
 local function AddWorkingRows(module)
 	local command, working = work.commands[module.command or ""], {}
 	for _, entry in ipairs(command and command.entries or {}) do
@@ -1121,20 +1095,17 @@ function work:FinishModule(module)
 	end
 end
 
--- One table of entries drives the chat help and the Commands rows (fields in docs/standards.md, "Options").
--- Troubleshooting entries show in chat help only. Full slash names, not aliases,
--- since clashes resolve unpredictably (ChatFrameUtil.lua imports SlashCmdList).
+-- One table of entries drives the chat help and the Commands rows; troubleshooting entries show in chat help only. Full
+-- slash names, not aliases, since clashes resolve unpredictably (ChatFrameUtil.lua imports SlashCmdList).
 work.commands = {}
 
 -- Rows in Blizzard's own help shape, "/command <arguments> - What it does", with the command in the
 -- device's color. help itself is not listed. The chat frame indents a wrapped line on its own.
-
 local function AddEntries(rows, command, troubleshooting)
 	local any = false
 	for _, entry in ipairs(command.entries) do
 		if (entry.troubleshooting or false) == troubleshooting and entry.action ~= "help" then
 			if troubleshooting and not any then
-				-- A section heading in the game's heading gold, as a tooltip's headings are; its rows sit one step in.
 				table.insert(rows, NORMAL_FONT_COLOR:WrapTextInColorCode(L["Troubleshooting"]))
 			end
 			any = true
@@ -1174,7 +1145,6 @@ local function SetSlashHandler(name)
 	end
 end
 
--- Registers a module's command table; name is its slash word, e.g. "recipevacuum".
 -- name is optional: without it the slash word is the module's command (NewModule). The kit adds the
 -- "open the options" entry first and "help" last, unless the table has its own.
 function work:RegisterCommands(module, name, entries)
@@ -1185,7 +1155,7 @@ function work:RegisterCommands(module, name, entries)
 	module.command = name
 	if work.IsTester(module) then
 		-- Development commands are the developer's own: a tester build has none. What a report needs of a module's
-		-- state is in its log (LogState; docs/standards.md, "Tester build").
+		-- state is in its log (LogState).
 		for index = #entries, 1, -1 do
 			if entries[index].troubleshooting then table.remove(entries, index) end
 		end
@@ -1241,7 +1211,6 @@ local SHARE_EVENTS = {
 work.shares = {} -- by addon name
 local Share = {}
 
--- What a module's row checks are built from; every module checks rows the same way.
 work.wire = {}
 local wire = work.wire
 wire.MAX = MAX_WIRE_NUMBER
@@ -1268,12 +1237,10 @@ function wire.Time(value)
 	return wire.ID(value) and value <= GetServerTime() + CLOCK_SKEW
 end
 
--- A name to show: bounded, with no control characters or escape pipes.
 function wire.Name(value, maxLength)
 	return type(value) == "string" and #value <= maxLength and not value:find("[%c|]")
 end
 
--- A field a row may leave out: absent, or passing the check.
 function wire.Optional(check, value, ...)
 	return value == nil or check(value, ...)
 end
@@ -1352,7 +1319,7 @@ function work:NewShare(module, spec)
 	local share = setmetatable({
 		module = module, spec = spec, prefix = prefix, dataPrefix = prefix .. "D", testPrefix = prefix .. "T",
 		revisions = {}, friends = {}, waiting = {}, replied = {}, cachedReplies = {}, whispered = {}, unreachable = {},
-		replyTimers = {}, bnetPresence = {}, changedFriends = {}, inWorld = IsLoggedIn() == true, peersSeen = {},
+		replyTimers = {}, replying = {}, bnetPresence = {}, changedFriends = {}, inWorld = IsLoggedIn() == true, peersSeen = {},
 		counts = { hellos_sent = 0, hellos_heard = 0, offers_sent = 0, offers_heard = 0, requests_answered = 0,
 			batches_received = 0, batches_changed = 0, rows_received = 0, rows_rejected = 0, gave_up = 0, dropped = 0 },
 	}, { __index = Share })
@@ -1396,17 +1363,16 @@ function Share:Load(db, each)
 	if highest > exchange.revision then
 		-- A counter behind its revisions was reset: renumber under a new ID so peers resync.
 		exchange.id, exchange.revision = NewCollectionID(), highest
-		Trace(self,  "counter reset", "collection", exchange.id, "revision", highest, "reason", "behind_revisions")
+		Trace(self, "counter reset", "collection", exchange.id, "revision", highest, "reason", "behind_revisions")
 	end
 	for _, row in ipairs(unrevised) do
 		exchange.revision = exchange.revision + 1
 		row.entry.rev, row.rev = exchange.revision, exchange.revision
 		table.insert(self.revisions, row)
 	end
-	Trace(self,  "loaded", "collection", exchange.id, "revision", exchange.revision, "entries", #self.revisions, "newly_numbered", #unrevised)
+	Trace(self, "loaded", "collection", exchange.id, "revision", exchange.revision, "entries", #self.revisions, "newly_numbered", #unrevised)
 end
 
--- A new or changed entry of the found layer: it gets the next revision and peers are told.
 function Share:Mark(entry, context)
 	local exchange = self.exchange
 	exchange.revision = exchange.revision + 1
@@ -1442,18 +1408,18 @@ end
 function Share:Merge(rows, maxRows)
 	local spec = self.spec
 	if type(rows) ~= "table" then
-		Trace(self,  "batch rejected", "reason", "not_a_list")
+		Trace(self, "batch rejected", "reason", "not_a_list")
 		return nil
 	end
 	if #rows > (maxRows or MAX_ROWS) then
-		Trace(self,  "batch rejected", "rows", #rows, "limit", maxRows or MAX_ROWS)
+		Trace(self, "batch rejected", "rows", #rows, "limit", maxRows or MAX_ROWS)
 		return nil
 	end
 	local count, skipped, unknown = 0, 0, 0
 	local known = {}
 	for index, row in pairs(rows) do
 		if not wire.ID(index) or index > #rows or type(row) ~= "table" then
-			Trace(self,  "batch rejected", "row", index, "reason", "not_a_table")
+			Trace(self, "batch rejected", "row", index, "reason", "not_a_table")
 			return nil
 		end
 		-- One bad row is dropped, not the batch: the same batch would be refused every time it is asked for.
@@ -1463,7 +1429,7 @@ function Share:Merge(rows, maxRows)
 				known[#known + 1] = row
 			else
 				skipped = skipped + 1
-				Trace(self,  "row rejected", "index", index, "kind", row.k, "reason", reason or "failed_checks")
+				Trace(self, "row rejected", "index", index, "kind", row.k, "reason", reason or "failed_checks")
 			end
 		else
 			-- A kind a newer version added: skipped, not a reason to refuse the batch.
@@ -1472,12 +1438,12 @@ function Share:Merge(rows, maxRows)
 		count = count + 1
 	end
 	if count ~= #rows then
-		Trace(self,  "batch rejected", "reason", "gaps")
+		Trace(self, "batch rejected", "reason", "gaps")
 		return nil
 	end
-	if unknown > 0 then Trace(self,  "rows skipped", "count", unknown, "reason", "unknown_kind") end
+	if unknown > 0 then Trace(self, "rows skipped", "count", unknown, "reason", "unknown_kind") end
 	local changed = spec.merge(known) and true or false
-	Trace(self,  "merged", "rows", #known, "of", #rows, "rejected", skipped, "changed", changed and true or false)
+	Trace(self, "merged", "rows", #known, "of", #rows, "rejected", skipped, "changed", changed and true or false)
 	return changed, skipped
 end
 
@@ -1519,7 +1485,7 @@ end
 
 function Share:Send(text, channel, target)
 	if channel == "WHISPER" and self.unreachable[target] then
-		Trace(self,  "not sent", "target", target, "reason", "unreachable")
+		Trace(self, "not sent", "target", target, "reason", "unreachable")
 		return
 	end
 	Trace(self, "sent", "message", text, "channel", channel, "target", target)
@@ -1540,10 +1506,9 @@ end
 -- A reply is in flight for its sender until its last chunk has gone out (AceComm's callback: bytes sent, bytes in all).
 function Share:SendData(text, target, isReply)
 	if self.unreachable[target] then
-		Trace(self,  "not sent", "target", target, "reason", "unreachable")
+		Trace(self, "not sent", "target", target, "reason", "unreachable")
 		return
 	end
-	self.replying = self.replying or {}
 	local started = GetTime()
 	if isReply then self.replying[target] = started end
 	local watch, failed = self:SendWatch(text, "WHISPER", target), false
@@ -1573,7 +1538,7 @@ function Share:OnSystem(message)
 	if sent then
 		self.whispered[name] = nil
 		self.unreachable[name] = true
-		Trace(self,  "whisper paused", "name", name, "reason", "not_playing")
+		Trace(self, "whisper paused", "name", name, "reason", "not_playing")
 	end
 end
 
@@ -1597,7 +1562,7 @@ function Share:Broadcast(kind)
 			sent = sent + 1
 		end
 	end
-	Trace(self,  "offer", "message", message, "targets", sent)
+	Trace(self, "offer", "message", message, "targets", sent)
 	Count(self, "offers_sent")
 end
 
@@ -1648,17 +1613,17 @@ function Share:FinishRequest()
 end
 
 function Share:Ask(peer)
-	Trace(self,  "asked", "name", peer.sender, "collection", peer.id, "from", peer.after, "to", peer.tip, "tries_left", peer.retries)
+	Trace(self, "asked", "name", peer.sender, "collection", peer.id, "from", peer.after, "to", peer.tip, "tries_left", peer.retries)
 	if peer.timer then peer.timer:Cancel() end
 	self:SendData(("%s %s %d"):format(KIND.GET, peer.id, peer.after), peer.sender)
 	peer.timer = C_Timer.NewTimer(REQUEST_TIMEOUT, function()
 		if self.active ~= peer then return end
-		Trace(self,  "no answer", "name", peer.sender)
+		Trace(self, "no answer", "name", peer.sender)
 		if peer.retries > 0 and self:Ready() and self:IsTrusted(peer.sender) then
 			peer.retries = peer.retries - 1
 			self:Ask(peer)
 		else
-			Trace(self,  "gave up", "name", peer.sender)
+			Trace(self, "gave up", "name", peer.sender)
 			Count(self, "gave_up")
 			self:FinishRequest()
 		end
@@ -1676,7 +1641,7 @@ function Share:NextPeer()
 			self:Ask(peer)
 			return
 		end
-		Trace(self,  "wait dropped", "name", sender, "reason", "nothing_to_ask_or_untrusted")
+		Trace(self, "wait dropped", "name", sender, "reason", "nothing_to_ask_or_untrusted")
 	end
 end
 
@@ -1686,7 +1651,7 @@ function Share:QueuePeer(sender, id, tip)
 	local received = self.exchange.received
 	-- Tip below what we saved: that collection was reset, restart from zero.
 	if received[id] and tip < received[id] then
-		Trace(self,  "collection restarted", "id", id, "name", sender, "tip", tip, "had", received[id])
+		Trace(self, "collection restarted", "id", id, "name", sender, "tip", tip, "had", received[id])
 		received[id] = 0
 	end
 	if (received[id] or 0) >= tip then return end
@@ -1701,11 +1666,11 @@ function Share:QueuePeer(sender, id, tip)
 	self:NextPeer()
 end
 
--- One answer per channel after a quiet moment, so probes that arrive together get one reply (docs/sharing.md).
+-- One answer per channel after a quiet moment, so probes that arrive together get one reply.
 function Share:ScheduleChannelReply(channel)
 	if self.replyTimers[channel] then
 		self.replyTimers[channel]:Cancel()
-		Trace(self,  "probe again", "channel", channel, "answer", "delayed")
+		Trace(self, "probe again", "channel", channel, "answer", "delayed")
 	end
 	self.replyTimers[channel] = C_Timer.NewTimer(REPLY_DELAY, function()
 		self.replyTimers[channel] = nil
@@ -1724,21 +1689,21 @@ function Share:OnProbe(message, channel, sender)
 	if not self:Ready() or issecretvalue(sender) or issecretvalue(message) then return self:Dropped() end
 	if channel == "WHISPER" then
 		if not self:IsTrusted(sender) then
-			Trace(self,  "probe ignored", "name", sender, "reason", "not_friend_guild_or_group")
+			Trace(self, "probe ignored", "name", sender, "reason", "not_friend_guild_or_group")
 			return
 		end
 	elseif not DISCOVERY_CHANNELS[channel] then
-		Trace(self,  "probe ignored", "name", sender, "reason", "channel", "channel", channel)
+		Trace(self, "probe ignored", "name", sender, "reason", "channel", "channel", channel)
 		return
 	end
 	local kind, id, revision, rest = ParseHeader(message)
 	if not kind or rest ~= "" then
-		Trace(self,  "probe ignored", "name", sender, "reason", "bad_header")
+		Trace(self, "probe ignored", "name", sender, "reason", "bad_header")
 		return
 	end
 	-- Our own probe comes back on a group or guild channel; with sharing off it carries no ID to know it by.
 	if id == self.exchange.id or (id == NO_COLLECTION_ID and sender == UnitName("player")) then return end
-	Trace(self,  "heard", "kind", kind, "name", sender, "channel", channel, "collection", id, "revision", revision,
+	Trace(self, "heard", "kind", kind, "name", sender, "channel", channel, "collection", id, "revision", revision,
 		"have", self.exchange.received[id] or 0)
 	self.peersSeen[sender] = true
 	if kind == KIND.HELLO then Count(self, "hellos_heard") elseif kind == KIND.OFFER then Count(self, "offers_heard") end
@@ -1750,7 +1715,7 @@ function Share:OnProbe(message, channel, sender)
 				self.replied[sender] = now
 				self:Send(self:Offer(KIND.ANSWER), "WHISPER", sender)
 			else
-				Trace(self,  "reply missing", "name", sender, "within_s", REPLY_DELAY)
+				Trace(self, "reply missing", "name", sender, "within_s", REPLY_DELAY)
 			end
 		else
 			self:ScheduleChannelReply(channel)
@@ -1758,13 +1723,13 @@ function Share:OnProbe(message, channel, sender)
 	elseif kind == KIND.ANSWER then
 		self.replied[sender] = GetTime()
 	elseif kind ~= KIND.OFFER then
-		Trace(self,  "probe ignored", "name", sender, "reason", "unknown_kind", "kind", kind)
+		Trace(self, "probe ignored", "name", sender, "reason", "unknown_kind", "kind", kind)
 		return
 	end
 	if self.spec.receiving() then
 		self:QueuePeer(sender, id, revision)
 	else
-		Trace(self,  "entries refused", "name", sender, "reason", "receiving_off")
+		Trace(self, "entries refused", "name", sender, "reason", "receiving_off")
 	end
 end
 
@@ -1777,11 +1742,11 @@ end
 
 function Share:HandleData(message, channel, sender)
 	if channel ~= "WHISPER" then
-		Trace(self,  "data ignored", "name", sender, "reason", "not_whisper", "channel", channel)
+		Trace(self, "data ignored", "name", sender, "reason", "not_whisper", "channel", channel)
 		return
 	end
 	if not self:IsTrusted(sender) then
-		Trace(self,  "data ignored", "name", sender, "reason", "not_friend_guild_or_group")
+		Trace(self, "data ignored", "name", sender, "reason", "not_friend_guild_or_group")
 		return
 	end
 	local kind, id, after, rest = ParseHeader(message)
@@ -1790,18 +1755,18 @@ function Share:HandleData(message, channel, sender)
 		local refused = not self.spec.sending() and "sending_off" or rest ~= "" and "malformed"
 			or id ~= exchange.id and "other_collection" or after >= exchange.revision and "nothing_newer"
 		if refused then
-			Trace(self,  "request ignored", "name", sender, "after", after or -1, "reason", refused)
+			Trace(self, "request ignored", "name", sender, "after", after or -1, "reason", refused)
 			return
 		end
 		-- One reply in flight per sender: each costs an encode and up to SEND_LIMIT bytes of the send queue, so a peer that
 		-- asks faster than replies leave is not answered. A reply that never reports back stops counting after REQUEST_TIMEOUT.
-		local inFlight = self.replying and self.replying[sender]
+		local inFlight = self.replying[sender]
 		if inFlight and GetTime() - inFlight < REQUEST_TIMEOUT then
-			Trace(self,  "request ignored", "name", sender, "after", after, "reason", "reply_in_flight")
+			Trace(self, "request ignored", "name", sender, "after", after, "reason", "reply_in_flight")
 			return
 		end
 		local reply = self:Reply(after)
-		Trace(self,  "request", "name", sender, "collection", id, "after", after,
+		Trace(self, "request", "name", sender, "collection", id, "after", after,
 			"to", reply and tonumber(reply:match("^%u %S+ %d+ (%d+)")), "reply_bytes", reply and #reply or 0)
 		if reply then
 			Count(self, "requests_answered")
@@ -1811,13 +1776,13 @@ function Share:HandleData(message, channel, sender)
 		-- Accept only the reply to our own request.
 		local peer = self.active
 		if not peer or peer.sender ~= sender or peer.id ~= id or peer.after ~= after then
-			Trace(self,  "data ignored", "name", sender, "reason", "not_our_request")
+			Trace(self, "data ignored", "name", sender, "reason", "not_our_request")
 			return
 		end
 		local through, encoded = rest:match("^ (%d+) (%S+)$")
 		through = tonumber(through)
 		if not through or through <= after or through >= MAX_WIRE_NUMBER then
-			Trace(self,  "data ignored", "name", sender, "reason", "bad_header")
+			Trace(self, "data ignored", "name", sender, "reason", "bad_header")
 			return
 		end
 		local ok, rows = pcall(Decode, encoded)
@@ -1825,7 +1790,7 @@ function Share:HandleData(message, channel, sender)
 		local changed, skipped
 		-- A row is one revision, so a reply never holds more rows than the revisions it covers; one that does is refused.
 		if count and count > through - after then
-			Trace(self,  "batch rejected", "rows", count, "revisions", through - after)
+			Trace(self, "batch rejected", "rows", count, "revisions", through - after)
 		elseif ok and rows then
 			changed, skipped = self:Merge(rows)
 		end
@@ -1852,11 +1817,11 @@ function Share:HandleData(message, channel, sender)
 			self:Ask(peer)
 		else
 			-- The tip is the peer's own claim, so it cannot be what ends a request.
-			if through < peer.tip then Trace(self,  "request capped", "name", sender, "replies", peer.replies, "at", through) end
+			if through < peer.tip then Trace(self, "request capped", "name", sender, "replies", peer.replies, "at", through) end
 			self:FinishRequest()
 		end
 	else
-		Trace(self,  "data ignored", "name", sender, "kind", kind, "receiving", self.spec.receiving() and true or false)
+		Trace(self, "data ignored", "name", sender, "kind", kind, "receiving", self.spec.receiving() and true or false)
 	end
 end
 
@@ -2051,7 +2016,7 @@ function Share:Connect(value)
 		wipe(self.bnetPresence)
 		wipe(self.changedFriends)
 		wipe(self.cachedReplies)
-		if self.replying then wipe(self.replying) end
+		wipe(self.replying)
 		self.home, self.instance, self.guild, self.deferred, self.rosterRequested, self.changedDirty = nil, nil, nil, nil, nil, nil
 	end
 end
