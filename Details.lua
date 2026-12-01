@@ -7,6 +7,8 @@ local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, DETAIL_WIDTH = ns.layout.
 -- The sliced border of the pane (Blizzard_ProfessionsRecipeSchematicForm.xml:8), which Camelot hides (docs/client-notes.md, "Panel").
 local FORM_BORDER_ATLAS, FORM_SLICE = "common-insideframe", 53
 local GENERIC_BACKGROUND = "Professions-Recipe-Background"
+-- The depth of the art's dark inset shadow at each edge, kept whole at natural size; docs/client-notes.md, "Panel", has the measure.
+local BACKGROUND_EDGE = 24
 
 -- The details' icon hangs off its pane where the window's portrait ring hangs off the window: the frame places that ring's corner art at
 -- -13, 16 (NineSliceLayouts.lua:20), the ring spanning 5 to 71 of the 95 px art.
@@ -369,11 +371,10 @@ ns.DetailsMixin = {}
 function ns.DetailsMixin:Init(parent)
 	self.panel = parent
 	self.signature = false -- what the details show, so an unchanged draw writes nothing; false when nothing is
-	self.recipeID, self.itemID, self.backgroundInfo, self.cropHooked = false, false, false, false
+	self.recipeID, self.itemID = false, false
 	self.reagentRows = {}
 	self.itemWait = {} -- reagents whose data is awaited, one wait each
 	self.redrawQueued = false
-	self.CropHook = function() self:CropBackground() end
 	self.RedrawNow = function()
 		self.redrawQueued = false
 		self.signature = false
@@ -558,43 +559,30 @@ end
 -- What the box shows with no recipe, and between recipes: the schematic background of the profession, as the window's pane has it
 -- before a pick.
 
--- The art keeps the scale the window's pane gives it, cut to our shorter box from its top right: the pane's top shows the art's top, as
--- the window's does (its dark top fade, docs/client-notes.md, "Panel").
-function ns.DetailsMixin:CropBackground()
-	local info = self.backgroundInfo
-	local pane = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
-	pane = type(pane) == "table" and pane.GetWidth and pane
-	local paneWidth, paneHeight = pane and pane:GetWidth() or 0, pane and pane:GetHeight() or 0
-	if not info or paneWidth <= 0 or paneHeight <= 0 then return end
-	local shareX = math.min(self:GetWidth() / paneWidth, 1)
-	local shareY = math.min(self:GetHeight() / paneHeight, 1)
-	local du, dv = info.rightTexCoord - info.leftTexCoord, info.bottomTexCoord - info.topTexCoord
-	self.Background:SetTexture(info.file)
-	--@debug@
-	-- Once a session: what decides the border's look (docs/client-notes.md, "Panel"), read when the pane first has a size.
-	if not self.artTraced and self:GetWidth() > 0 then
-		self.artTraced = true
-		local border = C_Texture.GetAtlasInfo(FORM_BORDER_ATLAS) or {}
-		ns.toolkit:Trace(ns.module, "details frame art", "border_w", border.width, "border_h", border.height, "slice", FORM_SLICE,
-			"back_w", info.width, "back_h", info.height, "pane_w", self:GetWidth(), "pane_h", self:GetHeight(),
-			"form_w", paneWidth, "form_h", paneHeight)
-	end
-	--@end-debug@
-	self.Background:SetTexCoord(info.rightTexCoord - du * shareX, info.rightTexCoord, info.topTexCoord, info.topTexCoord + dv * shareY)
-	ns.toolkit:Trace(ns.module, "details art", "share_x", shareX, "share_y", shareY, "pane_width", paneWidth, "pane_height", paneHeight)
-end
-
 function ns.DetailsMixin:SetBackground(profession)
-	-- The game's recipe background with no profession's emblem (Blizzard_Professions.lua:1446, its own fallback): the pane shows the
-	-- top of the art, where a profession's emblem would be cut off, and one look serves every profession.
+	-- The game's recipe background with no profession's emblem (Blizzard_Professions.lua:1446, its own fallback): one look serves every
+	-- profession, and the art's middle is flat, so the nine-slice below compresses it harmlessly.
 	local atlas = profession and C_Texture.GetAtlasInfo(GENERIC_BACKGROUND) and GENERIC_BACKGROUND
 	self.Background:SetAtlas(atlas or "Professions-background-summarylist", TextureKitConstants.IgnoreAtlasSize)
-	self.backgroundInfo = atlas and C_Texture.GetAtlasInfo(atlas) or false
-	if not self.cropHooked then
-		self.cropHooked = true
-		self:HookScript("OnSizeChanged", self.CropHook)
+	-- Our pane is smaller than the window's 360 x 484 form, so each edge keeps the art's own edge at natural size (its inset shadow) and
+	-- only the middle gives up the difference (docs/client-notes.md, "Panel"). Margins of 0 draw the empty state's art whole, as the
+	-- list's background is (Blizzard_ProfessionsRecipeList.xml:10).
+	local margin = atlas and BACKGROUND_EDGE or 0
+	self.Background:SetTextureSliceMargins(margin, margin, margin, margin)
+	self.Background:SetTextureSliceMode(Enum.UITextureSliceMode.Stretched)
+	--@debug@
+	-- Once a session: what decides the border's and the art's look (docs/client-notes.md, "Panel"), read when the pane first has a size.
+	local pane = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+	pane = type(pane) == "table" and pane.GetWidth and pane
+	if not self.artTraced and self:GetWidth() > 0 and pane then
+		self.artTraced = true
+		local border = C_Texture.GetAtlasInfo(FORM_BORDER_ATLAS) or {}
+		local back = C_Texture.GetAtlasInfo(GENERIC_BACKGROUND) or {}
+		ns.toolkit:Trace(ns.module, "details frame art", "border_w", border.width, "border_h", border.height, "slice", FORM_SLICE,
+			"back_w", back.width, "back_h", back.height, "back_slice", margin, "pane_w", self:GetWidth(), "pane_h", self:GetHeight(),
+			"form_w", pane:GetWidth(), "form_h", pane:GetHeight())
 	end
-	self:CropBackground()
+	--@end-debug@
 end
 
 function ns.DetailsMixin:ShowEmpty(profession)
