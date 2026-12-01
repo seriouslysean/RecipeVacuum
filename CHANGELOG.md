@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.1.0-beta.4 (2026-12-01)
+
+### Added
+
+- Announce sources siphoned from friends at your next stop
+- Log every sharing step in both directions
+
+### Fixed
+
+- Record a recipe rolled for in a dungeon or raid as a drop from that dungeon
+- Name the boss a dungeon recipe dropped from when the game provides it
+- Keep the gamepad's row when the mouse rests on another
+
 ## v0.1.0-beta.3 (2026-11-30)
 
 ### Added
@@ -47,8 +60,3 @@ First beta
 - Link Map Pin's chat line to the pin
 - Add options for each character
 - Log data while you play to send with bug reports
-
-### Known issues
-
-- A recipe won on a group roll inside a dungeon or raid is not recorded
-- A recipe from a dungeon or raid shows the place it dropped, not the name of what dropped it
