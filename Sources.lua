@@ -687,7 +687,6 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 end
 
 
--- The source tooltip for the recipe pane: the recipe as title, then every source type.
 -- Source lines for a list of entries, without a title (the rank tooltip names its own rows).
 function ns.AddEntryLines(tooltip, entries, detailed)
 	for _, kind in ipairs(ns.sourceOrder) do
@@ -695,6 +694,7 @@ function ns.AddEntryLines(tooltip, entries, detailed)
 	end
 end
 
+-- The source tooltip for the recipe pane: the recipe as title, then every source type.
 -- appended: the tooltip already shows the game's own tooltip for what the recipe makes, so other addons' lines are in it.
 function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	if not appended then
@@ -709,9 +709,7 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		GameTooltip_AddNormalLine(tooltip, MarkText("unknown", ns.SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN)))
 		return
 	end
-	for _, kind in ipairs(ns.sourceOrder) do
-		AddKindLines(tooltip, entries, kind, detailed, true)
-	end
+	ns.AddEntryLines(tooltip, entries, detailed)
 end
 
 -- Faction comes from the recipe's tooltip, a specialization from the made item's (docs/client-notes.md, "Requirements").
