@@ -149,23 +149,25 @@ function ns.DevRoll(rollID, link)
 	end
 end
 
--- Another player's recipe loot line is only logged, with what the client tells about it, to learn
--- whether a corpse's loot can be told from a container's, a chest's or a lockbox's.
+-- Group loot measurement, removed with its merge into the watch below and its testerWatch and testerKeep entries
+-- once a log answers its questions (docs/client-notes.md, "Loot, quests and vendors", unmeasured): can another
+-- player's corpse loot be told from a container, chest or lockbox by their last finished cast or an opening line;
+-- which loot methods the client offers; are a boss's names readable (Record.lua's `encounter names`).
+-- Its lines: `group loot`, `loot rules`, `opening seen`.
+local groupLoot = {} -- watch handlers, run before the watch's own for the same event
 local OTHER_LOOT_FORMATS = { "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ITEM_WHILE_PLAYER_INELIGIBLE", "LOOT_ITEM_PUSHED_MULTIPLE",
 	"LOOT_ITEM_PUSHED", "LOOT_ITEM_BONUS_ROLL_MULTIPLE", "LOOT_ITEM_BONUS_ROLL" }
 local LOOT_FORMATS = { LOOT_ITEM_MULTIPLE = true, LOOT_ITEM = true, LOOT_ITEM_WHILE_PLAYER_INELIGIBLE = true }
 local GROUP_LOOT_WINDOW = 120 -- seconds within which a roll or an encounter's end counts as just before
-local linePatterns
-local rolledAt, encounterAt, lootAt, diedAt, lootOpen = {}, nil, nil, nil, false
--- Whether a container opened by another player shows anywhere: their "opening" chat line and each group member's last finished cast.
-local openingAt, openings, castBy, otherLoot = nil, 0, {}, 0
 local OPENINGS_LOGGED, OTHER_LOOT_LOGGED = 30, 150 -- lines a session; a recipe's loot line is always logged
+local linePatterns, rulesLogged
+local rolledAt, encounterAt, lootAt, diedAt, lootOpen = {}, nil, nil, nil, false
+local openingAt, openings, castBy, otherLoot = nil, 0, {}, 0
 
--- The looter's own last cast when the client lets the two be matched, else the group's latest.
-local function LastCast(looter)
+local function LastCast(looter, readable)
 	local latest, mine
 	for unit, cast in pairs(castBy) do
-		local guid = Readable(looter) and UnitGUID(unit)
+		local guid = readable and UnitGUID(unit)
 		if guid and Readable(guid) and guid == looter then mine = cast end
 		if not latest or cast.at > latest.at then latest = cast end
 	end
@@ -196,15 +198,13 @@ local function SecondsSince(at)
 	return at and math.floor(GetTime() - at) or "-"
 end
 
--- Which loot rule the group is on decides whether a roll happens at all: said with each line, and the rules the client offers once.
-local rulesLogged
 local function LootRules()
-	local method, threshold = Describe(C_PartyInfo.GetLootMethod and (C_PartyInfo.GetLootMethod())), Describe(GetLootThreshold and GetLootThreshold())
+	local method, threshold = Describe((C_PartyInfo.GetLootMethod())), Describe(GetLootThreshold and GetLootThreshold())
 	if not rulesLogged then
 		rulesLogged = true
 		local offered = {}
-		for _, value in pairs(Enum.LootMethod or {}) do
-			if C_PartyInfo.IsLootMethodAvailable and C_PartyInfo.IsLootMethodAvailable(value) then offered[#offered + 1] = value end
+		for _, value in pairs(Enum.LootMethod) do
+			if C_PartyInfo.IsLootMethodAvailable(value) then offered[#offered + 1] = value end
 		end
 		table.sort(offered)
 		toolkit:Trace(ns.module, "loot rules", "method", method, "threshold", threshold, "offered", (table.concat(offered, ",")))
@@ -213,15 +213,15 @@ local function LootRules()
 end
 
 local function GroupLoot(text, looter, itemID, recipe)
-	local format = MatchedFormat(text)
-	if not format or (Readable(looter) and looter == UnitGUID("player")) then return end
+	local format, readable = MatchedFormat(text), Readable(looter)
+	if not format or (readable and looter == UnitGUID("player")) then return end
 	if not recipe then
 		if otherLoot >= OTHER_LOOT_LOGGED then return end
 		otherLoot = otherLoot + 1
 	end
-	local castSeconds, castSpell, castOf = LastCast(looter)
+	local castSeconds, castSpell, castOf = LastCast(looter, readable)
 	local method, threshold = LootRules()
-	local kind = Readable(looter) and toolkit.GUID(looter)
+	local kind = readable and toolkit.GUID(looter)
 	-- Hidden is asked first: comparing a hidden value errors.
 	local looterKind = Describe(looter) == "<secret>" and "hidden" or looter == nil and "none" or kind and kind ~= "" and kind or "other"
 	local instance = InstanceID()
@@ -236,6 +236,41 @@ local function GroupLoot(text, looter, itemID, recipe)
 		"opening_s", (SecondsSince(openingAt)), "cast_s", castSeconds, "cast_spell", castSpell, "cast_of", castOf, "method", method, "threshold", threshold)
 end
 
+groupLoot.CHAT_MSG_LOOT = function(text, ...)
+	local looter = select(11, ...) -- the looter's GUID, the event's twelfth value
+	local link = Readable(text) and text:match("|H.-|h.-|h") or nil
+	local itemID = link and IsRecipeItem(link)
+	if itemID then
+		GroupLoot(text, looter, itemID, true)
+	elseif link and InstanceID() then
+		GroupLoot(text, looter, tonumber(link:match("|Hitem:(%d+)")) or 0, false)
+	end
+end
+groupLoot.LOOT_READY = function() lootAt, lootOpen = GetTime(), true end
+groupLoot.LOOT_OPENED = groupLoot.LOOT_READY
+groupLoot.LOOT_CLOSED = function() lootOpen = false end
+groupLoot.START_LOOT_ROLL = function(rollID)
+	local link = GetLootRollItemLink(rollID)
+	local recipe = Readable(link) and IsRecipeItem(link)
+	if recipe then
+		rolledAt[recipe] = GetTime()
+		LootRules()
+	end
+end
+groupLoot.ENCOUNTER_END = function() encounterAt = GetTime() end
+groupLoot.UNIT_DIED = function() diedAt = GetTime() end
+groupLoot.CHAT_MSG_OPENING = function(text)
+	openingAt = GetTime()
+	if openings >= OPENINGS_LOGGED then return end
+	openings = openings + 1
+	toolkit:Trace(ns.module, "opening seen", "readable", Readable(text), "in_instance", (IsInInstance()) and true or false, "loot_open", lootOpen)
+end
+groupLoot.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
+	if not (Readable(unit) and (unit:find("^party%d") or unit:find("^raid%d"))) then return end
+	local cast = castBy[unit] or {}
+	castBy[unit], cast.at, cast.spell = cast, GetTime(), Readable(spellID) and spellID or "hidden"
+end
+
 -- One entry per loot window (both loot events can arrive for one),
 -- with the last spell target, which names gathered and chest objects.
 local castTarget, lootLogged
@@ -245,21 +280,16 @@ local handlers = {
 		if unit == "player" then castTarget = target end
 	end,
 	LOOT_CLOSED = function()
-		lootLogged, castTarget, lootOpen = nil, nil, false
+		lootLogged, castTarget = nil, nil
 	end,
 	-- A loot line in chat, once for each kind: the player's own, another
 	-- player's, or one whose looter the client hides, in the world or a dungeon.
 	-- Another player's plain loot shows nowhere else; no name is logged.
 	CHAT_MSG_LOOT = function(text, ...)
+		if ns.tester then return end
 		local looter = select(11, ...) -- the looter's GUID, the event's twelfth value
 		local link = Readable(text) and text:match("|H.-|h.-|h") or nil
 		local itemID = link and IsRecipeItem(link)
-		if itemID then
-			GroupLoot(text, looter, itemID, true)
-		elseif link and InstanceID() then
-			GroupLoot(text, looter, tonumber(link:match("|Hitem:(%d+)")) or 0, false)
-		end
-		if ns.tester then return end
 		local who = not Readable(looter) and "hidden" or looter == UnitGUID("player") and "mine" or looter and "other" or "none"
 		local recipe = itemID ~= nil
 		-- A recipe's line is always logged, as its slot and roll are; any other only when its kind is new.
@@ -268,7 +298,6 @@ local handlers = {
 			"recipe", recipe, "values", Types(text, ...), "has_map", HasMap(), "instance", (InstanceID()))
 	end,
 	LOOT_READY = function(...)
-		lootAt, lootOpen = GetTime(), true
 		if lootLogged then return end
 		lootLogged = true
 		local recipes = 0
@@ -346,30 +375,10 @@ handlers.START_LOOT_ROLL = function(rollID, rollTime, lootHandle)
 	local link = GetLootRollItemLink(rollID)
 	toolkit:Trace(ns.module, "roll", "id", rollID, "item", Describe(link), "handle", Describe(lootHandle), "time", rollTime,
 		"target", Describe(UnitGUID("target")), Where())
-	local itemID = link and Readable(link) and C_Item.GetItemInfoInstant(link)
-	local recipe = IsRecipeItem(itemID)
-	if recipe then
-		rolledAt[recipe] = GetTime()
-		LootRules()
-	end
-	WatchFound(recipe and 1 or 0)
+	WatchFound(Readable(link) and IsRecipeItem(link) and 1 or 0)
 end
 -- Whether a boss's loot names the boss for everyone in the group. Nothing about the players is logged.
--- Only the time: the dead unit's GUID is hidden where unit identity is restricted, as in a dungeon.
-handlers.UNIT_DIED = function() diedAt = GetTime() end
-handlers.CHAT_MSG_OPENING = function(text)
-	openingAt = GetTime()
-	if openings >= OPENINGS_LOGGED then return end
-	openings = openings + 1
-	toolkit:Trace(ns.module, "opening seen", "readable", Readable(text), "in_instance", (IsInInstance()) and true or false, "loot_open", lootOpen)
-end
-handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
-	if not (Readable(unit) and type(unit) == "string" and (unit:find("^party%d") or unit:find("^raid%d"))) then return end
-	local cast = castBy[unit] or {}
-	castBy[unit], cast.at, cast.spell = cast, GetTime(), Readable(spellID) and spellID or "hidden"
-end
 handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, groupSize, success, units)
-	encounterAt = GetTime()
 	toolkit:Trace(ns.module, "boss end", "encounter", Describe(encounterID), "name", Describe(encounterName), "difficulty", Describe(difficultyID),
 		"group", Describe(groupSize), "success", Describe(success), "units", type(units) == "table" and #units or nil, Where())
 	for index, unit in ipairs(type(units) == "table" and units or {}) do
@@ -420,6 +429,10 @@ handlers.TRAINER_SHOW = function()
 		"services", GetNumTrainerServices(), Where())
 end
 handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
+for event, handler in pairs(groupLoot) do
+	local own = handlers[event]
+	handlers[event] = own and function(...) handler(...) return own(...) end or handler
+end
 
 -- What a tester build answers: drops and bosses with their place, the first
 -- choice, what a list holds and costs. Nothing about whom the player talks to.
