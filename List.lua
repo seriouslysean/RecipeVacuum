@@ -17,7 +17,7 @@ local SCROLLBAR_WIDTH = 20
 -- from x 8 to right -20 (Blizzard_ProfessionsRecipeList.xml:76-79): the same 304 here, so names fit as the window's do.
 local RECIPE_COLUMN_WIDTH = 304
 local LIST_WIDTH = RECIPE_COLUMN_WIDTH - LIST_LEFT - SCROLLBAR_WIDTH -- usable width between the left inset and the scroll bar column
-local LIST_BOTTOM_INSET = 5 -- also how far a scroll bar's arrows stand inside both ends of their box, as Blizzard's list's do
+local LIST_BOTTOM_INSET = 5 -- the clip's gap above the list's end (:76-79); the details' own scroll bar also stands this far inside its box
 local PANEL_WIDTH = LIST_WIDTH + LIST_LEFT + SCROLLBAR_WIDTH + 2 * FRAME_INSET -- covers the quest tracker a little more on the Deck's 1280x800 (docs/client-notes.md, "Panel")
 -- Blizzard_ProfessionsCrafting.xml:199 (RankBar, TOPLEFT y=-40): where the window's own content starts below its title strip.
 -- The frame's top edge art (NineSliceLayouts.lua:24, drawn over the frame's own layers) is taller than the 21 px at which the
@@ -83,8 +83,8 @@ end
 Lap = Lap or function() end
 
 -- A plain scroll frame (a ScrollBox would hold our data in Blizzard's secure code) with Blizzard's minimal scroll bar as its
--- recipe list places it: right of the frame, thumb sized to the share in view, hidden while all fits. The bar's column is only
--- reserved while it shows, so `place(frame, barShown)` anchors the far corner; the child follows the frame's width.
+-- recipe list places it: flush with the frame's top and bottom corners (Blizzard_ProfessionsRecipeList.xml:76-79), thumb sized to
+-- the share in view, hidden while all fits. The bar's column is only reserved while it shows, so `place(frame, barShown)` anchors the far corner; the child follows the frame's width.
 function ns.CreateSlimScroll(parent, place)
 	local frame = CreateFrame("ScrollFrame", nil, parent, "ScrollFrameTemplate")
 	frame.ScrollBar:ClearAllPoints()
@@ -387,7 +387,6 @@ function ns.ListMixin:Init(parent)
 	local scroll = self.scroll
 	scroll.revealed, scroll.worstStepMs, scroll.mostStepItems = false, 0, 0
 	scroll:SetPoint("TOPLEFT", self, "TOPLEFT", LIST_LEFT, 0)
-	scroll.ScrollBar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 0, -LIST_BOTTOM_INSET) -- clear of the list's top edge, as of its bottom
 	self.child:SetWidth(LIST_WIDTH)
 
 	-- Made once, with the template's parts set up; reset on every release.
