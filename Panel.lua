@@ -598,13 +598,4 @@ function ns.DevPanelParts()
 	return { panel = panel, listArea = area, scroll = area and area.scroll, detailScroll = detail and detail.scroll, rankBar = panel and panel.DiscoveryBar, detail = detail, rows = rows, headings = headings,
 		reagentRows = detail and detail.reagentRows, mapButton = pins and pins.mapButton or nil, mapMore = pins and pins.mapMore or nil }
 end
--- The game's own refusal of a move it cannot trust (SmartNavigation.lua, EnsureIsSecure): a log line with what the cursor was on, so a
--- Deck run shows whether a move onto one of the window's frames was refused.
-if DisplayInterfaceActionBlockedMessage then
-	hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
-		local cursor = SmartNavigation and SmartNavigation.currentButton
-		ns.toolkit:Trace(ns.module, "action blocked", "index", cursor and cursor.index or 0, "recipe", cursor and cursor.recipe and cursor.recipe.recipeID or 0,
-			"frames", panel and panel.List.made or 0, "first", panel and panel.List.low or 1, "last", panel and panel.List.high or 0)
-	end)
-end
 --@end-debug@

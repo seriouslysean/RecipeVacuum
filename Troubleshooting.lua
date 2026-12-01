@@ -1186,6 +1186,16 @@ local LAYOUT_VIEWS = {
 	end },
 }
 if not ns.tester then
+	-- The game's own refusal of a move it cannot trust (SmartNavigation.lua, EnsureIsSecure): a log line with what the cursor was on, so a
+	-- Deck run shows whether a move onto one of the window's frames was refused. A tester's log has the kit's own "interface blocked"
+	-- line for the same message (the kit's docs/standards.md, "Working build"), so a tester build hooks nothing here.
+	if DisplayInterfaceActionBlockedMessage then
+		hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
+			local cursor, panel = SmartNavigation and SmartNavigation.currentButton, ns.panel
+			ns.toolkit:Trace(ns.module, "action blocked", "index", cursor and cursor.index or 0, "recipe", cursor and cursor.recipe and cursor.recipe.recipeID or 0,
+				"frames", panel and panel.List.made or 0, "first", panel and panel.List.low or 1, "last", panel and panel.List.high or 0)
+		end)
+	end
 	local check = ns.NewViewRecorder(LAYOUT_VIEWS, function(view)
 		return not InCombatLockdown() and RecordLayout(view) ~= nil
 	end, function() return not (ns.tester or InCombatLockdown()) end, RunNextFrame, function(view, tries) -- combat is a wait, not a failed try

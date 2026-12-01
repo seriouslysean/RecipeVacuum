@@ -79,6 +79,7 @@ local Lap -- a working build times the parts of a row's work (docs/client-notes.
 local lapMs, lapStart = {}, 0
 --@debug@
 Lap = function(part)
+	if ns.tester then return end -- a tester build times no part of a row (ns.tester is set after this file loads, so read here)
 	local now = debugprofilestop()
 	if part then lapMs[part] = (lapMs[part] or 0) + now - lapStart end
 	lapStart = now
@@ -546,13 +547,15 @@ function ns.ListMixin:Finish()
 	ns.toolkit:Trace(ns.module, "list shown", "id", host.built, "rows", self.recipeCount, "groups", self.bandCount, "ms", self.ms, "passes", self.passes,
 		"made", self.madeInFill, "frames", self.made, "active", self.rows:GetNumActive() + self.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
 	--@debug@
-	local names, parts = {}, {}
-	for part in pairs(lapMs) do names[#names + 1] = part end
-	table.sort(names)
-	for _, part in ipairs(names) do
-		parts[#parts + 1], parts[#parts + 2] = part:gsub("(%u)", function(c) return "_" .. c:lower() end) .. "_ms", lapMs[part]
+	if not ns.tester then -- the parts are timed in a working build only (Lap), so a tester's build assembles none
+		local names, parts = {}, {}
+		for part in pairs(lapMs) do names[#names + 1] = part end
+		table.sort(names)
+		for _, part in ipairs(names) do
+			parts[#parts + 1], parts[#parts + 2] = part:gsub("(%u)", function(c) return "_" .. c:lower() end) .. "_ms", lapMs[part]
+		end
+		ns.toolkit:Trace(ns.module, "build parts", unpack(parts))
 	end
-	ns.toolkit:Trace(ns.module, "build parts", unpack(parts))
 	--@end-debug@
 	--@debug@
 	ns.PerfMs("panel build", self.ms)
@@ -739,7 +742,7 @@ function ns.ListMixin:Fill(frameStart)
 	self.passes = self.passes + 1
 	scroll.worstStepMs, scroll.mostStepItems = math.max(scroll.worstStepMs or 0, ms), math.max(scroll.mostStepItems or 0, placed)
 	--@debug@
-	lapMs.worstStep = scroll.worstStepMs
+	if not ns.tester then lapMs.worstStep = scroll.worstStepMs end
 	--@end-debug@
 	if missing > 0 then
 		self.Queue()

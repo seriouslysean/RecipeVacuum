@@ -26,7 +26,6 @@ function ns.NavigationMixin:Init(parent)
 	self.hints = {} -- [list or details] = the right-stick hint on that scroll bar's thumb
 	self.created = false -- frames were adopted since Blizzard's button list was read
 	self.refreshedAt, self.refreshMs = false, 0
-	self.madeNoted = false
 	-- Handed to RunNextFrame, which calls with no self.
 	self.RunSync = function() self:Sync() end
 	self.RunEvaluate = function() self:Evaluate() end
@@ -483,8 +482,11 @@ end
 
 -- Where the cursor goes when it leaves the made item: by a d-pad move the game made, the outgoing callbacks name the direction
 -- (SmartNavigation.lua:1573-1575); any other move (the stick following its scroll, UpdateScrollSelection :62) is named "other" a
--- frame after the made item is deselected. A press that moves nothing writes nothing.
+-- frame after the made item is deselected. A press that moves nothing writes nothing. A tester build registers and replaces nothing, so
+-- its gamepad path is the release's (ns.tester is set by Troubleshooting.lua, after this file loads, so it is read here at call time).
 function ns.NavigationMixin:WatchMadeItem(output)
+	if ns.tester then return end
+	self.madeNoted = false
 	if SmartNavigation_RegisterOutgoingDirNavCallback and SMART_NAV_INPUT_DIRECTION and not InCombatLockdown() then
 		for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do
 			SmartNavigation_RegisterOutgoingDirNavCallback(output, direction, function()

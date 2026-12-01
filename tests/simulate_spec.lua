@@ -1205,7 +1205,7 @@ describe("simulation", function()
 
 	-- 6c. The unlearned recipes panel, built on the Steam Deck as a prototype.
 	describe("panel", function()
-		local pns, queue, buttons, traces, init, Fake, inLine, learnedIDs, clientDifficulty, clientCapped, skillRank
+		local outgoingRegistered, pns, queue, buttons, traces, init, Fake, inLine, learnedIDs, clientDifficulty, clientCapped, skillRank
 		local made = {} -- every stand-in frame, in creation order
 		local strings = {} -- every stand-in font string
 		local function Flush() while #queue > 0 do table.remove(queue, 1)() end end
@@ -1417,6 +1417,11 @@ describe("simulation", function()
 			pns.db.met.recipes[103] = pns.LEVEL.PUBLIC
 			PROFESSIONS_NO_JOURNAL_ENTRIES = "There are no results with your current filters."
 			pns.toolkit = setmetatable({ Trace = function(self, _, event, ...) traces[#traces + 1] = self.LogLine(event, ...) end }, { __index = pns.toolkit })
+			-- A tester build is a working build's code under a TOC stamp (Troubleshooting.lua sets ns.tester); the game's navigation lets a spec count
+			-- what the panel registers with it.
+			pns.tester = true
+			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2 }, 0
+			SmartNavigation_RegisterOutgoingDirNavCallback = function() outgoingRegistered = outgoingRegistered + 1 end
 			LoadPanelFiles(pns)
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
@@ -1426,6 +1431,15 @@ describe("simulation", function()
 			for _ = 1, 5 do init() end
 			Flush()
 			assert(Builds() == 1, "several Init calls in one frame build the list once")
+		end)
+		-- Fails if a tester build watches the made item: it would register direction callbacks with the game's navigation and replace the
+		-- item's deselect, so a tester's gamepad path would differ from the release's.
+		it("a tester build leaves the made item's navigation as the release has it", function()
+			init()
+			Flush()
+			local output = pns.panel.Details.Output
+			assert(outgoingRegistered == 0, "direction callbacks were registered for the made item: " .. outgoingRegistered)
+			assert(output.OnSmartNavDeselect == pns.NavStopMixin.OnSmartNavDeselect, "the made item's deselect is not the release's")
 		end)
 		-- Fails if a heading says "Skill 76 to 150" where the game names the rank, or breaks where no rank spell is known.
 		it("a band heading is the rank spell's subtext, or the skill range without one", function()
