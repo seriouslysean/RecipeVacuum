@@ -31,21 +31,6 @@ local function IsPinnable(observation, scope)
 	return observation.kind ~= "drop" or observation.fishing or (scope and scope.scope == "single")
 end
 
--- Mappable sources, each { label, mapID, x, y }.
-function ns.MapTargets(recipeInfo)
-	local targets = {}
-	local entries = ns.GetSources(recipeInfo) or {}
-	local scope = ns.DropScope(entries)
-	for _, observation in ipairs(entries) do
-		local target = IsPinnable(observation, scope) and ns.SourceTarget(observation)
-		if target then
-			table.insert(targets, target)
-		end
-	end
-	ns.SortTargets(targets)
-	return targets
-end
-
 -- The recipe's sources as the details list them, each { label, target, place }: "who, type" as the source tooltip names it, the pin
 -- when it has a place (nil otherwise, shown as plain text) and the place's name. Drops with no one creature are one row naming the scope.
 function ns.SourceRows(recipeInfo)

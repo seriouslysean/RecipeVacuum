@@ -47,8 +47,6 @@ ns.voice = {
 	-- Once a session, when combat starts on a recipe whose Map Pin greys out (docs/voice.md).
 	underFire = { noise = L["whirs and rattles"], report = L["Hostiles detected! Refusing to triangulate under fire!"] },
 	-- Development lines: plain, not voiced. The watch and log lines are the toolkit's.
-	-- Arguments: count, "recipe" or "recipes".
-	detected = "%d %s detected!",
 	-- Argument: where. The error itself follows on its own line.
 	malfunction = "Malfunction in %s!",
 }

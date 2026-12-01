@@ -58,8 +58,7 @@ end
 local optionDefaults = {
 	sourceLevel = ns.LEVEL.FRIENDS,
 }
--- Share My Finds is not among them: it is one switch for the account, kept and answered by the kit (its decision 0103).
--- Share My Finds is not one of them: it is the account's, so schema 15 leaves it where it is.
+-- Share My Finds is not among them: it is one switch for the account, kept and answered by the kit (its decision 0103), so schema 15 leaves it where it is.
 local OPTION_KEYS = { "sourceLevel", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
 -- What Show Chat Alerts speaks of; each level includes the ones before it (docs/data.md, "Chat alerts").
 ns.ALERT = { SOURCES = 1, SIGHTINGS = 2, ALL = 3 }

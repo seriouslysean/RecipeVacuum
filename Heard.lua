@@ -137,8 +137,8 @@ local function CloseWindow(window)
 	Say(window)
 end
 
--- The bags have no one open or close event and the client does not always send BAG_CLOSED (measured on the Deck: the auction house opened
--- the bags and no BAG_CLOSED was logged), so their state is asked of IsAnyBagOpen whenever it can have changed.
+-- The bags have no one open or close event and the client does not always send BAG_CLOSED (docs/data.md, "Bags"), so their state is
+-- asked of IsAnyBagOpen whenever it can have changed.
 local function SyncBags()
 	local open = IsAnyBagOpen()
 	if open then

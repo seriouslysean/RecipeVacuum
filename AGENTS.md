@@ -45,7 +45,7 @@ The short form of the shared standards, as they apply here.
 | `Unlearned.lua` | Which recipes the character hasn't learned, by category (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`); no UI |
 | `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, and the mark right of the window's link button, our own Button that follows the crafting page by hooks |
 | `Choice.lua` | A new character's first choice of whose recipes show, drawn in the panel (`ns.MakeChoice`) |
-| `RecipePanel.lua` | Map pins for sources (`ns.MapTargets`, `ns.ShowOnMap`) and the details' source rows (`ns.SourceRows`) |
+| `RecipePanel.lua` | Map pins for sources (`ns.ShowOnMap`) and the details' source rows (`ns.SourceRows`) |
 | `Panel.lua` | The unlearned recipes panel beside the Professions window: follows its search and filters, groups by rank band under the game's rank spell names, shows a discovery bar and the selected recipe's details with a Map Pin button, says why an empty list is empty, keeps frames only for the items near the view, rebuilds only when its content changes |
 | `Settings.lua` | Options page and player commands |
 | `Troubleshooting.lua` | Development commands and their log, in debug blocks; a tagged build keeps them as a tester build |

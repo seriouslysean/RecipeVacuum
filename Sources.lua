@@ -3,11 +3,7 @@
 local _, ns = ...
 local L = ns.L
 
--- Bumped on every change to the known sources, so cached results can tell they are stale.
-ns.sourcesVersion = 0
-
 function ns.SourcesChanged()
-	ns.sourcesVersion = ns.sourcesVersion + 1
 	ns.ClearUnlearnedCache()
 	if ns.RequestPanel then ns.RequestPanel() end -- the panel hides itself when empty and must hear of a find
 end
@@ -461,10 +457,6 @@ ns.FISHING_SPELL_ID = 7620
 -- Indent in pixels for tooltip lines under a source.
 local SUBLINE_INDENT = 10
 local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
-
--- Marks sit centered in square slots of this size, one pixel apart.
-ns.MARK_SLOT_SIZE = 16
-ns.MARK_SPACING = 1
 
 -- From Blizzard's strings (SOURCE, UNKNOWN), as journals label sources.
 ns.SOURCE_LABEL = SOURCE or "Source:"

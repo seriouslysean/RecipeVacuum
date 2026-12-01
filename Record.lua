@@ -169,7 +169,7 @@ local TRAINER_SERVICE_TYPES = { "available", "unavailable", "used" }
 local trainerMisses = {} -- "npcID:service name" = tooltip reads that gave no spell this session; capped like an item that never answers
 local trainerJob -- the scan in progress: { npc, professionTrainer, index, services, skipped, ... }
 
--- The first read of a trainer is a tooltip per service (about 1.5 ms each on the Deck, 23 to 33 ms in all), so it runs in steps of
+-- The first read of a trainer is a tooltip per service (docs/client-notes.md, "Trainers"), so it runs in steps of
 -- TRAINER_STEP_MS, one frame apart; a service already in the saved spell cache costs none. A step ends before a tooltip would pass the
 -- 5 ms frame bar, so the budget is the bar less one tooltip (docs/client-notes.md, "Trainers").
 local TRAINER_STEP_MS = 3
@@ -546,7 +546,7 @@ local function LearnedPass(job)
 		for _, row in ipairs(rows) do
 			local spellID = CachedSpell(npc.npcID, row.name)
 			-- A pass always takes one row (no starvation), then stops when its tooltips have had their time. The two filter calls
-			-- cost far more than a tooltip (Deck: about 19 ms against 0.4), so a pass reads as many rows as that time allows.
+			-- cost far more than a tooltip (docs/client-notes.md, "Trainers"), so a pass reads as many rows as that time allows.
 			if processed > 0 and tipMs >= LEARNED_PASS_MS then
 				left = left + 1
 			else

@@ -49,14 +49,12 @@ L["No recipes discovered yet"] = true
 L["Visit a trainer or vendor to discover recipes."] = true
 L["Recipes you have found and can still learn in this profession."] = true
 L["Recipes you have found, out of those Recipe Vacuum knows you can still learn."] = true
-L["Reagents"] = true
 L["Press to mark this place on your map."] = true
 L["dev"] = true
 
 -- Options (Settings.lua)
 L["Recipe Sources"] = true
 L["Track Recipes From"] = true
-L["Solo Self Found"] = true
 L["Alert Me About"] = true
 L["Choose which recipes get a message in chat."] = true
 L["Sources"] = true
@@ -73,9 +71,7 @@ L["Track recipes from"] = true
 L["You and your friends"] = true
 L["Your characters"] = true
 L["Recommended"] = true
-L["Recipe Vacuum logs data while you play that can be sent with any bug reports to help fix any issues."] = true
 L["Tracks only recipes you see for yourself."] = true
-L["Share My Finds"] = true
 L["Sends what you find to party, guild and friends who use Recipe Vacuum."] = true
 L["Others can tell your characters are one player, and see where you found drops and fish."] = true
 L["Personal Finds"] = true

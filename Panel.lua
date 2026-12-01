@@ -179,7 +179,7 @@ end
 Lap = Lap or function() end
 local items = {} -- what the list shows, in order: { band = n } for a heading, { recipe = info } for a row; each with top and bottom in the child
 -- The frames of the list: win.frames[item index] for the items near the view, and the two pools they come from (docs/client-notes.md, "Window of frames").
-local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, count = 0, made = 0, madeKind = {}, hints = {} }
+local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, made = 0, madeKind = {}, hints = {} }
 local toggled = {} -- [professionID .. ":" .. band] = open, for the session only: the player's own choices
 local professionInfo
 local wanted = false -- a character's own crafting page is open
@@ -521,7 +521,7 @@ function nav.Collect()
 	return rowCount, count
 end
 
--- Only the jumps that changed are set or cleared: each is a secure write, and a list of 64 rows needs about 200 (Deck: 10 ms for all).
+-- Only the jumps that changed are set or cleared: each is a secure write, and a list of 64 rows needs about 200 (docs/client-notes.md, "Gamepad navigation").
 local function SyncNav()
 	if not NavAvailable() then return end
 	if InCombatLockdown() then
@@ -1096,7 +1096,6 @@ end
 
 function win.Release(frame)
 	win.frames[frame.index] = nil
-	win.count = win.count - 1
 	win.PoolOf(frame):Release(frame)
 end
 
@@ -1131,7 +1130,6 @@ function win.Place(index)
 	frame:Show()
 	Lap("show")
 	win.frames[index] = frame
-	win.count = win.count + 1
 end
 
 -- The cursor, kept where it was when its frame was reassigned: by the game's own call out of combat, and cleared again.
@@ -1158,7 +1156,6 @@ function win.Reset()
 		if frame ~= keep then win.Release(frame) end
 	end
 	wipe(win.frames)
-	win.count = 0
 	win.low, win.high = 1, 0
 	win.wantCursor = keep and keep.index or nil
 	if keep then
@@ -1269,7 +1266,6 @@ function win.Fill(frameStart)
 	end
 end
 
--- The next pass, a frame on: the window still lacks frames, or a size changed after this frame's own work.
 -- Frames for a whole window, made idle so no fill or move makes one (docs/client-notes.md, "Window of frames"). The templates load with
 -- the first window, so its first fill makes the view's and this follows it, in BUILD_BUDGET_MS turns.
 function win.Warm()
@@ -1313,6 +1309,7 @@ function win.Warm()
 	RunNextFrame(Step)
 end
 
+-- The next pass, a frame on: the window still lacks frames, or a size changed after this frame's own work.
 function win.Queue()
 	if win.queued then return end
 	win.queued = true
@@ -2146,7 +2143,7 @@ function pool.RedrawDetail()
 end
 
 -- The details' frames are made one a frame, out of combat, once the panel exists: the first draw of a session made them in its own
--- frame (21.6 ms measured, docs/client-notes.md, "Panel"). A pause in combat ends with PLAYER_REGEN_ENABLED, which asks again.
+-- frame (docs/client-notes.md, "Frame pool"). A pause in combat ends with PLAYER_REGEN_ENABLED, which asks again.
 function pool.Ahead()
 	pool.running = false
 	if InCombatLockdown() then return end
