@@ -3,20 +3,19 @@
 local _, ns = ...
 local L = ns.L
 
--- A new character's first choice of whose finds its list shows, in the panel in place of the list (docs/data.md, "First choice").
--- Until it is made, the character is on Self Found: finds are recorded and sent, and other players' are not taken in.
+-- A new character's first choice of whose finds its list shows, drawn in the panel in place of the list.
+-- Until it is made the character is on Self Found: finds are recorded and sent, others' are not taken in.
 local LEVEL = ns.LEVEL
 local INSET, TOP, CARD_GAP = 8, 84, 0
--- A choice is one of the game's own choice cards, as it asks for a gameplay ruleset or an experience preset at character select
--- (Blizzard_GlueXML/Mainline/ExperiencePreset.xml:20-70, SuperDistrict.xml:4-49): the card, the ringed round icon, the name over
--- it and the words under it, and the yellow glow on the cursor's card (docs/client-notes.md, "First choice").
-local ART_WIDTH, ART_HEIGHT, ART_MARGIN = 520, 530, 44 -- the preset card's art, and the clear space the art keeps round the card
+-- The game's choice card at character select: the card, the ringed round icon, the name over it, the words
+-- under it, and the yellow glow on the cursor's card (Blizzard_GlueXML ExperiencePreset.xml, SuperDistrict.xml).
+local ART_WIDTH, ART_HEIGHT, ART_MARGIN = 520, 530, 44 -- the preset card's art, and the clear space it keeps round the card
 local ICON_SIZE, RING_SIZE = 44, 56 -- the game's are 64 in an 80 ring, on a card more than twice ours
 local NAME_TOP, TEXT_GAP, TEXT_PAD, FOOT_BOTTOM, TITLE_ROOM = 16, 8, 14, 16, 20
 local ART = { card = "Preset-Selection-Card-Regular", picked = "Preset-Selection-Card-Regular-yellow-glow", ring = "Mode-Selection-Ring",
 	mask = "CircleMask", star = "PetJournal-FavoritesIcon" }
 local STAR_SIZE = 16
--- The light the game mode buttons put behind the picked mode (Blizzard_GameModeSelect/GameModeSelect.xml:21-30).
+-- The light the game mode buttons put behind the picked mode (GameModeSelect.xml).
 local LIGHT = { top = "glues-gameMode-glw-top", bottom = "glues-gameMode-glw-bottom" }
 local LIGHT_TOP_HEIGHT, LIGHT_BOTTOM_HEIGHT, LIGHT_INSET, LIGHT_ALPHA = 60, 90, 5, 0.45
 local REST_GLOW = 0.14 -- the recommended card's resting glow
@@ -33,7 +32,7 @@ function ns.ChoiceMade()
 	end
 end
 
--- Two choices only: Solo Self Found is not offered (docs/data.md, "Levels").
+-- Solo Self Found is not offered.
 local CHOICES = {
 	{ level = LEVEL.FRIENDS, label = FRIENDS, text = L["You and your friends"], icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
 		badge = L["Recommended"] },
@@ -47,7 +46,7 @@ local function Text(parent, font, width)
 	return text
 end
 
--- Our own Buttons throughout: a Blizzard menu would taint the Gamepad UI (docs/client-notes.md, "Gamepad").
+-- Our own Buttons throughout: a Blizzard menu would taint the Gamepad UI.
 function ns.MakeChoice(parent, picked)
 	local frame = CreateFrame("Frame", nil, parent)
 	frame:SetPoint("TOPLEFT", INSET, -TOP)
@@ -57,7 +56,6 @@ function ns.MakeChoice(parent, picked)
 	title:SetPoint("TOP")
 	title:SetText(L["Track recipes from"])
 	frame.buttons = {}
-	-- The cards share the room under the title, in the art's own shape.
 	local room = parent:GetHeight() - TOP - INSET - TITLE_ROOM
 	local scale = math.min(width / ART_WIDTH, room > 0 and room / #CHOICES / ART_HEIGHT or 1)
 	local cardWidth, cardHeight, margin = ART_WIDTH * scale, ART_HEIGHT * scale, ART_MARGIN * scale
@@ -70,21 +68,21 @@ function ns.MakeChoice(parent, picked)
 		local background = card:CreateTexture(nil, "BACKGROUND")
 		background:SetAllPoints()
 		background:SetAtlas(ART.card)
-		-- The recommended card's faint glow is the card's own glow art, the one drawn to its shape, under the plain card: only
-		-- what spills past the card's edge shows, and the card stays sharp.
+		-- The faint glow is the card's own glow art under the plain card: only what spills past the edge shows,
+		-- and the card stays sharp.
 		if choice.badge then
 			local under = card:CreateTexture(nil, "BACKGROUND", nil, -1)
 			under:SetAllPoints()
 			under:SetAtlas(ART.picked)
 			under:SetAlpha(REST_GLOW)
 		end
-		-- The cursor's card: its own thin line lit, still and sharp, by the card's art added over itself in the game's gold.
+		-- The cursor's card: its own thin line lit by the card's art added over itself in the game's gold.
 		local line = card:CreateTexture(nil, "HIGHLIGHT")
 		line:SetAllPoints()
 		line:SetAtlas(ART.card)
 		line:SetBlendMode("ADD")
 		line:SetVertexColor(NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
-		-- A soft light spread over the card's face, from its top and foot, on the cursor's card with the glow round it.
+		-- A soft light over the card's face, from its top and foot.
 		local top, bottom = card:CreateTexture(nil, "HIGHLIGHT"), card:CreateTexture(nil, "HIGHLIGHT")
 		top:SetAtlas(LIGHT.top)
 		top:SetPoint("TOPLEFT", margin + LIGHT_INSET, -(margin + LIGHT_INSET))

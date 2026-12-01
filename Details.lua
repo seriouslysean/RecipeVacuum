@@ -4,76 +4,73 @@ local _, ns = ...
 local L = ns.L
 local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, DETAIL_WIDTH = ns.layout.FRAME_INSET, ns.layout.SCROLLBAR_WIDTH, ns.layout.LIST_BOTTOM_INSET, ns.layout.DETAIL_WIDTH
 
--- The sliced border of the pane (Blizzard_ProfessionsRecipeSchematicForm.xml:8), which Camelot hides (docs/client-notes.md, "Panel").
+-- The pane's sliced border (Blizzard_ProfessionsRecipeSchematicForm.xml), which Camelot hides.
 local FORM_BORDER_ATLAS, FORM_SLICE = "common-insideframe", 53
 
--- The details' icon hangs off its pane where the window's portrait ring hangs off the window: the frame places that ring's corner art at
--- -13, 16 (NineSliceLayouts.lua:20), the ring spanning 5 to 71 of the 95 px art.
-local RING_FROM = 5 -- the portrait ring starts this far into its 95 px corner art
-local OUTPUT_RING_INSET = (58 - 47) / 2 -- the output ring's drawn edge to its button (ProfessionsOutputButtonTemplate, 47 px)
-local OUTPUT_BACKING_SIZE = 56 -- a disc inside the 58 px ring, over the 53 px icon (Camelot/Blizzard_ProfessionsCrafting.lua:14)
--- The window's frame line is its edge; the pane frame's line sits inside the box's edge, so the ring moves by that much more to
--- hang off the line as the portrait does (measured against the window's portrait on the Deck).
+-- The icon hangs off its pane where the window's portrait ring hangs off the window: the frame places that ring's
+-- corner art at -13, 16 (NineSliceLayouts.lua), the ring spanning 5 to 71 of the 95 px art.
+local RING_FROM = 5
+local OUTPUT_RING_INSET = (58 - 47) / 2 -- the output ring's drawn edge to its 47 px button
+local OUTPUT_BACKING_SIZE = 56 -- a disc inside the 58 px ring, over the 53 px icon (Blizzard_ProfessionsCrafting.lua)
+-- The pane frame's line sits inside the box's edge, so the ring moves that much more to hang off the line
+-- as the portrait does (measured against the window's portrait on the Deck).
 local LINE_IN_LEFT, LINE_IN_TOP = 2, 5
-local RING_LEFT = 13 - RING_FROM + LINE_IN_LEFT -- the ring's offset past the box's left, as the frame's corner piece less the art's own margin
+local RING_LEFT = 13 - RING_FROM + LINE_IN_LEFT -- the frame's corner piece less the art's own margin
 local RING_RISE = 16 - RING_FROM - LINE_IN_TOP
--- The window's gold border is a NineSlice at level 500 (NineSlicePanelTemplate, SharedUIPanelTemplates.xml:381) over its pages, which
--- sit at the default level just above the window's; our pane's frame line takes the last level under it, above the list's tree, so
--- the gold covers whatever of the pane reaches under it (docs/client-notes.md, "Panel").
+-- The window's gold border is a NineSlice at level 500 (SharedUIPanelTemplates.xml) over its pages.
+-- Our frame line takes the last level under it, above the list's tree, so the gold covers whatever reaches under it.
 local LINE_LEVEL = 499
--- The ring hangs off the pane's edge over the gold, as the window's portrait does (the portrait ring's art is in the NineSlice).
+-- The ring hangs over the gold, as the window's portrait ring does.
 local ICON_LEVEL = 600 -- above the gold (500), its glow (505) and the list's whole tree
--- The pane's layout as measured in the live window (docs/client-notes.md, "Panel"): name 27.5 down and 14 right of the icon, the
--- requirement 5 under it; "Reagents:" 33 below the header (the window's icon ends at 75, its label at 108); icons 25.5 under the
--- label, 28 in, 45 apart, each name 46 right of its icon.
+-- Measured in the live window (docs/client-notes.md, "Panel"): name 27.5 down and 14 right of the icon,
+-- the requirement 5 under it; "Reagents:" 33 below the header; icons 25.5 under the label, 28 in, 45 apart,
+-- each name 46 right of its icon.
 local OUTPUT_LEFT = -RING_LEFT + OUTPUT_RING_INSET
 local NAME_TOP = 27.5
 local NAME_LEFT = OUTPUT_LEFT + 47 + 14
 local OUTPUT_SUB_GAP = 5
--- The name and requirement wrap at the pane's own limit (Camelot/Blizzard_ProfessionsRecipeSchematicFormOverride.lua:19-21,
--- GetOutputItemMaxWidth), and never under the details' scroll bar.
+-- The pane's own wrap limit (Blizzard_ProfessionsRecipeSchematicFormOverride.lua, GetOutputItemMaxWidth),
+-- never under the details' scroll bar.
 local OUTPUT_TEXT_MAX = 225
-local DETAIL_BOTTOM = 20 -- content ends this far above the pane's bottom (:62), clear of the border's corner art
--- Our icon hangs above the box, so our header ends at its requirement line (one line of name, 14, then 5 and 12): the label sits the
--- window's 33 below that, at the same place in the scrolled content for every recipe.
+local DETAIL_BOTTOM = 20 -- clear of the border's corner art
+-- Our icon hangs above the box, so our header ends at its requirement line (one line of name, 14, then 5 and 12),
+-- and the label sits the window's 33 below that for every recipe.
 local HEADER_BOTTOM = NAME_TOP + 14 + OUTPUT_SUB_GAP + 12
 local REAGENTS_TOP, REAGENTS_LEFT = HEADER_BOTTOM + 33, 27
 local REAGENTS_LABEL_HEIGHT = 20
 local REAGENT_ICON_BELOW_LABEL = 25.5
 local REAGENT_LEFT, REAGENT_PITCH = 28, 45
-local REAGENT_SIZE = 39 -- ProfessionsButtonTemplate (Blizzard_ProfessionsTemplates.xml:42)
+local REAGENT_SIZE = 39 -- ProfessionsButtonTemplate (Blizzard_ProfessionsTemplates.xml)
 local REAGENT_TEXT_GAP = 46 - REAGENT_SIZE
-local REAGENT_NAME_WIDTH, REAGENT_NAME_HEIGHT = 108, 36 -- Blizzard_ProfessionsRecipeReagentSlotBase.xml:20
--- Show Map sits in the strip under the box as the window's Create button does: 7 above the bottom, the pane ending 38 above it
--- (Blizzard_ProfessionsCrafting.lua:1036; the strip's height is List.lua's STRIP_HEIGHT).
+local REAGENT_NAME_WIDTH, REAGENT_NAME_HEIGHT = 108, 36 -- Blizzard_ProfessionsRecipeReagentSlotBase.xml
+-- 7 above the bottom, as the window's Create button (Blizzard_ProfessionsCrafting.lua).
 local BUTTON_BOTTOM = 7
--- The window's Create button: SharedButtonSmallTemplate, 28 tall (Camelot/Blizzard_ProfessionsCrafting.lua:30). Its row spans the pane's
--- decoration: from the pane's left to 7 inside its right, where the flourishes end (docs/client-notes.md, "Map Pin row"); ours does too.
+-- The Create button's height (SharedButtonSmallTemplate). The row spans from the pane's left to 7 inside its right,
+-- where the flourishes end.
 local SOURCE_HEIGHT = 28
 local BUTTON_SIDE = FRAME_INSET
 local DECORATION_RIGHT = 7
 local BUTTON_TEMPLATE = "SharedButtonSmallTemplate"
-local BUTTON_WIDTH = DETAIL_WIDTH - DECORATION_RIGHT -- from the box's left, BUTTON_SIDE
+local BUTTON_WIDTH = DETAIL_WIDTH - DECORATION_RIGHT
 local REAGENTS_VIEW_TOP = REAGENTS_TOP + REAGENT_ICON_BELOW_LABEL -- the first reagent icon, from the box's top
--- Everything under the hanging icon scrolls as one, the header with the reagents, as the quest log's details scroll their title
--- (QuestMapFrame.xml:801, QuestMapDetailsScrollFrame); the view starts at the box's frame line (docs/client-notes.md, "Panel").
+-- The header scrolls with the reagents as one; the view starts at the box's frame line.
 local DETAIL_SCROLL_TOP = LINE_IN_TOP
--- The details are half the room between the list's top and the Map Pin strip, but never less than what shows the header and this
--- many reagents without scrolling; their height does not depend on the recipe (docs/client-notes.md, "Panel").
+-- The details are half the room between the list's top and the Map Pin strip, but never less than shows the header
+-- and this many reagents without scrolling. Their height does not depend on the recipe.
 local FIT_REAGENTS = 3
 ns.layout.DETAIL_FIT_HEIGHT = REAGENTS_VIEW_TOP + (FIT_REAGENTS - 1) * REAGENT_PITCH + REAGENT_SIZE + DETAIL_BOTTOM
-local DETAIL_SCROLL_RIGHT = FRAME_INSET -- the reagents' scroll bar clears the box's border
-local DETAIL_ROWS_AHEAD = 8 -- reagent rows made before a recipe needs them; a recipe with more makes the rest
+local DETAIL_SCROLL_RIGHT = FRAME_INSET -- clears the box's border
+local DETAIL_ROWS_AHEAD = 8 -- a recipe with more makes the rest
 
--- A frame of a pool of one kind, made by its maker when needed and reused for any recipe.
+-- Made by its maker when needed and reused for any recipe.
 local function Pooled(frames, index, make, owner)
 	frames[index] = frames[index] or make(owner)
 	return frames[index]
 end
 
--- Blizzard's own dropdown art, for whichever menu family the client loaded (Blizzard_Menu/Classic or Mainline MenuTemplates):
--- the filter button's background bleed past its box (WowStyle1FilterDropdownTemplate) and the menu's background, shade and inset
--- (the Generate and GetInset of the style that button's menu uses). Read when first needed; we never call Blizzard's Menu system.
+-- Blizzard's dropdown art, for whichever menu family the client loaded (Blizzard_Menu MenuTemplates):
+-- the filter button's background bleed and the menu's background, shade and inset.
+-- Read when first needed; Blizzard's Menu system is never called.
 local MENU_ART = {
 	classic = { bleed = 2, bg = "common-dropdown-classic-b-bg", bgTopLeft = { -3, 1 }, bgBottomRight = { 3, -4 },
 		shade = { 7, -4, -8, 8 }, inset = { left = 14, top = 14, right = 14, bottom = 14 } },
@@ -81,23 +78,22 @@ local MENU_ART = {
 		inset = { left = 8, top = 8, right = 8, bottom = 15 } },
 }
 local function MenuArt()
-	-- The family's own state constants name its atlases (Classic/MenuConstants.lua, MenuConstants.lua).
+	-- The family's own state constants name its atlases.
 	return WowStyle1FilterDropdownStateEnabled:find("classic", 1, true) and MENU_ART.classic or MENU_ART.mainline
 end
 local PLACE_ENTRY_HEIGHT = 20 -- one entry of Blizzard's menus (11_0_0_MenuImplementationGuide.lua)
-local MENU_OFFSET_X, MENU_OFFSET_Y = 6, 2 -- the filter button's menuPointX and menuPointY (WowStyle1FilterDropdownTemplate)
--- Blizzard_Menu/MenuVariants.lua:41-50: a menu entry's hover.
+local MENU_OFFSET_X, MENU_OFFSET_Y = 6, 2 -- WowStyle1FilterDropdownTemplate's menuPointX and menuPointY
+-- A menu entry's hover (Blizzard_Menu MenuVariants.lua).
 local MENU_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
 
--- Show Map's two buttons and the floating list of places under them. An object, not a frame, as Blizzard's own are
--- (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTransaction.lua:59); the details make it and reach it as `details.Pins`.
+-- Show Map's two buttons and the floating list of places under them; the details reach it as `details.Pins`.
 ns.PinsMixin = {}
 
 function ns.PinsMixin:Init(details)
 	self.details, self.panel = details, details.panel
-	self.mapButton, self.mapMore = false, false -- Show Map: a plain button for one place, the dropdown-looking one for several
+	self.mapButton, self.mapMore = false, false -- a plain button for one place, the dropdown-looking one for several
 	self.placeMenu = false -- the floating list of places under mapMore
-	self.mapOpen = false -- that list is open; a press toggles it, focus never does
+	self.mapOpen = false -- a press toggles it, focus never does
 	self.sourceButtons = {}
 	self.combat = InCombatLockdown() -- Map Pin opens the map only through its secure button, which cannot be placed in combat
 end
@@ -114,7 +110,7 @@ function ns.PinsMixin:MakeSourceButton()
 	text:SetPoint("RIGHT")
 	text:SetJustifyH("LEFT")
 	text:SetWordWrap(false)
-	-- One source's pin, exactly: an entry pins what it names, then the list closes (docs/client-notes.md, "Panel").
+	-- An entry pins what it names, then the list closes.
 	button:SetScript("OnClick", function(entry)
 		ns.toolkit:Trace(ns.module, "source pressed", "label", entry.source.label)
 		ns.ShowOnMap(entry.source.target)
@@ -130,7 +126,7 @@ function ns.PinsMixin:MakeSourceButton()
 	return button
 end
 
--- Every source, one line each: "who, type" left and its place right (none for a source with no place). The hint only when a press pins.
+-- "who, type" left and its place right. The hint only when a press pins.
 function ns.PinsMixin:ShowTooltip(control)
 	ns.OwnTooltip(control)
 	if self.combat then GameTooltip_AddErrorLine(GameTooltip, ERR_NOT_IN_COMBAT) end
@@ -146,8 +142,7 @@ function ns.PinsMixin:ShowTooltip(control)
 	GameTooltip:Show()
 end
 
--- The floating list of places, drawn as Blizzard's dropdown menu is: its background art and inset, under the button, on its own
--- strata so it covers whatever it drops over and never changes the details' layout.
+-- On its own strata, so it covers whatever it drops over and never changes the details' layout.
 function ns.PinsMixin:MakePlaceMenu()
 	local pins, art = self, MenuArt()
 	local menu = CreateFrame("Frame", nil, self.panel)
@@ -165,14 +160,14 @@ function ns.PinsMixin:MakePlaceMenu()
 		shade:SetPoint("TOPLEFT", bg, "TOPLEFT", art.shade[1], art.shade[2])
 		shade:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", art.shade[3], art.shade[4])
 	end
-	-- Escape closes it and is not passed on, so it does not also close the Professions window; every other key goes on.
+	-- Escape is not passed on, so it does not also close the Professions window; every other key goes on.
 	menu:EnableKeyboard(true)
 	menu:SetScript("OnKeyDown", function(frame, key)
 		local escape = key == "ESCAPE"
 		frame:SetPropagateKeyboardInput(not escape)
 		if escape then pins:Close() end
 	end)
-	-- A press anywhere else closes it, as Blizzard's menus do; the button's own press toggles.
+	-- A press anywhere else closes it; the button's own press toggles.
 	local outsidePress = ns.toolkit:EventFrame(ns.module, {
 		GLOBAL_MOUSE_DOWN = function()
 			if not (menu:IsMouseOver() or (pins.mapMore and pins.mapMore:IsMouseOver())) then pins:Close() end
@@ -183,8 +178,7 @@ function ns.PinsMixin:MakePlaceMenu()
 	return menu
 end
 
--- The several-places button: the window's Filter button's own art (state atlases from Blizzard_Menu's constants, arrow included),
--- on a Button of ours, so no Blizzard menu is ever set up on it.
+-- The window's Filter button's own art on a Button of ours, so no Blizzard menu is ever set up on it.
 function ns.PinsMixin:MakeMapMore()
 	local pins, art = self, MenuArt()
 	local button = CreateFrame("Button", nil, self.details)
@@ -194,7 +188,7 @@ function ns.PinsMixin:MakeMapMore()
 	button.Background = button:CreateTexture(nil, "BACKGROUND")
 	button.Background:SetPoint("TOPLEFT", -art.bleed, art.bleed)
 	button.Background:SetPoint("BOTTOMRIGHT", art.bleed, -art.bleed)
-	-- The Filter button's own fonts: gold, grey when disabled (WowStyle1FilterDropdownTemplate's baseFontObject and disableFontObject).
+	-- WowStyle1FilterDropdownTemplate's baseFontObject and disableFontObject.
 	button:SetNormalFontObject("GameFontNormal")
 	button:SetDisabledFontObject("GameFontDisable")
 	button:SetText(MAP_PIN)
@@ -207,7 +201,7 @@ function ns.PinsMixin:MakeMapMore()
 	local function Look(control)
 		local over, down = control:IsMouseOver(), control:GetButtonState() == "PUSHED"
 		local atlas = WowStyle1FilterDropdownStateEnabled
-		if not control:IsEnabled() then atlas = WowStyle1FilterDropdownStateDisabled -- as MenuTemplates.lua:1037 picks it
+		if not control:IsEnabled() then atlas = WowStyle1FilterDropdownStateDisabled
 		elseif over and down then atlas = WowStyle1FilterDropdownStateDownOver
 		elseif over then atlas = WowStyle1FilterDropdownStateOver
 		elseif down then atlas = WowStyle1FilterDropdownStateDown end
@@ -215,7 +209,7 @@ function ns.PinsMixin:MakeMapMore()
 	end
 	Look(button)
 	button:SetScript("OnClick", function()
-		-- Keys go to the open list through a call the client restricts in combat (PLAYER_REGEN_DISABLED closes it).
+		-- Keys reach the open list through a call the client restricts in combat; PLAYER_REGEN_DISABLED closes it.
 		if InCombatLockdown() then return end
 		pins.mapOpen = not pins.mapOpen
 		pins:Update()
@@ -229,9 +223,9 @@ function ns.PinsMixin:MakeMapMore()
 	return button
 end
 
--- The game's own word for what a press does, Map Pin (MAP_PIN): it places the map pin and focuses it, and never opens the map. One place is a plain button that pins it;
--- several are the dropdown-looking button above, which opens the list of places. Our own Buttons throughout: a Blizzard menu
--- would taint the Gamepad UI (docs/client-notes.md, "Gamepad").
+-- Map Pin (MAP_PIN) places the map pin and focuses it, and never opens the map.
+-- One place is a plain button that pins it; several open the list of places.
+-- Our own Buttons throughout: a Blizzard menu would taint the Gamepad UI (docs/client-notes.md, "Gamepad").
 function ns.PinsMixin:MakeMapButton()
 	local pins = self
 	local button = CreateFrame("Button", nil, self.details, BUTTON_TEMPLATE)
@@ -252,8 +246,7 @@ function ns.PinsMixin:MakeMapButton()
 	return button
 end
 
--- Opens or closes the floating list to match mapOpen: down from the button like Blizzard's dropdown menus, above it when the
--- screen has no room below (the flip of Blizzard_Menu/Menu.lua FlipPositionIfOffscreen).
+-- Down from the button, or above it when the screen has no room below (as Menu.lua's FlipPositionIfOffscreen).
 function ns.PinsMixin:Update()
 	local more = self.mapMore
 	local places = more and more:IsShown() and more.places
@@ -296,23 +289,21 @@ function ns.PinsMixin:Close()
 	self:Update()
 end
 
--- The panel hid: the list would show again with it, with nothing left to close it, and the jumps are cleared by the caller.
+-- The list would show again with the panel, with nothing left to close it; the caller clears the jumps.
 function ns.PinsMixin:Dismiss()
 	self.mapOpen = false
 	if self.placeMenu then self.placeMenu:Hide() end
 end
 
--- Show Map's two buttons sit in the strip under the box, in the details' frame.
 function ns.PinsMixin:Adopt(button)
-	-- Placed once: a control made ahead may already be the details' child yet have no point, and an unplaced frame draws nothing.
+	-- A control made ahead may already be the details' child yet have no point, and an unplaced frame draws nothing.
 	if button:GetParent() == self.details and button:GetNumPoints() > 0 then return end
 	button:SetParent(self.details)
 	button:ClearAllPoints()
-	button:SetPoint("BOTTOMLEFT", self.panel, "BOTTOMLEFT", BUTTON_SIDE, BUTTON_BOTTOM) -- the window's action buttons sit at the bottom of their page
+	button:SetPoint("BOTTOMLEFT", self.panel, "BOTTOMLEFT", BUTTON_SIDE, BUTTON_BOTTOM)
 end
 
--- The buttons for what the details show. The sources are the button's tooltip, not lines in the box. With none to pin it stays,
--- disabled, so the tooltip still tells them.
+-- The sources are the button's tooltip. With none to pin the button stays, disabled, so the tooltip still tells them.
 function ns.PinsMixin:Fill(data, recipeInfo)
 	self.mapButton = self.mapButton or self:MakeMapButton()
 	self.mapMore = self.mapMore or self:MakeMapMore()
@@ -342,8 +333,8 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 		"more_text_shown", more:GetFontString() and more:GetFontString():IsShown())
 end
 
--- Combat starts: Map Pin opens the map only through its secure button, which cannot be placed then, so both are off until it ends.
--- Answers whether one that shows was refused, for the line said once.
+-- Map Pin opens the map only through its secure button, which cannot be placed in combat, so both are off until it ends.
+-- Returns whether a shown one was refused, for the line said once.
 function ns.PinsMixin:Lock()
 	self.combat = true
 	if self.mapButton then self.mapButton:Disable() end
@@ -357,24 +348,23 @@ function ns.PinsMixin:Unlock()
 	if self.mapMore then self.mapMore:Enable() end
 end
 
--- The recipe's details, drawn as the window's recipe pane is, in a box of fixed size under the list (Panel:ShowDetails).
+-- A box of fixed size under the list, drawn as the window's recipe pane is.
 ns.DetailsMixin = {}
 
--- Made on the frame the panel makes for them, once the panel exists.
 function ns.DetailsMixin:Init(parent)
 	self.panel = parent
-	self.signature = false -- what the details show, so an unchanged draw writes nothing; false when nothing is
+	self.signature = false -- so an unchanged draw writes nothing
 	self.recipeID, self.itemID = false, false
 	self.reagentRows = {}
-	self.itemWait = {} -- reagents whose data is awaited, one wait each
+	self.itemWait = {} -- one wait each
 	self.redrawQueued = false
 	self.RedrawNow = function()
 		self.redrawQueued = false
 		self.signature = false
 		if self.panel.selected then self.panel:ShowDetails() end
 	end
-	-- The details' frames are made one a frame, out of combat, once the panel exists: the first draw of a session made them in its own
-	-- frame (docs/client-notes.md, "Frame pool"). A pause in combat ends with PLAYER_REGEN_ENABLED, which asks again.
+	-- Made one a frame, out of combat, once the panel exists: a first draw that made them all took its own long frame
+	-- (docs/client-notes.md, "Frame pool"). PLAYER_REGEN_ENABLED resumes a pause in combat.
 	self.Resume = ns.toolkit:Coalesce(ns.module, function()
 		if InCombatLockdown() then return end
 		if self:MakeAhead() then self.Resume() end
@@ -383,8 +373,8 @@ function ns.DetailsMixin:Init(parent)
 	self.Background = self:CreateTexture(nil, "BACKGROUND")
 	self.Background:SetAllPoints()
 	self.Background:SetAtlas(ns.LIST_BACKGROUND_ATLAS, TextureKitConstants.IgnoreAtlasSize) -- with and without a recipe, whole
-	-- The frame line is drawn over the list's rows, which run down to it and are clipped there (List.lua's DETAIL_GAP), and under the panel's
-	-- gold border; a frame of its own at LINE_LEVEL does both, and takes no mouse.
+	-- The frame line is drawn over the list's rows, which are clipped at it, and under the panel's gold border:
+	-- a frame of its own at LINE_LEVEL does both, and takes no mouse.
 	local line = CreateFrame("Frame", nil, self)
 	line:SetAllPoints()
 	line:SetFrameLevel(LINE_LEVEL)
@@ -393,14 +383,14 @@ function ns.DetailsMixin:Init(parent)
 	self.Border:SetAllPoints()
 	self.Border:SetTextureSliceMargins(FORM_SLICE, FORM_SLICE, FORM_SLICE, FORM_SLICE)
 	self.Border:SetTextureSliceMode(Enum.UITextureSliceMode.Stretched)
-	-- The made item as the window's recipe pane shows it (its output icon and brown ring), placed where the portrait's ring would hang so
-	-- it hangs off the pane's frame line. The ring is 68 px around the 47 px button and drawn about 58 across.
+	-- Placed where the portrait's ring would hang, so it hangs off the pane's frame line.
+	-- The ring is 68 px around the 47 px button and drawn about 58 across.
 	local output = CreateFrame("Button", nil, self, "ProfessionsOutputButtonTemplate")
 	self.Output = output
 	output:SetPoint("TOPLEFT", self, "TOPLEFT", OUTPUT_LEFT, RING_RISE - OUTPUT_RING_INSET)
 	output:SetFrameLevel(ICON_LEVEL)
-	-- A dark disc behind the round icon, inside its ring, so the list above never shows through the ring's open middle; the
-	-- window's own icon sits on its pane. The circle is the mask Blizzard gives the icon (ItemButtonTemplate.xml:32).
+	-- A dark disc inside the ring, so the list above never shows through its open middle.
+	-- The circle is the icon's own mask (ItemButtonTemplate.xml).
 	local backing = output:CreateTexture(nil, "BACKGROUND")
 	backing:SetColorTexture(0, 0, 0, 1)
 	backing:SetPoint("CENTER")
@@ -410,14 +400,14 @@ function ns.DetailsMixin:Init(parent)
 	disc:SetAllPoints(backing)
 	backing:AddMaskTexture(disc)
 	output:SetScript("OnEnter", function(button)
-		-- The d-pad reaching the made item brings its name back into view; a mouse resting on it leaves the scroll alone.
+		-- The d-pad reaching the made item brings its name back into view; a resting mouse leaves the scroll alone.
 		if ns.toolkit.IsGamepadUI() then self.scroll:SetVerticalScroll(0) end
 		ns.OwnTooltip(button)
 		if self.itemID then GameTooltip:SetItemByID(self.itemID) else GameTooltip:SetSpellByID(self.recipeID) end
 		GameTooltip:Show()
 	end)
 	output:SetScript("OnLeave", GameTooltip_Hide)
-	-- One scroll for the rest of the box: it clips, so the hanging icon stays on the box itself, as the window's portrait stays put.
+	-- It clips, so the hanging icon stays on the box itself.
 	self.scroll, self.child = ns.CreateSlimScroll(self, function(frame, barShown)
 		frame:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(DETAIL_SCROLL_RIGHT + (barShown and SCROLLBAR_WIDTH or 0)), DETAIL_BOTTOM)
 	end)
@@ -429,7 +419,7 @@ function ns.DetailsMixin:Init(parent)
 	self.Name:SetWidth(textWidth)
 	self.Name:SetJustifyH("LEFT")
 	self.Name:SetJustifyV("TOP")
-	self.Sub = content:CreateFontString(nil, "ARTWORK", "GameFontNormal") -- the pane's own requirement line font, measured
+	self.Sub = content:CreateFontString(nil, "ARTWORK", "GameFontNormal") -- the pane's own requirement line font
 	self.Sub:SetPoint("TOPLEFT", self.Name, "BOTTOMLEFT", 0, -OUTPUT_SUB_GAP)
 	self.Sub:SetWidth(textWidth)
 	self.Sub:SetJustifyH("LEFT")
@@ -446,8 +436,7 @@ function ns.DetailsMixin:Init(parent)
 	self.Pins = CreateAndInitFromMixin(ns.PinsMixin, self)
 end
 
--- The details bar sits in the box as the list's sits in the list: the box's right column, as far inside the box's frame line as
--- the list's stands inside its edge, alike at top and bottom.
+-- The box's right column, as far inside the box's frame line as the list's bar stands inside its edge.
 function ns.DetailsMixin:PlaceBar()
 	local inset = LINE_IN_TOP + LIST_BOTTOM_INSET
 	self.scroll.ScrollBar:ClearAllPoints()
@@ -455,12 +444,11 @@ function ns.DetailsMixin:PlaceBar()
 	self.scroll.ScrollBar:SetPoint("BOTTOMLEFT", self, "BOTTOMRIGHT", -SCROLLBAR_WIDTH, inset)
 end
 
--- The next draw writes everything again, whatever it holds.
 function ns.DetailsMixin:Invalidate()
 	self.signature = false
 end
 
--- The details drawn again, however many items arrive in a frame.
+-- However many items arrive in a frame.
 function ns.DetailsMixin:Redraw()
 	if self.redrawQueued then return end
 	self.redrawQueued = true
@@ -471,7 +459,7 @@ function ns.DetailsMixin:MakeReagentRow()
 	local button = CreateFrame("ItemButton", nil, self.child, "ProfessionsButtonTemplate")
 	Mixin(button, ns.NavStopMixin)
 	button.navKind = "reagent"
-	button.scrollFrame = self.scroll -- the cursor scrolls it into view (NavStopMixin:OnSmartNavSelect), as a list row
+	button.scrollFrame = self.scroll -- the cursor scrolls it into view, as a list row
 	button:SetScript("OnEnter", function(control)
 		ns.OwnTooltip(control)
 		GameTooltip:SetItemByID(control.itemID)
@@ -486,7 +474,7 @@ function ns.DetailsMixin:MakeReagentRow()
 	return button
 end
 
--- A handful of reagent rows are made ahead (Resume); a recipe with more makes the rest. A frame made waits hidden for the details.
+-- A frame made waits hidden for the details.
 function ns.DetailsMixin:MakeAhead()
 	local pins, frame = self.Pins
 	if #self.reagentRows < DETAIL_ROWS_AHEAD then
@@ -501,12 +489,12 @@ function ns.DetailsMixin:MakeAhead()
 	else
 		return false
 	end
-	frame:Hide() -- the details show it when a recipe needs it
+	frame:Hide()
 	return true
 end
 
--- What the details show: the made item, the basic reagents with what the character holds, and every source (those with a place
--- first, the player's zone first among them).
+-- The made item, the basic reagents with what the character holds, and every source,
+-- those with a place first and the player's zone first among them.
 function ns.DetailsMixin:Data(recipeInfo, profession)
 	local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeInfo.recipeID, false)
 	local data = { schematic = schematic, reagents = {}, plain = {}, places = {}, sources = {} }
@@ -519,7 +507,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 			data.plain[#data.plain + 1] = row
 		end
 	end
-	ns.SortTargets(targets) -- the player's zone first
+	ns.SortTargets(targets)
 	for _, target in ipairs(targets) do data.places[#data.places + 1] = rowOf[target] end
 	for _, list in ipairs({ data.places, data.plain }) do
 		for _, source in ipairs(list) do data.sources[#data.sources + 1] = source end
@@ -530,8 +518,8 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 		if reagent and reagent.itemID then
 			local entry = { itemID = reagent.itemID, need = slot.quantityRequired, have = C_Item.GetItemCount(reagent.itemID, true) }
 			entry.name = C_Item.GetItemNameByID(reagent.itemID)
-			-- The client answers only for items it has loaded, and loads one only when asked. The game's own wait for an item's data
-			-- (ItemMixin), once per item however often the details draw; the answer redraws the details in one frame's work.
+			-- The client answers only for items it has loaded, and loads one only when asked:
+			-- one wait per item however often the details draw, and the answer redraws in one frame's work.
 			if not entry.name and not self.itemWait[reagent.itemID] then
 				local waitingID = reagent.itemID
 				self.itemWait[waitingID] = true
@@ -557,7 +545,7 @@ function ns.DetailsMixin:ShowEmpty()
 		button:Hide()
 		button.Text:Hide()
 	end
-	-- Like the window's Create button, the Map Pin button is not there until a recipe is picked (Blizzard_ProfessionsCrafting.lua:812).
+	-- Like the window's Create button, Map Pin is not there until a recipe is picked.
 	local pins = self.Pins
 	if pins.mapButton then pins.mapButton:Hide() end
 	if pins.mapMore then pins.mapMore:Hide() end
@@ -565,7 +553,7 @@ function ns.DetailsMixin:ShowEmpty()
 	self.panel.Nav:Sync()
 end
 
--- Draws the recipe in the details; the box itself never changes size. No recipe closes them.
+-- The box never changes size. No recipe closes them.
 function ns.DetailsMixin:Fill(recipe, profession)
 	if not recipe then
 		if self.signature ~= "" then
@@ -597,7 +585,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	local skill = recipe.requiredSkill
 	self.Sub:SetShown(skill ~= nil)
 	if skill then
-		-- Colored as an item tooltip colors its requirement line: red while the skill is short (docs/client-notes.md, "Panel").
+		-- Red while the skill is short, as an item tooltip colors its requirement line.
 		local color = (profession.skillLevel or 0) >= skill and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR
 		self.Sub:SetText(color:WrapTextInColorCode(ITEM_MIN_SKILL:format(profession.professionName, skill)))
 	end
@@ -612,7 +600,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	part = debugprofilestop()
 	--@end-debug@
 	local reagentRows = self.reagentRows
-	local y = REAGENTS_VIEW_TOP - DETAIL_SCROLL_TOP -- within the scroll child, under the header and label
+	local y = REAGENTS_VIEW_TOP - DETAIL_SCROLL_TOP -- within the scroll child
 	for index, entry in ipairs(data.reagents) do
 		local button = Pooled(reagentRows, index, self.MakeReagentRow, self)
 		if button:GetParent() ~= self.child then button:SetParent(self.child) end
