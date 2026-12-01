@@ -20,9 +20,10 @@ local RING_RISE = 16 - RING_FROM - LINE_IN_TOP
 -- Under the window's gold NineSlice at 500 (SharedUIPanelTemplates.xml), above the list's tree.
 local LINE_LEVEL = 499
 local ICON_LEVEL = 600 -- above the gold (500), its glow (505) and the list's whole tree
--- Measured in the live window (docs/design.md, "Details"): name 27.5 down and 14
--- right of the icon, the requirement 5 under it; "Reagents:" 33 below the header;
--- icons 25.5 under the label, 28 in, 45 apart, each name 46 right of its icon.
+-- Measured in the live window by the layout command (build 71139, device not recorded): name 27.5 down and 14
+-- right of the icon, the requirement 5 under it; "Reagents:" 33 below the header, as the window's (icon ends 75,
+-- label 108); icons 25.5 under the label, 28 in, 45 apart, each name 46 right of its icon, as the pane's
+-- (Blizzard_ProfessionsRecipeSchematicForm.lua, Blizzard_ProfessionsRecipeReagentSlotBase.xml).
 local OUTPUT_LEFT = -RING_LEFT + OUTPUT_RING_INSET
 local NAME_TOP = 27.5
 local NAME_LEFT = OUTPUT_LEFT + OUTPUT_BUTTON_SIZE + 14

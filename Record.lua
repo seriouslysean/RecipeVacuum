@@ -174,8 +174,8 @@ local trainerMisses = {} -- "npcID:service name" = reads that gave no spell this
 local trainerJob
 
 -- The first read of a trainer is a tooltip per service, so it runs in steps one frame apart.
--- A step ends before a tooltip would pass the 5 ms frame bar, so the budget is the bar less one tooltip
--- (docs/design.md, "Trainers").
+-- A step ends before a tooltip would pass the 5 ms frame bar, so the budget is the bar less one tooltip:
+-- about 1.5 ms a service, 23 to 33 ms a first read (Deck, build 71037).
 local TRAINER_STEP_MS = 3
 local TRAINER_MAX_RESTARTS = 5 -- the list changed under a scan this many times: stop, and the next update asks again
 local FinishScan
