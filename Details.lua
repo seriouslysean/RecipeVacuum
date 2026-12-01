@@ -594,7 +594,7 @@ function ns.DetailsMixin:SetBackground(profession)
 		local left, top, right, bottom = self.Background:GetTextureSliceMargins()
 		ns.toolkit:Trace(ns.module, "details frame art", "border_w", border.width, "border_h", border.height, "slice", FORM_SLICE,
 			"back_h", self.backgroundHeight, "back_slice", ("%d,%d,%d,%d"):format(left or 0, top or 0, right or 0, bottom or 0), "pane_w", self:GetWidth(), "pane_h", self:GetHeight(),
-			"form_w", pane:GetWidth(), "form_h", pane:GetHeight())
+			"form_w", pane:GetWidth(), "form_h", (pane:GetHeight()))
 	end
 	--@end-debug@
 end

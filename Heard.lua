@@ -82,7 +82,7 @@ local function EndClosing(window, token)
 	closing[window] = nil
 	if openWindows[window] then
 		-- Its ids stay, for the load results to credit to the open window.
-		ns.toolkit:Trace(ns.module, "window reopened", "window", window, "unanswered", Unanswered(window))
+		ns.toolkit:Trace(ns.module, "window reopened", "window", window, "unanswered", (Unanswered(window)))
 		return
 	end
 	local unanswered = Unanswered(window)

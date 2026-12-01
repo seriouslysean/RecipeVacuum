@@ -426,7 +426,7 @@ local function EndOwnWindow(reason)
 	if not ownWindow then return end
 	if ownTimer then ownTimer:Cancel() end
 	ownTimer, ownWindow = nil, nil
-	ns.toolkit:Trace(ns.module, "trainer updates", "npc", ownNpc, "count", ownUpdates or 0, "reason", reason, "used_filter", GetTrainerServiceTypeFilter("used"))
+	ns.toolkit:Trace(ns.module, "trainer updates", "npc", ownNpc, "count", ownUpdates or 0, "reason", reason, "used_filter", (GetTrainerServiceTypeFilter("used")))
 end
 
 -- Blizzard's trainer list selection and gamepad focus, read only, for the Deck to compare before and after our filter calls.

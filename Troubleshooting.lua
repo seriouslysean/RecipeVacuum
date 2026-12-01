@@ -170,7 +170,7 @@ local handlers = {
 		-- A recipe's line is always logged, as its slot and roll are; any other only when its kind is new.
 		if not (recipe or NewShape("chat", who, LinkKind(Readable(text) and (link or "") or text), InstanceID(), HasMap())) then return end
 		toolkit:Trace(ns.module, "loot chat", "who", who, "link", link and LinkKind(link) or Readable(text) and "none" or "secret",
-			"recipe", recipe, "values", Types(text, ...), "has_map", HasMap(), "instance", InstanceID())
+			"recipe", recipe, "values", Types(text, ...), "has_map", HasMap(), "instance", (InstanceID()))
 	end,
 	LOOT_READY = function(...)
 		if lootLogged then return end
@@ -202,7 +202,7 @@ local handlers = {
 			elseif NewShape("slot", Describe(GetLootSlotType(slot)), LinkKind(link), SourceKinds(GetLootSourceInfo(slot)), InstanceID()) then
 				toolkit:Trace(ns.module, "loot shape", "type", Describe(GetLootSlotType(slot)), "link", LinkKind(link),
 					"source_kinds", SourceKinds(GetLootSourceInfo(slot)), "sources", Types(GetLootSourceInfo(slot)),
-					"info", Types(GetLootSlotInfo(slot)), "container", container ~= nil and container ~= false, "instance", InstanceID())
+					"info", Types(GetLootSlotInfo(slot)), "container", container ~= nil and container ~= false, "instance", (InstanceID()))
 			end
 			-- What dropped it. In the world, once for each kind and rank (the rank read from the target, when the target is the
 			-- source and not hidden). In a dungeon the target is hidden, so a boss cannot be told from the rest here: each kind
@@ -221,7 +221,7 @@ local handlers = {
 			if creature and not corpsesNamed[creature] then
 				corpsesNamed[creature] = true -- once a session for each kind of creature
 				local tooltip = C_TooltipInfo.GetHyperlink("unit:" .. source)
-				toolkit:Trace(ns.module, "loot name", "source", source, "name", Describe(tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines[1].leftText))
+				toolkit:Trace(ns.module, "loot name", "source", source, "name", (Describe(tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines[1].leftText)))
 			end
 		end
 		WatchFound(recipes)
@@ -236,7 +236,7 @@ local function Quest(event)
 	for _, kind in ipairs({ "reward", "choice" }) do
 		local count = kind == "reward" and GetNumQuestRewards() or GetNumQuestChoices()
 		for index = 1, count do
-			toolkit:Trace(ns.module, "quest item", "kind", kind, "n", index, "info", DescribeAll(GetQuestItemInfo(kind, index)))
+			toolkit:Trace(ns.module, "quest item", "kind", kind, "n", index, "info", (DescribeAll(GetQuestItemInfo(kind, index))))
 			if IsRecipeItem((select(6, GetQuestItemInfo(kind, index)))) then recipes = recipes + 1 end
 		end
 	end
@@ -257,7 +257,7 @@ handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, grou
 		"group", Describe(groupSize), "success", Describe(success), "units", type(units) == "table" and #units or nil, Where())
 	for index, unit in ipairs(type(units) == "table" and units or {}) do
 		for key, value in pairs(unit) do
-			toolkit:Trace(ns.module, "boss unit", "n", index, "key", Describe(key), "value", Describe(value))
+			toolkit:Trace(ns.module, "boss unit", "n", index, "key", Describe(key), "value", (Describe(value)))
 		end
 	end
 end
@@ -271,7 +271,7 @@ end
 handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 	local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListKey)
 	toolkit:Trace(ns.module, "loot history", "encounter", Describe(encounterID), "key", Describe(lootListKey),
-		"item", Describe(drop and drop.itemHyperlink))
+		"item", (Describe(drop and drop.itemHyperlink)))
 end
 -- Vendors and trainers are recorded on window open, so the watch logs the visit: who and how many items or services.
 handlers.MERCHANT_SHOW = function()
@@ -1039,7 +1039,7 @@ local function RecordLayout(view)
 	local x, y
 	if pin and pin:IsVisible() and not view then
 		x, y = pin:GetCenter()
-		if not x then toolkit:Trace(ns.module, "layout pin unplaced", "points", pin:GetNumPoints()) end
+		if not x then toolkit:Trace(ns.module, "layout pin unplaced", "points", (pin:GetNumPoints())) end
 	end
 	if x then
 		local function Walk(frame)
@@ -1049,7 +1049,7 @@ local function RecordLayout(view)
 					if left and right and top and bottom and x >= left and x <= right and y >= bottom and y <= top then
 						toolkit:Trace(ns.module, "layout pin cover", "type", kid:GetObjectType(), "level", kid:GetFrameLevel(),
 							"strata", kid:GetFrameStrata(), "pin_level", pin:GetFrameLevel(), "pin_strata", pin:GetFrameStrata(),
-							"parent_is_panel", kid:GetParent() == parts.panel, "debug", kid:GetDebugName())
+							"parent_is_panel", kid:GetParent() == parts.panel, "debug", (kid:GetDebugName()))
 					end
 					Walk(kid)
 				end
