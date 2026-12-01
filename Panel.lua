@@ -169,7 +169,7 @@ end
 Lap = Lap or function() end
 local items = {} -- what the list shows, in order: { band = n } for a heading, { recipe = info } for a row; each with top and bottom in the child
 -- The frames of the list: win.frames[item index] for the items near the view, and the two pools they come from (docs/client-notes.md, "Window of frames").
-local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, made = 0, madeKind = {}, hints = {} }
+local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, made = 0, madeKind = {} }
 local toggled = {} -- [professionID .. ":" .. band] = open, for the session only: the player's own choices
 local professionInfo
 local wanted = false -- a character's own crafting page is open
@@ -185,20 +185,39 @@ local shownSignature, builtProfession
 local recipeCount, bandCount
 
 -- Right from a row goes to the details and left from the details goes back to the row, through Blizzard's own jump overrides
--- (Blizzard_GamepadSmartNavigation/Utility.lua:414-500; docs/client-notes.md, "Gamepad"). An override set from addon code is
--- honoured only out of combat (SmartNavigation.lua:1503-1520) and setting one in combat is refused, so none is touched then.
+-- (Blizzard_GamepadSmartNavigation/Utility.lua:414-500; docs/client-notes.md, "Gamepad"), honoured only out of combat. A plain
+-- object made once with the panel, as Blizzard's loader and transaction objects are (ProfessionsRecipeLoader.lua:84).
+ns.NavigationMixin = {}
 
--- One table: the file is near Lua's limit of 200 locals.
-local nav = {
-	set = {}, -- [frame] = { [direction] = target } the overrides set on it
-	mark = {}, -- [frame] = { [direction] = the last collection that wanted it }
-	run = 0, -- the collection under way or last done
-	pending = false, -- a change waited for the end of combat
-}
+function ns.NavigationMixin:Init(parent)
+	self.panel = parent
+	self.set = {} -- [frame] = { [direction] = target } the overrides set on it
+	self.mark = {} -- [frame] = { [direction] = the last collection that wanted it }
+	self.run = 0 -- the collection under way or last done
+	self.pending = false -- a change waited for the end of combat
+	self.combat = InCombatLockdown()
+	-- The item index the cursor was last on, not its frame, which may have gone back to the pool; the way back leads to it or the nearest.
+	self.lastFocused = false
+	-- Entering the panel is the game's own nearest-button search, and nothing of ours moves the cursor after it lands. While the cursor is
+	-- outside, the made item and the headings are marked ignored so the search does not enter there (docs/client-notes.md, "Entering the panel").
+	self.zone = "outside" -- where the cursor is: outside, list or details
+	self.excluded = {} -- [frame] = true while marked ignored for being outside
+	self.queued = {} -- frames made in combat, prepared (Prepare) once it ends
+	self.marked, self.keep, self.ms = false, "none", 0 -- what the last ApplyIgnore did
+	self.holding, self.stickAt = false, false -- the stick's scroll frame is ours; which of ours it points at
+	self.hints = {} -- [list or details] = the right-stick hint on that scroll bar's thumb
+	self.created = false -- frames were adopted since Blizzard's button list was read
+	self.refreshedAt, self.refreshMs = false, 0
+	self.madeNoted = false
+	-- Handed to RunNextFrame, which calls with no self.
+	self.RunSync = function() self:Sync() end
+	self.RunEvaluate = function() self:Evaluate() end
+end
+
 -- Nothing navigation-related is set or cleared in combat (SmartNavigation.lua:1503-1520); a change waits for PLAYER_REGEN_ENABLED.
-function nav.Deferred()
+function ns.NavigationMixin:Deferred()
 	if not InCombatLockdown() then return false end
-	nav.pending = true
+	self.pending = true
 	return true
 end
 
@@ -206,26 +225,26 @@ local function NavAvailable()
 	return SMART_NAV_INPUT_DIRECTION and SmartNavigation_AddJumpNavigationOverride and SmartNavigation_ClearJumpNavigationOverridesInDirection
 end
 
-local function ClearNav()
-	if not NavAvailable() or nav.Deferred() then return end
-	for frame, directions in pairs(nav.set) do
+function ns.NavigationMixin:Clear()
+	if not NavAvailable() or self:Deferred() then return end
+	for frame, directions in pairs(self.set) do
 		for direction in pairs(directions) do
 			SmartNavigation_ClearJumpNavigationOverridesInDirection(frame, direction)
 		end
 	end
-	wipe(nav.set)
+	wipe(self.set)
 end
 
-local function SetNav(frame, direction, target)
-	local set, mark = nav.set[frame], nav.mark[frame]
+function ns.NavigationMixin:Set(frame, direction, target)
+	local set, mark = self.set[frame], self.mark[frame]
 	if not mark then
 		mark = {}
-		nav.mark[frame] = mark
+		self.mark[frame] = mark
 	end
-	mark[direction] = nav.run
+	mark[direction] = self.run
 	if not set then
 		set = {}
-		nav.set[frame] = set
+		self.set[frame] = set
 	end
 	if set[direction] == target then return end
 	SmartNavigation_AddJumpNavigationOverride(frame, direction, target)
@@ -233,23 +252,20 @@ local function SetNav(frame, direction, target)
 end
 
 -- Up from the second leads to the first and down from the first to the second.
-function nav.Chain(first, second)
-	SetNav(first, SMART_NAV_INPUT_DIRECTION.DOWN, second)
-	SetNav(second, SMART_NAV_INPUT_DIRECTION.UP, first)
+function ns.NavigationMixin:Chain(first, second)
+	self:Set(first, SMART_NAV_INPUT_DIRECTION.DOWN, second)
+	self:Set(second, SMART_NAV_INPUT_DIRECTION.UP, first)
 end
 
 -- The list walks in order; its rows lead right to the details, and every control there leads back to the selected row (the
 -- first one when none is). Run whenever the selection, the rows or the details change.
-
--- The item index the cursor was last on, not its frame, which may have gone back to the pool; the way back leads to it or the nearest.
-local lastFocused
-
-local function DetailControls()
-	local pins = detail.Pins
-	local controls = { detail.Output }
+function ns.NavigationMixin:DetailControls()
+	local details = self.panel.Details
+	local pins = details.Pins
+	local controls = { details.Output }
 	if pins.mapButton then controls[#controls + 1] = ns.PinNavFrame(pins.mapButton) end
 	if pins.mapMore then controls[#controls + 1] = pins.mapMore end
-	for _, list in ipairs({ detail.reagentRows, pins.sourceButtons }) do
+	for _, list in ipairs({ details.reagentRows, pins.sourceButtons }) do
 		for _, button in ipairs(list) do controls[#controls + 1] = ns.PinNavFrame(button) end
 	end
 	return controls
@@ -257,12 +273,13 @@ end
 
 -- Left from any control in the details, and up from the made item at their top, lead back to this list frame: left to itself,
 -- up lands on whichever row is nearest above, scrolled out of view or not.
-local function PointBack(back)
+function ns.NavigationMixin:PointBack(back)
+	local output = self.panel.Details.Output
 	local count = 0
-	for _, control in ipairs(DetailControls()) do
+	for _, control in ipairs(self:DetailControls()) do
 		if control:IsShown() then
-			SetNav(control, SMART_NAV_INPUT_DIRECTION.LEFT, back)
-			if control == detail.Output then SetNav(control, SMART_NAV_INPUT_DIRECTION.UP, back) end
+			self:Set(control, SMART_NAV_INPUT_DIRECTION.LEFT, back)
+			if control == output then self:Set(control, SMART_NAV_INPUT_DIRECTION.UP, back) end
 			count = count + 1
 		end
 	end
@@ -270,7 +287,8 @@ local function PointBack(back)
 end
 
 -- The frame to go back to: the last one's, else the nearest shown row or heading that has one; with none noted, the first row.
-local function BackFrame()
+function ns.NavigationMixin:BackFrame()
+	local lastFocused = self.lastFocused
 	local best, bestGap
 	for index, frame in pairs(win.frames) do
 		if frame:IsShown() and (lastFocused or frame.recipe) then
@@ -282,69 +300,74 @@ local function BackFrame()
 end
 
 -- A list row or heading the cursor reaches becomes the way back, so leaving the details returns to where the player was.
-function ns.NoteListFocus(frame)
-	lastFocused = frame.index
+function ns.NavigationMixin:NoteListFocus(frame)
+	self.lastFocused = frame.index
 	if SmartNavigation and SmartNavigation.currentButton == frame then
 		ns.toolkit:Trace(ns.module, "cursor on item", "index", frame.index, "recipe", frame.recipe and frame.recipe.recipeID or 0,
 			"band", frame.band or 0, "of", #items, "first", win.low, "last", win.high, "frames", win.made or 0)
 	end
-	local back = BackFrame()
-	if back and detail:IsShown() and NavAvailable() and not InCombatLockdown() then PointBack(back) end
+	local back = self:BackFrame()
+	if back and self.panel.Details:IsShown() and NavAvailable() and not InCombatLockdown() then self:PointBack(back) end
 end
 
--- Entering the panel is the game's own nearest-button search, and nothing of ours moves the cursor after it lands. While the cursor is
--- outside, the made item and the headings are marked ignored so the search does not enter there (docs/client-notes.md, "Entering the panel").
-nav.zone = "outside" -- where the cursor is: outside, list or details
-nav.excluded = {} -- [frame] = true while marked ignored for being outside
-nav.queued = {} -- frames made in combat, prepared (nav.Prepare) once it ends
+-- The list was rebuilt: the frames went back to the pools, and the item the cursor was on with them.
+function ns.NavigationMixin:ForgetFocus()
+	self.lastFocused = false
+end
+
+-- Frames the list adopted are not in Blizzard's button list until Sync asks it to look again.
+function ns.NavigationMixin:NoteFramesAdded()
+	self.created = true
+end
 
 -- A list frame is searched for, and the cursor drawn, at its left edge, as Blizzard's wide list rows do (Blizzard_CategoryList.lua:105-106);
 -- its children given here are never focusable, so a row is one stop (docs/client-notes.md, "Entering the panel").
-function nav.Prepare(frame, ...)
+function ns.NavigationMixin:Prepare(frame, ...)
 	if not (SmartNavigation and SmartNavigation_MarkFrameIgnored and SmartNavigation_SetCustomCursorAnchorPointForFrame and CreateAnchor) then return end
-	if nav.Deferred() then
-		nav.queued[#nav.queued + 1] = { frame, ... }
+	if self:Deferred() then
+		self.queued[#self.queued + 1] = { frame, ... }
 		return
 	end
 	SmartNavigation_SetCustomCursorAnchorPointForFrame(frame, CreateAnchor("RIGHT", frame, "LEFT", SmartNavigation.cursorOffsetX or 0, 0))
 	for index = 1, select("#", ...) do SmartNavigation_MarkFrameIgnored((select(index, ...))) end
 end
 
-function nav.ApplyIgnore()
-	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_ClearIgnoreStatus and detail and detail.Output) or nav.Deferred() then return end
-	for _, entry in ipairs(nav.queued) do nav.Prepare(unpack(entry)) end
-	wipe(nav.queued)
+function ns.NavigationMixin:ApplyIgnore()
+	local details = self.panel.Details
+	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_ClearIgnoreStatus and details and details.Output) or self:Deferred() then return end
+	for _, entry in ipairs(self.queued) do self:Prepare(unpack(entry)) end
+	wipe(self.queued)
 	local want, started = {}, debugprofilestop()
 	local keep
-	if nav.zone == "outside" and not nav.combat then
-		keep = nav.ReturnFrame()
-		want[detail.Output] = true
+	if self.zone == "outside" and not self.combat then
+		keep = self:ReturnFrame()
+		want[details.Output] = true
 		for _, frame in pairs(win.frames) do
 			-- Headings are never an entry; with a row to return to, no other row is.
 			if not frame.isRow or (keep and frame ~= keep) then want[frame] = true end
 		end
 	end
-	for frame in pairs(nav.excluded) do
+	for frame in pairs(self.excluded) do
 		if not want[frame] then
 			SmartNavigation_ClearIgnoreStatus(frame)
-			nav.excluded[frame] = nil
+			self.excluded[frame] = nil
 		end
 	end
 	local marked = 0
 	for frame in pairs(want) do
-		if not nav.excluded[frame] then
-			SmartNavigation_MarkFrameIgnored(frame, frame ~= detail.Output) -- a list frame's children carry marks of their own
-			nav.excluded[frame] = true
+		if not self.excluded[frame] then
+			SmartNavigation_MarkFrameIgnored(frame, frame ~= details.Output) -- a list frame's children carry marks of their own
+			self.excluded[frame] = true
 			marked = marked + 1
 		end
 	end
-	nav.marked, nav.keep, nav.ms = marked, keep and keep.index or "none", debugprofilestop() - started
+	self.marked, self.keep, self.ms = marked, keep and keep.index or "none", debugprofilestop() - started
 end
 
 -- The row the cursor returns to: the one last on, else the chosen recipe's, if it has a frame with its middle in the view; else none, and
 -- every row is open to the search. It was centred when the cursor left it, so the game's HandleScroll (SmartNavigation.lua:1087-1110) has
 -- nothing to scroll; any other row it landed on was centred in turn, and the list crept (docs/client-notes.md, "Entering the panel").
-function nav.ReturnFrame()
+function ns.NavigationMixin:ReturnFrame()
 	local top, bottom = scroll:GetTop(), scroll:GetBottom()
 	if not (top and bottom) then return end
 	local function Visible(frame)
@@ -353,7 +376,7 @@ function nav.ReturnFrame()
 		local middle = (frameTop + frameBottom) / 2
 		return middle < top and middle > bottom
 	end
-	local frame = lastFocused and win.frames[lastFocused]
+	local frame = self.lastFocused and win.frames[self.lastFocused]
 	if frame and Visible(frame) then return frame end
 	for _, candidate in pairs(win.frames) do
 		if selected and candidate.recipe and candidate.recipe.recipeID == selected.recipeID and Visible(candidate) then return candidate end
@@ -363,70 +386,97 @@ end
 -- The right stick scrolls the panel's current scroll frame (SmartNavigation.lua:486), which Blizzard's code sets as its focus changes
 -- (Blizzard_ProfessionsFrame.lua:704, Blizzard_WorldMap.lua:603 and :624) through the wrapped SetScrollFrameForFrame (:1017). While the
 -- cursor is on our list or details it points at ours; the value read first is put back when the cursor leaves, if it is still ours.
-function nav.StickFor(zone)
+function ns.NavigationMixin:StickFor(zone)
 	local info = SmartNavigation and SmartNavigation.activeInfo
-	local detailScroll = detail and detail.scroll
-	if not (info and SmartNavigation.SetScrollFrameForFrame and scroll and detailScroll) or nav.Deferred() then return end
+	local details = self.panel.Details
+	local detailScroll = details and details.scroll
+	if not (info and SmartNavigation.SetScrollFrameForFrame and scroll and detailScroll) or self:Deferred() then return end
 	local want = (zone == "list" and scroll) or (zone == "details" and detailScroll) or nil
 	local current = info.currentScrollFrame
 	local label
 	if want then
 		if current == want then return end
-		if not nav.holding then nav.saved, nav.holding = current, true end
+		if not self.holding then self.saved, self.holding = current, true end
 		label = zone
 	else
-		if not nav.holding then return end
-		nav.holding = false
+		if not self.holding then return end
+		self.holding = false
 		if current ~= scroll and current ~= detailScroll then return end -- Blizzard moved it meanwhile; it is not ours to change
-		want, label = nav.saved, "restored"
+		want, label = self.saved, "restored"
 	end
 	local ok = pcall(SmartNavigation.SetScrollFrameForFrame, SmartNavigation, info.frame, want)
 	ns.toolkit:Trace(ns.module, "stick scroll", "frame", label, "ok", ok)
-	nav.stickAt = ok and label ~= "restored" and label or nil
-	pool.Hints()
+	self.stickAt = ok and label ~= "restored" and label or false
+	self:Hints()
 end
 
 -- Where the cursor is now, read from what it is on: our frames, a Map Pin shield (its control is ours), or Blizzard's.
-function nav.Evaluate()
+function ns.NavigationMixin:Evaluate()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local frame, zone = cursor and (cursor.control or cursor), "outside"
 	while frame do
 		if frame == listArea then zone = "list" break end
-		if frame == detail or frame == panel then zone = "details" break end
+		if frame == self.panel.Details or frame == self.panel then zone = "details" break end
 		frame = frame:GetParent()
 	end
-	if zone == nav.zone then return end
-	nav.zone = zone
-	nav.ApplyIgnore()
-	nav.StickFor(zone)
-	if zone == "outside" and nav.marked then
-		ns.toolkit:Trace(ns.module, "panel left", "return", nav.keep, "marked", nav.marked, "ms", nav.ms)
+	if zone == self.zone then return end
+	self.zone = zone
+	self:ApplyIgnore()
+	self:StickFor(zone)
+	if zone == "outside" and self.marked then
+		ns.toolkit:Trace(ns.module, "panel left", "return", self.keep, "marked", self.marked, "ms", self.ms)
 	end
 end
 
 -- A frame of ours was selected: a list frame has an index, a control of the details a kind.
-function nav.Entered(frame)
-	local from, kind = nav.zone, frame.navKind
-	nav.zone = kind and "details" or "list"
-	nav.ApplyIgnore()
-	nav.StickFor(nav.zone)
+function ns.NavigationMixin:Entered(frame)
+	local from, kind = self.zone, frame.navKind
+	self.zone = kind and "details" or "list"
+	self:ApplyIgnore()
+	self:StickFor(self.zone)
 	if from == "outside" then
 		local at = kind or frame.index
 		ns.toolkit:Trace(ns.module, "panel entered", "from", from, "to", at, "landed", at, "by", "search")
 	end
 end
 
-function nav.Left()
-	RunNextFrame(nav.Evaluate)
+function ns.NavigationMixin:Left()
+	RunNextFrame(self.RunEvaluate)
 end
 
--- Every jump the list and the details need, set through SetNav; the count of rows and of the controls that lead back.
-function nav.Collect()
+-- The window closed: the cursor is gone with it, and its panel record with it.
+function ns.NavigationMixin:CursorGone()
+	self.zone, self.holding, self.stickAt = "outside", false, false
+end
+
+-- The craft prompt has no button context (docs/client-notes.md, "Focus glow"): note a craft that starts with the cursor in our panel.
+function ns.NavigationMixin:CraftStarted()
+	if self.zone ~= "outside" then ns.toolkit:Trace(ns.module, "craft started", "cursor", "panel", "zone", self.zone) end
+end
+
+-- Our jumps are refused in combat and block the d-pad there; the start of combat comes just before the lockdown, while they can
+-- still be cleared (SmartNavigation.lua, the override handling in Navigate). They are set again after combat.
+function ns.NavigationMixin:CombatStarted()
+	self:Clear()
+	-- The marks are taken off while they still can be (the lockdown refuses it): in combat the search has every row and control.
+	self.combat = true
+	self:ApplyIgnore()
+	self.pending = true
+end
+
+function ns.NavigationMixin:CombatEnded()
+	self.combat = false
+	if self.pending then self:Sync() end
+end
+
+-- Every jump the list and the details need, set through Set; the count of rows and of the controls that lead back.
+function ns.NavigationMixin:Collect()
+	local details = self.panel.Details
 	if pool.choice and pool.choice:IsShown() then
 		local buttons = pool.choice.buttons
 		for index, button in ipairs(buttons) do
-			SetNav(button, SMART_NAV_INPUT_DIRECTION.UP, buttons[index - 1] or button)
-			SetNav(button, SMART_NAV_INPUT_DIRECTION.DOWN, buttons[index + 1] or button)
+			self:Set(button, SMART_NAV_INPUT_DIRECTION.UP, buttons[index - 1] or button)
+			self:Set(button, SMART_NAV_INPUT_DIRECTION.DOWN, buttons[index + 1] or button)
 		end
 		return 0, 0
 	end
@@ -438,22 +488,22 @@ function nav.Collect()
 		local frame = win.frames[index]
 		if frame and frame:IsShown() then
 			if previous and previousIndex == index - 1 then
-				nav.Chain(previous, frame)
+				self:Chain(previous, frame)
 			elseif index > 1 then
-				SetNav(frame, SMART_NAV_INPUT_DIRECTION.UP, frame)
+				self:Set(frame, SMART_NAV_INPUT_DIRECTION.UP, frame)
 			end
 			previous, previousIndex = frame, index
 		end
 	end
 	-- Down from the window's last frame stays in the list; right is the way to the details.
-	if previous then SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous) end
+	if previous then self:Set(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous) end
 	if not selected then return 0, 0 end
-	local into = detail.Output -- right enters the details at their top, the made item
+	local into = details.Output -- right enters the details at their top, the made item
 	local first, rowCount = nil, 0
 	for index = win.low, win.high do
 		local frame = win.frames[index]
 		if frame and frame:IsShown() then
-			SetNav(frame, SMART_NAV_INPUT_DIRECTION.RIGHT, into) -- a heading leads right too, as a row does
+			self:Set(frame, SMART_NAV_INPUT_DIRECTION.RIGHT, into) -- a heading leads right too, as a row does
 			if frame.recipe then
 				rowCount = rowCount + 1
 				first = first or frame
@@ -463,20 +513,20 @@ function nav.Collect()
 	-- The row the cursor is on may lie past the window (a wheel or stick moved the view away): it still leads right.
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	if cursor and cursor.recipe and win.frames[cursor.index] == cursor and (cursor.index < win.low or cursor.index > win.high) then
-		SetNav(cursor, SMART_NAV_INPUT_DIRECTION.RIGHT, into)
+		self:Set(cursor, SMART_NAV_INPUT_DIRECTION.RIGHT, into)
 	end
 	-- Back from the details is the list row last highlighted, else the first.
-	local back = BackFrame() or first
+	local back = self:BackFrame() or first
 	if not back then return rowCount, 0 end
 	-- Reagents walk in order and end at Show Map: a reagent scrolled out of view is farther than something on screen, so left to
 	-- itself the d-pad would leave the details.
-	previous = detail.Output
+	previous = details.Output
 	local firstControl
-	local pins = detail.Pins
-	for _, button in ipairs(detail.reagentRows) do
+	local pins = details.Pins
+	for _, button in ipairs(details.reagentRows) do
 		if button:IsShown() then
 			firstControl = firstControl or button
-			nav.Chain(previous, button)
+			self:Chain(previous, button)
 			previous = button
 		end
 	end
@@ -484,16 +534,16 @@ function nav.Collect()
 		or (pins.mapButton and pins.mapButton:IsShown() and pins.mapButton:IsEnabled() and ns.PinNavFrame(pins.mapButton))
 	firstControl = firstControl or pin
 	if pin then
-		nav.Chain(previous, pin)
+		self:Chain(previous, pin)
 	else
-		SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous)
+		self:Set(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous)
 	end
-	local count = PointBack(back)
+	local count = self:PointBack(back)
 	-- Right from the made item goes where down does, to the first reagent or Map Pin. Nothing lies right of the other controls (the panel
 	-- is the rightmost window); left to itself, the d-pad would reach up and right into the list.
-	SetNav(detail.Output, SMART_NAV_INPUT_DIRECTION.RIGHT, firstControl or detail.Output)
-	for _, control in ipairs(DetailControls()) do
-		if control:IsShown() and control ~= detail.Output then SetNav(control, SMART_NAV_INPUT_DIRECTION.RIGHT, control) end
+	self:Set(details.Output, SMART_NAV_INPUT_DIRECTION.RIGHT, firstControl or details.Output)
+	for _, control in ipairs(self:DetailControls()) do
+		if control:IsShown() and control ~= details.Output then self:Set(control, SMART_NAV_INPUT_DIRECTION.RIGHT, control) end
 	end
 	-- The open list is reached down from its button and walked with up and down; left from an entry goes back (above).
 	if pins.placeMenu and pins.placeMenu:IsShown() then
@@ -501,7 +551,7 @@ function nav.Collect()
 		for _, button in ipairs(pins.sourceButtons) do
 			if button:IsShown() then
 				local target = ns.PinNavFrame(button)
-				nav.Chain(previous, target)
+				self:Chain(previous, target)
 				previous = target
 			end
 		end
@@ -510,38 +560,38 @@ function nav.Collect()
 end
 
 -- Only the jumps that changed are set or cleared: each is a secure write, and a list of 64 rows needs about 200 (docs/client-notes.md, "Gamepad navigation").
-local function SyncNav()
-	if not NavAvailable() or nav.Deferred() then return end
-	nav.pending = false
-	if not (panel and panel:IsShown()) then
-		ClearNav()
+function ns.NavigationMixin:Sync()
+	if not NavAvailable() or self:Deferred() then return end
+	self.pending = false
+	if not self.panel:IsShown() then
+		self:Clear()
 		return
 	end
-	nav.ApplyIgnore()
-	nav.StickFor(nav.zone) -- catches up after combat
+	self:ApplyIgnore()
+	self:StickFor(self.zone) -- catches up after combat
 	-- Blizzard keeps a panel's buttons until asked to look again (SmartNavigation.lua:1773, wrapped so any caller may ask out of
 	-- combat); only frames newly made are missing from it, since the others are the same frames shown for other items.
 	-- At most once a frame: it walks the whole window's frames, and a second ask in the frame waits for the next.
-	if win.created and SmartNavigation and SmartNavigation.RefreshButtonGroups then
+	if self.created and SmartNavigation and SmartNavigation.RefreshButtonGroups then
 		local now = GetTime()
-		if win.refreshedAt == now then
-			RunNextFrame(SyncNav)
+		if self.refreshedAt == now then
+			RunNextFrame(self.RunSync)
 			return
 		end
-		win.refreshedAt, win.created = now, false
+		self.refreshedAt, self.created = now, false
 		local refreshStart = debugprofilestop()
 		SmartNavigation:RefreshButtonGroups()
-		win.refreshMs = (win.refreshMs or 0) + debugprofilestop() - refreshStart
+		self.refreshMs = self.refreshMs + debugprofilestop() - refreshStart
 	end
 	--@debug@
 	local navStarted = debugprofilestop()
 	--@end-debug@
-	nav.run = nav.run + 1
-	local rowCount, backCount = nav.Collect()
-	for frame, directions in pairs(nav.set) do
-		local mark = nav.mark[frame]
+	self.run = self.run + 1
+	local rowCount, backCount = self:Collect()
+	for frame, directions in pairs(self.set) do
+		local mark = self.mark[frame]
 		for direction in pairs(directions) do
-			if mark[direction] ~= nav.run then
+			if mark[direction] ~= self.run then
 				SmartNavigation_ClearJumpNavigationOverridesInDirection(frame, direction)
 				directions[direction] = nil
 			end
@@ -552,6 +602,85 @@ local function SyncNav()
 	--@end-debug@
 	ns.toolkit:Trace(ns.module, "nav set", "rows", rowCount, "controls_back", backCount)
 end
+
+-- The panel's own FrameGlow (a child PortraitFrameTemplate gives every frame made from it, Blizzard_SharedXML/Mainline/
+-- SharedUIPanelTemplates.xml:599, with the atlas, colour and opacity Blizzard's windows use, FocusEffects.lua:8-91) shows while the
+-- Professions window's does, so the two read as one window in focus. Blizzard's is only read, by hooks that replace nothing.
+function ns.NavigationMixin:Glow(by)
+	local ours, theirs = self.panel.FrameGlow, ProfessionsFrame and ProfessionsFrame.FrameGlow
+	if type(ours) ~= "table" or type(theirs) ~= "table" then return end
+	local shown = theirs:IsShown() and self.panel:IsShown()
+	if ours:IsShown() == shown then return end
+	ours:SetShown(shown)
+	ns.toolkit:Trace(ns.module, "glow", "shown", shown, "by", by)
+	self:Hints()
+end
+
+-- Blizzard's right-stick hint, an instance of its own template on each scroll bar's thumb as the professions window places its own
+-- (Blizzard_ProfessionsFrame.lua:706, Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.xml): shown on the scroll frame the
+-- stick points at while the glow is, so the one global is never touched.
+function ns.NavigationMixin:Hints()
+	local details = self.panel.Details
+	local glow = type(self.panel.FrameGlow) == "table" and self.panel.FrameGlow:IsShown()
+	for kind, frame in pairs({ list = scroll, details = details and details.scroll or nil }) do
+		local hint = self.hints[kind]
+		local on = glow and self.stickAt == kind
+		-- The game's own instance of the template being there says the template is loaded (ScrollBarHint.xml).
+		local thumb = on and not hint and GamepadScrollBarHint and frame.ScrollBar and frame.ScrollBar.Track and frame.ScrollBar.Track.Thumb
+		if thumb then
+			hint = CreateFrame("Frame", nil, thumb, "GamepadScrollBarHintTemplate")
+			hint:SetOwner(thumb, "CENTER")
+			self.hints[kind] = hint
+		end
+		if hint then hint:SetShown(on and true or false) end
+	end
+end
+
+-- The shown button of the gamepad's active window nearest a point on screen: its groups are read, never written.
+function ns.NavigationMixin:Nearest(info, at)
+	local best, bestDistance
+	local function Look(buttons)
+		for _, button in ipairs(buttons or {}) do
+			local x, y = button:GetCenter()
+			if x and button:IsVisible() then
+				local scale = button:GetEffectiveScale()
+				local distance = (x * scale - at.x) ^ 2 + (y * scale - at.y) ^ 2
+				if not bestDistance or distance < bestDistance then best, bestDistance = button, distance end
+			end
+		end
+	end
+	for _, group in pairs(info.buttonGroups or {}) do
+		Look(group.buttons)
+		for _, scrolled in ipairs(group.scrollFrames or {}) do Look(scrolled.buttons) end
+	end
+	return best
+end
+--@debug@
+
+-- Where the cursor goes when it leaves the made item: by a d-pad move the game made, the outgoing callbacks name the direction
+-- (SmartNavigation.lua:1573-1575); any other move (the stick following its scroll, UpdateScrollSelection :62) is named "other" a
+-- frame after the made item is deselected. A press that moves nothing writes nothing.
+function ns.NavigationMixin:WatchMadeItem(output)
+	if SmartNavigation_RegisterOutgoingDirNavCallback and SMART_NAV_INPUT_DIRECTION and not InCombatLockdown() then
+		for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do
+			SmartNavigation_RegisterOutgoingDirNavCallback(output, direction, function()
+				self.madeNoted = true
+				local to = SmartNavigation.currentButton
+				ns.toolkit:Trace(ns.module, "made left", "dir", name, "to", to and (to.navKind or to.index) or "none")
+			end)
+		end
+		output.OnSmartNavDeselect = function()
+			self:Left()
+			self.madeNoted = false
+			RunNextFrame(function()
+				if self.madeNoted then return end
+				local to = SmartNavigation.currentButton
+				ns.toolkit:Trace(ns.module, "made left", "dir", "other", "to", to and (to.navKind or to.index) or "none")
+			end)
+		end
+	end
+end
+--@end-debug@
 
 -- ANCHOR_RIGHT would clamp the tooltip over the panel at the screen's edge; with no room on the right it goes to the left
 -- of the panel, level with the hovered frame (docs/client-notes.md, "Panel").
@@ -585,51 +714,19 @@ local function CreateSlimScroll(parent, place)
 	return frame, content
 end
 
--- The panel's own FrameGlow (a child PortraitFrameTemplate gives every frame made from it, Blizzard_SharedXML/Mainline/
--- SharedUIPanelTemplates.xml:599, with the atlas, colour and opacity Blizzard's windows use, FocusEffects.lua:8-91) shows while the
--- Professions window's does, so the two read as one window in focus. Blizzard's is only read, by hooks that replace nothing.
-function pool.Glow(by)
-	local ours, theirs = panel and panel.FrameGlow, ProfessionsFrame and ProfessionsFrame.FrameGlow
-	if type(ours) ~= "table" or type(theirs) ~= "table" then return end
-	local shown = theirs:IsShown() and panel:IsShown()
-	if ours:IsShown() == shown then return end
-	ours:SetShown(shown)
-	ns.toolkit:Trace(ns.module, "glow", "shown", shown, "by", by)
-	pool.Hints()
-end
-
--- Blizzard's right-stick hint, an instance of its own template on each scroll bar's thumb as the professions window places its own
--- (Blizzard_ProfessionsFrame.lua:706, Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.xml): shown on the scroll frame the
--- stick points at while the glow is, so the one global is never touched.
-function pool.Hints()
-	local glow = panel and type(panel.FrameGlow) == "table" and panel.FrameGlow:IsShown()
-	for kind, frame in pairs({ list = scroll, details = detail and detail.scroll or nil }) do
-		local hint = win.hints[kind]
-		local on = glow and nav.stickAt == kind
-		-- The game's own instance of the template being there says the template is loaded (ScrollBarHint.xml).
-		local thumb = on and not hint and GamepadScrollBarHint and frame.ScrollBar and frame.ScrollBar.Track and frame.ScrollBar.Track.Thumb
-		if thumb then
-			hint = CreateFrame("Frame", nil, thumb, "GamepadScrollBarHintTemplate")
-			hint:SetOwner(thumb, "CENTER")
-			win.hints[kind] = hint
-		end
-		if hint then hint:SetShown(on and true or false) end
-	end
-end
-
 -- Rows and headings are Blizzard's templates, which are mixins of their own (Blizzard_ProfessionsRecipeList.lua); ours add
 -- methods to each frame the pools make, under names those mixins do not use (OnEnter, OnClick and Init are theirs).
 -- Called by SelectButton on a button of ours (Blizzard_TrainerUI.lua:859 defines it as a method too).
 ns.NavStopMixin = {}
-function ns.NavStopMixin:OnSmartNavSelect() nav.Entered(self) end
-function ns.NavStopMixin:OnSmartNavDeselect() nav.Left() end
+function ns.NavStopMixin:OnSmartNavSelect() panel.Nav:Entered(self) end
+function ns.NavStopMixin:OnSmartNavDeselect() panel.Nav:Left() end
 ns.RowMixin, ns.HeadingMixin = {}, {}
 
 -- Ours in place of Blizzard's, which would select a recipe in its own list.
 function ns.RowMixin:OnRowEnter()
 	if not self.recipe then return end
 	ns.ScrollRowIntoView(self)
-	ns.NoteListFocus(self)
+	panel.Nav:NoteListFocus(self)
 	self.Label:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	self.Count:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	for slot = 1, self.markCount do
@@ -670,7 +767,7 @@ end
 
 -- Made once by the row pool (win.Create) and then reused for other recipes.
 function ns.RowMixin:Setup()
-	nav.Prepare(self, self.SkillUps, self.LockedIcon)
+	panel.Nav:Prepare(self, self.SkillUps, self.LockedIcon)
 	self.isRow, self.band, self.markCount = true, false, 0 -- every field a frame reads exists from its making, false where it has no value
 	self.SkillUps:Hide()
 	self.SkillUps:ClearAllPoints()
@@ -717,7 +814,7 @@ end
 
 function ns.HeadingMixin:OnHeadingEnter()
 	ns.ScrollRowIntoView(self)
-	ns.NoteListFocus(self)
+	panel.Nav:NoteListFocus(self)
 end
 
 function ns.HeadingMixin:OnHeadingClick()
@@ -727,7 +824,7 @@ function ns.HeadingMixin:OnHeadingClick()
 end
 
 function ns.HeadingMixin:Setup()
-	nav.Prepare(self)
+	panel.Nav:Prepare(self)
 	self.isRow, self.recipe = false, false
 	self.RankBar:Hide() -- Blizzard's skill line progress bar; a band has none
 	-- The count after the name, smaller and dim as Blizzard's rows show theirs, so it is not part of the title font.
@@ -887,26 +984,6 @@ function ns.HeadingMixin:ShowBand(item)
 	self:UpdateCollapsedState(not item.open)
 end
 
--- The shown button of the gamepad's active window nearest a point on screen: its groups are read, never written.
-function pool.Nearest(info, at)
-	local best, bestDistance
-	local function Look(buttons)
-		for _, button in ipairs(buttons or {}) do
-			local x, y = button:GetCenter()
-			if x and button:IsVisible() then
-				local scale = button:GetEffectiveScale()
-				local distance = (x * scale - at.x) ^ 2 + (y * scale - at.y) ^ 2
-				if not bestDistance or distance < bestDistance then best, bestDistance = button, distance end
-			end
-		end
-	end
-	for _, group in pairs(info.buttonGroups or {}) do
-		Look(group.buttons)
-		for _, scrolled in ipairs(group.scrollFrames or {}) do Look(scrolled.buttons) end
-	end
-	return best
-end
-
 -- An empty list says why, as the game's own windows do (docs/client-notes.md, "Panel"): nothing found yet is a heading and
 -- what to do about it; a search or filter that matches nothing is the window's own flat sentence.
 function pool.ShowEmpty()
@@ -961,7 +1038,7 @@ local function Finish()
 		pool.cursorLost = false
 		local first = #items > 0 and (win.frames[1] or win.frames[win.low])
 		first = first and first:IsShown() and first
-		local target = first or (info and pool.Nearest(info, at))
+		local target = first or (info and panel.Nav:Nearest(info, at))
 		if info and target then
 			SmartNavigation:SetTargetButtonForFrame(info.frame, target)
 			SmartNavigation:SetTargetButtonForFrame(info.frame, nil)
@@ -1061,7 +1138,7 @@ end
 function win.Adopt(frame)
 	if frame:GetParent() ~= child then
 		frame:SetParent(child)
-		win.created = true
+		panel.Nav:NoteFramesAdded()
 	end
 end
 
@@ -1133,7 +1210,8 @@ function win.Fill(frameStart)
 	local viewLow, viewHigh, low, high, offset = win.Range()
 	local released, placed = 0, 0
 	local madeBefore = win.made
-	win.refreshMs, win.makeMs, win.initMs = 0, 0, 0
+	panel.Nav.refreshMs = 0
+	win.makeMs, win.initMs = 0, 0
 	for _, frame in pairs(win.frames) do
 		if (frame.index < low or frame.index > high) and frame ~= cursor then
 			win.Release(frame)
@@ -1180,7 +1258,7 @@ function win.Fill(frameStart)
 	if win.orphan and not win.wantCursor and win.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then win.DropOrphan() end
 	local placeMs = debugprofilestop() - started
 	local syncStart = debugprofilestop()
-	if changed then SyncNav() end
+	if changed then panel.Nav:Sync() end
 	local syncMs = debugprofilestop() - syncStart
 	local ms = debugprofilestop() - started
 	win.ms = win.ms + ms
@@ -1203,7 +1281,7 @@ function win.Fill(frameStart)
 			win.tracedAt = now
 			ns.toolkit:Trace(ns.module, "window moved", "offset", offset, "first", low, "last", high, "of", #items, "placed", placed,
 				"made", win.made - madeBefore, "released", released, "missing", missing, "moves", win.moves, "frames", win.made, "ms", ms,
-				"place_ms", placeMs, "sync_ms", syncMs, "refresh_ms", win.refreshMs, "make_ms", win.makeMs, "init_ms", win.initMs)
+				"place_ms", placeMs, "sync_ms", syncMs, "refresh_ms", panel.Nav.refreshMs, "make_ms", win.makeMs, "init_ms", win.initMs)
 			win.moves = 0
 		end
 	end
@@ -1246,7 +1324,7 @@ function win.Warm()
 			RunNextFrame(Step)
 		else
 			win.warming, win.warmed = false, true
-			SyncNav() -- the adopted frames are not in Blizzard's button list until it looks again
+			panel.Nav:Sync() -- the adopted frames are not in Blizzard's button list until it looks again
 		end
 	end
 	RunNextFrame(Step)
@@ -1618,7 +1696,7 @@ function ns.PinsMixin:Update()
 	if not (self.mapOpen and places and #places > 1) then
 		self.mapOpen = false
 		if self.placeMenu then self.placeMenu:Hide() end
-		SyncNav()
+		self.panel.Nav:Sync()
 		return
 	end
 	self.placeMenu = self.placeMenu or self:MakePlaceMenu()
@@ -1645,7 +1723,7 @@ function ns.PinsMixin:Update()
 		menu:ClearAllPoints()
 		menu:SetPoint("BOTTOMLEFT", more, "TOPLEFT", MENU_OFFSET_X, -MENU_OFFSET_Y)
 	end
-	SyncNav()
+	self.panel.Nav:Sync()
 end
 
 function ns.PinsMixin:Close()
@@ -1794,27 +1872,7 @@ function ns.DetailsMixin:Init(parent)
 	Mixin(output, ns.NavStopMixin)
 	output.navKind = "made"
 	--@debug@
-	-- Where the cursor goes when it leaves the made item: by a d-pad move the game made, the outgoing callbacks name the direction
-	-- (SmartNavigation.lua:1573-1575); any other move (the stick following its scroll, UpdateScrollSelection :62) is named "other" a
-	-- frame after the made item is deselected. A press that moves nothing writes nothing.
-	if SmartNavigation_RegisterOutgoingDirNavCallback and SMART_NAV_INPUT_DIRECTION and not InCombatLockdown() then
-		for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do
-			SmartNavigation_RegisterOutgoingDirNavCallback(output, direction, function()
-				nav.madeNoted = true
-				local to = SmartNavigation.currentButton
-				ns.toolkit:Trace(ns.module, "made left", "dir", name, "to", to and (to.navKind or to.index) or "none")
-			end)
-		end
-		output.OnSmartNavDeselect = function()
-			nav.Left()
-			nav.madeNoted = false
-			RunNextFrame(function()
-				if nav.madeNoted then return end
-				local to = SmartNavigation.currentButton
-				ns.toolkit:Trace(ns.module, "made left", "dir", "other", "to", to and (to.navKind or to.index) or "none")
-			end)
-		end
-	end
+	self.panel.Nav:WatchMadeItem(output)
 	--@end-debug@
 	self.Pins = CreateAndInitFromMixin(ns.PinsMixin, self)
 end
@@ -1966,7 +2024,7 @@ function ns.DetailsMixin:ShowEmpty(profession)
 	if pins.mapMore then pins.mapMore:Hide() end
 	self:SetBackground(profession)
 	pins:Close()
-	SyncNav()
+	self.panel.Nav:Sync()
 end
 
 -- Draws the recipe in the details; the box itself never changes size. No recipe closes them.
@@ -2061,7 +2119,7 @@ SelectRecipe = function(recipeInfo)
 		if frame.recipe then frame:SetSelected(frame.recipe.recipeID == recipeInfo.recipeID) end
 	end
 	panel:ShowDetails()
-	SyncNav() -- the details may be unchanged while the row to go back to is not
+	panel.Nav:Sync() -- the details may be unchanged while the row to go back to is not
 end
 
 -- A selected recipe that left the list (a filter, a search) is cleared; one still there is the list's current copy of it.
@@ -2113,7 +2171,7 @@ function pool.ShowChoice(shown)
 	pool.choice:SetShown(shown)
 	for _, part in ipairs({ listArea, rankBar, detail }) do part:SetShown(not shown) end
 	ns.toolkit:Trace(ns.module, "level choice", "shown", shown)
-	SyncNav()
+	panel.Nav:Sync()
 end
 
 local function Update()
@@ -2206,8 +2264,8 @@ local function Update()
 	end
 	shownSignature = signature
 	recipeCount, bandCount = rowCount, headingCount
-	ClearNav() -- the frames go back to the pools; the fill sets the jumps again
-	lastFocused = nil
+	panel.Nav:Clear() -- the frames go back to the pools; the fill sets the jumps again
+	panel.Nav:ForgetFocus()
 	win.ms, win.passes, win.finished, win.madeInFill = 0, 0, false, 0
 	win.settingUp = true -- the fill at the end is the one pass for the new list, wherever the scroll frame moves meanwhile
 	win.Reset()
@@ -2249,13 +2307,13 @@ Request = ns.toolkit:Coalesce(ns.module, Update, nil, "panel update")
 
 -- Panel show and hide, kept out of CreatePanel, which holds as many outside names as Lua allows.
 local function PanelHidden()
-	nav.zone, nav.holding, nav.stickAt = "outside", false, nil -- the cursor is gone with the window, and its panel record with it
+	panel.Nav:CursorGone()
 	pool.cursorLost = false -- the cursor follows a pick only while the panel stays up
 	detail.Pins:Dismiss() -- the list would show again with the panel, with nothing left to close it
 	--@debug@
 	local started = debugprofilestop()
 	--@end-debug@
-	ClearNav()
+	panel.Nav:Clear()
 	--@debug@
 	ns.Perf("panel hidden", started)
 	--@end-debug@
@@ -2263,7 +2321,7 @@ end
 
 local function RequestAndNav()
 	Request()
-	SyncNav() -- hiding cleared the jumps; an unchanged list and details would not set them again
+	panel.Nav:Sync() -- hiding cleared the jumps; an unchanged list and details would not set them again
 end
 
 local function CreatePanel()
@@ -2272,6 +2330,7 @@ local function CreatePanel()
 	-- is a PortraitFrameTemplate (Blizzard_ProfessionsFrameBase.xml:5), so the panel has the same border and title strip.
 	panel = CreateFrame("Frame", nil, window, "PortraitFrameTemplate")
 	Mixin(panel, ns.PanelMixin)
+	panel.Nav = CreateAndInitFromMixin(ns.NavigationMixin, panel)
 	panel:SetWidth(PANEL_WIDTH)
 	panel:SetPoint("TOPLEFT", window.ProfessionsOverviewTab, "TOPRIGHT", PANEL_GAP, TAB_TOP_OFFSET)
 	panel:Hide()
@@ -2427,7 +2486,7 @@ local function CreatePanel()
 		placedKey = nil -- the window may have changed size
 		shownDiscovery = nil
 		RequestAndNav()
-		pool.Glow("panel shown")
+		self.Nav:Glow("panel shown")
 	end)
 	return panel
 end
@@ -2486,11 +2545,7 @@ ns.toolkit:EventFrame(ns.module, {
 		local pins = detail and detail.Pins
 		if pins then pins:Close() end -- its key handler calls a function the client restricts in combat
 		ns.HidePinShields()
-		ClearNav()
-		-- The marks are taken off while they still can be (the lockdown refuses it): in combat the search has every row and control.
-		nav.combat = true
-		nav.ApplyIgnore()
-		nav.pending = true
+		if panel then panel.Nav:CombatStarted() end
 		-- Map Pin opens the map only through its secure button, which cannot be placed in combat: off until it ends, said once.
 		local refused = pins and pins:Lock()
 		if not pool.saidUnderFire and refused and ns.options.announceNewFinds then
@@ -2501,8 +2556,7 @@ ns.toolkit:EventFrame(ns.module, {
 	PLAYER_REGEN_ENABLED = function()
 		if detail then detail.Pins:Unlock() end
 		ns.RestorePinShields()
-		nav.combat = false
-		if nav.pending then SyncNav() end
+		if panel then panel.Nav:CombatEnded() end
 		if win.finished then win.Warm() end
 		if detail then detail.Resume() end
 		if win.wantCursor or win.orphan then win.Fill() end -- a cursor kept through a rebuild in combat goes to its item now
@@ -2519,7 +2573,7 @@ ns.toolkit:EventFrame(ns.module, {
 	TRADE_SKILL_LIST_UPDATE = Request,
 	-- The craft prompt has no button context (docs/client-notes.md, "Focus glow"): note a craft that starts with the cursor in our panel.
 	TRADE_SKILL_CRAFT_BEGIN = function()
-		if nav.zone ~= "outside" then ns.toolkit:Trace(ns.module, "craft started", "cursor", "panel", "zone", nav.zone) end
+		if panel then panel.Nav:CraftStarted() end
 	end,
 	TRADE_SKILL_DATA_SOURCE_CHANGED = Request,
 })
@@ -2531,8 +2585,8 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	hooksecurefunc(page, "Init", OnInit)
 	local glow = ProfessionsFrame.FrameGlow
 	if type(glow) == "table" then
-		glow:HookScript("OnShow", function() pool.Glow("OnShow") end)
-		glow:HookScript("OnHide", function() pool.Glow("OnHide") end)
+		glow:HookScript("OnShow", function() if panel then panel.Nav:Glow("OnShow") end end)
+		glow:HookScript("OnHide", function() if panel then panel.Nav:Glow("OnHide") end end)
 	end
 	-- The window's search box drives the same filter the list uses.
 	page.RecipeList.SearchBox:HookScript("OnTextChanged", Request)
