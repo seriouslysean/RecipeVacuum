@@ -23,10 +23,14 @@ local PANEL_WIDTH = LIST_WIDTH + LIST_LEFT + SCROLLBAR_WIDTH + 2 * FRAME_INSET -
 -- The frame's top edge art (NineSliceLayouts.lua:24, drawn over the frame's own layers) is taller than the 21 px at which the
 -- background starts (SharedUIPanelTemplates.xml:629), so nothing sits higher than this.
 local CONTENT_TOP = 40
+-- The recipe pane's right edge stands this far inside its frame, as the window's does (673 - 671, and its bg's 2: measured, build
+-- 71139, layout record; ours was FRAME_INSET, 3 more under the gold border). The list stays FRAME_INSET in, as the window's list does.
+local DETAIL_RIGHT_INSET = 2
 -- The measures that the list, the details and the panel all lay out from. Details.lua adds its own when its file loads, so read
 -- them at call time, never aliased at load.
 ns.layout = { FRAME_INSET = FRAME_INSET, SCROLLBAR_WIDTH = SCROLLBAR_WIDTH, LIST_BOTTOM_INSET = LIST_BOTTOM_INSET, CONTENT_TOP = CONTENT_TOP,
-	PANEL_WIDTH = PANEL_WIDTH, PANEL_INNER_WIDTH = PANEL_WIDTH - 2 * FRAME_INSET }
+	PANEL_WIDTH = PANEL_WIDTH, DETAIL_RIGHT_INSET = DETAIL_RIGHT_INSET,
+	DETAIL_WIDTH = PANEL_WIDTH - FRAME_INSET - DETAIL_RIGHT_INSET }
 -- Blizzard_ProfessionsRecipeList.lua: view spacing, indent and pad; the element extents (20 per recipe, 20 + 5 per category).
 local ROW_HEIGHT = 20
 local HEADING_HEIGHT = 25
@@ -940,10 +944,10 @@ function ns.ListMixin:PlaceList()
 	self:SetPoint("TOPLEFT", host, "TOPLEFT", FRAME_INSET, -top)
 	details:SetHeight(math.max(math.floor(room / 2), ns.layout.DETAIL_FIT_HEIGHT))
 	details:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", FRAME_INSET, boxBottom)
-	details:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -FRAME_INSET, boxBottom)
+	details:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -ns.layout.DETAIL_RIGHT_INSET, boxBottom)
 	details:SetShown(open)
 	if open then
-		self:SetPoint("BOTTOMRIGHT", details, "TOPRIGHT", 0, ns.layout.DETAIL_GAP)
+		self:SetPoint("BOTTOMRIGHT", details, "TOPRIGHT", ns.layout.DETAIL_RIGHT_INSET - FRAME_INSET, ns.layout.DETAIL_GAP)
 	else
 		self:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -FRAME_INSET, bottom)
 	end

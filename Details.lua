@@ -2,7 +2,7 @@
 
 local _, ns = ...
 local L = ns.L
-local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, PANEL_INNER_WIDTH = ns.layout.FRAME_INSET, ns.layout.SCROLLBAR_WIDTH, ns.layout.LIST_BOTTOM_INSET, ns.layout.PANEL_INNER_WIDTH
+local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, DETAIL_WIDTH = ns.layout.FRAME_INSET, ns.layout.SCROLLBAR_WIDTH, ns.layout.LIST_BOTTOM_INSET, ns.layout.DETAIL_WIDTH
 
 -- The sliced border of the pane (Blizzard_ProfessionsRecipeSchematicForm.xml:8), which Camelot hides (docs/client-notes.md, "Panel").
 local FORM_BORDER_ATLAS, FORM_SLICE = "common-insideframe", 53
@@ -50,7 +50,7 @@ local SOURCE_HEIGHT = 28
 local BUTTON_SIDE = FRAME_INSET
 local DECORATION_RIGHT = 7
 local BUTTON_TEMPLATE = "SharedButtonSmallTemplate"
-local BUTTON_WIDTH = ns.layout.PANEL_WIDTH - BUTTON_SIDE - FRAME_INSET - DECORATION_RIGHT
+local BUTTON_WIDTH = DETAIL_WIDTH - DECORATION_RIGHT -- from the box's left, BUTTON_SIDE
 ns.layout.STRIP_HEIGHT = 38
 local REAGENTS_VIEW_TOP = REAGENTS_TOP + REAGENT_ICON_BELOW_LABEL -- the first reagent icon, from the box's top
 -- Everything under the hanging icon scrolls as one, the header with the reagents, as the quest log's details scroll their title
@@ -421,7 +421,7 @@ function ns.DetailsMixin:Init(parent)
 	end)
 	self.scroll:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -DETAIL_SCROLL_TOP)
 	local content = self.child
-	local textWidth = math.min(OUTPUT_TEXT_MAX, PANEL_INNER_WIDTH - NAME_LEFT - FRAME_INSET - SCROLLBAR_WIDTH)
+	local textWidth = math.min(OUTPUT_TEXT_MAX, DETAIL_WIDTH - NAME_LEFT - FRAME_INSET - SCROLLBAR_WIDTH)
 	self.Name = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightMed2")
 	self.Name:SetPoint("TOPLEFT", content, "TOPLEFT", NAME_LEFT, -(NAME_TOP - DETAIL_SCROLL_TOP))
 	self.Name:SetWidth(textWidth)
@@ -551,7 +551,8 @@ end
 -- What the box shows with no recipe, and between recipes: the schematic background of the profession, as the window's pane has it
 -- before a pick.
 
--- The art keeps the scale the window's pane gives it, cut to our shorter box from its bottom right, where its picture sits.
+-- The art keeps the scale the window's pane gives it, cut to our shorter box from its top right: the pane's top shows the art's top, as
+-- the window's does (its dark top fade, docs/client-notes.md, "Panel").
 function ns.DetailsMixin:CropBackground()
 	local info = self.backgroundInfo
 	local pane = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
@@ -572,7 +573,7 @@ function ns.DetailsMixin:CropBackground()
 			"form_w", paneWidth, "form_h", paneHeight)
 	end
 	--@end-debug@
-	self.Background:SetTexCoord(info.rightTexCoord - du * shareX, info.rightTexCoord, info.bottomTexCoord - dv * shareY, info.bottomTexCoord)
+	self.Background:SetTexCoord(info.rightTexCoord - du * shareX, info.rightTexCoord, info.topTexCoord, info.topTexCoord + dv * shareY)
 	ns.toolkit:Trace(ns.module, "details art", "share_x", shareX, "share_y", shareY, "pane_width", paneWidth, "pane_height", paneHeight)
 end
 
