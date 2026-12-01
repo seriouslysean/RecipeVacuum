@@ -58,6 +58,57 @@ for _, pair in ipairs(record.pairs) do
 	end
 end
 
+-- The edge records: art, clip, border, button and scroll-bar rects, each from its own frame's top-left (Blizzard's window, our
+-- panel), y growing downward, in that frame's own scale like the rows above, so the same table reads for both. A side with no
+-- such frame is blank.
+local EDGE_PAIRS = {
+	{ "frame", "blizzard window", "ours panel" },
+	{ "window bg", "blizzard window bg", "ours panel bg" },
+	{ "window nine slice", "blizzard window nine slice", "ours panel nine slice" },
+	{ "list pane", "blizzard recipe list", "ours list" },
+	{ "list art", "blizzard list art", "ours list art" },
+	{ "list inset", "blizzard list inset", nil },
+	{ "list clip", "blizzard recipe list rows", "ours list rows" },
+	{ "list bar up arrow", "blizzard list bar up arrow", "ours list bar up arrow" },
+	{ "list bar down arrow", "blizzard list bar down arrow", "ours list bar down arrow" },
+	{ "list bar track", "blizzard list bar track", "ours list bar track" },
+	{ "recipe pane", "blizzard schematic", "ours details" },
+	{ "pane border", "blizzard schematic border", "ours details border" },
+	{ "pane art", "blizzard schematic art", "ours details art" },
+	{ "pane nine slice", "blizzard schematic nine slice", nil },
+	{ "made item ring", nil, "ours made item ring" },
+	{ "action button", "blizzard create button", "ours map pin" },
+	{ "more places", nil, "ours more places" },
+	{ "create all", "blizzard create all button", nil },
+}
+local function EdgeNamed(edgeName)
+	for _, edge in ipairs(record.edges or {}) do
+		if edge.name == edgeName and type(edge.top) == "number" then return edge end
+	end
+end
+local function EdgeBox(edge, frame, scale)
+	if not edge then return end
+	return { left = (edge.left - frame.left) / scale, right = (edge.right - frame.left) / scale, top = (frame.top - edge.top) / scale,
+		bottom = (frame.top - edge.bottom) / scale, width = (edge.right - edge.left) / scale, height = (edge.top - edge.bottom) / scale }
+end
+local blizzardFrame, oursFrame = EdgeNamed("blizzard window"), EdgeNamed("ours panel")
+if blizzardFrame and oursFrame then
+	for _, pair in ipairs(EDGE_PAIRS) do
+		local first = EdgeBox(EdgeNamed(pair[2] or ""), blizzardFrame, record.windowScale)
+		local second = EdgeBox(EdgeNamed(pair[3] or ""), oursFrame, record.panelScale)
+		if first or second then
+			for _, field in ipairs({ "top", "bottom", "left", "right", "width", "height" }) do
+				local one, two = first and first[field], second and second[field]
+				local difference = one and two and two - one or nil
+				local flag = difference and math.abs(difference) > TOLERANCE
+				flagged = flagged + (flag and 1 or 0)
+				rows[#rows + 1] = { "edge", pair[1], field, Format(one), Format(two), difference and ("%+.1f"):format(difference) or "",
+					flag and "<<" or "" }
+			end
+		end
+	end
+end
+
 local widths = { 0, 0, 0, 0, 0, 0, 0 }
 local header = { "pane", "measure", "field", "Blizzard", "ours", "diff px", "" }
 table.insert(rows, 1, header)
