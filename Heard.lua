@@ -375,7 +375,7 @@ local function ReadBank()
 	local containers = {}
 	if C_Bank and C_Bank.FetchPurchasedBankTabData and Enum.BankType then
 		for _, bankType in ipairs({ Enum.BankType.Character, Enum.BankType.Account }) do
-			for _, tab in ipairs(bankType and C_Bank.FetchPurchasedBankTabData(bankType) or {}) do containers[#containers + 1] = tab.ID end
+			for _, tab in ipairs(C_Bank.FetchPurchasedBankTabData(bankType) or {}) do containers[#containers + 1] = tab.ID end
 		end
 	end
 	if #containers == 0 and Enum.BagIndex and Enum.BagIndex.Characterbanktab then containers[1] = Enum.BagIndex.Characterbanktab end

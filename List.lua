@@ -495,7 +495,7 @@ function ns.ListMixin:Finish()
 		ns.toolkit:Trace(ns.module, "cursor moved", "to", first and "list" or target and "nearest" or "none")
 	end
 	ns.toolkit:Trace(ns.module, "list shown", "id", host.built, "rows", self.recipeCount, "groups", self.bandCount, "ms", self.ms, "passes", self.passes,
-		"made", self.madeInFill, "frames", self.made, "active", self.rows:GetNumActive() + self.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
+		"made", self.madeInFill, "frames", self.made, "active", self.rows:GetNumActive() + self.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs, "max_items_frame", scroll.mostStepItems)
 	--@debug@
 	ns.PerfMs("panel build", self.ms)
 	--@end-debug@
@@ -667,7 +667,7 @@ function ns.ListMixin:Fill(frameStart)
 	local ms = debugprofilestop() - started
 	self.ms = self.ms + ms
 	self.passes = self.passes + 1
-	scroll.worstStepMs, scroll.mostStepItems = math.max(scroll.worstStepMs or 0, ms), math.max(scroll.mostStepItems or 0, placed)
+	scroll.worstStepMs, scroll.mostStepItems = math.max(scroll.worstStepMs, ms), math.max(scroll.mostStepItems, placed)
 	if missing > 0 then
 		self.Queue()
 	elseif not self.finished then

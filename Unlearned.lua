@@ -151,7 +151,7 @@ local function ReadClient(professionID, job)
 				if ns.NoteKnown(recipeID) then knownNew = knownNew + 1 end
 				-- A known recipe with no trainer source makes the profession's done trainers ask once more.
 				line = line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))
-				if ns.NoteUnsourced and ns.NoteUnsourced(line, recipeID) then unsourced = unsourced + 1 end
+				if ns.NoteUnsourced(line, recipeID) then unsourced = unsourced + 1 end
 			end
 			recipeInfo = Professions.GetFirstRecipe(recipeInfo)
 			if recipeInfo and recipeInfo.learned then

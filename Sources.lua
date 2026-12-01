@@ -102,7 +102,7 @@ end
 function ns.DropScope(entries)
 	local creatures, places, times, placeCount, creatureCount = {}, {}, 0, 0, 0
 	local onlyPlace
-	for _, observation in ipairs(entries or {}) do
+	for _, observation in ipairs(entries) do
 		if observation.kind == "drop" and not observation.fishing and not observation.container then
 			local creature = observation.npc and ("npc" .. observation.npc) or observation.object and ("object" .. observation.object)
 			if creature and not creatures[creature] then
