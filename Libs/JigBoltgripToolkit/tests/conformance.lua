@@ -443,41 +443,121 @@ for _, file in ipairs(KIT_FILES) do
 	check(file .. ": constants are declared before they are read", #problems == 0, table.concat(problems, "; "))
 end
 
--- Every log line is built by the kit (docs/standards.md, "Working build"): a Trace, Log or LogAll call names its event as a
--- literal of one to three lowercase words and passes its facts as key, value pairs, never a format string or a built line.
-local function LogCallProblems(text)
-	local problems, code = {}, text:gsub("%-%-[^\n]*", "")
-	for position, method in code:gmatch("()[:.](%u%a+)%(") do
-		if method == "Trace" or method == "Log" or method == "LogAll" then
-			local open = code:find("(", position, true)
-			local depth, index, args, current, quote = 0, open + 1, {}, "", nil
-			while index <= #code do
-				local char = code:sub(index, index)
-				if quote then
-					current = current .. char
-					if char == "\\" then current = current .. code:sub(index + 1, index + 1); index = index + 1
-					elseif char == quote then quote = nil end
-				elseif char == '"' or char == "'" then
-					quote = char; current = current .. char
-				elseif char == "(" or char == "{" or char == "[" then
-					depth = depth + 1; current = current .. char
-				elseif char == ")" or char == "}" or char == "]" then
-					if depth == 0 then args[#args + 1] = current break end
-					depth = depth - 1; current = current .. char
-				elseif char == "," and depth == 0 then
-					args[#args + 1] = current; current = ""
-				else
-					current = current .. char
-				end
-				index = index + 1
+-- Every log line is built by the kit (docs/standards.md, "Working build"): a Trace, Log, LogAll or LogLine call names its
+-- event as a literal of one to three lowercase words, then passes its facts as pairs, each a string-literal key the logger's
+-- own pattern accepts and exactly one value, so the logger never meets a key it refuses. Debug blocks are read too: a line
+-- there runs only on a device. Limits: a call as the last value may expand to several, so it fails unless parenthesized;
+-- a call or `...` as the last argument where a key belongs (`unpack(list)`, `:Place(module)`, a helper returning pairs) is
+-- a list of pairs this cannot read, and only the logger checks it when it runs. Debug takes a finished string, so its keys
+-- are not read.
+local LOG_CALLS = { Trace = 2, Log = 2, LogAll = 1, LogLine = 1 } -- the argument the event is, so the pairs follow it
+
+-- The logger's own key rule, read from its source so the two never differ.
+local KEY_PATTERN = (Read(kitDir .. "/JigBoltgripToolkit.lua") or ""):match("function lib%.LogLine.-key:match%(\"([^\"]+)\"%)")
+check("the logger's key rule is readable", KEY_PATTERN ~= nil, "lib.LogLine in JigBoltgripToolkit.lua no longer checks `key:match(\"...\")`")
+
+-- The text with comments blanked and each string's inside made inert, same length; \2 and \3 stand on a string's ends so a
+-- lone literal can be told from `"a" .. "b"`.
+local function Masked(text)
+	local out, index, size = {}, 1, #text
+	local function put(piece) out[#out + 1] = piece end
+	local function blank(piece) put((piece:gsub("[^\n]", " "))) end
+	while index <= size do
+		local char = text:sub(index, index)
+		local long = text:match("^%[(=*)%[", index)
+		if char == "-" and text:sub(index + 1, index + 1) == "-" then
+			local open = text:match("^%-%-%[(=*)%[", index)
+			local stop = open and select(2, text:find("]" .. open .. "]", index, true)) or (text:find("\n", index, true) or size + 1) - 1
+			blank(text:sub(index, stop))
+			index = stop + 1
+		elseif char == '"' or char == "'" then
+			local stop = index + 1
+			while stop <= size and text:sub(stop, stop) ~= char do stop = stop + (text:sub(stop, stop) == "\\" and 2 or 1) end
+			put("\2" .. text:sub(index + 1, stop - 1):gsub("[^\n]", "_") .. "\3")
+			index = stop + 1
+		elseif long then
+			local stop = select(2, text:find("]" .. long .. "]", index, true)) or size
+			put("\2" .. text:sub(index + 1, stop - 1):gsub("[^\n]", "_") .. "\3")
+			index = stop + 1
+		else
+			put(char)
+			index = index + 1
+		end
+	end
+	return table.concat(out)
+end
+
+-- The call's arguments as { from, to } offsets, split at top-level commas, and where its closing parenthesis is.
+local function ArgumentSpans(masked, open)
+	local spans, depth, from = {}, 0, open + 1
+	for index = open + 1, #masked do
+		local char = masked:sub(index, index)
+		if char == "(" or char == "{" or char == "[" then
+			depth = depth + 1
+		elseif char == ")" or char == "}" or char == "]" then
+			if depth == 0 then
+				spans[#spans + 1] = { from, index - 1 }
+				return spans
 			end
-			local event = (args[method == "LogAll" and 1 or 2] or ""):match('^%s*"([^"]*)"%s*$')
+			depth = depth - 1
+		elseif char == "," and depth == 0 then
+			spans[#spans + 1] = { from, index - 1 }
+			from = index + 1
+		end
+	end
+	return spans
+end
+
+-- A bare call, or `...`, in the last position: Lua expands it to every value it returns.
+local function MayExpand(argument)
+	local shape = argument:gsub("%b()", "()"):gsub("%b[]", "[]"):gsub("%b{}", "{}")
+	shape = shape:match("^%s*(.-)%s*$")
+	return shape == "..." or (shape ~= "()" and shape:find("^[%w_%.:%(%)%[%]{}\2\3]+$") ~= nil and shape:find("%(%)$") ~= nil)
+end
+
+local function LogCallProblems(text)
+	local problems, masked = {}, Masked(text)
+	for position, method in masked:gmatch("()[:.](%u%a+)%s*%(") do
+		local skip = LOG_CALLS[method]
+		local line = select(2, masked:sub(1, position):gsub("\n", "")) + 1
+		if skip and not masked:sub(1, position):find("function%s+[%w_.:]*$") then
+			local spans = ArgumentSpans(masked, masked:find("(", position, true))
+			local function Arg(number) return spans[number] and masked:sub(spans[number][1], spans[number][2]) or "" end
+			local event = Arg(skip):match("^%s*\2([^\3]*)\3%s*$")
+			event = event and text:sub(spans[skip][1], spans[skip][2]):match("^%s*[\"'](.-)[\"']%s*$")
 			local words = 0
 			for word in (event or ""):gmatch("%S+") do words = words + (word:match("^[a-z][a-z0-9]*$") and 1 or 99) end
+			local problem, spread
 			if not event or words < 1 or words > 3 then
-				local line = select(2, code:sub(1, position):gsub("\n", ""))+ 1
-				problems[#problems + 1] = ("line %d: %s needs a literal event of 1 to 3 lowercase words, then key, value pairs"):format(line, method)
+				problem = ("%s needs a literal event of 1 to 3 lowercase words, then key, value pairs"):format(method)
 			end
+			-- Per pair: a literal key the logger accepts, then one value.
+			for number = skip + 1, #spans do
+				local pair, isKey = math.floor((number - skip + 1) / 2), (number - skip) % 2 == 1
+				local source = text:sub(spans[number][1], spans[number][2]):gsub("%-%-[^\n]*", ""):match("^%s*(.-)%s*$")
+				local shown = ("%s %q, pair %d"):format(method, event or "?", pair)
+				if source == "" then
+					problem = problem or ("%s: an empty argument"):format(shown)
+				elseif isKey then
+					local literal = Arg(number):match("^%s*\2[^\2\3]*\3%s*$") and source:match("^[\"'](.*)[\"']$")
+					if literal and not (KEY_PATTERN and literal:match(KEY_PATTERN)) then
+						problem = problem or ("%s: key %q is not snake_case"):format(shown, literal)
+					elseif not literal then
+						if number == #spans and MayExpand(Arg(number)) then
+							spread = true
+						else
+							problem = problem or ("%s: the key `%s` is not a string literal; a value written without its key shifts every pair after it"):format(shown, source:sub(1, 40))
+						end
+					end
+				elseif number == #spans and MayExpand(Arg(number)) then
+					problem = problem or ("%s: the last value `%s` may return several; wrap it in parentheses"):format(shown, source:sub(1, 40))
+				end
+				if problem then break end
+			end
+			if not problem and (#spans - skip) % 2 == 1 and not spread then
+				problem = ("%s %q ends on a key with no value"):format(method, event or "?")
+			end
+			if problem then problems[#problems + 1] = ("line %d: %s"):format(line, problem) end
 		end
 	end
 	return problems
