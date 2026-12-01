@@ -1021,7 +1021,8 @@ function pool.MakeWindow()
 			frame:ClearAllPoints()
 		end
 	end
-	detail.Output.navKind, detail.Output.OnSmartNavSelect, detail.Output.OnSmartNavDeselect = "made", nav.Entered, nav.Left
+	Mixin(detail.Output, ns.NavStopMixin)
+	detail.Output.navKind = "made"
 	--@debug@
 	-- Where the cursor goes when it leaves the made item: by a d-pad move the game made, the outgoing callbacks name the direction
 	-- (SmartNavigation.lua:1573-1575); any other move (the stick following its scroll, UpdateScrollSelection :62) is named "other" a
@@ -1453,7 +1454,8 @@ end
 
 local function MakeReagentRow()
 	local button = CreateFrame("ItemButton", nil, detailChild or pool.holder, "ProfessionsButtonTemplate")
-	button.navKind, button.OnSmartNavSelect, button.OnSmartNavDeselect = "reagent", nav.Entered, nav.Left
+	Mixin(button, ns.NavStopMixin)
+	button.navKind = "reagent"
 	button:SetScript("OnEnter", function(self)
 		ns.ScrollRowIntoView(self, detailScroll) -- a reagent the d-pad reaches is scrolled into view, as a list row is
 		ns.OwnTooltip(self)
@@ -1575,7 +1577,8 @@ end
 local function MakeMapMore()
 	local art = MenuArt()
 	local button = CreateFrame("Button", nil, detail or pool.holder)
-	button.navKind, button.OnSmartNavSelect, button.OnSmartNavDeselect = "pin", nav.Entered, nav.Left
+	Mixin(button, ns.NavStopMixin)
+	button.navKind = "pin"
 	button:SetSize(PANEL_INNER_WIDTH, SOURCE_HEIGHT)
 	button.Background = button:CreateTexture(nil, "BACKGROUND")
 	button.Background:SetPoint("TOPLEFT", -art.bleed, art.bleed)
@@ -1617,7 +1620,8 @@ end
 -- would taint the Gamepad UI (docs/client-notes.md, "Gamepad").
 local function MakeMapButton()
 	local button = CreateFrame("Button", nil, detail or pool.holder, "UIPanelButtonTemplate")
-	button.navKind, button.OnSmartNavSelect, button.OnSmartNavDeselect = "pin", nav.Entered, nav.Left
+	Mixin(button, ns.NavStopMixin)
+	button.navKind = "pin"
 	button:SetSize(PANEL_INNER_WIDTH, SOURCE_HEIGHT)
 	button:SetText(MAP_PIN)
 	button:SetScript("OnClick", function(self)
