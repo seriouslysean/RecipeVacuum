@@ -4,7 +4,7 @@ local _, ns = ...
 local L = ns.L
 
 -- The scroll child has the list's full height, so the bar and the Gamepad UI's centring behave as
--- with every row present; Buttons exist only near the view (docs/client-notes.md, "Window of frames").
+-- with every row present; Buttons exist only near the view (docs/design.md, "Window of frames").
 
 -- The window's list inset (Blizzard_ProfessionsCrafting.xml), on both sides here so the border
 -- does not eat the list's width.
@@ -60,7 +60,7 @@ local MAX_MARKS = 1 + #ns.sourceOrder + 1 -- a lock, every source type, or the u
 local ROW_TEMPLATE = "ProfessionsRecipeListRecipeTemplate"
 local HEADING_TEMPLATE = "ProfessionsRecipeListCategoryTemplate"
 -- A cold row reads recipe and tooltip data; turns this short keep every frame under 16 ms
--- (docs/client-notes.md, "Panel").
+-- (docs/design.md, "List").
 local BUILD_BUDGET_MS = 4
 -- One item for the d-pad's next jump and the scroll it makes, and a few for a stick or wheel.
 local WINDOW_BUFFER = 6
@@ -89,7 +89,7 @@ function ns.CreateSlimScroll(parent, place, hideWhenFits)
 end
 
 -- Only the gamepad's cursor calls this; a hover scrolled the list by itself
--- (docs/client-notes.md, "Focus scroll").
+-- (docs/design.md, "Focus scroll").
 function ns.ScrollIntoView(row, frame)
 	local top, bottom = frame:GetTop(), frame:GetBottom()
 	local rowTop, rowBottom = row:GetTop(), row:GetBottom()
@@ -131,7 +131,7 @@ end
 
 -- The game builds an item's tooltip again when its data arrives (TOOLTIP_DATA_UPDATE) and drops any line added
 -- after the first build; a post call runs on every build (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua;
--- docs/client-notes.md, "Panel").
+-- docs/design.md, "Tooltips").
 local function AddRowSources(tooltip)
 	if tooltip ~= GameTooltip then return end
 	local owner = tooltip:GetOwner()
@@ -154,7 +154,7 @@ function ns.RowMixin:OnRowLeave()
 	GameTooltip_Hide()
 end
 
--- A menu would taint (docs/client-notes.md, "Gamepad").
+-- A menu would taint (docs/design.md, "Gamepad").
 function ns.RowMixin:OnRowClick(button)
 	if not self.recipe or button == "RightButton" then return end
 	self.list.panel.Nav:NoteListFocus(self)
@@ -257,7 +257,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		if count > 0 then self.Count:SetFormattedText(" [%d] ", count) end
 	end
 	-- The client's answer at this skill follows the thresholds and rank cap for unlearned recipes too
-	-- (docs/client-notes.md, "Panel").
+	-- (docs/design.md, "List").
 	local arrow = SkillUpArrow(recipeInfo, self.color == DISABLED_FONT_COLOR)
 	if self.shownArrow ~= (arrow or false) then
 		self.shownArrow = arrow or false

@@ -1,7 +1,7 @@
 -- GPL-3.0 with additional terms under section 7: README.md, "License".
 
 -- Development commands and their log, all in debug blocks. A tagged build keeps them as a tester build,
--- whose log keeps only listed lines (docs/development.md, "Working build").
+-- whose log keeps only listed lines (docs/dev.md, "Working build").
 local addonName, ns = ...
 
 --@debug@
@@ -149,14 +149,14 @@ function ns.DevRoll(rollID, link)
 end
 
 -- Group loot measurement: it goes, with its merge into the watch below and its testerWatch and testerKeep entries,
--- once a log answers these (docs/client-notes.md, "Loot, quests and vendors", unmeasured).
+-- once a log answers these (docs/design.md, "Not seen or measured").
 -- question group loot: can another player's corpse loot be told from a container, chest or lockbox by their last cast?
 -- question opening seen: does an opening line show another player opening a container, chest or lockbox?
 -- question loot rules: which loot methods does the client offer, and which does a dungeon group run on?
 -- question encounter names: are the boss names an encounter's end lists readable (Record.lua)?
 -- question creature name: does a dungeon creature with no name take one from its encounter, or by ID once outside (Record.lua)?
 -- Name measurements in Record.lua: each goes, with its code and testerKeep entry, once a log answers it
--- (docs/client-notes.md, "Loot, quests and vendors").
+-- (docs/design.md, "Loot, quests and vendors").
 -- question name lookups: does TOOLTIP_DATA_UPDATE come while a creature's lookup by ID waits, so it could replace the timer?
 -- question object name: does UnitName("softinteract") name a looted object whose GUID matches the loot source?
 local groupLoot = {} -- watch handlers, run before the watch's own for the same event
@@ -475,7 +475,7 @@ function ns.StartWorkingLog()
 end
 
 
--- Seeding scan: every recipe item and the recipe it teaches (docs/development.md, "Seeding").
+-- Seeding scan: every recipe item and the recipe it teaches (docs/dev.md, "Seeding").
 local SCAN_FRAME_MS = 4 -- ms of work per frame
 local SCAN_STEP = 500 -- IDs between clock checks
 local SCAN_GAP = 50000 -- stop after this many IDs in a row with no item

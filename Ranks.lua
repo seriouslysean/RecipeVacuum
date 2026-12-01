@@ -186,7 +186,7 @@ local function OnEnter(button)
 	GameTooltip:Show()
 end
 
--- Pins the first place, this zone's first; a menu would taint (docs/client-notes.md, "Gamepad").
+-- Pins the first place, this zone's first; a menu would taint (docs/design.md, "Gamepad").
 local function OnClick(button)
 	local targets = button.rank.targets
 	ns.SortTargets(targets)

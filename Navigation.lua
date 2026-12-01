@@ -3,7 +3,7 @@
 local _, ns = ...
 
 -- Right from a row goes to the details and left from the details back to the row, through
--- Blizzard's jump overrides, which hold only out of combat (docs/client-notes.md, "Gamepad").
+-- Blizzard's jump overrides, which hold only out of combat (docs/design.md, "Gamepad").
 ns.NavigationMixin = {}
 
 function ns.NavigationMixin:Init(parent)
@@ -184,7 +184,7 @@ end
 
 -- The row last on, else the chosen recipe's, if its middle is in view; else none. That row was
 -- centred when the cursor left it, so HandleScroll has nothing to scroll; any other row would be
--- centred in turn, and the list creeps (docs/client-notes.md, "Entering the panel").
+-- centred in turn, and the list creeps (docs/design.md, "Entering the panel").
 function ns.NavigationMixin:ReturnFrame()
 	local scroll = self.panel.List.scroll
 	local top, bottom = scroll:GetTop(), scroll:GetBottom()
@@ -266,7 +266,7 @@ function ns.NavigationMixin:CursorGone()
 	self.zone, self.holding, self.stickAt = "outside", false, false
 end
 
--- The craft prompt has no button context (docs/client-notes.md, "Focus glow").
+-- The craft prompt has no button context (docs/design.md, "Focus glow").
 function ns.NavigationMixin:CraftStarted()
 	if self.zone ~= "outside" then ns.toolkit:Trace(ns.module, "craft started", "cursor", "panel", "zone", self.zone) end
 end
@@ -298,7 +298,7 @@ function ns.NavigationMixin:Collect()
 	-- Up and down walk the frames in the list's own order. Left to itself the d-pad goes to the
 	-- nearest button on screen, and a row scrolled out of view is farther than the details below, so
 	-- down would leave the list. The window's ends stay put unless they are the list's own ends; the
-	-- buffer keeps the cursor from reaching them in view (docs/client-notes.md, "Window of frames").
+	-- buffer keeps the cursor from reaching them in view (docs/design.md, "Window of frames").
 	local list = self.panel.List
 	local frames, low, high = list.frames, list.low, list.high
 	local previous, previousIndex

@@ -175,7 +175,7 @@ local trainerJob
 
 -- The first read of a trainer is a tooltip per service, so it runs in steps one frame apart.
 -- A step ends before a tooltip would pass the 5 ms frame bar, so the budget is the bar less one tooltip
--- (docs/client-notes.md, "Trainers").
+-- (docs/design.md, "Trainers").
 local TRAINER_STEP_MS = 3
 local TRAINER_MAX_RESTARTS = 5 -- the list changed under a scan this many times: stop, and the next update asks again
 local FinishScan
@@ -372,7 +372,7 @@ end
 
 -- Learned ("used") services: atomic one-frame passes, each with "used" on only
 -- inside its own frame. A pass reads tooltips for as long as LEARNED_PASS_MS allows,
--- and always at least one, so it never starves (docs/client-notes.md, "Trainers").
+-- and always at least one, so it never starves (docs/design.md, "Trainers").
 local LEARNED_PASS_MS = 4 -- the filter calls around it are a fixed cost that cannot be split
 local FRAME_BAR_MS = 5 -- the kit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
 local LEARNED_MAX_PASSES = 300 -- no trainer lists this many services
@@ -1004,7 +1004,7 @@ local function NoteUnnamedDrop(itemID, id, instance)
 	unnamedDrops[itemID] = { id = id, at = GetTime() }
 end
 
--- Encounter 0 came for an ordinary creature's rare item (docs/client-notes.md, "Loot, quests and vendors").
+-- Encounter 0 came for an ordinary creature's rare item (docs/design.md, "Loot, quests and vendors").
 -- The event comes for every looter in the group; only the player's own loot pairs with the player's drop.
 local function OnEncounterLoot(encounterID, itemID, _, _, looter)
 	encounterID, itemID, looter = Visible(encounterID), Visible(itemID), Visible(looter)

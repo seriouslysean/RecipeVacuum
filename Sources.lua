@@ -89,7 +89,7 @@ function ns.SourceInfo(observation)
 	return ns.NPCName(observation.npc), positions, observation.map
 end
 
--- Drop scope from sightings; docs/data.md, "Drops", has why these thresholds.
+-- Drop scope from sightings; docs/design.md, "Drops", has why these thresholds.
 local ZONE_DROP_CREATURES = 2 -- creature types in one zone or dungeon for a zone drop
 local WORLD_DROP_ZONES = 3    -- zones or dungeons for a world drop
 local DROP_SCOPE_LABELS = {
@@ -834,7 +834,7 @@ function ns.GetRecipeFaction(recipeID)
 end
 
 -- Unmet requirements are drawn in the tooltip's own red, so the
--- test is low green (docs/client-notes.md, "Requirements").
+-- test is low green (docs/design.md, "Requirements").
 local UNMET_MAX_GREEN = 0.5
 
 local function IsUnmet(color)

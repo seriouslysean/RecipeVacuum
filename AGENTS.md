@@ -1,6 +1,6 @@
 # Recipe Vacuum
 
-A WoW Forever addon. It records where recipes come from (trainer, vendor, quest or drop) and works out which recipes a character hasn't learned. It writes nothing into Blizzard's profession window; the player-facing list is a panel of its own (docs/client-notes.md, "Gamepad"). First module of Jig Boltgrip's Toolkit.
+A WoW Forever addon. It records where recipes come from (trainer, vendor, quest or drop) and works out which recipes a character hasn't learned. It writes nothing into Blizzard's profession window; the player-facing list is a panel of its own (docs/design.md, "Gamepad"). First module of Jig Boltgrip's Toolkit.
 
 Client: WoW Forever 1.60.1 (Interface 16001; measured on builds 71037 to 71139), the modern client with Forever's `Camelot` overrides. Blizzard's UI source for this client: [Gethe/wow-ui-source, `forever` branch](https://github.com/Gethe/wow-ui-source/tree/forever).
 
@@ -9,7 +9,7 @@ Client: WoW Forever 1.60.1 (Interface 16001; measured on builds 71037 to 71139),
 A module of Jig Boltgrip's Toolkit. Every module follows the toolkit's shared [standards](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/standards.md) and meets its [quality bar](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/quality-bar.md) before a release; this file adds only what is specific to this module. `Libs/JigBoltgripToolkit` is the toolkit's own file: change it in the toolkit repository, never here.
 
 - `scripts/check` runs everything CI runs. Turn on the pre-push hook once per clone with `git config core.hooksPath .githooks`, and never skip it. A clone symlinked into the game's `AddOns` folder also sets `git config core.fileMode false`; a new script gets its execute bit with `git update-index --chmod=+x`.
-- Find Blizzard's form for a job first, from its source; a departure needs a measured reason, the owner's approval and an entry in the module's `docs/client-notes.md`, "Departs from Blizzard".
+- Find Blizzard's form for a job first, from its source; a departure needs a measured reason, the owner's approval and an entry in the module's `docs/design.md`, "Departs from Blizzard".
 - Mouse and keyboard and gamepad are both first-class: nothing releases until both are checked in game.
 - Comments say why or a measurement, never history; decisions go in the toolkit's [docs/decisions](https://github.com/seriouslysean/JigBoltgripToolkit/tree/main/docs/decisions).
 - Review each committed batch and each release or Deck copy with the toolkit's `module-review` skill (`~/Developer/JigBoltgripToolkit/.claude/skills/module-review/SKILL.md`).
@@ -22,8 +22,8 @@ The short form of the shared standards, as they apply here.
 - Patterns follow Blizzard's own code, which needs no citation; nothing names another addon as a source (toolkit decision 0086). Nothing custom without a real need.
 - Keep it simple and in one place (DRY). Data lives in tables, not in branches.
 - Fast: no per-row or per-rebuild work that can be cached. Non-recipe loot costs one item-class check.
-- Quiet: no chat output except the voiced lines in `docs/voice.md`, all turned off by Show Chat Alerts and limited by Alert Me About (`docs/data.md`, "Chat alerts").
-- Never write into Blizzard's frames, lists, menus or panels, and open none of its windows except the world map through Map Pin: it taints Blizzard's gamepad navigation and secure code (docs/client-notes.md, "Gamepad"). Reading Blizzard's state through post-hooks is fine.
+- Quiet: no chat output except the voiced lines in `docs/voice.md`, all turned off by Show Chat Alerts and limited by Alert Me About (`docs/design.md`, "Chat alerts").
+- Never write into Blizzard's frames, lists, menus or panels, and open none of its windows except the world map through Map Pin: it taints Blizzard's gamepad navigation and secure code (docs/design.md, "Gamepad"). Reading Blizzard's state through post-hooks is fine.
 - Name every path, and every number used twice, copied from Blizzard or measured, at the top of the file; a one-off layout offset may stay inline.
 - Works in every client language: identify things by ID, never by matching English text. Names are for display only. Where the game gives no ID, say so in a comment and list it under known gaps.
 - Sit nicely with other addons: hooks that read Blizzard's state run after its code (`hooksecurefunc`), and the only globals are the saved variables, slash commands and names the game looks up (see `.luacheckrc`).
@@ -65,11 +65,12 @@ Reference material lives in `docs/`; code comments stay short and point there.
 
 | Doc | Holds |
 |---|---|
-| [docs/data.md](docs/data.md) | Data layers, the saved layout, recipe item links, sharing, schema history |
-| [docs/client-notes.md](docs/client-notes.md) | What the Forever client does where the addon depends on it, as measured |
+| [docs/using.md](docs/using.md) | What a player does with it |
+| [docs/design.md](docs/design.md) | This addon's rules and choices, each with its test or measurement; known gaps; what is not seen in game |
+| [docs/data.md](docs/data.md) | Saved data and the sharing wire |
 | [docs/voice.md](docs/voice.md) | The chat voice: rules, sources, delivery |
-| [docs/development.md](docs/development.md) | Setup, checks, the working build, troubleshooting commands, seeding, release |
+| [docs/dev.md](docs/dev.md) | Setup, checks, the working build, tools, seeding, release |
 | [docs/media/](docs/media/) | The page images: two initial images, mouse and gamepad, the first choice, then what the addon does (toolkit standards, "Repository") |
 | [Toolkit docs/decisions/](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/decisions/README.md) | Every choice, Recipe Vacuum's included, one file each with dates, cited reasons, versions and tests; add Recipe Vacuum's there |
 
-Run `scripts/check` before every commit (docs/development.md, "Checks").
+Run `scripts/check` before every commit (docs/dev.md, "Checks").

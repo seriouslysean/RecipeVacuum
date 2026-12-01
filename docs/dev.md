@@ -1,0 +1,80 @@
+# Development
+
+## Setup
+
+- Link the repository into the client; `/reload` after each change: `ln -s "$PWD" "/Applications/World of Warcraft/_forever_/Interface/AddOns/RecipeVacuum"`.
+- Run checks on PUC Lua 5.1, built by the toolkit's `tools/setup-lua.sh` (kit decision 0082).
+- Run repository tools (`tools/*.lua`) on Homebrew's `luajit`.
+
+## Checks
+
+- Run `scripts/check [an old save] [a current save]`; the pre-push hook and CI run the same.
+- Turn the hook on once per clone: `git config core.hooksPath .githooks`.
+- The steps are the toolkit's `module-check.sh`: syntax, shell, XML, file modes, luacheck, conformance, the release build, specs on both builds.
+- The saves reach the specs as `RV_OLD_SAVE` and `RV_SAVE`; without them the specs use `tests/fixtures`.
+- Keep real saves out of the repository.
+- Add a global to `.luacheckrc` when the code first uses it.
+
+## Testing on the Steam Deck
+
+- `scripts/deploy-deck` runs the checks and copies the working build to the Deck.
+- It stamps the TOC version `<short>@<seconds> <hash> <UTC time>`; `+` marks uncommitted work, kept under `refs/deck/`.
+- The panel title shows the first word; a checkout loaded from the repository shows "dev".
+
+## Embedded libraries
+
+- Vendored under `Libs/`, loaded in TOC order; nothing is fetched at packaging.
+- Ace3 (LibStub 2, CallbackHandler MINOR 8, ChatThrottleLib 32, AceComm MINOR 14, AceLocale MINOR 6 from commit 075bafb).
+- Record the Ace3 release tag at the next update: these came from a checkout.
+- `Libs/JigBoltgripToolkit`: change it in the toolkit, raise `MINOR`, copy the two files and the shared `tests/` files.
+- LibStub runs the highest version installed, possibly another addon's copy.
+
+## Working build
+
+- Code between `--@debug@` and `--@end-debug@` exists in a checkout; every file still compiles without it.
+- The release workflow renames the markers, so every tagged build is a tester build (kit standards, "Tester build").
+- A tester build changes no setting, runs only `testerWatch` handlers, keeps only `testerKeep` lines, and touches no navigation, hook or row timing (`ns.tester`).
+- A checkout build adds `perf`, `scan`, `layout` and `sharetest`, writes `PERF` lines at logout, and turns on `scriptErrors`.
+- `sharetest` builds, decodes, merges and whispers every reply to the same character.
+
+### Layout records
+
+- A checkout records each named view once a session (`LayoutViews.lua`, `LAYOUT_VIEWS` in `Troubleshooting.lua`): `choice`, `empty`, `details`, `places`.
+- Records land in `RecipeVacuumDB.devLayout`; `/recipevacuum layout` takes another on demand.
+- Compare with `luajit tools/layout-diff.lua <SavedVariables/RecipeVacuum.lua> [view | --list]`: Blizzard, ours and the difference in px, flagged over 1 px.
+- It cannot measure art inside a texture or anything that needs a click.
+
+## Development commands
+
+- `/recipevacuum help` lists them; a tagged build has none.
+- `/boltgrip log` shows each addon's run; `log all` the last 20,000 lines; `log clear` empties them.
+- The log records loot, quest, vendor and trainer sources and every sharing step (`SHARE` lines); it is written at `/reload` or logout.
+
+## Tools
+
+- `tools/seed.lua`: builds `Data/Seed.lua` ("Seeding").
+- `tools/layout-diff.lua`: compares layout records ("Layout records").
+- `tools/report.py`: turns a player's saved file into tables with names removed: `tools/report.py SAVE OUT_DIR LABEL`.
+
+## Seeding
+
+For each new game build, before a release:
+
+1. In a checkout build open any profession, run `/recipevacuum scan`, then `/reload`.
+2. Run `luajit tools/seed.lua <SavedVariables/RecipeVacuum.lua> Data/Seed.lua`; it fetches `ItemSparse` (`learnSkill`) and `SpellEffect` (`rankSpell`) from wago.tools.
+3. New pairs are added; a removed or changed pair writes nothing and lists the difference: check it in game, then run with `--accept`.
+4. Commit the file with the release.
+
+- `rankSpell`: `SpellEffect` rows with `Effect` 118, skill line in `EffectMiscValue_0`, step in `EffectBasePointsF`; keep the lower of two IDs.
+- `learnSkill`: the lowest `RequiredSkillRank` of the items teaching a recipe; rank 0 is none.
+- Seed only game data, by ID.
+
+## Translations
+
+- Look up every player string in `Locales/enUS.lua` (AceLocale, keyed by the English text).
+- Add a language as one more file in `Locales/`, listed in the TOC after `enUS.lua`, using Blizzard's own translated terms.
+- Keep development lines English.
+
+## Release
+
+- Package with `.pkgmeta` (BigWigs packager); it excludes the repository-only files.

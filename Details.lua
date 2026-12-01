@@ -20,7 +20,7 @@ local RING_RISE = 16 - RING_FROM - LINE_IN_TOP
 -- Under the window's gold NineSlice at 500 (SharedUIPanelTemplates.xml), above the list's tree.
 local LINE_LEVEL = 499
 local ICON_LEVEL = 600 -- above the gold (500), its glow (505) and the list's whole tree
--- Measured in the live window (docs/client-notes.md, "Panel"): name 27.5 down and 14
+-- Measured in the live window (docs/design.md, "Details"): name 27.5 down and 14
 -- right of the icon, the requirement 5 under it; "Reagents:" 33 below the header;
 -- icons 25.5 under the label, 28 in, 45 apart, each name 46 right of its icon.
 local OUTPUT_LEFT = -RING_LEFT + OUTPUT_RING_INSET
@@ -215,7 +215,7 @@ function ns.PinsMixin:MakeMapMore()
 end
 
 -- Map Pin places and focuses the pin, and never opens the map. Our own Buttons throughout: a
--- Blizzard menu would taint the Gamepad UI (docs/client-notes.md, "Gamepad").
+-- Blizzard menu would taint the Gamepad UI (docs/design.md, "Gamepad").
 function ns.PinsMixin:MakeMapButton()
 	local pins = self
 	local button = CreateFrame("Button", nil, self.details, BUTTON_TEMPLATE)
@@ -355,7 +355,7 @@ function ns.DetailsMixin:Init(parent)
 		if self.panel.selected then self.panel:ShowDetails() end
 	end
 	-- One a frame, out of combat: making them all in the first draw took a long frame
-	-- (docs/client-notes.md, "Frame pool").
+	-- (docs/design.md, "Frame pool").
 	self.Resume = ns.toolkit:Coalesce(ns.module, function()
 		if InCombatLockdown() then return end
 		if self:MakeAhead() then self.Resume() end

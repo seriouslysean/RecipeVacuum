@@ -3,7 +3,7 @@
 local _, ns = ...
 
 -- Map pins for recipe sources. A pin is the user waypoint, super-tracked, and the map opens
--- through the game's own /mappin from a secure button (docs/client-notes.md, "Gamepad").
+-- through the game's own /mappin from a secure button (docs/design.md, "Gamepad").
 
 -- nil when it has no place this character can be sent to.
 function ns.SourceTarget(observation)

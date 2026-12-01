@@ -907,6 +907,15 @@ local firstSection = agents:match("\n(## .-)\n## ") or agents:match("\n(## .*)$"
 check("AGENTS.md opens with the toolkit's section", firstSection:gsub("%s+$", "") == opening:gsub("%s+$", ""),
 	"its first ## section must be the kit's tests/agents-opening.md")
 
+-- The standard docs (docs/standards.md, "Repository"): game facts go in the kit's notes, and each doc stays short.
+check("no docs/client-notes.md", not Read(addonDir .. "/docs/client-notes.md"),
+	"what the game does goes in the kit's notes; what the addon decided, in docs/design.md")
+for _, doc in ipairs({ { "design", 2500 }, { "data", 2500 }, { "dev", 1000 }, { "voice", 700 } }) do
+	local path = "docs/" .. doc[1] .. ".md"
+	local words = select(2, (Read(addonDir .. "/" .. path) or ""):gsub("%S+", ""))
+	check(path .. " is within " .. doc[2] .. " words", words <= doc[2], words .. " words: cut it")
+end
+
 -- One check over the tracked files of the given kinds, the embedded libraries left out.
 local PROSE_FILES = '"*.md" "*.lua" "*.sh" "scripts/*" ".githooks/*"'
 local function Tracked(what, kinds, rule)
@@ -918,6 +927,10 @@ local function Tracked(what, kinds, rule)
 end
 Tracked("docs and comments carry no attributions", PROSE_FILES, VoiceProblems)
 Tracked("docs and comments name no other addon as a source", PROSE_FILES .. ' ".luacheckrc"', SourceProblems)
+local devDoc = Read(addonDir .. "/docs/dev.md") or ""
+Tracked("every tool has a line in docs/dev.md", '"tools/*"', function(path)
+	return devDoc:find(path, 1, true) and {} or { path }
+end)
 Tracked("no tracked file holds another addon's name", PROSE_FILES .. ' ".luacheckrc" "*.toc" "*.xml" "*.yml" "*.py" ".pkgmeta"', NameProblems)
 
 -- The repository: the same root files, license text and TOC fields in every module, so none drifts

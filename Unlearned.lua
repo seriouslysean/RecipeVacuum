@@ -18,7 +18,7 @@ local partial = {} -- [professionID] = categories of a finished read whose data 
 local listed = {} -- [professionID] = { categories, list, learned }, built with the read
 -- The first slice shares its frame with the panel's other work, so it stays
 -- well under the 5 ms frame bar. Later frames are the read's own and take more,
--- which shortens the wait for a first list (docs/client-notes.md, "Panel").
+-- which shortens the wait for a first list (docs/design.md, "List").
 local SLICE_MS, LATER_SLICE_MS = 2, 3
 local skillChanges = 0 -- raised when a profession's rank or cap changed, which moves every recipe's difficulty
 

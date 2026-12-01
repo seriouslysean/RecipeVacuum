@@ -5,7 +5,7 @@ local L = ns.L
 local FRAME_INSET, CONTENT_TOP, PANEL_WIDTH = ns.layout.FRAME_INSET, ns.layout.CONTENT_TOP, ns.layout.PANEL_WIDTH
 
 -- The player-facing list of unlearned recipes: a panel of our own beside the Professions window,
--- never a write into Blizzard's list (docs/client-notes.md, "Gamepad").
+-- never a write into Blizzard's list (docs/design.md, "Gamepad").
 
 -- PortraitFrameTemplate's left corners overhang by this (NineSliceLayouts.lua); kept off the tabs.
 local CORNER_OVERHANG = 13
@@ -471,7 +471,7 @@ local function OnInit(_, info)
 end
 
 -- The window's own list update (also sent by a filter change), the data source switching,
--- and learning or a skill change (docs/client-notes.md, "Panel").
+-- and learning or a skill change (docs/design.md, "List").
 ns.toolkit:EventFrame(ns.module, {
 	-- Our jumps are refused in combat and block the d-pad there. This event comes just before the lockdown,
 	-- while they can still be cleared; they are set again after combat.
