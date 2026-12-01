@@ -507,6 +507,7 @@ local function WatchEvent(module, event, ...)
 	if handler then
 		local ok, problem = pcall(handler, ...)
 		if not ok then
+			if module.tester then problem = core.Scrub(tostring(problem)) end
 			local line = core.LogLine("handler error", "event", event, "message", problem)
 			core:Log(module, line)
 			core:LogState(module)

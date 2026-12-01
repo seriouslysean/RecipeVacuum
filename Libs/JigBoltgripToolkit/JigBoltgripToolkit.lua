@@ -8,7 +8,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 115
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 116
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -200,6 +200,7 @@ local function Scrub(text)
 	if not lib.Readable(name) or name == "" then return text end
 	return (text:gsub(name:gsub("%p", "%%%0"), "me"))
 end
+lib.Scrub = Scrub
 
 -- The module an error or block belongs to, from its stack: the game blames whichever module's kit copy ran. Returns the
 -- module (first frame in a module's own file; else the module whose kit copy ran it; else the game's pick) and a tag
@@ -430,7 +431,7 @@ function lib:LogState(module)
 		if module.state then return Collect(module.state()) end
 		return Collect()
 	end)
-	if not ok then line = lib.LogLine("handler error", "event", "state", "message", line) end
+	if not ok then line = lib.LogLine("handler error", "event", "state", "message", log.tester and Scrub(tostring(line)) or line) end
 	if line == log.state then return end
 	log.state = line
 	self:Log(module, line)
@@ -497,6 +498,10 @@ function lib:StartLog(module, saved)
 		EventUtil.ContinueOnPlayerLogin(AddKitWorkingRows)
 	end
 	saved.devLog = saved.devLog or {}
+	-- A working build's lines name the character, so a tester build empties a log it did not write; a log with no kind
+	-- was a working build's.
+	if tester and saved.devLogKind ~= "tester" then saved.devLog, saved.devLogRun = {}, nil end
+	saved.devLogKind = tester and "tester" or "working"
 	-- A working build always logs: there is no switch to turn it off.
 	saved.watch = nil
 	return fresh

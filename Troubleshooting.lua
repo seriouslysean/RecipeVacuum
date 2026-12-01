@@ -41,7 +41,7 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	end)
 end)
 
--- The log lines live in this addon's saved data (devLog, devLogRun, watch).
+-- The log lines live in this addon's saved data (devLog, devLogRun, devLogKind, watch).
 -- A troubleshooting answer goes in as text; facts go through toolkit:Trace with their own keys.
 local function Append(text)
 	toolkit:Trace(ns.module, "command output", "text", text)
