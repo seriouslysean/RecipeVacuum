@@ -45,7 +45,13 @@ local REAGENT_NAME_WIDTH, REAGENT_NAME_HEIGHT = 108, 36 -- Blizzard_ProfessionsR
 -- Show Map sits in the strip under the box as the window's Create button does: 7 above the bottom, the pane ending 38 above it
 -- (Blizzard_ProfessionsCrafting.lua:1036; 594 less the pane's 72 top and 484 height).
 local BUTTON_BOTTOM = 7
-local SOURCE_HEIGHT = 28 -- the window's Create button, measured
+-- The window's Create button: SharedButtonSmallTemplate, 28 tall (Camelot GetButtonTemplate, Camelot/Blizzard_ProfessionsCrafting.lua:30;
+-- ThreeSliceButtonTemplate.xml:88), 9 in from the frame's right (Blizzard_ProfessionsCrafting.lua:1018, 1036). Ours is as far in from
+-- the left too and spans the rest, so the two windows' button rows line up.
+local SOURCE_HEIGHT = 28
+local BUTTON_SIDE = 9
+local BUTTON_TEMPLATE = "SharedButtonSmallTemplate"
+local BUTTON_WIDTH = ns.layout.PANEL_WIDTH - 2 * BUTTON_SIDE
 ns.layout.STRIP_HEIGHT = 38
 local REAGENTS_VIEW_TOP = REAGENTS_TOP + REAGENT_ICON_BELOW_LABEL -- the first reagent icon, from the box's top
 -- Everything under the hanging icon scrolls as one, the header with the reagents, as the quest log's details scroll their title
@@ -183,7 +189,7 @@ function ns.PinsMixin:MakeMapMore()
 	local button = CreateFrame("Button", nil, self.details)
 	Mixin(button, ns.NavStopMixin)
 	button.navKind = "pin"
-	button:SetSize(PANEL_INNER_WIDTH, SOURCE_HEIGHT)
+	button:SetSize(BUTTON_WIDTH, SOURCE_HEIGHT)
 	button.Background = button:CreateTexture(nil, "BACKGROUND")
 	button.Background:SetPoint("TOPLEFT", -art.bleed, art.bleed)
 	button.Background:SetPoint("BOTTOMRIGHT", art.bleed, -art.bleed)
@@ -224,10 +230,10 @@ end
 -- would taint the Gamepad UI (docs/client-notes.md, "Gamepad").
 function ns.PinsMixin:MakeMapButton()
 	local pins = self
-	local button = CreateFrame("Button", nil, self.details, "UIPanelButtonTemplate")
+	local button = CreateFrame("Button", nil, self.details, BUTTON_TEMPLATE)
 	Mixin(button, ns.NavStopMixin)
 	button.navKind = "pin"
-	button:SetSize(PANEL_INNER_WIDTH, SOURCE_HEIGHT)
+	button:SetSize(BUTTON_WIDTH, SOURCE_HEIGHT)
 	button:SetText(MAP_PIN)
 	button:SetScript("OnClick", function(control)
 		if control.single then
@@ -298,7 +304,7 @@ function ns.PinsMixin:Adopt(button)
 	if button:GetParent() == self.details and button:GetNumPoints() > 0 then return end
 	button:SetParent(self.details)
 	button:ClearAllPoints()
-	button:SetPoint("BOTTOMLEFT", self.panel, "BOTTOMLEFT", FRAME_INSET, BUTTON_BOTTOM) -- the window's action buttons sit at the bottom of their page
+	button:SetPoint("BOTTOMLEFT", self.panel, "BOTTOMLEFT", BUTTON_SIDE, BUTTON_BOTTOM) -- the window's action buttons sit at the bottom of their page
 end
 
 -- The buttons for what the details show. The sources are the button's tooltip, not lines in the box. With none to pin it stays,
