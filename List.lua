@@ -70,13 +70,14 @@ local WARM_MARGIN, WARM_HEADINGS, WARM_VIEW = 4, 5, 400
 local EMPTY_TOP, EMPTY_WIDTH, EMPTY_GAP = 60, 200, 12
 
 -- A plain scroll frame: a ScrollBox would hold our data in Blizzard's secure code.
--- The bar's column is reserved only while it shows, so `place(frame, barShown)` anchors the far corner.
-function ns.CreateSlimScroll(parent, place)
+-- With `hideWhenFits` the bar's column is reserved only while it shows, so `place(frame, barShown)`
+-- anchors the far corner; without it the bar stays, as the window's recipe list keeps its own.
+function ns.CreateSlimScroll(parent, place, hideWhenFits)
 	local frame = CreateFrame("ScrollFrame", nil, parent, "ScrollFrameTemplate")
 	frame.ScrollBar:ClearAllPoints()
 	frame.ScrollBar:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, 0)
 	frame.ScrollBar:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", 0, 0)
-	frame.ScrollBar:SetHideIfUnscrollable(true)
+	if hideWhenFits then frame.ScrollBar:SetHideIfUnscrollable(true) end
 	local content = CreateFrame("Frame", nil, frame)
 	content:SetSize(1, 1)
 	frame:SetScrollChild(content)
@@ -340,8 +341,8 @@ function ns.ListMixin:Init(parent)
 
 	self.holder = CreateFrame("Frame", nil, UIParent)
 	self.holder:Hide()
-	self.scroll, self.child = ns.CreateSlimScroll(self, function(frame, barShown)
-		frame:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", barShown and -SCROLLBAR_WIDTH or 0, LIST_BOTTOM_INSET)
+	self.scroll, self.child = ns.CreateSlimScroll(self, function(frame)
+		frame:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -SCROLLBAR_WIDTH, LIST_BOTTOM_INSET)
 	end)
 	local scroll = self.scroll
 	scroll.revealed, scroll.worstStepMs, scroll.mostStepItems = false, 0, 0
