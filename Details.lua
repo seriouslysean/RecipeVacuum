@@ -456,8 +456,8 @@ function ns.DetailsMixin:MakeReagentRow()
 	local button = CreateFrame("ItemButton", nil, self.child, "ProfessionsButtonTemplate")
 	Mixin(button, ns.NavStopMixin)
 	button.navKind = "reagent"
+	button.scrollFrame = self.scroll -- the cursor scrolls it into view (NavStopMixin:OnSmartNavSelect), as a list row
 	button:SetScript("OnEnter", function(control)
-		ns.ScrollIntoView(control, self.scroll) -- a reagent the d-pad reaches is scrolled into view, as a list row is
 		ns.OwnTooltip(control)
 		GameTooltip:SetItemByID(control.itemID)
 		GameTooltip:Show()

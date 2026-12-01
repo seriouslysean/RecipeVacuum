@@ -101,8 +101,9 @@ function ns.CreateSlimScroll(parent, place)
 	return frame, content
 end
 
--- Keeps a row inside a scroll frame's view. The d-pad's jumps land on rows scrolled out of view without scrolling to them, and the
--- list's end moves up once when the details open; both would leave the cursor on a row nobody can see.
+-- Keeps a row inside a scroll frame's view: the d-pad's jumps land on rows scrolled out of view, and the list's end moves up when the
+-- details open. Only the gamepad's cursor calls it (ns.NavStopMixin:OnSmartNavSelect); a hover scrolled by itself (docs/client-notes.md,
+-- "Focus scroll").
 function ns.ScrollIntoView(row, frame)
 	local top, bottom = frame:GetTop(), frame:GetBottom()
 	local rowTop, rowBottom = row:GetTop(), row:GetBottom()
@@ -126,7 +127,6 @@ ns.RowMixin, ns.HeadingMixin = {}, {}
 function ns.RowMixin:OnRowEnter()
 	if not self.recipe then return end
 	local list = self.list
-	ns.ScrollIntoView(self, list.scroll)
 	list.panel.Nav:NoteListFocus(self)
 	self.Label:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	self.Count:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
@@ -169,6 +169,7 @@ end
 -- Made once by the row pool (ListMixin:Init) and then reused for other recipes.
 function ns.RowMixin:Setup()
 	self.list.panel.Nav:Prepare(self, self.SkillUps, self.LockedIcon)
+	self.scrollFrame = self.list.scroll -- the frame the cursor scrolls this stop into view in
 	self.isRow, self.band, self.markCount = true, false, 0 -- every field a frame reads exists from its making, false where it has no value
 	self.SkillUps:Hide()
 	self.SkillUps:ClearAllPoints()
@@ -201,7 +202,6 @@ local function InitRow(row)
 end
 
 function ns.HeadingMixin:OnHeadingEnter()
-	ns.ScrollIntoView(self, self.list.scroll)
 	self.list.panel.Nav:NoteListFocus(self)
 end
 
@@ -215,12 +215,12 @@ end
 
 function ns.HeadingMixin:Setup()
 	self.list.panel.Nav:Prepare(self)
+	self.scrollFrame = self.list.scroll -- the frame the cursor scrolls this stop into view in
 	self.isRow, self.recipe = false, false
 	self.RankBar:Hide() -- Blizzard's skill line progress bar; a band has none
 	-- The count after the name, smaller and dim as Blizzard's rows show theirs, so it is not part of the title font.
 	self.Count = self:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-	-- The template's own OnEnter and OnLeave stay: they only light the title and the marker. A heading the d-pad reaches is
-	-- scrolled into view as a row is.
+	-- The template's own OnEnter and OnLeave stay: they only light the title and the marker.
 	self:HookScript("OnEnter", ns.HeadingMixin.OnHeadingEnter)
 	self:SetScript("OnClick", ns.HeadingMixin.OnHeadingClick)
 end

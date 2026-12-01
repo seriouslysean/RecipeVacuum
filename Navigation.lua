@@ -508,5 +508,10 @@ end
 
 -- Called by SelectButton on a button of ours (Blizzard_TrainerUI.lua:859 defines it as a method too).
 ns.NavStopMixin = {}
-function ns.NavStopMixin:OnSmartNavSelect() ns.panel.Nav:Entered(self) end
+-- Scrolling into view is the cursor's alone: SelectButton calls this and never for a pointer's hover, whose OnEnter the engine also
+-- fires when the wheel moves a row under a resting pointer (docs/client-notes.md, "Focus scroll").
+function ns.NavStopMixin:OnSmartNavSelect()
+	if self.scrollFrame then ns.ScrollIntoView(self, self.scrollFrame) end
+	ns.panel.Nav:Entered(self)
+end
 function ns.NavStopMixin:OnSmartNavDeselect() ns.panel.Nav:Left() end

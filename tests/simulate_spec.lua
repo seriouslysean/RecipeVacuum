@@ -1945,6 +1945,29 @@ describe("simulation", function()
 					if button.recipe.recipeID ~= 3001 then assert(marks[button] == false, "no other row looks chosen") end
 				end
 			end)
+			-- Fails if a pointer resting on the list scrolls it: the wheel moves a partly cut row under the pointer, the client fires its OnEnter a
+			-- moment later, and the list scrolled to show the row ("I mouse wheeled and a second later the rows shifted", Mac, build 71139).
+			-- The gamepad's cursor arriving on the same row (SelectButton's OnSmartNavSelect) must still bring it into view.
+			it("a pointer on a row cut by the view does not scroll the list, the gamepad's cursor does", function()
+				Scroll(1000)
+				local row = Shown()[8]
+				local view = scroll:GetHeight()
+				scroll.GetTop, scroll.GetBottom = function() return 1000 end, function() return 1000 - view end
+				-- 6 px of the row above the view's top edge
+				row.GetTop, row.GetBottom = function() return 1006 end, function() return 986 end
+				local offset0 = scroll:GetVerticalScroll()
+				local realTip, realBlank, realOwn, realLines = GameTooltip, GameTooltip_AddBlankLineToTooltip, pns.OwnTooltip, pns.AddSourceLines
+				pns.OwnTooltip, pns.AddSourceLines = function() end, function() end
+				GameTooltip = setmetatable({}, { __index = function() return function() end end }) -- the tooltip is the game's; only the scroll is read
+				GameTooltip_AddBlankLineToTooltip = function() end
+				local entered, err = pcall(row.scripts.OnEnter, row)
+				GameTooltip, GameTooltip_AddBlankLineToTooltip, pns.OwnTooltip, pns.AddSourceLines = realTip, realBlank, realOwn, realLines
+				assert(entered, err)
+				assert(scroll:GetVerticalScroll() == offset0, "a pointer's OnEnter scrolled the list from " .. offset0 .. " to " .. scroll:GetVerticalScroll())
+				row:OnSmartNavSelect()
+				assert(scroll:GetVerticalScroll() == offset0 - 6, "the cursor's select did not bring the row into view: " .. scroll:GetVerticalScroll())
+				scroll.GetTop, scroll.GetBottom, row.GetTop, row.GetBottom = nil, nil, nil, nil
+			end)
 			-- Fails if a search that narrows the list leaves frames of the old list showing, or the full list does not come back.
 			it("a search narrows the list and the frames follow it", function()
 				local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
