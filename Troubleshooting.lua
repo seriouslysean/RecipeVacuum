@@ -750,13 +750,27 @@ local MOCK_BOOK_RANKS = { [16072] = { 185, 150 }, [16084] = { 129, 150 } } -- Co
 -- factions) rewards spell 18248; skill line 356, from 225.
 local MOCK_QUEST_RANK = { quest = 6607, npc = 12919, name = "Nat Pagle", map = 1445, x = 0.584, y = 0.600,
 	skillLine = 356, fromCap = 225 }
+-- The mock's NPCs and book sources, read through the two lookups it wraps; never saved.
+local mockNPCs, mockItems
 table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button = "Add", "Add test rank sources for this session", function()
 	local now = GetServerTime()
+	if not mockNPCs then
+		mockNPCs, mockItems = {}, {}
+		local GetNPC, GetItemSources = ns.GetNPC, ns.GetItemSources
+		function ns.GetNPC(npcID)
+			return GetNPC(npcID) or mockNPCs[npcID]
+		end
+		function ns.GetItemSources(itemID)
+			local list = GetItemSources(itemID)
+			for _, observation in ipairs(mockItems[itemID] or {}) do list[#list + 1] = observation end
+			return list
+		end
+	end
 	for _, row in ipairs(MOCK_BOOK_VENDORS) do
 		local itemID, npcID, name, faction, mapID, x, y = unpack(row)
-		ns.included.npcs[npcID] = { name = name, faction = faction, positions = { [mapID] = { x = x, y = y, seen = now } } }
-		ns.included.items[itemID] = ns.included.items[itemID] or {}
-		table.insert(ns.included.items[itemID], { kind = "vendor", npc = npcID, faction = faction, seen = now })
+		mockNPCs[npcID] = { name = name, faction = faction, positions = { [mapID] = { x = x, y = y, seen = now } } }
+		mockItems[itemID] = mockItems[itemID] or {}
+		table.insert(mockItems[itemID], { kind = "vendor", npc = npcID, faction = faction, seen = now })
 	end
 	-- A session-only overlay, so a real rank learned meanwhile is never touched.
 	ns.rankOverlay = {}
@@ -770,7 +784,7 @@ table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button
 		Add(rank[1], rank[2]).items[itemID] = now
 	end
 	local quest = MOCK_QUEST_RANK
-	ns.included.npcs[quest.npc] = { name = quest.name, positions = { [quest.map] = { x = quest.x, y = quest.y, seen = now } } }
+	mockNPCs[quest.npc] = { name = quest.name, positions = { [quest.map] = { x = quest.x, y = quest.y, seen = now } } }
 	Add(quest.skillLine, quest.fromCap).quests[quest.quest] = quest.npc
 	ns.SourcesChanged()
 	ns.toolkit:Debug("mock ranks added=expert_books,nat_pagle_quest scope=session next=reopen_window")

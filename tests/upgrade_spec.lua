@@ -50,7 +50,7 @@ describe("upgrade of an old save", function()
 		for itemID, recipeID in pairs(RecipeVacuumDB.itemRecipe or {}) do oldLinks[itemID] = recipeID end
 
 		local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, ScheduleFindOffer = function() end }
-		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Finds.lua" }) do assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns) end
+		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Finds.lua" }) do assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns) end
 		for _, fn in ipairs(loaded) do fn() end
 		db = ns.db
 	end)

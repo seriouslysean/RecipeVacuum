@@ -5,7 +5,6 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped; generated from the game client by `tools/seed.lua` for each game build.
-- Included: `Data/Included.lua` (`ns.included`), shipped; reviewed finds; empty.
 - Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `announceNewFinds`, `alertLevel`, `openMap`, `levelPicked`.
 - Found: `RecipeVacuumDB.found`: what this account saw in play.
 - Shared: `RecipeVacuumDB.shared`: finds from friends, guild and group.
@@ -19,7 +18,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Observations
 
-- Found, Shared and Included share one layout: `recipes[recipeID]` and `items[recipe itemID]`, each a list of observations.
+- Found and Shared share one layout: `recipes[recipeID]` and `items[recipe itemID]`, each a list of observations.
 - An observation is `{ kind, one identifying field, faction, seen, build, rev, details }`.
 - `trainer`: by `npc`; details `skill`, `cost`.
 - `vendor`: by `npc`; details `price`, `limited`, `spellID`.

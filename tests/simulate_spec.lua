@@ -141,7 +141,7 @@ describe("simulation", function()
 		  RecipeVacuumDB, RecipeVacuumCharDB = nil, nil; loaded = {}; frames = {}
 		  if saved then dofile(saved) end
 		  local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
+		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 		  ns.SourcesChanged = function() end
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		  if not ns.options.levelPicked then ns.options.sourceLevel, ns.options.levelPicked = ns.LEVEL.FRIENDS, true end -- the player chose Friends
@@ -955,7 +955,7 @@ describe("simulation", function()
 			if saved then
 				RecipeVacuumDB, loaded, frames = saved, {}, {}
 				ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-				for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
+				for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 				ns.SourcesChanged = function() end
 				for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 			else
@@ -1412,7 +1412,7 @@ describe("simulation", function()
 		local nsd = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end,
 			SourcesChanged = function() end, seed = { build = 71037, taught = { [7777] = 888, [7778] = 888 } } }
 		RecipeVacuumDB = seedSave
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, nsd) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, nsd) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		d = nsd
 		assert(d.GetSeededRecipe(7777) == 888, "seed links an item with no item data loaded")
@@ -2747,7 +2747,7 @@ describe("simulation", function()
 		local savedDB = a.db
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		assert(c.db.schema == 20 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
@@ -2760,7 +2760,7 @@ describe("simulation", function()
 		local id, revision = savedDB.exchange.id, savedDB.exchange.revision
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		assert(next(c.db.exchange.received) == nil, "a peer's cursor survived the upgrade")
 		assert(c.db.exchange.id == id and c.db.exchange.revision == revision, "the player's own collection and revision changed")
@@ -2779,7 +2779,7 @@ describe("simulation", function()
 		savedDB.objects[9912] = { name = "Chest Sent By A Peer", positions = {} }
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		local npcs, objects = c.db.npcs, c.db.objects
 		assert(npcs[9901].name == "Seen Here" and npcs[9904].name == "Read Here Since" and objects[9911].name == "Chest Seen Here",

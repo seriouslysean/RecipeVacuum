@@ -24,7 +24,6 @@ Libs\JigBoltgripToolkit\Work.lua
 
 Locales\enUS.lua
 Data\Seed.lua
-Data\Included.lua
 Core.lua
 Voice.lua
 Sources.lua

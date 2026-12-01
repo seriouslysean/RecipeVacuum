@@ -18,12 +18,10 @@ ns.sourceTypes = {
 	drop    = { label = BATTLE_PET_SOURCE_1 or "Drop",   atlas = "lootroll-icon-need", size = 14 },
 }
 
--- Self Found shows only the player's own finds, Friends adds the shared layer, Public the shipped data.
+-- Self Found shows only the player's own finds, Friends adds the shared layer.
 local function VisibleLayers()
 	local db = ns.db
-	if ns.options.sourceLevel >= ns.LEVEL.PUBLIC then
-		return db.found, db.shared, ns.included
-	elseif ns.toolkit.TakesFriends(ns.options) then
+	if ns.toolkit.TakesFriends(ns.options) then
 		return db.found, db.shared
 	end
 	return db.found
@@ -31,7 +29,7 @@ end
 ns.VisibleLayers = VisibleLayers
 
 function ns.GetNPC(npcID)
-	return npcID and (ns.db.npcs[npcID] or ns.included.npcs[npcID])
+	return npcID and ns.db.npcs[npcID]
 end
 
 -- The NPC's name for display, nil when it may not be shown (ns.NameShown); one this client did not read in its
@@ -52,7 +50,7 @@ function ns.IsOtherFactionNPC(observation)
 end
 
 local function GetObject(objectID)
-	return ns.db.objects[objectID] or ns.included.objects[objectID]
+	return ns.db.objects[objectID]
 end
 
 -- A drop's own spot, where that creature was killed for this recipe; other sources use the NPC's.
@@ -278,20 +276,18 @@ function ns.GetSources(recipeInfo)
 	end
 	local list = {}
 	local itemIDs = ns.GetRecipeItems(recipeInfo.recipeID)
-	local found, shared, included = VisibleLayers()
+	local found, shared = VisibleLayers()
 	AppendLayer(list, found, recipeInfo.recipeID, itemIDs)
 	AppendLayer(list, shared, recipeInfo.recipeID, itemIDs)
-	AppendLayer(list, included, recipeInfo.recipeID, itemIDs)
 	DropDungeonOnly(list)
 	return #list > 0 and list or nil
 end
 
 function ns.GetItemSources(itemID)
 	local list = {}
-	local found, shared, included = VisibleLayers()
+	local found, shared = VisibleLayers()
 	AppendLayer(list, found, nil, { itemID })
 	AppendLayer(list, shared, nil, { itemID })
-	AppendLayer(list, included, nil, { itemID })
 	return DropDungeonOnly(list)
 end
 
