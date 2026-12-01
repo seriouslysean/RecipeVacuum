@@ -9,8 +9,9 @@ local MARK_SIZE = 20
 local MARK_GAP = 4 -- space after the link button
 local LINK_X, LINK_Y = -2, -4 -- the link button's offsets on the rank bar (Blizzard_ProfessionsCrafting.xml)
 
--- A cap that rises this soon after a book use or quest turn-in is taken as caused by it: the client sends
--- SKILL_LINES_CHANGED right after the rank is learned. Unmeasured; short so play in between is not blamed.
+-- A cap that rises this soon after a book use or quest turn-in is taken as
+-- caused by it: the client sends SKILL_LINES_CHANGED right after the rank
+-- is learned. Unmeasured; short so play in between is not blamed.
 local CAUSE_SECONDS = 5
 
 local function RankSources(skillLine, fromCap)
@@ -51,8 +52,9 @@ function ns.NoteTrainerRank(npcID)
 	return true
 end
 
--- A cap rise is credited only when it is unambiguous: one profession's cap rose, exactly one cause is recent,
--- and no trainer window is open (a rank bought there is the trainer's). Anything else is not guessed.
+-- A cap rise is credited only when it is unambiguous: one profession's
+-- cap rose, exactly one cause is recent, and no trainer window is open (a
+-- rank bought there is the trainer's). Anything else is not guessed.
 local recentBook, recentQuest, knownCaps, atTrainer
 hooksecurefunc(C_Container, "UseContainerItem", function(bag, slot)
 	-- Read straight after the call; the server removes a used book later, with BAG_UPDATE.
@@ -191,7 +193,8 @@ local function OnClick(button)
 	ns.ShowOnMap(targets[1])
 end
 
--- Run after Blizzard's page rebuilds, and by the panel once it exists (its hook runs after this one on the first Init).
+-- Run after Blizzard's page rebuilds, and by the panel once it
+-- exists (its hook runs after this one on the first Init).
 function ns.UpdateRankMark()
 	local page = ProfessionsFrame.CraftingPage
 	if not mark then
@@ -211,7 +214,8 @@ function ns.UpdateRankMark()
 		mark:SetScript("OnLeave", GameTooltip_Hide)
 		mark:SetScript("OnClick", OnClick)
 	end
-	-- Placed by reading the window's position only: after the link button, or where it would sit when it is hidden.
+	-- Placed by reading the window's position only: after the
+	-- link button, or where it would sit when it is hidden.
 	mark:ClearAllPoints()
 	if page.LinkButton:IsShown() then
 		mark:SetPoint("LEFT", page.LinkButton, "RIGHT", MARK_GAP, 0)

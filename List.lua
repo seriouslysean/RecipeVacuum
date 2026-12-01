@@ -3,34 +3,42 @@
 local _, ns = ...
 local L = ns.L
 
--- A Blizzard scroll frame holding the list's full height, with real Buttons only for the items near the view
--- (docs/client-notes.md, "Window of frames"). Rows and headings are Blizzard's own recipe list templates.
+-- A Blizzard scroll frame holding the list's full height, with real
+-- Buttons only for the items near the view (docs/client-notes.md, "Window
+-- of frames"). Rows and headings are Blizzard's own recipe list templates.
 
--- The window's recipe list sits 5 px in from its frame's left and bottom (Blizzard_ProfessionsCrafting.xml).
--- Here the inset is on both sides, so the portrait frame's border does not eat the list's width.
+-- The window's recipe list sits 5 px in from its frame's left and
+-- bottom (Blizzard_ProfessionsCrafting.xml). Here the inset is on both
+-- sides, so the portrait frame's border does not eat the list's width.
 local FRAME_INSET = 5
--- The list's left inset, and the column right of it that the scroll bar fills (Blizzard_ProfessionsRecipeList.xml).
+-- The list's left inset, and the column right of it that the
+-- scroll bar fills (Blizzard_ProfessionsRecipeList.xml).
 local LIST_LEFT = 8
 local SCROLLBAR_WIDTH = 20
--- The window's own recipe column width (Blizzard_ProfessionsCrafting.lua, RecipeList:SetWidth), so names fit as there.
+-- The window's own recipe column width (Blizzard_ProfessionsCrafting.lua,
+-- RecipeList:SetWidth), so names fit as there.
 local RECIPE_COLUMN_WIDTH = 304
 local LIST_WIDTH = RECIPE_COLUMN_WIDTH - LIST_LEFT - SCROLLBAR_WIDTH
 local LIST_BOTTOM_INSET = 5 -- the clip's gap above the list's end; the details' scroll bar stands this far inside its box too
 local PANEL_WIDTH = LIST_WIDTH + LIST_LEFT + SCROLLBAR_WIDTH + 2 * FRAME_INSET -- covers the quest tracker a little more on the Deck's 1280x800
--- Where the window's content starts below its title strip (RankBar in Blizzard_ProfessionsCrafting.xml).
--- The frame's top edge art is taller than the 21 px where the background starts, so nothing sits higher.
+-- Where the window's content starts below its title strip (RankBar in
+-- Blizzard_ProfessionsCrafting.xml). The frame's top edge art is taller
+-- than the 21 px where the background starts, so nothing sits higher.
 local CONTENT_TOP = 40
 -- As the window's recipe pane does (673 - 671, and its background's 2; measured on build 71139).
 local DETAIL_RIGHT_INSET = 2
 -- Drawn by both the list's area and the details' box (Blizzard_ProfessionsRecipeList.xml).
 -- The profession's recipe art does not fit a box this short.
 ns.LIST_BACKGROUND_ATLAS = "Professions-background-summarylist"
--- The list's rows end at the details' frame line, as the window's rows end where its list's border band starts.
+-- The list's rows end at the details' frame line, as the
+-- window's rows end where its list's border band starts.
 local DETAIL_GAP = -LIST_BOTTOM_INSET
--- Show Map sits in the strip under the box as the window's Create button does: 38 px above the window's bottom,
--- the pane's 594 less its 72 top and 484 height (Blizzard_ProfessionsRecipeSchematicForm.xml).
+-- Show Map sits in the strip under the box as the window's Create button
+-- does: 38 px above the window's bottom, the pane's 594 less its 72 top
+-- and 484 height (Blizzard_ProfessionsRecipeSchematicForm.xml).
 local STRIP_HEIGHT = 38
--- Details.lua adds DETAIL_FIT_HEIGHT when its file loads, so read it at call time, never aliased at load.
+-- Details.lua adds DETAIL_FIT_HEIGHT when its file
+-- loads, so read it at call time, never aliased at load.
 ns.layout = { FRAME_INSET = FRAME_INSET, SCROLLBAR_WIDTH = SCROLLBAR_WIDTH, LIST_BOTTOM_INSET = LIST_BOTTOM_INSET, CONTENT_TOP = CONTENT_TOP,
 	PANEL_WIDTH = PANEL_WIDTH, DETAIL_RIGHT_INSET = DETAIL_RIGHT_INSET,
 	DETAIL_WIDTH = PANEL_WIDTH - FRAME_INSET - DETAIL_RIGHT_INSET }
@@ -48,8 +56,9 @@ local ROW_PAD = 4
 -- The title's left inset (Blizzard_SharedXML ListTemplates.xml), and the gap the count keeps after it.
 local HEADING_TEXT_LEFT = 8
 local COUNT_GAP = 4
--- A row's SkillUps slot, 26 x 15 and 9 left of the row, and the label's gap after it (Blizzard_ProfessionsRecipeList.xml).
--- The slot holds the arrow, by difficulty as SetRecipeInfo picks it, or stays empty, so names line up.
+-- A row's SkillUps slot, 26 x 15 and 9 left of the row, and the label's gap
+-- after it (Blizzard_ProfessionsRecipeList.xml). The slot holds the arrow, by
+-- difficulty as SetRecipeInfo picks it, or stays empty, so names line up.
 local SKILL_UP_ATLAS = {
 	[Enum.TradeskillRelativeDifficulty.Optimal] = "Professions-Icon-Skill-High",
 	[Enum.TradeskillRelativeDifficulty.Medium] = "Professions-Icon-Skill-Medium",
@@ -58,16 +67,19 @@ local SKILL_UP_ATLAS = {
 local SKILL_WIDTH = 26
 local SKILL_X = -9
 local LABEL_GAP = 4
--- Computed, not read back from the frames: GetLeft on a just-anchored row forces a layout pass over the whole list.
+-- Computed, not read back from the frames: GetLeft on a
+-- just-anchored row forces a layout pass over the whole list.
 local LABEL_ROOM = LIST_WIDTH - ROW_INDENT - LIST_PAD - (SKILL_X + SKILL_WIDTH + LABEL_GAP) - 2 * ROW_PAD
 local MAX_MARKS = 1 + #ns.sourceOrder + 1 -- a lock, every source type, or the unknown mark
 local ROW_TEMPLATE = "ProfessionsRecipeListRecipeTemplate"
 local HEADING_TEMPLATE = "ProfessionsRecipeListCategoryTemplate"
--- The first fill makes its frames in turns of at most this many ms, since a cold row also reads the client's recipe
--- and tooltip data, so no frame from the panel nears 16 ms (docs/client-notes.md, "Panel").
+-- The first fill makes its frames in turns of at most this many ms,
+-- since a cold row also reads the client's recipe and tooltip data, so
+-- no frame from the panel nears 16 ms (docs/client-notes.md, "Panel").
 local BUILD_BUDGET_MS = 4
--- Items kept built past each edge of the view: the next one the d-pad reaches (a jump lands one item on, and its
--- scroll moves the view about one more) and a few for a stick or wheel moving ahead of the next fill.
+-- Items kept built past each edge of the view: the next one the d-pad
+-- reaches (a jump lands one item on, and its scroll moves the view about
+-- one more) and a few for a stick or wheel moving ahead of the next fill.
 local WINDOW_BUFFER = 6
 -- A full window of rows (the view's, both buffers and a margin) and a few headings;
 -- WARM_VIEW stands in for the view's height before it is measured.
@@ -106,8 +118,9 @@ function ns.CreateSlimScroll(parent, place)
 	return frame, content
 end
 
--- The d-pad's jumps land on rows scrolled out of view, and the list's end moves up when the details open.
--- Only the gamepad's cursor calls this; a hover scrolled by itself (docs/client-notes.md, "Focus scroll").
+-- The d-pad's jumps land on rows scrolled out of view, and the list's end
+-- moves up when the details open. Only the gamepad's cursor calls this; a
+-- hover scrolled by itself (docs/client-notes.md, "Focus scroll").
 function ns.ScrollIntoView(row, frame)
 	local top, bottom = frame:GetTop(), frame:GetBottom()
 	local rowTop, rowBottom = row:GetTop(), row:GetBottom()
@@ -137,7 +150,8 @@ function ns.RowMixin:OnRowEnter()
 	for slot = 1, self.markCount do
 		ns.SetMarkStrength(self.marks[slot], true)
 	end
-	-- The game's own tooltip for what the recipe makes, so other addons' tooltip hooks run, then our source lines.
+	-- The game's own tooltip for what the recipe makes, so
+	-- other addons' tooltip hooks run, then our source lines.
 	local recipeID = self.recipe.recipeID
 	local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
 	local itemID = schematic and schematic.outputItemID
@@ -250,8 +264,9 @@ local function SkillUpArrow(recipeInfo, dim)
 	return SKILL_UP_ATLAS[recipeInfo.relativeDifficulty]
 end
 
--- Everything a row shows that does not move it, so a skill rise or new source updates a row without a rebuild.
--- Only what changed is written, and the label's width comes from known widths, so an unchanged row costs a few reads.
+-- Everything a row shows that does not move it, so a skill rise or new source
+-- updates a row without a rebuild. Only what changed is written, and the
+-- label's width comes from known widths, so an unchanged row costs a few reads.
 function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	Lap()
 	local list = self.list
@@ -278,8 +293,8 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.Count:SetShown(count > 0)
 		if count > 0 then self.Count:SetFormattedText(" [%d] ", count) end
 	end
-	-- From the client's answer for this recipe at this skill, which for unlearned recipes follows the thresholds
-	-- and the rank cap (docs/client-notes.md, "Panel"). No number is shown.
+	-- From the client's answer for this recipe at this skill, which for unlearned recipes follows
+	-- the thresholds and the rank cap (docs/client-notes.md, "Panel"). No number is shown.
 	local arrow = SkillUpArrow(recipeInfo, self.color == DISABLED_FONT_COLOR)
 	if self.shownArrow ~= (arrow or false) then
 		self.shownArrow = arrow or false
@@ -351,7 +366,8 @@ function ns.HeadingMixin:ShowBand(item, profession)
 	self:UpdateCollapsedState(not item.open)
 end
 
--- A Blizzard scroll frame holding the full height of the items, with real Buttons only for those near the view.
+-- A Blizzard scroll frame holding the full height of the
+-- items, with real Buttons only for those near the view.
 ns.ListMixin = {}
 
 function ns.ListMixin:Init(parent)
@@ -377,7 +393,8 @@ function ns.ListMixin:Init(parent)
 	self.RunMoved = function() self:Moved() end
 	self.RunWarmStep = function() self:WarmStep() end
 	self.RunScrollToSelected = function() self:ScrollToSelected() end
-	-- The next pass, a frame on: the window still lacks frames, or a size changed after this frame's own work.
+	-- The next pass, a frame on: the window still lacks
+	-- frames, or a size changed after this frame's own work.
 	self.Queue = ns.toolkit:Coalesce(ns.module, function() self:Fill() end, nil, "window fill")
 
 	-- Frames the pools make wait here, hidden, until they are adopted.
@@ -523,8 +540,9 @@ function ns.ListMixin:Finish()
 	local host, scroll = self.panel, self.scroll
 	self:Warm()
 	self:ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
-	-- A cursor left on a card that is gone goes to the list's first item, or with an empty list to the button nearest
-	-- where it was, out of combat. The target is cleared again, so the window does not open on it next time.
+	-- A cursor left on a card that is gone goes to the list's first item, or
+	-- with an empty list to the button nearest where it was, out of combat. The
+	-- target is cleared again, so the window does not open on it next time.
 	if host.cursorLost and not InCombatLockdown() then
 		local at, info = host.cursorLost, SmartNavigation.activeInfo
 		host.cursorLost = false
@@ -555,8 +573,9 @@ function ns.ListMixin:Finish()
 	--@end-debug@
 end
 
--- The scroll child has the list's full height, so the bar and the Gamepad UI's centring behave as with every row present;
--- Buttons exist only for items near the view, at their true tops (docs/client-notes.md, "Window of frames").
+-- The scroll child has the list's full height, so the bar and the Gamepad UI's
+-- centring behave as with every row present; Buttons exist only for items near
+-- the view, at their true tops (docs/client-notes.md, "Window of frames").
 
 -- Items are in order of top, and bottoms follow: the first one a test holds for, by halving.
 local function Search(items, test, y)
@@ -597,7 +616,8 @@ function ns.ListMixin:Take(framePool)
 	return frame
 end
 
--- Blizzard's search for buttons looks under the list's child: a frame moved there is not in its cached list until it looks again.
+-- Blizzard's search for buttons looks under the list's child: a
+-- frame moved there is not in its cached list until it looks again.
 function ns.ListMixin:Adopt(frame)
 	local child = self.child
 	if frame:GetParent() ~= child then
@@ -636,8 +656,8 @@ local function Retarget(target)
 	return true
 end
 
--- The one the cursor is on stays, hidden but anchored, until the cursor is put on the same item of the new list:
--- a cursor on an unanchored frame has no place for SmartNavigation to move from.
+-- The one the cursor is on stays, hidden but anchored, until the cursor is put on the same item of
+-- the new list: a cursor on an unanchored frame has no place for SmartNavigation to move from.
 function ns.ListMixin:Reset()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local frames = self.frames
@@ -666,9 +686,9 @@ function ns.ListMixin:Range()
 	return viewLow, viewHigh, math.max(1, viewLow - WINDOW_BUFFER), math.min(count, viewHigh + WINDOW_BUFFER), offset, view
 end
 
--- Frames past the window go back to the pool (never the cursor's), and those it lacks are placed, the view first,
--- in turns of BUILD_BUDGET_MS while the list is not yet shown. Frames that stay are never reassigned,
--- so the cursor's button keeps showing the recipe it was on.
+-- Frames past the window go back to the pool (never the cursor's), and those it lacks are
+-- placed, the view first, in turns of BUILD_BUDGET_MS while the list is not yet shown. Frames
+-- that stay are never reassigned, so the cursor's button keeps showing the recipe it was on.
 function ns.ListMixin:Fill(frameStart)
 	local host, scroll = self.panel, self.scroll
 	if not (self.rows and host:IsShown()) then return end
@@ -698,7 +718,8 @@ function ns.ListMixin:Fill(frameStart)
 	for _, index in ipairs(order) do
 		if not frames[index] then
 			local inView = index >= viewLow and index <= viewHigh
-			-- Once shown, an item in view is placed whatever the time: a blank row in view is worse than a long frame.
+			-- Once shown, an item in view is placed whatever the
+			-- time: a blank row in view is worse than a long frame.
 			if placed > 0 and debugprofilestop() - budgetStart >= BUILD_BUDGET_MS and not (inView and scroll.revealed) then break end
 			self:Place(index)
 			placed = placed + 1
@@ -811,8 +832,8 @@ function ns.ListMixin:Refresh()
 	end
 end
 
--- For an item that may have no frame. It reads offsets in the list's content where ScrollIntoView reads a frame's
--- screen edges (signs differ), so the two share only the one-line clamp.
+-- For an item that may have no frame. It reads offsets in the list's content where ScrollIntoView
+-- reads a frame's screen edges (signs differ), so the two share only the one-line clamp.
 function ns.ListMixin:ScrollTo(index)
 	local item, scroll = self.items[index], self.scroll
 	local view = scroll:GetHeight()
@@ -836,14 +857,14 @@ function ns.ListMixin:ScrollToSelected()
 	end
 end
 
--- Scrolling is the engine's, so this runs inside the game's own calls (the d-pad's HandleScroll, the stick, the wheel,
--- the bar); it only places frames, and sets jumps out of combat.
+-- Scrolling is the engine's, so this runs inside the game's own calls (the d-pad's HandleScroll,
+-- the stick, the wheel, the bar); it only places frames, and sets jumps out of combat.
 function ns.ListMixin:Moved()
 	if not self.settingUp then self:Fill() end
 end
 
--- The next pass is the one fill for the new list, whatever moves the scroll frame meanwhile.
--- A new profession stays hidden until the frames in view are placed; a shown list of the same profession
+-- The next pass is the one fill for the new list, whatever moves the scroll frame meanwhile. A new
+-- profession stays hidden until the frames in view are placed; a shown list of the same profession
 -- keeps showing while its frames are filled in place, so a content change never blanks it.
 function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
 	local scroll = self.scroll
@@ -867,8 +888,8 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self:Fill(frameStart)
 end
 
--- The window's own filters, where they can apply to a recipe not yet learned. The third value says a search
--- or filter is on, which keeps the panel up with its message when nothing matches.
+-- The window's own filters, where they can apply to a recipe not yet learned. The third value
+-- says a search or filter is on, which keeps the panel up with its message when nothing matches.
 function ns.ListMixin:CollectRecipes(recipes)
 	local found = {}
 	-- "Have materials" and "Show unlearned" are left out: nothing here is makeable, and Forever turns
@@ -917,8 +938,9 @@ function ns.ListMixin:LayOut(found, search)
 	return newItems, table.concat(parts, ","), rowCount, headingCount, top + LIST_PAD
 end
 
--- The list area sits where the crafting page's own list does, read when shown since the window can be a different size.
--- The details and the Map Pin strip are fixed, so choosing a recipe moves nothing under the cursor.
+-- The list area sits where the crafting page's own list does, read when
+-- shown since the window can be a different size. The details and the Map
+-- Pin strip are fixed, so choosing a recipe moves nothing under the cursor.
 function ns.ListMixin:PlaceList()
 	local host = self.panel
 	local details = host.Details
@@ -928,7 +950,8 @@ function ns.ListMixin:PlaceList()
 	if not (panelTop and panelBottom and listTop and listBottom) then return end
 	local top = math.max(panelTop - listTop, CONTENT_TOP)
 	local bottom = math.max(listBottom - panelBottom, FRAME_INSET)
-	-- The details open with the first recipe chosen and keep one size, so only that first choice moves the list's end.
+	-- The details open with the first recipe chosen and keep one
+	-- size, so only that first choice moves the list's end.
 	local open = host.selected and true or false
 	local key = ("%s:%s:%s"):format(top, bottom, tostring(open))
 	if key == self.placedKey then return end
@@ -945,7 +968,7 @@ function ns.ListMixin:PlaceList()
 	else
 		self:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -FRAME_INSET, bottom)
 	end
-	-- Drawn at the full height of the page's list and cut off at the list's end, so it reads as a closed box:
-	-- squeezed into a shorter list, its dark bottom fade shows as a bar above the box.
+	-- Drawn at the full height of the page's list and cut off at the list's end, so it reads as a
+	-- closed box: squeezed into a shorter list, its dark bottom fade shows as a bar above the box.
 	self.BackgroundFrame:SetHeight(panelTop - panelBottom - top - bottom)
 end

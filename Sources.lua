@@ -35,7 +35,8 @@ end
 
 local OTHER_FACTION = { Alliance = "Horde", Horde = "Alliance" }
 
--- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
+-- An NPC of the other faction: this character cannot buy
+-- from or train with them, so they are no source for it.
 function ns.IsOtherFactionNPC(observation)
 	local npc = ns.GetNPC(observation.npc)
 	return npc and npc.faction ~= nil and npc.faction == OTHER_FACTION[UnitFactionGroup("player")]
@@ -154,8 +155,8 @@ function ns.SamePlace(a, b)
 	return a.map == b.map and a.area == b.area and a.instance == b.instance
 end
 
--- The one test of "the same source" for recording, merging and listing, so the three cannot drift apart.
--- A drop is one creature in one place: the same creature elsewhere is a separate sighting.
+-- The one test of "the same source" for recording, merging and listing, so the three cannot drift
+-- apart. A drop is one creature in one place: the same creature elsewhere is a separate sighting.
 function ns.SameSource(a, b)
 	if a.kind ~= b.kind then return false end
 	if a.quest or b.quest then return a.quest == b.quest end
@@ -251,7 +252,8 @@ local function RequiredSkill(recipeID, entries)
 	return skill
 end
 
--- Cached on the recipe so redraws and filtering read fields; sourceTypes is nil when no source is known.
+-- Cached on the recipe so redraws and filtering read
+-- fields; sourceTypes is nil when no source is known.
 function ns.SummarizeSources(recipeInfo)
 	recipeInfo.sourceTypes = nil
 	recipeInfo.met = ns.MetLevel(recipeInfo.recipeID)
@@ -267,8 +269,8 @@ function ns.SummarizeSources(recipeInfo)
 	recipeInfo.sourceTypes = types
 end
 
--- The game can report a child line with its parent third, and caps and the profession window use the parent
--- (Journeyman Mining gave 2946, "Mining", 186 on build 71091).
+-- The game can report a child line with its parent third, and caps and the profession
+-- window use the parent (Journeyman Mining gave 2946, "Mining", 186 on build 71091).
 function ns.ProfessionLine(line, _, parent)
 	return parent and parent > 0 and parent or line
 end
@@ -313,8 +315,8 @@ function ns.GetTaughtRecipe(itemID)
 	return false
 end
 
--- Items whose data was requested and has not answered, by the time of the request.
--- Some items never answer, so a request older than LOAD_TIMEOUT seconds counts as failed and is asked again
+-- Items whose data was requested and has not answered, by the time of the request. Some items
+-- never answer, so a request older than LOAD_TIMEOUT seconds counts as failed and is asked again
 -- on a later LinkPending, up to MAX_ITEM_ATTEMPTS times a session. The timeout is unmeasured.
 ns.MAX_ITEM_ATTEMPTS = 3 -- also the cap on Heard's re-reads of an item that never answers
 local LOAD_TIMEOUT = 10
@@ -418,7 +420,8 @@ function ns.LinkPending(yield)
 			if ms >= LINK_LOG_MS then ns.toolkit:Trace(ns.module, "item linked", "id", itemID, "ms", ms) end
 			if recipeID == nil then
 				linkAttempts[itemID] = (linkAttempts[itemID] or 0) + 1
-				-- Only a requested load answers with an event; cached data without a tooltip yet is asked again next time.
+				-- Only a requested load answers with an event; cached
+				-- data without a tooltip yet is asked again next time.
 				awaitedItems[itemID] = not C_Item.IsItemDataCachedByID(itemID) and GetTime() or nil
 				complete = false
 			elseif recipeID then
@@ -597,7 +600,8 @@ function ns.DropHeader(scope)
 	return header
 end
 
--- The header names the scope, then the sightings (a world drop lists its zones), then the evidence line.
+-- The header names the scope, then the sightings (a
+-- world drop lists its zones), then the evidence line.
 local function AddDropLines(tooltip, entries, detailed, withHeader)
 	local scope = ns.DropScope(entries)
 	if not scope then
@@ -751,7 +755,8 @@ function ns.GetRecipeFaction(recipeID)
 	return faction
 end
 
--- Unmet requirements are drawn in the tooltip's own red, so the test is low green (docs/client-notes.md, "Requirements").
+-- Unmet requirements are drawn in the tooltip's own red, so the
+-- test is low green (docs/client-notes.md, "Requirements").
 local UNMET_MAX_GREEN = 0.5
 
 local function IsUnmet(color)

@@ -2,8 +2,8 @@
 
 local _, ns = ...
 
--- Right from a row goes to the details and left from the details back to the row, through Blizzard's jump overrides,
--- which hold only out of combat (docs/client-notes.md, "Gamepad").
+-- Right from a row goes to the details and left from the details back to the row, through
+-- Blizzard's jump overrides, which hold only out of combat (docs/client-notes.md, "Gamepad").
 ns.NavigationMixin = {}
 
 function ns.NavigationMixin:Init(parent)
@@ -13,10 +13,12 @@ function ns.NavigationMixin:Init(parent)
 	self.run = 0 -- the collection under way or last done
 	self.pending = false -- a change waited for the end of combat
 	self.combat = InCombatLockdown()
-	-- An item index, not a frame, which may have gone back to the pool; the way back leads to it or the nearest.
+	-- An item index, not a frame, which may have gone back to
+	-- the pool; the way back leads to it or the nearest.
 	self.lastFocused = false
-	-- Entering the panel is the game's own nearest-button search, and nothing of ours moves the cursor after it lands.
-	-- While the cursor is outside, the made item and the headings are marked ignored so the search does not enter there.
+	-- Entering the panel is the game's own nearest-button search, and nothing of
+	-- ours moves the cursor after it lands. While the cursor is outside, the made
+	-- item and the headings are marked ignored so the search does not enter there.
 	self.zone = "outside" -- outside, list or details
 	self.excluded = {} -- [frame] = true while marked ignored for being outside
 	self.queued = {} -- frames made in combat, prepared once it ends
@@ -72,8 +74,9 @@ function ns.NavigationMixin:Chain(first, second)
 	self:Set(second, SMART_NAV_INPUT_DIRECTION.UP, first)
 end
 
--- The list walks in order; its rows lead right to the details, and every control there leads back to the selected row
--- (the first one when none is). Run whenever the selection, the rows or the details change.
+-- The list walks in order; its rows lead right to the details, and every
+-- control there leads back to the selected row (the first one when none
+-- is). Run whenever the selection, the rows or the details change.
 function ns.NavigationMixin:DetailControls()
 	local details = self.panel.Details
 	local pins = details.Pins
@@ -86,8 +89,9 @@ function ns.NavigationMixin:DetailControls()
 	return controls
 end
 
--- Left from any control in the details, and up from the made item at their top, lead back to this list frame.
--- Left to itself, up lands on whichever row is nearest above, scrolled out of view or not.
+-- Left from any control in the details, and up from the made item at
+-- their top, lead back to this list frame. Left to itself, up lands on
+-- whichever row is nearest above, scrolled out of view or not.
 function ns.NavigationMixin:PointBack(back)
 	local output = self.panel.Details.Output
 	local count = 0
@@ -180,9 +184,10 @@ function ns.NavigationMixin:ApplyIgnore()
 	self.marked, self.keep, self.ms = marked, keep and keep.index or "none", debugprofilestop() - started
 end
 
--- The row last on, else the chosen recipe's, if its middle is in the view; else none, and every row is open to the search.
--- That row was centred when the cursor left it, so the game's HandleScroll has nothing to scroll.
--- Any other row it landed on would be centred in turn, and the list creeps (docs/client-notes.md, "Entering the panel").
+-- The row last on, else the chosen recipe's, if its middle is in the view; else none,
+-- and every row is open to the search. That row was centred when the cursor left it, so
+-- the game's HandleScroll has nothing to scroll. Any other row it landed on would be
+-- centred in turn, and the list creeps (docs/client-notes.md, "Entering the panel").
 function ns.NavigationMixin:ReturnFrame()
 	local scroll = self.panel.List.scroll
 	local top, bottom = scroll:GetTop(), scroll:GetBottom()
@@ -201,9 +206,9 @@ function ns.NavigationMixin:ReturnFrame()
 	end
 end
 
--- The right stick scrolls the active window's current scroll frame, which Blizzard's code sets as its focus changes.
--- While the cursor is on our list or details it points at ours; the value read first is put back when the cursor leaves,
--- if it is still ours.
+-- The right stick scrolls the active window's current scroll frame, which Blizzard's code
+-- sets as its focus changes. While the cursor is on our list or details it points at
+-- ours; the value read first is put back when the cursor leaves, if it is still ours.
 function ns.NavigationMixin:StickFor(zone)
 	local info = SmartNavigation and SmartNavigation.activeInfo
 	local details = self.panel.Details
@@ -273,8 +278,8 @@ function ns.NavigationMixin:CraftStarted()
 	if self.zone ~= "outside" then ns.toolkit:Trace(ns.module, "craft started", "cursor", "panel", "zone", self.zone) end
 end
 
--- Our jumps are refused in combat and block the d-pad there. Combat starts just before the lockdown, while they can
--- still be cleared; they are set again after combat.
+-- Our jumps are refused in combat and block the d-pad there. Combat starts just before
+-- the lockdown, while they can still be cleared; they are set again after combat.
 function ns.NavigationMixin:CombatStarted()
 	self:Clear()
 	-- In combat the search has every row and control.
@@ -299,10 +304,10 @@ function ns.NavigationMixin:Collect()
 		end
 		return 0, 0
 	end
-	-- Up and down walk the frames in the list's own order. Left to itself the d-pad goes to the nearest button on screen,
-	-- and a row scrolled out of view is farther than the details below, so down would leave the list.
-	-- The window's ends stay put unless they are the list's own ends; the buffer keeps the cursor from reaching them in view
-	-- (docs/client-notes.md, "Window of frames").
+	-- Up and down walk the frames in the list's own order. Left to itself the d-pad goes to the
+	-- nearest button on screen, and a row scrolled out of view is farther than the details below, so
+	-- down would leave the list. The window's ends stay put unless they are the list's own ends; the
+	-- buffer keeps the cursor from reaching them in view (docs/client-notes.md, "Window of frames").
 	local list = self.panel.List
 	local frames, low, high = list.frames, list.low, list.high
 	local previous, previousIndex
@@ -332,15 +337,16 @@ function ns.NavigationMixin:Collect()
 			end
 		end
 	end
-	-- The cursor's row may lie past the window (a wheel or stick moved the view away): it still leads right.
+	-- The cursor's row may lie past the window (a wheel or
+	-- stick moved the view away): it still leads right.
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	if cursor and cursor.recipe and frames[cursor.index] == cursor and (cursor.index < low or cursor.index > high) then
 		self:Set(cursor, SMART_NAV_INPUT_DIRECTION.RIGHT, into)
 	end
 	local back = self:BackFrame() or first
 	if not back then return rowCount, 0 end
-	-- Reagents walk in order and end at Show Map: a reagent scrolled out of view is farther than something on screen,
-	-- so left to itself the d-pad would leave the details.
+	-- Reagents walk in order and end at Show Map: a reagent scrolled out of view is farther
+	-- than something on screen, so left to itself the d-pad would leave the details.
 	previous = details.Output
 	local firstControl
 	local pins = details.Pins
@@ -380,7 +386,8 @@ function ns.NavigationMixin:Collect()
 	return rowCount, count
 end
 
--- Only the jumps that changed are set or cleared: each is a secure write, and a list of 64 rows needs about 200.
+-- Only the jumps that changed are set or cleared: each is a
+-- secure write, and a list of 64 rows needs about 200.
 function ns.NavigationMixin:Sync()
 	if not NavAvailable() or self:Deferred() then return end
 	self.pending = false
@@ -436,8 +443,8 @@ function ns.NavigationMixin:Glow(by)
 	self:Hints()
 end
 
--- Blizzard's right-stick hint template on each scroll bar's thumb, as the Professions window places its own,
--- shown where the stick points while the glow is. The one global hint is never touched.
+-- Blizzard's right-stick hint template on each scroll bar's thumb, as the Professions window places
+-- its own, shown where the stick points while the glow is. The one global hint is never touched.
 function ns.NavigationMixin:Hints()
 	local details = self.panel.Details
 	local glow = type(self.panel.FrameGlow) == "table" and self.panel.FrameGlow:IsShown()
@@ -476,10 +483,10 @@ function ns.NavigationMixin:Nearest(info, at)
 end
 --@debug@
 
--- Where the cursor goes when it leaves the made item. After a d-pad move the outgoing callbacks name the direction;
--- any other move is named "other" a frame after the made item is deselected.
--- A tester build registers nothing, so its gamepad path is the release's.
--- ns.tester is set after this file loads, so it is read at call time.
+-- Where the cursor goes when it leaves the made item. After a d-pad move the outgoing
+-- callbacks name the direction; any other move is named "other" a frame after the made
+-- item is deselected. A tester build registers nothing, so its gamepad path is the
+-- release's. ns.tester is set after this file loads, so it is read at call time.
 function ns.NavigationMixin:WatchMadeItem(output)
 	if ns.tester then return end
 	self.madeNoted = false

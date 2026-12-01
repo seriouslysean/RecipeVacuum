@@ -11,16 +11,20 @@ local FRAME_INSET, CONTENT_TOP, PANEL_WIDTH = ns.layout.FRAME_INSET, ns.layout.C
 -- so the panel keeps that much more from the tab column and the corner never covers a tab.
 local CORNER_OVERHANG = 13
 local PANEL_GAP = 2 + CORNER_OVERHANG
--- A round-cropped game icon, as Blizzard's window portraits use; the square logo is for the addon list and menu.
+-- A round-cropped game icon, as Blizzard's window portraits
+-- use; the square logo is for the addon list and menu.
 local PORTRAIT_ICON = "Interface\\Icons\\INV_Gizmo_01"
--- The overview tab sits this far below the window's top (Blizzard_ProfessionsFrame.xml), so the panel lifts by the same.
+-- The overview tab sits this far below the window's top
+-- (Blizzard_ProfessionsFrame.xml), so the panel lifts by the same.
 local TAB_TOP_OFFSET = 60
--- Where the window's list starts (RecipeList in Blizzard_ProfessionsCrafting.xml); read from the window when shown.
+-- Where the window's list starts (RecipeList in
+-- Blizzard_ProfessionsCrafting.xml); read from the window when shown.
 local LIST_TOP_DEFAULT = 72
 local BAR_CAP = 16 -- each end of the skill bar art kept at its own size: past its 3 px clipped corners, where the art is even
 local BAR_FILL_LEFT, BAR_FILL_TOP, BAR_FILL_INSET = 5, 3, 12 -- the fill at 5, -3, 441 of 453 (Blizzard_ProfessionsRankBar.xml)
 local RANK_BAR_HEIGHT = 18 -- the window's rank bar, whose line ours keeps
--- The window's 62 px portrait hangs 5 left of and 7 above its frame's corner (SharedUIPanelTemplates.xml).
+-- The window's 62 px portrait hangs 5 left of and 7
+-- above its frame's corner (SharedUIPanelTemplates.xml).
 local PORTRAIT_SIZE, PORTRAIT_LEFT = 62, 5
 -- Centered under the title, as the window centers its skill bar, and as wide as that allows
 -- while clearing the portrait ring on the left.
@@ -49,7 +53,8 @@ function ns.OwnTooltip(owner)
 	end
 end
 
--- The list is placed before the details are drawn: the details opening or closing changes how much room it has.
+-- The list is placed before the details are drawn: the
+-- details opening or closing changes how much room it has.
 ns.PanelMixin = {}
 function ns.PanelMixin:ShowDetails()
 	local wasOpen = self.Details:IsShown()
@@ -58,8 +63,9 @@ function ns.PanelMixin:ShowDetails()
 	self.Details:Fill(self.selected, self.profession)
 end
 
--- Discovery, as a challenge's progress: the recipes learned over those plus the ones found and still unlearned,
--- so the bar fills as the character learns them. The count is the list's own, so it names nothing the show rule hides.
+-- Discovery, as a challenge's progress: the recipes learned over those plus the
+-- ones found and still unlearned, so the bar fills as the character learns them.
+-- The count is the list's own, so it names nothing the show rule hides.
 ns.DiscoveryBarMixin = {}
 
 function ns.DiscoveryBarMixin:UpdateDiscovery(unlearned, learned)
@@ -93,7 +99,8 @@ function ns.PanelMixin:SelectRecipe(recipeInfo)
 	self.Nav:Sync() -- the details may be unchanged while the row to go back to is not
 end
 
--- A selected recipe that left the list (a filter, a search) is cleared; one still there is the list's current copy.
+-- A selected recipe that left the list (a filter, a search)
+-- is cleared; one still there is the list's current copy.
 function ns.PanelMixin:ReconcileSelection(found)
 	if not self.selected then return end
 	local kept
@@ -111,7 +118,8 @@ function ns.PanelMixin:HoldBack(reason)
 	local list, bar = self.List, self.DiscoveryBar
 	list.scroll:SetAlpha(0) -- shown again when the new list is complete
 	bar.shownKey = false
-	-- An empty list's words and bar stay until the next list is ready, so going from one empty list to another redraws nothing.
+	-- An empty list's words and bar stay until the next list is
+	-- ready, so going from one empty list to another redraws nothing.
 	if not list.empty:IsShown() then
 		list.empty:Hide()
 		list.empty.Head:Hide()
@@ -170,8 +178,9 @@ function ns.PanelMixin:Update()
 	-- Not ready: the client's list update comes back through the events below.
 	-- Until then the last profession's rows and count must not stay on screen to be chosen.
 	if not list then
-		-- This profession's list stays up while its recipes are read again (a craft's skill rise clears the summaries),
-		-- so a craft never blanks it. The read's end comes back here, and the same content then refreshes in place.
+		-- This profession's list stays up while its recipes are read again (a
+		-- craft's skill rise clears the summaries), so a craft never blanks it. The
+		-- read's end comes back here, and the same content then refreshes in place.
 		if self.built == self.profession.professionID and self.shownSignature and self.List.scroll.revealed then
 			ns.toolkit:Trace(ns.module, "list kept", "id", self.profession.professionID, "reason", "reread")
 			return
@@ -254,9 +263,9 @@ do
 end
 --@end-debug@
 
--- Another window beside Professions takes the center slot, or one before it (the world map) pushes Professions
--- out of the left slot: the panel steps aside until Blizzard lays its windows out again.
--- The Gamepad UI shows one window at a time, so this never triggers there.
+-- Another window beside Professions takes the center slot, or one before it (the world map)
+-- pushes Professions out of the left slot: the panel steps aside until Blizzard lays its
+-- windows out again. The Gamepad UI shows one window at a time, so this never triggers there.
 function ns.PanelMixin:UpdateVisibility()
 	local left, center = GetUIPanel("left"), GetUIPanel("center")
 	local covered = (center and center ~= ProfessionsFrame) or (left and left ~= ProfessionsFrame)
@@ -300,7 +309,8 @@ function ns.PanelMixin:Init()
 	self.choice = false -- made when first shown
 	self.cursorLost, self.nothingFound, self.saidUnderFire = false, false, false
 	self.wanted = false -- a character's own crafting page is open
-	-- No list has been read yet for the page that is up, so the panel waits: opening never shows it half-made.
+	-- No list has been read yet for the page that is up, so
+	-- the panel waits: opening never shows it half-made.
 	self.bare = true
 	self.waitUntil = false -- when the wait for the client's data ends, for the open profession
 	self.waitQueued = false
@@ -327,8 +337,8 @@ function ns.PanelMixin:Init()
 	self:SetTitle(ns.module.title .. " " .. DISABLED_FONT_COLOR:WrapTextInColorCode(version))
 	self:SetPortraitToAsset(PORTRAIT_ICON)
 
-	-- The window's own page art under everything: its background, no top streaks, and the left share of the page atlas
-	-- that holds the title band and the list's dark ground.
+	-- The window's own page art under everything: its background, no top streaks, and the
+	-- left share of the page atlas that holds the title band and the list's dark ground.
 	if SetTextureWithAddressModeOptions then SetTextureWithAddressModeOptions(self.Bg, WINDOW_BACKGROUND) end
 	self.TopTileStreaks:Hide()
 	local page = self:CreateTexture(nil, "BACKGROUND", nil, -3)
@@ -360,16 +370,16 @@ function ns.PanelMixin:Init()
 	listArea:SetPoint("TOPLEFT", self, "TOPLEFT", FRAME_INSET, -LIST_TOP_DEFAULT)
 	listArea:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -FRAME_INSET, FRAME_INSET)
 
-	-- The window's skill bar art, sliced past its 3 px clipped corners (measured on the Deck) to keep its edges at our width.
-	-- The fill is the reputation bar's still green, since the template's fills are each profession's animated art,
-	-- which its code recolors.
+	-- The window's skill bar art, sliced past its 3 px clipped corners (measured on the Deck)
+	-- to keep its edges at our width. The fill is the reputation bar's still green, since the
+	-- template's fills are each profession's animated art, which its code recolors.
 	local rankBar = CreateFrame("Frame", nil, self)
 	Mixin(rankBar, ns.DiscoveryBarMixin)
 	self.DiscoveryBar = rankBar
 	rankBar.panel, rankBar.shownKey = self, false -- the key of what the bar last showed
 	rankBar:SetSize(BAR_WIDTH, RANK_BAR_HEIGHT)
-	-- Each art is three pieces cut by texture coordinates, in the atlas's own pixels: both ends at their own size,
-	-- the even middle stretched. The engine's slice margins clip the ends here.
+	-- Each art is three pieces cut by texture coordinates, in the atlas's own pixels: both ends at
+	-- their own size, the even middle stretched. The engine's slice margins clip the ends here.
 	for key, atlas in pairs({ Background = "Professions-skillbar-bg", Border = "Professions-skillbar-frame" }) do
 		local info = C_Texture.GetAtlasInfo(atlas)
 		local holder = CreateFrame("Frame", nil, rankBar)
@@ -407,7 +417,8 @@ function ns.PanelMixin:Init()
 		end
 		rankBar[key] = holder
 	end
-	-- Background under the fill, the frame over it and the text over all, by frame level, as the template's sublevels order them.
+	-- Background under the fill, the frame over it and the text over
+	-- all, by frame level, as the template's sublevels order them.
 	local fillLayer = CreateFrame("Frame", nil, rankBar)
 	fillLayer:SetAllPoints()
 	fillLayer:SetFrameLevel(rankBar:GetFrameLevel() + 1)
@@ -480,7 +491,8 @@ local function OnInit(_, info)
 	panel.profession = info
 	if changed then
 		panel.waitUntil = false
-		-- The details stay up until the new list picks its recipe or holds the panel back, so they do not close and reopen.
+		-- The details stay up until the new list picks its recipe or
+		-- holds the panel back, so they do not close and reopen.
 		panel.selected = false
 		panel.Details:Invalidate()
 		panel.cursorLost = false
@@ -503,7 +515,8 @@ ns.toolkit:EventFrame(ns.module, {
 		if pins then pins:Close() end -- its key handler calls a function the client restricts in combat
 		ns.HidePinShields()
 		if panel then panel.Nav:CombatStarted() end
-		-- Map Pin opens the map only through its secure button, which cannot be placed in combat: off until it ends, said once.
+		-- Map Pin opens the map only through its secure button, which
+		-- cannot be placed in combat: off until it ends, said once.
 		local refused = pins and pins:Lock()
 		if refused and not panel.saidUnderFire and ns.options.announceNewFinds then
 			panel.saidUnderFire = true
@@ -555,8 +568,9 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 		panel.wanted = false
 		panel:UpdateVisibility()
 	end)
-	-- Tabs switched quickly can hide the page after its Init ran for the profession that is open, and show it again
-	-- with no Init: the page showing asks again, so the panel never stays off beside a page that is up.
+	-- Tabs switched quickly can hide the page after its Init ran for the
+	-- profession that is open, and show it again with no Init: the page showing
+	-- asks again, so the panel never stays off beside a page that is up.
 	page:HookScript("OnShow", function()
 		if not (panel and panel.profession) then return end
 		panel.wanted = Professions.InLocalCraftingMode() -- the page is up: this is its OnShow

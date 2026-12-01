@@ -2,8 +2,8 @@
 
 local _, ns = ...
 
--- Map pins for recipe sources. A pin is the user waypoint, super-tracked, and the map opens through the game's own
--- /mappin from a secure button (docs/client-notes.md, "Gamepad").
+-- Map pins for recipe sources. A pin is the user waypoint, super-tracked, and the map opens
+-- through the game's own /mappin from a secure button (docs/client-notes.md, "Gamepad").
 
 -- nil when it has no place this character can be sent to.
 function ns.SourceTarget(observation)
@@ -64,7 +64,8 @@ function ns.ShowOnMap(target)
 	end
 	C_SuperTrack.SetSuperTrackedUserWaypoint(true)
 	if not ns.options.announceNewFinds then return end
-	-- A click on the game's own pin link sets this pin again and opens the map, so chat keeps the pins set before.
+	-- A click on the game's own pin link sets this pin again
+	-- and opens the map, so chat keeps the pins set before.
 	local link = C_Map.GetUserWaypointHyperlink and C_Map.GetUserWaypointHyperlink()
 	if not ns.toolkit.Readable(link) or link == "" then link = MAP_PIN end
 	local named, placed = target.name and target.name ~= UNKNOWN, target.place and target.place ~= UNKNOWN
@@ -112,9 +113,9 @@ local function MakeShield(control)
 		ns.toolkit:Trace(ns.module, "map opened", "down", down, "shown", WorldMapFrame and WorldMapFrame:IsShown(),
 			"map", WorldMapFrame and WorldMapFrame:GetMapID(), "ms", debugprofilestop() - (shield.started or debugprofilestop()))
 		if down then
-			-- The map opens on the press, and Blizzard can close the profession window with it (seen under the Gamepad UI
-			-- and on a narrow screen), so the pin is set at once. The mouse gets no release after that; the gamepad does,
-			-- and its release sets nothing again.
+			-- The map opens on the press, and Blizzard can close the profession window with it (seen
+			-- under the Gamepad UI and on a narrow screen), so the pin is set at once. The mouse
+			-- gets no release after that; the gamepad does, and its release sets nothing again.
 			shield.pinned = not control:IsVisible()
 			if shield.pinned then
 				control:SetButtonState("NORMAL")
@@ -137,9 +138,10 @@ local function MakeShield(control)
 		local leave = control:GetScript("OnLeave")
 		if leave then leave(control) end
 	end)
-	-- The profession window is toplevel, and its raised level puts our control over the secure button, which is UIParent's:
-	-- the mouse would press the plain control. Raise() leaves the button at level 0 (Deck), so the button takes a higher
-	-- strata while the mouse is on it, and only then: at rest it must not take clicks meant for a window over Map Pin.
+	-- The profession window is toplevel, and its raised level puts our control over the secure
+	-- button, which is UIParent's: the mouse would press the plain control. Raise() leaves the
+	-- button at level 0 (Deck), so the button takes a higher strata while the mouse is on it,
+	-- and only then: at rest it must not take clicks meant for a window over Map Pin.
 	control:HookScript("OnEnter", function()
 		if InCombatLockdown() or not shield:IsShown() or shield:GetFrameStrata() == HOVER_STRATA then return end
 		shield:SetFrameStrata(HOVER_STRATA)
@@ -158,7 +160,8 @@ local function MakeShield(control)
 	return shield
 end
 
--- A secure button cannot be made and set up in combat: a first target asked for then waits here until combat ends.
+-- A secure button cannot be made and set up in combat: a
+-- first target asked for then waits here until combat ends.
 local waiting = {} -- [control] = target
 
 function ns.PinShield(control, target)
@@ -170,7 +173,8 @@ function ns.PinShield(control, target)
 		end
 		shield = MakeShield(control)
 	end
-	-- With Open Map With Pin off there is no secure button: the control sets the pin, and its chat line's link opens the map.
+	-- With Open Map With Pin off there is no secure button: the
+	-- control sets the pin, and its chat line's link opens the map.
 	shield.target = ns.options.openMap ~= false and target or nil
 	Place(shield)
 end
@@ -180,7 +184,8 @@ function ns.PinNavFrame(control)
 	return shield and shield:IsShown() and shield or control
 end
 
--- Protected frames cannot be hidden or moved in combat, so they go before it; Map Pin is greyed out until it ends.
+-- Protected frames cannot be hidden or moved in combat, so
+-- they go before it; Map Pin is greyed out until it ends.
 function ns.HidePinShields()
 	for _, shield in pairs(shields) do
 		shield:Hide()

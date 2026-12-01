@@ -9,7 +9,8 @@ ns.voice = {
 	-- Report arguments: count, who or where.
 	intake = { noise = L["whirs and rattles"], report = L["Extraction complete! %d sources siphoned from %s!"],
 		reportOne = L["Extraction complete! %d source siphoned from %s!"] },
-	-- When recipes only seen before have their first source. Arguments: count, who or where, how many of them.
+	-- When recipes only seen before have their first source.
+	-- Arguments: count, who or where, how many of them.
 	intakeLocated = { noise = L["whirs and rattles"],
 		report = L["Extraction complete! %d sources siphoned from %s! %d entries traced!"],
 		reportOne = L["Extraction complete! %d source siphoned from %s! %d entry traced!"] },
@@ -26,7 +27,8 @@ ns.voice = {
 		reportOne = L["%d recipe seen at the auction house!"] },
 	seenTrade = { noise = L["whirs and rattles"], report = L["%d recipes seen in a trade!"], reportOne = L["%d recipe seen in a trade!"] },
 	seenMail = { noise = L["whirs and rattles"], report = L["%d recipes seen in the mail!"], reportOne = L["%d recipe seen in the mail!"] },
-	-- Another player's profession, linked or a guild member's; said when it closes or at the next transition.
+	-- Another player's profession, linked or a guild member's;
+	-- said when it closes or at the next transition.
 	seenLinked = { noise = L["whirs and rattles"], report = L["%d recipes seen in a linked profession!"],
 		reportOne = L["%d recipe seen in a linked profession!"] },
 	-- Recipes linked in chat, by where they were heard; said at the player's next transition.

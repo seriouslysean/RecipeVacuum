@@ -4,8 +4,8 @@ local _, ns = ...
 local L = ns.L
 local wire = ns.toolkit.wire
 
--- Recipe Vacuum's row shape for the toolkit's share: what a row says, what makes it valid, how it merges.
--- The share keeps the collection ID, its revision counter and the transport.
+-- Recipe Vacuum's row shape for the toolkit's share: what a row says, what makes it valid,
+-- how it merges. The share keeps the collection ID, its revision counter and the transport.
 
 function ns.MarkFind(observation, ref, id)
 	ns.share:Mark(observation, { ref = ref, id = id })
@@ -83,7 +83,8 @@ local function SourceField(row)
 	end
 end
 
--- Called by the toolkit for each row of a kind this version reads; false carries the reason the log shows.
+-- Called by the toolkit for each row of a kind this
+-- version reads; false carries the reason the log shows.
 local function ValidRow(row)
 	if not SourceField(row) then return false, "has no valid source" end
 	-- An ID that is not a recipe item would wait in pendingItems for good.
@@ -112,7 +113,8 @@ local function ValidRow(row)
 	if row.sp ~= nil and not PositiveID(row.sp) then return false, "bad spell" end
 	if not (wire.Optional(wire.Flag, row.l) and wire.Optional(wire.Flag, row.ch)) then return false, "bad flag" end
 	if not (OptionalID(row.wc) and OptionalID(row.wr) and OptionalID(row.wl)) then return false, "bad finder" end
-	-- Skill line and rank pairs, "164:210,185:75": digits only, and at most as long as a character's professions.
+	-- Skill line and rank pairs, "164:210,185:75": digits
+	-- only, and at most as long as a character's professions.
 	if row.wp ~= nil and not (type(row.wp) == "string" and #row.wp <= MAX_SKILLS_LENGTH and row.wp:find("^%d+:%d+[%d:,]*$")) then
 		return false, "bad finder skills"
 	end
@@ -156,8 +158,9 @@ function ns.MergeFinds(rows)
 				table.insert(bucket[id], observation)
 				changed = true
 			end
-			-- Per field, by the time it was learned (observation.at): fill what is missing, let a newer sighting correct,
-			-- never clear. Reports reach the same result in any order, and repeating one changes nothing.
+			-- Per field, by the time it was learned (observation.at): fill what is
+			-- missing, let a newer sighting correct, never clear. Reports reach the
+			-- same result in any order, and repeating one changes nothing.
 			local at = observation.at
 			if not at then
 				at = {}
@@ -196,7 +199,8 @@ function ns.MergeFinds(rows)
 					at.x, at.y = seen, seen
 				end
 			end
-			-- The finder is one person, merged whole like a position: fields never mix two reports, and a missing one is cleared.
+			-- The finder is one person, merged whole like a position:
+			-- fields never mix two reports, and a missing one is cleared.
 			if row.wc or row.wr or row.wl or row.wp then
 				local learned = at.finder
 				local incoming = ("%s,%s,%s,%s"):format(tostring(row.wc), tostring(row.wr), tostring(row.wl), tostring(row.wp))

@@ -319,7 +319,8 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	-- the migration alone would serve only the first character to log in.
 	local character = _G[addonName .. "CharDB"]
 	local firstLoad = character == nil
-	-- A character saved before schema 17 existed before finds were marked: the older finds count as its own.
+	-- A character saved before schema 17 existed before
+	-- finds were marked: the older finds count as its own.
 	local fromBefore = character ~= nil and (character.fromBefore or (character.schema or 0) < 17)
 	local db, options = toolkit:LoadSaved(ns.module, addonName .. "DB", { schema = SCHEMA, migrations = migrations,
 		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
@@ -335,7 +336,8 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)
 		if not options.levelPicked then options.sourceLevel = ns.LEVEL.SELF end
 	end
-	-- A character from before the alert levels keeps the window lines it had; a new install starts on sources alone.
+	-- A character from before the alert levels keeps the window
+	-- lines it had; a new install starts on sources alone.
 	if options.alertLevel == nil then options.alertLevel = options.levelPicked and ns.ALERT.SIGHTINGS or ns.ALERT.SOURCES end
 	-- A newer seed can take over saved links and waiting items, so each load drops the ones it covers.
 	local seeded = ns.seed and ns.seed.taught or {}

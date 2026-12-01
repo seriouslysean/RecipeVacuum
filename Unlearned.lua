@@ -5,8 +5,9 @@ local L = ns.L
 
 -- Which recipes a character has not learned, grouped by category, for the panel.
 
--- A category keeps its header when a recipe in it is learned or has a known source; the rest share this one, last.
--- The game's category IDs are positive and -1 is its Favorites header (Blizzard_Professions.lua).
+-- A category keeps its header when a recipe in it is learned or has a
+-- known source; the rest share this one, last. The game's category IDs are
+-- positive and -1 is its Favorites header (Blizzard_Professions.lua).
 local MISCELLANEOUS_CATEGORY_ID = -2
 
 -- Two stages, each cleared by what changes its inputs: the client's answer (learning a recipe;
@@ -14,12 +15,14 @@ local MISCELLANEOUS_CATEGORY_ID = -2
 -- Window opens and source switches change neither.
 local reads = {} -- stage one, [professionID] = { candidates, established, complete, skillChanges }
 local cache = {} -- stage two, [professionID] = categories of a complete read
--- The read runs in slices, a few ms a frame, so a long read never stalls a frame; one job per profession.
+-- The read runs in slices, a few ms a frame, so a long
+-- read never stalls a frame; one job per profession.
 local jobs = {} -- [professionID] = { co, slices, ms, worst, stage, stageMs }
 local partial = {} -- [professionID] = categories of a finished read whose data was incomplete, handed to the next call once
 local listed = {} -- [professionID] = { categories, list, learned }, built with the read
--- The first slice shares its frame with the panel's other work, so it stays well under the 5 ms frame bar.
--- Later frames are the read's own and take more, which shortens the wait for a first list (docs/client-notes.md, "Panel").
+-- The first slice shares its frame with the panel's other work, so it stays
+-- well under the 5 ms frame bar. Later frames are the read's own and take more,
+-- which shortens the wait for a first list (docs/client-notes.md, "Panel").
 local SLICE_MS, LATER_SLICE_MS = 2, 3
 local skillChanges = 0 -- raised when a profession's rank or cap changed, which moves every recipe's difficulty
 
@@ -104,8 +107,9 @@ local function Yield(job)
 	end
 end
 
--- The unlearned recipes of the open skill line that pass the show rule, in one flat list in skill-up order,
--- and how many recipes the character has learned in it, the discovery bar's other half.
+-- The unlearned recipes of the open skill line that pass the show rule, in one flat list in
+-- skill-up order, and how many recipes the character has learned in it, the discovery bar's other
+-- half.
 local function BuildListed(professionID, categories, learned, job)
 	local list = {}
 	for _, category in ipairs(categories) do
@@ -122,7 +126,8 @@ local function BuildListed(professionID, categories, learned, job)
 	return entry
 end
 
--- Stage one: the client's unlearned candidates (another faction's left out) and the categories its learned recipes establish.
+-- Stage one: the client's unlearned candidates (another faction's
+-- left out) and the categories its learned recipes establish.
 local function ReadClient(professionID, job)
 	local candidates, established = {}, {}
 	local playerFaction = UnitFactionGroup("player")
@@ -138,7 +143,8 @@ local function ReadClient(professionID, job)
 		-- A recipe without its name is as unloaded as no recipe: the sort and the search fold read the name.
 		if not (recipeInfo and recipeInfo.name) then
 			indexComplete = false
-		-- The window's open skill line, so another expansion's recipes of the same profession are not candidates.
+		-- The window's open skill line, so another expansion's
+		-- recipes of the same profession are not candidates.
 		elseif C_TradeSkillUI.IsRecipeInSkillLine(recipeID, professionID) then
 			-- A learned recipe is read only to find a picked specialization, and only until one is found;
 			-- unlearned ones are read when listed.

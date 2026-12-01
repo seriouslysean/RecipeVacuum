@@ -16,8 +16,8 @@ local CHAT_EVENTS = {
 	"CHAT_MSG_WHISPER", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL",
 }
 
--- Windows that show the player many items at once; recipes first seen while one is open are said when it closes.
--- The bags have no one event, so they are asked of IsAnyBagOpen.
+-- Windows that show the player many items at once; recipes first seen while one is open are
+-- said when it closes. The bags have no one event, so they are asked of IsAnyBagOpen.
 local WINDOW_OPENED = {
 	AUCTION_HOUSE_SHOW = "auction", BANKFRAME_OPENED = "bank", GUILDBANKFRAME_OPENED = "guildbank", TRADE_SHOW = "trade", MAIL_SHOW = "mail",
 }
@@ -27,8 +27,9 @@ local WINDOW_CLOSED = {
 -- A sighting credits the most recently opened window that is not the bags and is still open,
 -- and the bags only when none is. Each window says its own count when it closes.
 local BAGS = "bags"
--- A recipe linked in chat, or listed in another player's profession, is no window's: each kind keeps its own count,
--- said at the player's next transition (a window closing, a new zone, leaving a group).
+-- A recipe linked in chat, or listed in another player's profession, is
+-- no window's: each kind keeps its own count, said at the player's next
+-- transition (a window closing, a new zone, leaving a group).
 local HEARD = { "channel", "group", "guild", "whisper", "nearby", "linked" }
 local CHAT_KIND = {
 	CHAT_MSG_CHANNEL = "channel", CHAT_MSG_PARTY = "group", CHAT_MSG_PARTY_LEADER = "group", CHAT_MSG_RAID = "group",
@@ -43,9 +44,9 @@ local SEEN_LINES = { bags = ns.voice.seenBags, bank = ns.voice.seenBank, guildba
 local openWindows = {}  -- [window] = true while open, the bags included
 local openOrder = {}    -- the windows other than the bags, oldest first
 local counts = {}       -- [window] = recipes first met while it was the credited window
--- Recipe items sighted under a window before their data loaded: a search lists items the client has not met,
--- and their recipes are known only when the load answers, often after the window closes.
--- The line waits for them at most this long. Unmeasured.
+-- Recipe items sighted under a window before their data loaded: a search lists items
+-- the client has not met, and their recipes are known only when the load answers, often
+-- after the window closes. The line waits for them at most this long. Unmeasured.
 local DEFERRED_WAIT = 3
 local deferred = {}     -- [itemID] = the window it was sighted under
 local late = {}         -- [itemID] = when its window spoke without it
@@ -74,7 +75,8 @@ local function Say(window)
 	end
 end
 
--- Said once nothing waits, or the wait is up; a window opened meanwhile keeps the count for its own close.
+-- Said once nothing waits, or the wait is up; a window
+-- opened meanwhile keeps the count for its own close.
 local function EndClosing(window, token)
 	if not closing[window] or (token and token ~= closing[window]) then
 		return
@@ -272,7 +274,8 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 	local stepStart = debugprofilestop()
 	local count = #ids
 	while at <= count do
-		-- The window closed or switched, or its data is reloading: shownPending is still set, so the next update walks again.
+		-- The window closed or switched, or its data is reloading:
+		-- shownPending is still set, so the next update walks again.
 		if not C_TradeSkillUI.IsTradeSkillReady() then return end
 		local recipeInfo = C_TradeSkillUI.GetRecipeInfo(ids[at])
 		-- A table without its name is not loaded yet: not an answer.
@@ -322,8 +325,8 @@ local function ReadShownProfession()
 	ReadShownStep(shownRun, C_TradeSkillUI.GetAllRecipeIDs(), 1, debugprofilestop(), 0, 0)
 end
 
--- A recipe item seen in the bags or on any item tooltip is met at Self Found, but says nothing of where it came from.
--- An item whose data is still loading is read again on the next sighting.
+-- A recipe item seen in the bags or on any item tooltip is met at Self Found, but says nothing of
+-- where it came from. An item whose data is still loading is read again on the next sighting.
 local itemsDone = {} -- [itemID] = true once read this session, a recipe or not
 local itemAttempts = {} -- [itemID] = reads that got no answer; some recipe items never answer
 
@@ -458,7 +461,8 @@ local handlers = {
 		end
 	end,
 	BAG_UPDATE_DELAYED = function() ReadBags() end,
-	-- Items a window spoke without that never answered this session; with "item late", the measure for DEFERRED_WAIT.
+	-- Items a window spoke without that never answered this
+	-- session; with "item late", the measure for DEFERRED_WAIT.
 	PLAYER_LOGOUT = function()
 		local count, longest = 0, 0
 		for _, since in pairs(late) do

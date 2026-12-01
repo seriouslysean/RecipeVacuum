@@ -3,12 +3,14 @@
 local _, ns = ...
 local L = ns.L
 
--- A new character's first choice of whose finds its list shows, drawn in the panel in place of the list.
--- Until it is made the character is on Self Found: finds are recorded and sent, others' are not taken in.
+-- A new character's first choice of whose finds its list shows, drawn in
+-- the panel in place of the list. Until it is made the character is on
+-- Self Found: finds are recorded and sent, others' are not taken in.
 local LEVEL = ns.LEVEL
 local INSET, TOP, CARD_GAP = 8, 84, 0
--- The game's choice card at character select: the card, the ringed round icon, the name over it, the words
--- under it, and the yellow glow on the cursor's card (Blizzard_GlueXML ExperiencePreset.xml, SuperDistrict.xml).
+-- The game's choice card at character select: the card, the ringed round
+-- icon, the name over it, the words under it, and the yellow glow on the
+-- cursor's card (Blizzard_GlueXML ExperiencePreset.xml, SuperDistrict.xml).
 local ART_WIDTH, ART_HEIGHT, ART_MARGIN = 520, 530, 44 -- the preset card's art, and the clear space it keeps round the card
 local ICON_SIZE, RING_SIZE = 44, 56 -- the game's are 64 in an 80 ring, on a card more than twice ours
 local NAME_TOP, TEXT_GAP, TEXT_PAD, FOOT_BOTTOM, TITLE_ROOM = 16, 8, 14, 16, 20
