@@ -10,6 +10,8 @@ local FRAME_INSET, CONTENT_TOP, PANEL_WIDTH = ns.layout.FRAME_INSET, ns.layout.C
 -- the panel keeps that much extra from the tab column and the corner never covers a tab.
 local CORNER_OVERHANG = 13
 local PANEL_GAP = 2 + CORNER_OVERHANG -- space between the tab column and the panel
+-- A window's portrait is one of the game's own round-cropped icons, as Blizzard's windows use; the logo is square, for the addon list and menu.
+local PORTRAIT_ICON = "Interface\\Icons\\INV_Gizmo_01"
 -- The overview tab sits this far below the window's top (Blizzard_ProfessionsFrame.xml), so the panel lifts by the same.
 local TAB_TOP_OFFSET = 60
 -- Blizzard_ProfessionsCrafting.xml:157 (RecipeList TOPLEFT y=-72): where the window's list starts; read from the window when shown.
@@ -334,8 +336,7 @@ function ns.PanelMixin:Init()
 	-- packager's unfilled token, which starts with "@", is a checkout with no version.
 	version = version and not version:find("^@") and version:match("^%S+") or L["dev"]
 	self:SetTitle(ns.module.title .. " " .. DISABLED_FONT_COLOR:WrapTextInColorCode(version))
-	-- One place for the icon: the TOC's IconTexture, which the addon list shows too.
-	self:SetPortraitToAsset(C_AddOns.GetAddOnMetadata(addonName, "IconTexture"))
+	self:SetPortraitToAsset(PORTRAIT_ICON)
 
 	-- The window's own page art under everything: its background, no top streaks, and the left share of the page atlas that
 	-- holds the title band and the list's dark ground (docs/client-notes.md, "Panel").
