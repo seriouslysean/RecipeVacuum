@@ -44,6 +44,6 @@ You'll find these under AddOns, in Jig Boltgrip's Toolkit.
 
 ## Bugs, Suggestions?
 
-Open an issue on [GitHub](https://github.com/seriouslysean/RecipeVacuum/issues) and attach your log
+Open an issue on [GitHub](https://github.com/seriouslysean/RecipeVacuum/issues) and attach your log.
 
 `_forever_\WTF\Account\<account>\SavedVariables\RecipeVacuum.lua`
