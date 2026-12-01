@@ -399,7 +399,7 @@ function ns.DetailsMixin:Init(parent)
 	-- It clips, so the hanging icon stays on the box itself.
 	self.scroll, self.child = ns.CreateSlimScroll(self, function(frame, barShown)
 		frame:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(DETAIL_SCROLL_RIGHT + (barShown and SCROLLBAR_WIDTH or 0)), DETAIL_BOTTOM)
-	end)
+	end, true)
 	self.scroll:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -DETAIL_SCROLL_TOP)
 	local content = self.child
 	local textWidth = math.min(OUTPUT_TEXT_MAX, DETAIL_WIDTH - NAME_LEFT - FRAME_INSET - SCROLLBAR_WIDTH)
