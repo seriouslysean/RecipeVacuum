@@ -155,14 +155,13 @@ end
 
 -- Whether a source new to the shared layer can be news to the player: its recipe is known, as a
 -- sighting's must be (Heard.lua), and of the character's professions. Also whether it is the first
--- source the player can see for a recipe they came across (an entry traced). The share's self test
--- merges onto a scratch copy with no own layer: no news.
-local function MayBeNews(row, caps)
+-- source the player can see for a recipe they came across (an entry traced), and the player's own
+-- sources to compare it with. The share's self test merges onto a scratch copy with no own layer: no news.
+local function MayBeNews(row, which, id, caps)
 	local db = ns.db
 	local recipeID = row.r or ns.GetSeededRecipe(row.i) or db.itemRecipe[row.i]
 	if not (db.found and recipeID and ns.HasProfession(recipeID, caps)) then return false end
-	local bucket = row.r and "recipes" or "items"
-	return true, ns.OnlySeen(bucket, row.r or row.i, ns.VisibleLayers())
+	return true, ns.OnlySeen(which, id, ns.VisibleLayers()), db.found[which][id]
 end
 
 -- Returns whether anything changed.
@@ -172,7 +171,8 @@ local function MergeFinds(rows)
 	for _, row in ipairs(rows) do
 		local wireField = SourceField(row)
 		local field, value = IDENTITY[wireField], row[wireField]
-		local bucket, id = row.r and db.shared.recipes or db.shared.items, row.r or row.i
+		local which, id = row.r and "recipes" or "items", row.r or row.i
+		local bucket = db.shared[which]
 		bucket[id] = bucket[id] or {}
 		local observation = ns.FindSource(bucket[id], { kind = row.k, [field] = value, map = row.m, area = row.a,
 			instance = row.di })
@@ -186,10 +186,10 @@ local function MergeFinds(rows)
 			end
 			if row.o then ns.NoteNPC(db.objects, row.o, row.on, row.m, row.x, row.y, row.s, true) end
 			-- Asked before the source joins the shared layer, which the first-source test reads.
-			local candidate, first = false, false
+			local candidate, first, own = false, false, nil
 			if not observation then
 				caps = caps or ns.GetProfessionCaps() -- read once a batch
-				candidate, first = MayBeNews(row, caps)
+				candidate, first, own = MayBeNews(row, which, id, caps)
 				observation = { kind = row.k, [field] = value, map = row.k == "drop" and row.m or nil }
 				table.insert(bucket[id], observation)
 				changed = true
@@ -255,7 +255,6 @@ local function MergeFinds(rows)
 				observation.seen, observation.build = seen, row.b or observation.build
 			end
 			-- Compared once the row's place and giver are on it; another faction's NPC is no source the player sees.
-			local own = candidate and db.found[row.r and "recipes" or "items"][id]
 			if candidate and not ns.IsOtherFactionNPC(observation) and not ns.HoldsSource(own, observation) then
 				sources = sources + 1
 				if first then traced = traced + 1 end
