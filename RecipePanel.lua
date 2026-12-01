@@ -49,7 +49,9 @@ function ns.SourceRows(recipeInfo)
 			}
 		elseif not scopeShown and scope then
 			scopeShown = true
-			rows[#rows + 1] = { label = ns.DropHeader(scope) }
+			-- A zone drop's header already names its place.
+			local place = scope.scope ~= "zone" and scope.place
+			rows[#rows + 1] = { label = ns.DropHeader(scope), place = place and ns.DropPlaceName(place.kind, place.id) or nil }
 		end
 	end
 	return rows

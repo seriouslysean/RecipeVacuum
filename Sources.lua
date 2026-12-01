@@ -661,6 +661,8 @@ local DROP_LINES = 6 -- sightings listed under a drop header before "and N more"
 
 local AddKindLines
 
+ns.DropPlaceName = DropPlaceName
+
 function ns.DropHeader(scope)
 	local header = DROP_SCOPE_LABELS[scope.scope]
 	if scope.scope == "zone" and scope.place then

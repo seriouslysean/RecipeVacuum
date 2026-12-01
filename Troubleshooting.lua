@@ -185,7 +185,8 @@ local function GroupLoot(text, looter, itemID)
 	local format = MatchedFormat(text)
 	if not format or (Readable(looter) and looter == UnitGUID("player")) then return end
 	local kind = Readable(looter) and toolkit.GUID(looter)
-	local looterKind = looter == nil and "none" or not Readable(looter) and "hidden" or kind and kind ~= "" and kind or "other"
+	-- Hidden is asked first: comparing a hidden value errors.
+	local looterKind = Describe(looter) == "<secret>" and "hidden" or looter == nil and "none" or kind and kind ~= "" and kind or "other"
 	local instance = InstanceID()
 	local rolled = rolledAt[itemID] ~= nil and GetTime() - rolledAt[itemID] < GROUP_LOOT_WINDOW
 	local reason = not instance and "not_instance" or not LOOT_FORMATS[format] and "format" or looterKind ~= "Player" and "looter_unknown"

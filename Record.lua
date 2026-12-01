@@ -882,7 +882,7 @@ local function DropPlace(mapID, x, y)
 end
 
 -- A dungeon hides its corpses' names; an encounter's end lists its bosses by creature ID and name.
-local bossNames = {} -- [creatureID] = name, until the next loading screen
+local bossNames = {} -- [creatureID] = name, for the session: a wipe's run back is a loading screen too
 
 local function NoteBosses(units)
 	local named, listed = 0, 0
@@ -1105,7 +1105,4 @@ ns.toolkit:EventFrame(ns.module, {
 	QUEST_DETAIL = function() ReadQuestWindow("QUEST_DETAIL") end,
 	QUEST_COMPLETE = function() ReadQuestWindow("QUEST_COMPLETE") end,
 	ENCOUNTER_END = function(_, _, _, _, _, units) NoteBosses(units) end,
-	PLAYER_ENTERING_WORLD = function()
-		wipe(bossNames)
-	end,
 })
