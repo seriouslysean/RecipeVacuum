@@ -2,10 +2,10 @@
 -- cannot drift apart. It travels with the library; each addon's checks run it:
 --   lua Libs/JigBoltgripToolkit/tests/conformance.lua <addon folder>
 -- Style is checked here, at commit time; the library itself refuses only what would break the page or
--- the line at runtime (docs/standards.md, "Enforced by").
+-- the line at runtime (docs/rules.md, "Enforced by").
 -- Also: lua conformance.lua --comments <file.lua>..., the comment rule alone (the kit's own checks use it).
 
--- Comments carry no history (docs/standards.md, "Comments").
+-- Comments carry no history (docs/rules.md, "Comments").
 -- Debug-only blocks are exempt; a packager marker line is not a comment.
 local HISTORY = { "20%d%d%-%d%d%-%d%d", "%f[%a][Oo]wner%f[%A]", "%f[%a][Rr]eview%f[%A]", "%f[%a]Astra%f[%A]" }
 local function CommentProblems(text)
@@ -35,7 +35,7 @@ local function Prose(path, line)
 	return line:match("^%s*#(.*)$") or line:match("%s#%s(.*)$")
 end
 
--- Docs and comments are written in one imperative voice, with no attribution of who decided (docs/standards.md,
+-- Docs and comments are written in one imperative voice, with no attribution of who decided (docs/rules.md,
 -- Ethos 7). The patterns match a person named as a source, never an API or log key.
 local ATTRIBUTION = { "%f[%a][Oo]wner,%s*%d%d%d%d%-", "%f[%a][Oo]wner:%s*\"", "%(owner[,;%s%)]",
 	"%f[%a][Tt]he assistant%f[%A]", "^## Owner's words" }
@@ -303,26 +303,26 @@ local FORBIDDEN = {
 	{ "SetCVar%(%s*\"scriptErrors\"", "working builds start with the kit's EnableWorkingBuild" },
 }
 -- Addon code that adds to Blizzard's lists, menus or panels is tainted, and the Gamepad UI then refuses
--- to navigate them (docs/standards.md, "Gamepad UI"). Only the kit builds options, from Blizzard's own rows.
+-- to navigate them (docs/rules.md, "Gamepad UI"). Only the kit builds options, from Blizzard's own rows.
 for _, name in ipairs({ "Settings%.CreateDropdown", "Settings%.CreateElementInitializer", "Menu%.ModifyMenu",
 	"MenuUtil%.CreateContextMenu", "SetupMenu", "ShowUIPanel", "HideUIPanel", "OpenWorldMap", "ToggleWorldMap",
 	"Settings%.OpenToCategory" }) do
-	table.insert(FORBIDDEN, { "%f[%w_]" .. name .. "%f[^%w_]", "taints the Gamepad UI (docs/standards.md, \"Gamepad UI\")" })
+	table.insert(FORBIDDEN, { "%f[%w_]" .. name .. "%f[^%w_]", "taints the Gamepad UI (docs/rules.md, \"Gamepad UI\")" })
 end
 -- Script text in a macro runs tainted even from a secure button (decision 0068): a macro names a Blizzard slash command.
 for _, command in ipairs({ "run", "script", "dump" }) do
 	table.insert(FORBIDDEN, { "[\"']/" .. command .. "%f[%A]",
-		"a script line in a macro runs tainted; name a Blizzard slash command (docs/clean-paths.md)" })
+		"a script line in a macro runs tainted; name a Blizzard slash command (docs/game.md, clean paths)" })
 end
 -- No tutorial tips: a pad never shows them, so first-use guidance is a once-only chat line (lib:SayOnce) on every device
 -- (decision 0074). HelpTip:Show also writes onto Blizzard's shared pool and taints the action bar in combat.
-table.insert(FORBIDDEN, { "%f[%w_]HelpTip", "a tutorial tip; first-use guidance is a once-only chat line (docs/standards.md, \"Voice\")" })
+table.insert(FORBIDDEN, { "%f[%w_]HelpTip", "a tutorial tip; first-use guidance is a once-only chat line (docs/rules.md, \"Voice\")" })
 -- A module logs through lib:Trace(module, "event", key, value, ...) only; Log and LogAll take finished lines and are the
 -- kit's own (decision 0074).
 table.insert(FORBIDDEN, { "toolkit:LogAll?%(", "a log line built by hand; call toolkit:Trace(module, \"event\", key, value, ...)" })
 -- A popup shown from addon code activates the Gamepad UI's popup bindings tainted (StaticPopupGamepad.lua, through
 -- InputBindingManager), the path that blocks the gamepad interact target. Tell the player in chat instead.
-table.insert(FORBIDDEN, { "%f[%w_]StaticPopup_Show%f[^%w_]", "activates the Gamepad UI's popup bindings tainted (docs/standards.md, \"Gamepad UI\")" })
+table.insert(FORBIDDEN, { "%f[%w_]StaticPopup_Show%f[^%w_]", "activates the Gamepad UI's popup bindings tainted (docs/rules.md, \"Gamepad UI\")" })
 -- The rest of docs/options.md, "Banned controls": each is measured on the Steam Deck or has no module that needs it.
 for _, name in ipairs({ "AddShownPredicate", "Settings%.RegisterInitializer", "Settings%.RegisterCanvasLayoutCategory",
 	"Settings%.RegisterCanvasLayoutSubcategory", "CreateSettingsCheckboxSliderInitializer",
@@ -434,7 +434,7 @@ for _, file in ipairs(KIT_FILES) do
 	check(file .. ": constants are declared before they are read", #problems == 0, table.concat(problems, "; "))
 end
 
--- Every log line is built by the kit (docs/standards.md, "Working build"): a Trace, Log, LogAll or LogLine call names its
+-- Every log line is built by the kit (docs/rules.md, "Working build"): a Trace, Log, LogAll or LogLine call names its
 -- event as a literal of one to three lowercase words, then passes its facts as pairs, each a string-literal key the logger's
 -- own pattern accepts and exactly one value, so the logger never meets a key it refuses. Debug blocks are read too: a line
 -- there runs only on a device. Limits: a call as the last value may expand to several, so it fails unless parenthesized;
@@ -563,7 +563,7 @@ end
 check("no module file looks the kit up: the work file sets ns.toolkit", #kitLookups == 0, table.concat(kitLookups, ", "))
 
 -- Frames that listen for events come from lib:EventFrame, which sets the one OnEvent and counts events for
--- the working-build log inside it (docs/standards.md, "Working build helpers"). A module's own
+-- the working-build log inside it (docs/rules.md, "Working build helpers"). A module's own
 -- SetScript("OnEvent") on such a frame would drop the count, and WatchEvents is the hook that drop defeats.
 local ownDispatch = {}
 for _, file in ipairs(files) do
@@ -616,7 +616,7 @@ end
 
 -- Translations: every key a language file sets is one the English file has, with the same format
 -- arguments, so a translated line can neither go unused nor break a :format call. A file not yet in the
--- TOC is checked the same way (docs/translations.md).
+-- TOC is checked the same way (docs/assets.md).
 local function Specifiers(text)
 	local found = {}
 	for spec in text:gmatch("%%%d*%$?[%-%d%.]*([%a%%])") do
@@ -907,7 +907,7 @@ local firstSection = agents:match("\n(## .-)\n## ") or agents:match("\n(## .*)$"
 check("AGENTS.md opens with the toolkit's section", firstSection:gsub("%s+$", "") == opening:gsub("%s+$", ""),
 	"its first ## section must be the kit's tests/agents-opening.md")
 
--- The standard docs (docs/standards.md, "Repository"): game facts go in the kit's notes, and each doc stays short.
+-- The standard docs (docs/rules.md, "Repository"): game facts go in the kit's notes, and each doc stays short.
 check("no docs/client-notes.md", not Read(addonDir .. "/docs/client-notes.md"),
 	"what the game does goes in the kit's notes; what the addon decided, in docs/design.md")
 for _, doc in ipairs({ { "design", 2500 }, { "data", 2500 }, { "dev", 1000 }, { "voice", 700 } }) do
@@ -934,7 +934,7 @@ end)
 Tracked("no tracked file holds another addon's name", PROSE_FILES .. ' ".luacheckrc" "*.toc" "*.xml" "*.yml" "*.py" ".pkgmeta"', NameProblems)
 
 -- The repository: the same root files, license text and TOC fields in every module, so none drifts
--- (docs/standards.md, "Repository"). A module with no license file, icon or CI passed every other check.
+-- (docs/rules.md, "Repository"). A module with no license file, icon or CI passed every other check.
 local missing = {}
 for _, file in ipairs({ "LICENSE", "README.md", "AGENTS.md", "CLAUDE.md", ".gitignore", ".editorconfig", ".pkgmeta", ".luacheckrc",
 	".busted", ".github/workflows/ci.yml", ".githooks/pre-push", "scripts/check", "scripts/deploy-deck" }) do
@@ -954,7 +954,7 @@ for _, field in ipairs({ { "Title", "." }, { "Notes", "." }, { "Author", "." }, 
 	if not (value and value:find(field[2])) then fields[#fields + 1] = field[1] end
 end
 -- IconTexture is one of Blizzard's icons, or the module's own texture inside its folder: the file has to exist and ship,
--- so the packager's ignore list is read from .pkgmeta (standards.md, "Repository").
+-- so the packager's ignore list is read from .pkgmeta (rules.md, "Repository").
 local pkgmeta = Read(addonDir .. "/.pkgmeta") or ""
 local function IconProblem(icon)
 	if icon:find("^Interface\\Icons\\.") then return nil end
@@ -967,7 +967,7 @@ local function IconProblem(icon)
 	end
 	if not found then return "has no .tga, .blp or .png file at " .. inside end
 	-- The module's own .tga is the logo tool's icon: 128 x 128, uncompressed, 32-bit, and clear at its corners, where
-	-- the sheet's surround is. One opaque to its edge sits a pixel off beside the game's own (docs/logos.md, "In-game
+	-- the sheet's surround is. One opaque to its edge sits a pixel off beside the game's own (docs/assets.md, "In-game
 	-- icon"; decision 0105).
 	if found:find("%.tga$") then
 		local data = Read(addonDir .. "/" .. found)
@@ -1072,7 +1072,7 @@ for _, limit in ipairs(client.standInLimits) do
 	print("SKIP a start-up handler needs a number the stand-ins cannot give: " .. limit)
 end
 
--- Temporary lines (docs/standards.md, "Working build"): Troubleshooting.lua names each once, `-- question <event>:
+-- Temporary lines (docs/rules.md, "Working build"): Troubleshooting.lua names each once, `-- question <event>:
 -- <question>`. An entry no Trace writes is answered and goes; a listed Trace outside a debug block must be one a tester
 -- build keeps (read from the module as loaded above), or release code carries a line nobody reads.
 local questions, traced = {}, {}
@@ -1101,7 +1101,7 @@ for _, entry in ipairs(questions) do
 		table.concat(loose, ", "))
 end
 
--- Style rules, as standards.md words them ("Plain text", "Options"): WoW-style plain language, simple
+-- Style rules, as rules.md words them ("Plain text", "Options"): WoW-style plain language, simple
 -- sentences, no colons in settings text, and short notes.
 local SMALL_WORDS = { a = true, an = true, ["and"] = true, as = true, at = true, by = true, ["for"] = true,
 	["in"] = true, of = true, on = true, ["or"] = true, the = true, to = true }

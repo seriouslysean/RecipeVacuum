@@ -2,7 +2,7 @@
 
 This addon's rules and choices, each with the test or measurement behind it.
 
-- What the game does: the kit's [client-notes.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/client-notes.md).
+- What the game does: the kit's [game.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/game.md).
 - Layout numbers: see `ns.layout` in `List.lua`.
 
 ## Departs from Blizzard
@@ -19,7 +19,7 @@ Build on a departure only once approved; until then it is pending.
 
 ## Gamepad
 
-- Write nothing into Blizzard's frames, lists, menus or panels: its secure code refuses what an addon wrote (kit client-notes, "Gamepad").
+- Write nothing into Blizzard's frames, lists, menus or panels: its secure code refuses what an addon wrote (kit `docs/game.md`, "Gamepad").
 - Never add rows or marks to its recipe list, lines to its recipe pane, a filter-menu section, a help tip, or a call refreshing its list.
 - Never use a menu or dropdown: `MenuUtil.CreateContextMenu` and `Menu.ModifyMenu` entries taint; `DropdownButton` sets one up.
 - Taint seen from inserted rows (Deck): the d-pad stopped (`Navigate`, `SelectButton`, `EnsureIsSecure`); `ADDON_ACTION_FORBIDDEN` for `SetPreferredGamepadInteractTarget`; the radial's character window failed on a tainted "secret number".
@@ -103,7 +103,7 @@ Build on a departure only once approved; until then it is pending.
 
 ## Addon menu
 
-- Open only our own page: the menu runs our function tainted by design (`forceinsecure()`); under the Gamepad UI say where the page is (kit `docs/clean-paths.md` D14).
+- Open only our own page: the menu runs our function tainted by design (`forceinsecure()`); under the Gamepad UI say where the page is (kit `docs/game.md` D14).
 
 ## Requirements
 

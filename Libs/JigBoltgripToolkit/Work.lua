@@ -71,7 +71,7 @@ function work:Say(module, line, ...)
 		if type(report) == "string" and select("#", ...) > 0 then report = report:format(...) end
 	end
 	assert(type(noise) == "string" and noise ~= "" and type(report) == "string" and report ~= "",
-		("%s: a voiced line needs a noise and a report (docs/standards.md, \"Voice\")"):format(tostring(module.title)))
+		("%s: a voiced line needs a noise and a report (docs/rules.md, \"Voice\")"):format(tostring(module.title)))
 	core:Print(("%s %s"):format(L["Boltgrip's %s %s."]:format(DeviceName(module), noise), report), core.LINE_COLOR)
 end
 
@@ -364,7 +364,7 @@ local function ZoneLine()
 	local info = mapID and C_Map.GetMapInfo(mapID)
 	local position = mapID and C_Map.GetPlayerMapPosition(mapID, "player")
 	local areas = position and C_MapExplorationInfo.GetExploredAreaIDsAtPosition(mapID, position)
-	-- A dungeon or raid has no map on this client, so its ID is what places the player (docs/standards.md, "Working build helpers").
+	-- A dungeon or raid has no map on this client, so its ID is what places the player (docs/rules.md, "Working build helpers").
 	local inInstance, kind = IsInInstance()
 	if not inInstance then
 		return "map", mapID, "areas", areas and table.concat(areas, ",") or nil, "zone", info and info.name or "?", "subzone", GetSubZoneText() or ""
@@ -802,7 +802,7 @@ function work:Coalesce(module, fn, delay, name)
 end
 
 -- Options pages are data built from Blizzard's controls, so every page matches. The data shape follows
--- AceConfig's options tables; the row kinds and fields are in docs/standards.md, "Options".
+-- AceConfig's options tables; the row kinds and fields are in docs/rules.md, "Options".
 
 -- Tooltip text of a row: its tooltip, one line per option for a choice, then its note. The tooltip is the
 -- only place addon text can sit beside a Blizzard control without a row of our own.

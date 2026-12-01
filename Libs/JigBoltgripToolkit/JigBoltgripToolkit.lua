@@ -179,7 +179,7 @@ local function ApplyWorkingCVars()
 end
 
 -- Gamepad tables on paths blocked on the Deck. taintLog names only globals read, so a blocked action also lists each
--- field here an addon wrote (issecurevariable), naming the writer; bounded, working builds only (client-notes.md).
+-- field here an addon wrote (issecurevariable), naming the writer; bounded, working builds only (game.md).
 local TAINT_ROOTS = { "GamepadSharedUtility", "GamepadMainActionBarFrame", "SmartNavigation", "GamepadMode", "CVarCallbackRegistry" }
 local TAINT_DEPTH, TAINT_MAX = 4, 40
 
@@ -215,7 +215,7 @@ lib.Scrub = Scrub
 
 -- The module an error or block belongs to, from its stack: the game blames whichever module's kit copy ran. Returns the
 -- module (first frame in a module's own file; else the module whose kit copy ran it; else the game's pick) and a tag
--- (docs/client-notes.md, taint blame).
+-- (docs/game.md, taint blame).
 -- A line's key=value pairs on their own, to append to it: LogLine's form with its event cut off.
 local function Tag(...)
 	return " " .. lib.LogLine("x", ...):sub(3)
