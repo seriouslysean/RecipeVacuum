@@ -628,72 +628,89 @@ function pool.PlaceDetailBar()
 	detailScroll.ScrollBar:SetPoint("BOTTOMLEFT", detail, "BOTTOMRIGHT", -SCROLLBAR_WIDTH, inset)
 end
 
+-- Rows and headings are Blizzard's templates, which are mixins of their own (Blizzard_ProfessionsRecipeList.lua); ours add
+-- methods to each frame the pools make, under names those mixins do not use (OnEnter, OnClick and Init are theirs).
+-- Called by SelectButton on a button of ours (Blizzard_TrainerUI.lua:859 defines it as a method too).
+ns.NavStopMixin = {}
+function ns.NavStopMixin:OnSmartNavSelect() nav.Entered(self) end
+function ns.NavStopMixin:OnSmartNavDeselect() nav.Left() end
+ns.RowMixin, ns.HeadingMixin = {}, {}
+
+-- Ours in place of Blizzard's, which would select a recipe in its own list.
+function ns.RowMixin:OnRowEnter()
+	if not self.recipe then return end
+	ns.ScrollRowIntoView(self)
+	ns.NoteListFocus(self)
+	self.Label:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
+	self.Count:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
+	for slot = 1, self.markCount do
+		ns.SetMarkStrength(self.marks[slot], true)
+	end
+	-- The game's own tooltip for what the recipe makes, so other addons' tooltip hooks run, then our source lines.
+	local recipeID = self.recipe.recipeID
+	local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
+	local itemID = schematic and schematic.outputItemID
+	ns.OwnTooltip(self)
+	if itemID then
+		GameTooltip:SetItemByID(itemID)
+	else
+		GameTooltip:SetSpellByID(recipeID)
+	end
+	GameTooltip_AddBlankLineToTooltip(GameTooltip)
+	ns.AddSourceLines(GameTooltip, self.recipe, true, true)
+	GameTooltip:Show()
+end
+
+function ns.RowMixin:OnRowLeave()
+	if self.recipe then
+		self.Label:SetVertexColor(self.color:GetRGB())
+		self.Count:SetVertexColor(self.color:GetRGB())
+	end
+	for slot = 1, self.markCount or 0 do
+		ns.SetMarkStrength(self.marks[slot], false)
+	end
+	GameTooltip_Hide()
+end
+
+-- A tap selects, as Blizzard's list does (Blizzard_ProfessionsRecipeList.lua:46-62); the details below hold the sources. A menu would taint (docs/client-notes.md, "Gamepad").
+function ns.RowMixin:OnRowClick(button)
+	if not self.recipe or button == "RightButton" then return end
+	PlaySound(SOUNDKIT.UI_90_BLACKSMITHING_TREEITEMCLICK)
+	SelectRecipe(self.recipe)
+end
+
 -- Made once by the row pool (win.Create) and then reused for other recipes.
-local function InitRow(row)
-	row.OnSmartNavSelect, row.OnSmartNavDeselect = nav.Entered, nav.Left -- called by SelectButton on a button of ours
-	nav.Prepare(row, row.SkillUps, row.LockedIcon)
-	row.isRow, row.band, row.markCount = true, false, 0 -- every field a frame reads exists from its making, false where it has no value
-	row.SkillUps:Hide()
-	row.SkillUps:ClearAllPoints()
-	row.SkillUps:SetPoint("LEFT", row, "LEFT", SKILL_X, 0)
-	row.Label:ClearAllPoints()
-	row.Label:SetPoint("LEFT", row.SkillUps, "RIGHT", LABEL_GAP, 0)
-	row.Label:SetWordWrap(false)
+function ns.RowMixin:Setup()
+	nav.Prepare(self, self.SkillUps, self.LockedIcon)
+	self.isRow, self.band, self.markCount = true, false, 0 -- every field a frame reads exists from its making, false where it has no value
+	self.SkillUps:Hide()
+	self.SkillUps:ClearAllPoints()
+	self.SkillUps:SetPoint("LEFT", self, "LEFT", SKILL_X, 0)
+	self.Label:ClearAllPoints()
+	self.Label:SetPoint("LEFT", self.SkillUps, "RIGHT", LABEL_GAP, 0)
+	self.Label:SetWordWrap(false)
 
 	-- Marks stack from the right edge, in display order from the left.
 	local marks = {}
-	row.marks = marks
+	self.marks = marks
 	for slot = 1, MAX_MARKS do
-		local texture = row:CreateTexture(nil, "ARTWORK")
+		local texture = self:CreateTexture(nil, "ARTWORK")
 		marks[slot] = { Texture = texture }
 		if slot == 1 then
-			texture:SetPoint("RIGHT", row, "RIGHT", -ROW_PAD, 0)
+			texture:SetPoint("RIGHT", self, "RIGHT", -ROW_PAD, 0)
 		else
 			texture:SetPoint("RIGHT", marks[slot - 1].Texture, "LEFT", -ROW_PAD, 0)
 		end
 	end
-	row.markNames, row.shownMarks = {}, {}
+	self.markNames, self.shownMarks = {}, {}
+	self:SetScript("OnEnter", ns.RowMixin.OnRowEnter)
+	self:SetScript("OnLeave", ns.RowMixin.OnRowLeave)
+	self:SetScript("OnClick", ns.RowMixin.OnRowClick)
+end
 
-	-- Ours in place of Blizzard's, which would select a recipe in its own list.
-	row:SetScript("OnEnter", function(self)
-		if not self.recipe then return end
-		ns.ScrollRowIntoView(self)
-		ns.NoteListFocus(self)
-		self.Label:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
-		self.Count:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
-		for slot = 1, self.markCount do
-			ns.SetMarkStrength(marks[slot], true)
-		end
-		-- The game's own tooltip for what the recipe makes, so other addons' tooltip hooks run, then our source lines.
-		local recipeID = self.recipe.recipeID
-		local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
-		local itemID = schematic and schematic.outputItemID
-		ns.OwnTooltip(self)
-		if itemID then
-			GameTooltip:SetItemByID(itemID)
-		else
-			GameTooltip:SetSpellByID(recipeID)
-		end
-		GameTooltip_AddBlankLineToTooltip(GameTooltip)
-		ns.AddSourceLines(GameTooltip, self.recipe, true, true)
-		GameTooltip:Show()
-	end)
-	row:SetScript("OnLeave", function(self)
-		if self.recipe then
-			self.Label:SetVertexColor(self.color:GetRGB())
-			self.Count:SetVertexColor(self.color:GetRGB())
-		end
-		for slot = 1, self.markCount or 0 do
-			ns.SetMarkStrength(marks[slot], false)
-		end
-		GameTooltip_Hide()
-	end)
-	-- A tap selects, as Blizzard's list does (Blizzard_ProfessionsRecipeList.lua:46-62); the details below hold the sources. A menu would taint (docs/client-notes.md, "Gamepad").
-	row:SetScript("OnClick", function(self, button)
-		if not self.recipe or button == "RightButton" then return end
-		PlaySound(SOUNDKIT.UI_90_BLACKSMITHING_TREEITEMCLICK)
-		SelectRecipe(self.recipe)
-	end)
+local function InitRow(row)
+	Mixin(row, ns.NavStopMixin, ns.RowMixin)
+	row:Setup()
 end
 
 local Request -- defined below; a heading click asks for a rebuild through it
@@ -709,24 +726,32 @@ local function IsOpen(band)
 	return true -- every band starts open, as the window's categories do; one the player closes stays closed for the session
 end
 
-local function InitHeading(heading)
-	heading.OnSmartNavSelect, heading.OnSmartNavDeselect = nav.Entered, nav.Left
-	nav.Prepare(heading)
-	heading.isRow, heading.recipe = false, false
-	heading.RankBar:Hide() -- Blizzard's skill line progress bar; a band has none
+function ns.HeadingMixin:OnHeadingEnter()
+	ns.ScrollRowIntoView(self)
+	ns.NoteListFocus(self)
+end
+
+function ns.HeadingMixin:OnHeadingClick()
+	toggled[BandKey(self.band)] = not IsOpen(self.band)
+	ns.toolkit:Trace(ns.module, "band toggled", "band", self.band, "open", toggled[BandKey(self.band)] and true or false)
+	Request()
+end
+
+function ns.HeadingMixin:Setup()
+	nav.Prepare(self)
+	self.isRow, self.recipe = false, false
+	self.RankBar:Hide() -- Blizzard's skill line progress bar; a band has none
 	-- The count after the name, smaller and dim as Blizzard's rows show theirs, so it is not part of the title font.
-	heading.Count = heading:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+	self.Count = self:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
 	-- The template's own OnEnter and OnLeave stay: they only light the title and the marker. A heading the d-pad reaches is
 	-- scrolled into view as a row is.
-	heading:HookScript("OnEnter", function(self)
-		ns.ScrollRowIntoView(self)
-		ns.NoteListFocus(self)
-	end)
-	heading:SetScript("OnClick", function(self)
-		toggled[BandKey(self.band)] = not IsOpen(self.band)
-		ns.toolkit:Trace(ns.module, "band toggled", "band", self.band, "open", toggled[BandKey(self.band)] and true or false)
-		Request()
-	end)
+	self:HookScript("OnEnter", ns.HeadingMixin.OnHeadingEnter)
+	self:SetScript("OnClick", ns.HeadingMixin.OnHeadingClick)
+end
+
+local function InitHeading(heading)
+	Mixin(heading, ns.NavStopMixin, ns.HeadingMixin)
+	heading:Setup()
 end
 
 -- White when the character's skill can learn it now, grey when not yet or not at all. Skill-up colors would
@@ -776,53 +801,53 @@ end
 
 -- Everything a row shows that does not move it, so a skill rise or new source updates a row without a rebuild. Only what changed is
 -- written, and the label's width is worked out from known widths (LABEL_ROOM), so a refresh of an unchanged row is a few reads.
-local function ShowRow(row, recipeInfo)
+function ns.RowMixin:ShowRecipe(recipeInfo)
 	Lap()
-	row.recipe = recipeInfo
-	row:SetSelected(selected ~= nil and selected.recipeID == recipeInfo.recipeID) -- the template's own selected look
+	self.recipe = recipeInfo
+	self:SetSelected(selected ~= nil and selected.recipeID == recipeInfo.recipeID) -- the template's own selected look
 	Lap("selected")
 	recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil
 	Lap("lock")
 	local name = recipeInfo.name
-	if row.shownName ~= name then
-		row.Label:SetText(name)
-		row.shownName = name
+	if self.shownName ~= name then
+		self.Label:SetText(name)
+		self.shownName = name
 	end
-	row.color = NameColor(recipeInfo)
-	if not row:IsMouseMotionFocus() then
-		row.Label:SetVertexColor(row.color:GetRGB())
-		row.Count:SetVertexColor(row.color:GetRGB())
+	self.color = NameColor(recipeInfo)
+	if not self:IsMouseMotionFocus() then
+		self.Label:SetVertexColor(self.color:GetRGB())
+		self.Count:SetVertexColor(self.color:GetRGB())
 	end
 	Lap("name")
 	local count = CraftableCount(recipeInfo.recipeID)
 	Lap("count")
-	if row.shownCount ~= count then
-		row.shownCount = count
-		row.Count:SetShown(count > 0)
-		if count > 0 then row.Count:SetFormattedText(" [%d] ", count) end
+	if self.shownCount ~= count then
+		self.shownCount = count
+		self.Count:SetShown(count > 0)
+		if count > 0 then self.Count:SetFormattedText(" [%d] ", count) end
 	end
 	-- Blizzard's skill-up arrow (Blizzard_ProfessionsRecipeList.lua, SetRecipeInfo) from the client's own answer for this recipe at this
-	-- skill, which for unlearned recipes follows the thresholds and the rank cap (docs/client-notes.md, "Panel"). The row never shows a number.
-	local arrow = SkillUpArrow(recipeInfo, row.color == DISABLED_FONT_COLOR)
-	if row.shownArrow ~= (arrow or false) then
-		row.shownArrow = arrow or false
-		row.SkillUps:SetShown(arrow ~= nil)
+	-- skill, which for unlearned recipes follows the thresholds and the rank cap (docs/client-notes.md, "Panel"). The self never shows a number.
+	local arrow = SkillUpArrow(recipeInfo, self.color == DISABLED_FONT_COLOR)
+	if self.shownArrow ~= (arrow or false) then
+		self.shownArrow = arrow or false
+		self.SkillUps:SetShown(arrow ~= nil)
 		if arrow then
-			row.SkillUps:ClearAllPoints()
+			self.SkillUps:ClearAllPoints()
 			-- Blizzard lifts the Optimal arrow one pixel.
-			row.SkillUps:SetPoint("LEFT", row, "LEFT", SKILL_X, recipeInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Optimal and 1 or 0)
-			row.SkillUps.Icon:SetAtlas(arrow, TextureKitConstants.UseAtlasSize)
-			row.SkillUps.Text:Hide()
+			self.SkillUps:SetPoint("LEFT", self, "LEFT", SKILL_X, recipeInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Optimal and 1 or 0)
+			self.SkillUps.Icon:SetAtlas(arrow, TextureKitConstants.UseAtlasSize)
+			self.SkillUps.Text:Hide()
 		end
 	end
 	Lap("skill")
-	local markCount = ns.GetMarks(recipeInfo, row.markNames)
-	row.markCount = markCount
+	local markCount = ns.GetMarks(recipeInfo, self.markNames)
+	self.markCount = markCount
 	local marksWidth = 0
-	for slot, mark in ipairs(row.marks) do
-		local markName = row.markNames[slot]
-		if markName ~= row.shownMarks[slot] then
-			row.shownMarks[slot] = markName
+	for slot, mark in ipairs(self.marks) do
+		local markName = self.markNames[slot]
+		if markName ~= self.shownMarks[slot] then
+			self.shownMarks[slot] = markName
 			mark.Texture:SetShown(markName ~= nil)
 			if markName then
 				ns.ApplyMark(mark, markName)
@@ -832,45 +857,45 @@ local function ShowRow(row, recipeInfo)
 		if markName then marksWidth = marksWidth + ns.MarkWidth(markName) + (slot > 1 and ROW_PAD or 0) end
 	end
 	Lap("marks")
-	-- The name stops where the count and the marks begin, as Blizzard's row trims its label for the count.
+	-- The name stops where the count and the marks begin, as Blizzard's self trims its label for the count.
 	local widths = textWidths
 	local countWidth = 0
 	if count > 0 then
 		countWidth = widths.counts[count]
 		if not countWidth then
-			countWidth = row.Count:GetStringWidth()
+			countWidth = self.Count:GetStringWidth()
 			widths.counts[count] = countWidth
 		end
 	end
 	local nameWidth = widths.names[name]
 	if not nameWidth then
-		row.Label:SetWidth(0)
-		nameWidth = row.Label:GetStringWidth()
+		self.Label:SetWidth(0)
+		nameWidth = self.Label:GetStringWidth()
 		widths.names[name] = nameWidth
 	end
 	local width = math.min(LABEL_ROOM - marksWidth - countWidth, nameWidth)
-	if row.shownWidth ~= width then
-		row.shownWidth = width
-		row.Label:SetWidth(width)
+	if self.shownWidth ~= width then
+		self.shownWidth = width
+		self.Label:SetWidth(width)
 	end
 	Lap("width")
 end
 
-local function ShowHeading(heading, item)
-	heading.band = item.band
+function ns.HeadingMixin:ShowBand(item)
+	self.band = item.band
 	local professionID = professionInfo.professionID
-	heading:SetHeaderText(ns.BandTitle(professionID, item.band, function()
+	self:SetHeaderText(ns.BandTitle(professionID, item.band, function()
 		-- Only if the heading still shows this band when the rank's name arrives.
-		if heading.band == item.band and professionInfo and professionInfo.professionID == professionID then
-			ShowHeading(heading, item)
+		if self.band == item.band and professionInfo and professionInfo.professionID == professionID then
+			self:ShowBand(item)
 		end
 	end))
-	heading.Count:SetShown(not item.open)
+	self.Count:SetShown(not item.open)
 	if not item.open then
-		heading.Count:SetText(L["[%d]"]:format(item.count))
-		heading.Count:SetPoint("LEFT", heading, "LEFT", HEADING_TEXT_LEFT + heading.ButtonText:GetStringWidth() + COUNT_GAP, 0)
+		self.Count:SetText(L["[%d]"]:format(item.count))
+		self.Count:SetPoint("LEFT", self, "LEFT", HEADING_TEXT_LEFT + self.ButtonText:GetStringWidth() + COUNT_GAP, 0)
 	end
-	heading:UpdateCollapsedState(not item.open)
+	self:UpdateCollapsedState(not item.open)
 end
 
 -- The shown button of the gamepad's active window nearest a point on screen: its groups are read, never written.
@@ -1085,7 +1110,7 @@ function win.Place(index)
 	frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
 	frame:SetHeight(item.bottom - item.top)
 	Lap()
-	if isRow then ShowRow(frame, item.recipe) else ShowHeading(frame, item) end
+	if isRow then frame:ShowRecipe(item.recipe) else frame:ShowBand(item) end
 	Lap()
 	frame:Show()
 	Lap("show")
@@ -1269,7 +1294,7 @@ win.Queue = ns.toolkit:Coalesce(ns.module, function() win.Fill() end, nil, "wind
 function win.Refresh()
 	for index, frame in pairs(win.frames) do
 		local item = items[index]
-		if item and item.recipe and frame.isRow then ShowRow(frame, item.recipe) end
+		if item and item.recipe and frame.isRow then frame:ShowRecipe(item.recipe) end
 	end
 end
 
