@@ -1056,7 +1056,8 @@ local function ReadRoll(rollID, link)
 	local looted = lootedAt[itemID]
 	local skipped = looted and GetTime() - looted < ROLL_AFTER_LOOT and "looted" or not (mapID or instance) and "no_place" or nil
 	ns.toolkit:Trace(ns.module, "roll read", "item", itemID, "instance", instance or false, "recorded", skipped == nil,
-		"reason", skipped or (instance and "instance" or "zone"), "map", mapID or false, "area", area or false)
+		"reason", skipped or (instance and "instance" or "zone"), "map", mapID or false, "area", area or false,
+		"level", UnitLevel("player"), "skills", (select(4, ns.toolkit.CharacterFacts())))
 	if skipped then
 		return
 	end
