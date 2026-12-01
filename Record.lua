@@ -1039,12 +1039,8 @@ local function SaveInstanceDrop(itemID, instance)
 	end
 end
 
-local function ReadRoll(rollID)
+local function ReadRoll(rollID, link)
 	if not (ns.db and ns.options.selfFound) then
-		return
-	end
-	local link = GetLootRollItemLink(rollID)
-	if not Readable(link) then
 		return
 	end
 	--@debug@
@@ -1090,7 +1086,11 @@ end
 
 ns.toolkit:EventFrame(ns.module, {
 	START_LOOT_ROLL = function(rollID)
-		C_Timer.After(ROLL_SETTLE, function() ReadRoll(rollID) end)
+		-- Read now: a roll everyone answers at once is gone, and its link with it, before the wait ends.
+		local link = GetLootRollItemLink(rollID)
+		if Readable(link) and ns.IsRecipeItem(link) then
+			C_Timer.After(ROLL_SETTLE, function() ReadRoll(rollID, link) end)
+		end
 	end,
 	UNIT_SPELLCAST_SENT = function(unit, target)
 		if unit == "player" and ns.toolkit.Readable(target) then

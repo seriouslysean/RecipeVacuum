@@ -476,6 +476,15 @@ describe("simulation", function()
 		local said = messages[#messages]
 		assert(said and said:find("1 source siphoned from Instance36!", 1, true), "said " .. tostring(said))
 	end)
+	-- Fails if the item is read after the wait: a roll everyone answers at once is gone by then and its link with it.
+	it("a roll that ends before it is read is still recorded", function()
+		rollLinks[5] = "item:3300"
+		local after = C_Timer.After
+		C_Timer.After = function(_, fn) rollLinks[5] = nil; fn() end
+		noMap(36, function() fire("START_LOOT_ROLL", 5) end)
+		C_Timer.After = after
+		assert(db.found.items[3300] and db.found.items[3300][1].instance == 36, "the roll was lost once its link was gone")
+	end)
 	it("a roll with no map outside a dungeon records nothing", function()
 		rollLinks[4] = "item:3200"
 		noMap(nil, function() fire("START_LOOT_ROLL", 4) end)
