@@ -986,7 +986,8 @@ local function RecordLayout()
 	-- Section edges on screen, in pixels from the bottom, so ours can be lined up with the crafting page's own sections by a
 	-- script (kit standards, "Side panels": measure, then draw). Each is top and bottom, or nil when not shown.
 	local function Edge(name, region)
-		local scale = region and region:GetEffectiveScale()
+		-- A texture has no scale of its own: its frame's.
+		local scale = region and (region.GetEffectiveScale and region:GetEffectiveScale() or region:GetParent():GetEffectiveScale())
 		local shown = region and region:IsVisible()
 		local top, bottom = shown and region:GetTop(), shown and region:GetBottom()
 		local left, right = shown and region:GetLeft(), shown and region:GetRight()
@@ -1052,6 +1053,30 @@ local function RecordLayout()
 	Bar("ours details bar", parts.detailScroll and parts.detailScroll.ScrollBar)
 	Edge("ours first heading", parts.headings and parts.headings[1])
 	Edge("ours details box", parts.detail)
+	-- The art and clip edges around the list and the recipe pane, the buttons and the frames' own rects, for both windows (read only;
+	-- a region with no key is found by its atlas).
+	local function RegionBy(frame, atlas)
+		for _, region in ipairs({ frame and frame.GetRegions and frame:GetRegions() or nil }) do
+			if region.GetAtlas and region:GetAtlas() == atlas then return region end
+		end
+	end
+	Edge("blizzard list art", page.RecipeList and page.RecipeList.Background)
+	Edge("blizzard list inset", page.RecipeList and page.RecipeList.BackgroundNineSlice)
+	Edge("blizzard schematic border", RegionBy(form, "common-insideframe"))
+	Edge("blizzard schematic art", form and form.Background)
+	Edge("blizzard schematic nine slice", form and form.NineSlice)
+	Edge("blizzard create all button", page.CreateAllButton)
+	Edge("blizzard window bg", ProfessionsFrame.Bg)
+	Edge("blizzard window nine slice", ProfessionsFrame.NineSlice)
+	Edge("ours list clip", parts.listArea and parts.listArea.Clip)
+	Edge("ours list art", parts.listArea and parts.listArea.Background)
+	Edge("ours details border", parts.detail and parts.detail.Border)
+	Edge("ours details art", parts.detail and parts.detail.Background)
+	Edge("ours made item ring", parts.detail and parts.detail.Output)
+	Edge("ours map pin", parts.mapButton)
+	Edge("ours more places", parts.mapMore)
+	Edge("ours panel bg", parts.panel and parts.panel.Bg)
+	Edge("ours panel nine slice", parts.panel and parts.panel.NineSlice)
 	ns.db.devLayout = ns.db.devLayout or {}
 	-- Every record is kept, by view and time, so each view and each build of it stays to be read: debugging data, nothing is
 	-- dropped.
