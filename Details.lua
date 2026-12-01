@@ -589,9 +589,9 @@ function ns.DetailsMixin:FitBackground()
 end
 
 function ns.DetailsMixin:SetBackground(profession)
-	-- The profession's own art, as the window's pane draws it (Blizzard_ProfessionsCrafting.lua:1032).
-	local atlas = profession and Professions.GetProfessionBackgroundAtlas(profession)
-	local info = atlas and C_Texture.GetAtlasInfo(atlas)
+	-- The list's own background, drawn whole as the window's list draws it (Blizzard_ProfessionsRecipeList.xml:10): it has no
+	-- emblem and no fade to cut, so it fits a pane of any height; the profession's 484 px art does not fit this one.
+	local info = false
 	self.backgroundInfo = info or false
 	if info then
 		self.Background:SetTexture(info.file)
