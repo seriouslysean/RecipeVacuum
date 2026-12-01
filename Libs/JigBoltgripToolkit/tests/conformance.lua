@@ -953,6 +953,23 @@ local function IconProblem(icon)
 		if Read(addonDir .. "/" .. inside .. extension) then found = inside .. extension break end
 	end
 	if not found then return "has no .tga, .blp or .png file at " .. inside end
+	-- The module's own .tga is the logo tool's icon: 128 x 128, uncompressed, 32-bit, and clear at its corners, where
+	-- the sheet's surround is. One opaque to its edge sits a pixel off beside the game's own (docs/logos.md, "In-game
+	-- icon"; decision 0105).
+	if found:find("%.tga$") then
+		local data = Read(addonDir .. "/" .. found)
+		local kind, depth = data:byte(3), data:byte(17)
+		local width, height = data:byte(13) + data:byte(14) * 256, data:byte(15) + data:byte(16) * 256
+		if not (kind == 2 and depth == 32 and width == 128 and height == 128) then
+			return found .. " is not the logo tool's icon (128 x 128, uncompressed, 32-bit)"
+		end
+		local first = 18 + data:byte(1)
+		for _, pixel in ipairs({ 0, width - 1, (height - 1) * width, height * width - 1 }) do
+			if data:byte(first + pixel * 4 + 4) ~= 0 then
+				return found .. " is opaque at a corner: build it with the toolkit's tools/logo/logo.py"
+			end
+		end
+	end
 	for entry in (pkgmeta:match("\nignore:[^\n]*\n(.*)") or ""):gmatch("\n%s*%- ([^\r\n]+)") do
 		if found == entry or found:find("^" .. entry:gsub("%p", "%%%0") .. "/") then
 			return found .. " is left out by .pkgmeta (" .. entry .. ")"
