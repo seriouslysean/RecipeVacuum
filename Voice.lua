@@ -46,9 +46,6 @@ ns.voice = {
 	pinnedPlace = { noise = L["whirs and rattles"], report = L["Coordinates locked! %s triangulated! %s deployed!"] },
 	-- Once a session, when combat starts on a recipe whose Map Pin greys out (docs/voice.md).
 	underFire = { noise = L["whirs and rattles"], report = L["Hostiles detected! Refusing to triangulate under fire!"] },
-	-- Development lines: plain, not voiced. The watch and log lines are the toolkit's.
-	-- Argument: where. The error itself follows on its own line.
-	malfunction = "Malfunction in %s!",
 }
 
 --@debug@
