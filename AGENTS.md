@@ -53,6 +53,9 @@ The short form of the shared standards, as they apply here.
 | `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar, the first choice and the empty list's reason, rebuilds only when its content changes; holds the hooks and events that run before the panel exists |
 | `Settings.lua` | Options page and player commands |
 | `LayoutViews.lua` | Debug block only: records each named view of the layout once per session in the working build |
+| `Art/Icon.tga` | The module's logo, the TOC's `IconTexture` for the AddOns list and the addon menu; the panel's portrait is the stock `INV_Gizmo_01` (`PORTRAIT_ICON` in `Panel.lua`) |
+| `Locales/enUS.lua` | Player text, keyed by its English words (AceLocale) |
+| `tools/layout-diff.lua` | Prints Blizzard's profession window against our panel from the working build's layout records (repository only) |
 | `Troubleshooting.lua` | Development commands and their log, in debug blocks; a tagged build keeps them as a tester build |
 | `Libs/JigBoltgripToolkit` | The toolkit's core (shared page, `/boltgrip`, copy window, log views) and `Work.lua`, which loads into this addon's namespace as `ns.toolkit` (commands, help, voice, options rows, the log's lines and the sharing transport) |
 

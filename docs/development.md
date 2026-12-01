@@ -48,9 +48,9 @@ The Ace3 copies came from a repository checkout, not a tagged release, and that 
 
 ## Working build
 
-Code between `--@debug@` and `--@end-debug@` exists in a checkout. The BigWigs packager strips it, so the release workflow renames the markers first: every tagged build keeps the blocks and is stamped a tester build (kit `docs/standards.md`, "Tester build"). A tester build changes no setting, says where a drop was (`testerFacts`), runs only the watch handlers in `testerWatch` and keeps only the log lines in `testerKeep` (`Troubleshooting.lua`; the kit does both). A checkout build:
+Code between `--@debug@` and `--@end-debug@` exists in a checkout. The BigWigs packager strips it, so the release workflow renames the markers first: every tagged build keeps the blocks and is stamped a tester build (kit `docs/standards.md`, "Tester build"). A tester build changes no setting, says where a drop was (`testerFacts`), runs only the watch handlers in `testerWatch` and keeps only the log lines in `testerKeep` (`Troubleshooting.lua`; the kit does both). It runs no tooling that touches the game's navigation, hooks a Blizzard function or times a row: the made item's d-pad watch (`Nav:WatchMadeItem`), the action-blocked hook and the row timing laps check `ns.tester`, which `Troubleshooting.lua` sets after the other files load, so the gamepad path of a tester build is the release's. The kit logs blocked actions and the interface refusal for a tester itself. A checkout build:
 
-- has the development commands `perf`, `scan`, `layout`, `sharetest` (a one-account check of sharing: every reply is built, decoded, merged into a scratch copy and whispered to the same character), `navdump` and `navrefresh`;
+- has the development commands `perf`, `scan`, `layout` and `sharetest` (a one-account check of sharing: every reply is built, decoded, merged into a scratch copy and whispered to the same character);
 - times its own work all session (unlearned-recipe builds, loot, vendor, trainer and quest reads, tooltips, linking) and writes the table to the saved log at logout or `/reload`, as `PERF` lines in `RecipeVacuumDB.devLog`;
 - turns on the game's Lua error display (`scriptErrors`) at load and leaves it on;
 - uses a scan from the current game build ahead of the seed.
