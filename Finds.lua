@@ -24,14 +24,10 @@ function ns.InitFinds()
 	end)
 end
 
--- Wire rows carry IDs; names are sent only for NPCs and objects.
+-- Wire rows carry IDs and no names: each client reads a name itself, in its own language. Older builds
+-- send NPC and object names, which are checked and then left unused.
 local MAX_NAME_LENGTH = 64 -- caps what a peer can send
 local MAX_SKILLS_LENGTH = 96
-
--- Names a receiver would reject are left out, so one long name never stalls a peer's sync.
-local function WireName(name)
-	return name and wire.Name(name, MAX_NAME_LENGTH) and name or nil
-end
 
 local function WireRow(observation, context)
 	local db = ns.db
@@ -45,10 +41,8 @@ local function WireRow(observation, context)
 	end
 	return {
 		k = observation.kind, r = context.ref == "recipe" and context.id or nil, i = context.ref == "item" and context.id or nil,
-		n = observation.npc, nm = not observation.object and WireName(named.name) or nil,
-		nf = not observation.object and named.faction or nil,
-		o = observation.object, on = observation.object and WireName(named.name) or nil,
-		nl = WireName(named.name) and named.locale or nil, -- the language of nm or on, when known (docs/data.md, "Sharing")
+		n = observation.npc, nf = not observation.object and named.faction or nil,
+		o = observation.object,
 		ci = observation.container, fi = observation.fishing, z = observation.zone, q = observation.quest,
 		m = mapID or observation.map, x = position and position.x, y = position and position.y,
 		f = observation.faction, s = observation.seen, b = observation.build,
@@ -102,7 +96,6 @@ local function ValidRow(row)
 	if not (OptionalID(row.a) and OptionalID(row.di) and OptionalID(row.cn)) then return false, "bad area, instance or count" end
 	if (row.x == nil) ~= (row.y == nil) then return false, "position has one coordinate" end
 	if not (wire.Optional(wire.Name, row.nm, MAX_NAME_LENGTH) and wire.Optional(wire.Name, row.on, MAX_NAME_LENGTH)) then return false, "bad name" end
-	if row.nl ~= nil and not (type(row.nl) == "string" and row.nl:find("^%l%l%u%u$")) then return false, "bad name language" end
 	if not (OptionalID(row.n) and OptionalID(row.fn) and OptionalID(row.gi)) then return false, "bad NPC, finisher or giver item" end
 	if row.m ~= nil and not (PositiveID(row.m) and C_Map.GetMapInfo(row.m)) then return false, "unknown map" end
 	if row.fi ~= nil and not (PositiveID(row.fi) and C_Map.GetMapInfo(row.fi)) then return false, "unknown fishing zone" end
@@ -182,12 +175,12 @@ local function MergeFinds(rows)
 			capped = capped + 1
 		else
 			if row.n then
-				ns.NoteNPC(db.npcs, row.n, row.nm, not row.o and row.m, row.x, row.y, row.s, true, not row.o and row.nl or nil)
+				ns.NoteNPC(db.npcs, row.n, nil, not row.o and row.m, row.x, row.y, row.s, true)
 				-- A peer only fills in a faction we have not seen ourselves.
 				if not db.npcs[row.n].faction then ns.NoteNPCFaction(row.n, row.nf) end
 				ns.QueueNameLookup(row.n) -- a peer's name is in the peer's language
 			end
-			if row.o then ns.NoteNPC(db.objects, row.o, row.on, row.m, row.x, row.y, row.s, true, row.nl) end
+			if row.o then ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) end
 			-- Asked before the source joins the shared layer, which the first-source test reads.
 			local candidate, first, own = false, false, nil
 			if not observation then

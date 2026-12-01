@@ -7,6 +7,10 @@
 - Announce sources siphoned from friends at your next stop
 - Log every sharing step in both directions
 
+### Changed
+
+- Read creature names from your own game, in your own language
+
 ### Fixed
 
 - Record a recipe rolled for in a dungeon or raid as a drop from that dungeon

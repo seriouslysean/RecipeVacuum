@@ -944,8 +944,11 @@ local function NoteUnnamedDrop(itemID, id)
 end
 
 -- Encounter 0 came for an ordinary creature's rare item (docs/client-notes.md, "Loot, quests and vendors").
-local function OnEncounterLoot(encounterID, itemID)
-	encounterID, itemID = Visible(encounterID), Visible(itemID)
+-- The event comes for every looter in the group; only the player's own loot pairs with the player's drop.
+local function OnEncounterLoot(encounterID, itemID, _, _, looter)
+	encounterID, itemID, looter = Visible(encounterID), Visible(itemID), Visible(looter)
+	local own = UnitName("player")
+	if not (looter and Readable(own) and (looter == own or looter:match("^[^-]+") == own)) then return end
 	if not (ns.db and encounterID and encounterID ~= 0 and IsRecipeItem(itemID)) then return end
 	local drop = unnamedDrops[itemID]
 	if drop and GetTime() - drop.at <= ENCOUNTER_LOOT_SECONDS then
@@ -970,6 +973,7 @@ local CREATURE_LINK = "unit:Creature-0-0-0-0-%d-0000000000"
 local LOOKUP_RETRY_SECONDS = 1
 local LOOKUPS_PER_FRAME = 2 -- a tooltip read each; a few keep a frame well under the 4 ms budget (List.lua)
 local lookingUp, StartLookups
+local lookupFailed = false -- the client refused the link once: no more asks this session
 
 local function LookUp(id)
 	local asks = lookups[id] + 1
@@ -977,13 +981,19 @@ local function LookUp(id)
 	local had, result = ns.NameStanding(ns.GetNPC(id)), "kept"
 	if had == "own" then
 		lookups[id] = LOOKUP_ASKS
+	elseif lookupFailed then
+		lookups[id] = LOOKUP_ASKS
+		return false
 	else
-		local data = Visible(C_TooltipInfo.GetHyperlink(CREATURE_LINK:format(id)))
+		-- The link is made up from the ID, which no client documentation promises to accept.
+		local ok, data = pcall(C_TooltipInfo.GetHyperlink, CREATURE_LINK:format(id))
+		data = ok and Visible(data) or nil
 		local lines = data and Visible(data.lines)
 		local line = lines and Visible(lines[1])
 		local text = line and line.leftText
-		result = text == nil and "empty" or not Readable(text) and "hidden" or text == "" and "empty"
+		result = not ok and "error" or text == nil and "empty" or not Readable(text) and "hidden" or text == "" and "empty"
 			or text == UNKNOWNOBJECT and "unknown" or "named"
+		if not ok then lookupFailed = true end
 		if result == "named" then
 			ns.NoteNPC(ns.db.npcs, id, text)
 			lookups[id] = LOOKUP_ASKS

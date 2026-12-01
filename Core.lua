@@ -7,7 +7,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 19
+local SCHEMA = 20
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -103,23 +103,20 @@ end
 -- Whether a name may be shown: known to be in this client's language. A name of another or unknown language
 -- is kept, never shown; what shows instead is what an unnamed source shows.
 function ns.NameShown(entry)
-	return entry ~= nil and entry.name ~= nil and (entry.locale == GetLocale() or (entry.locale == nil and not entry.peer))
+	return ns.NameStanding(entry) == "own"
 end
 
 -- peerLocale: the language a peer says its name is in, if it says.
-function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer, peerLocale)
+function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	local npc = npcs[npcID]
 	if not npc then
 		npc = { positions = {} }
 		npcs[npcID] = npc
 	end
-	-- A peer only fills gaps, or a name that may not be shown with one that may: never our NPC name or a
-	-- position the player saw. A name keeps the language it was read in, and a peer's is marked as one
+	-- A name is this client's own reading, kept with the language it was read in; a peer brings none
 	-- (docs/data.md, "Observations").
-	if name and not (fromPeer and npc.name and (ns.NameShown(npc) or peerLocale ~= GetLocale())) then
-		local locale = GetLocale()
-		if fromPeer then locale = peerLocale end
-		npc.name, npc.locale, npc.peer = name, locale, fromPeer or nil
+	if name and not fromPeer then
+		npc.name, npc.locale, npc.peer = name, GetLocale(), nil
 	end
 	if mapID and x and y then
 		mapID, x, y = ns.ZonePosition(mapID, x, y) -- a peer's or an older build's continent position
@@ -130,12 +127,11 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer, peerLocale)
 	end
 end
 
--- "own": read by this client in its language, as is a name saved before names were marked; "wire": a peer's,
--- language unknown; "other_locale": read in another language; "none": no name.
+-- "own": read by this client in its language, as is a name saved before names were marked;
+-- "other_locale": read in another language; "none": no name.
 function ns.NameStanding(entry)
 	if not (entry and entry.name) then return "none" end
-	if entry.locale and entry.locale ~= GetLocale() then return "other_locale" end
-	return entry.peer and "wire" or "own"
+	return entry.locale and entry.locale ~= GetLocale() and "other_locale" or "own"
 end
 
 function ns.NoteNPCFaction(npcID, faction)
@@ -339,6 +335,35 @@ end
 -- so every peer is asked again from the start. Rows already held merge to nothing.
 migrations[19] = function(db)
 	if db.exchange then db.exchange.received = {} end
+end
+
+-- Schema 20 drops every name a peer sent: a name is this client's own reading, and builds before 20 saved a
+-- peer's unmarked beside the player's. A creature or object none of the player's own finds or rank sources
+-- refers to can only have been named by a peer; one the player met is read again at the next meeting or lookup.
+migrations[20] = function(db)
+	local own = {}
+	for _, bucket in pairs(db.found or {}) do
+		for _, observations in pairs(bucket) do
+			for _, observation in pairs(observations) do
+				for _, key in ipairs({ "npc", "finisher" }) do
+					if observation[key] then own[observation[key]] = true end
+				end
+				if observation.object then own["object:" .. observation.object] = true end
+			end
+		end
+	end
+	for _, byLine in pairs(db.ranks or {}) do
+		for _, sources in pairs(byLine) do
+			for npcID in pairs(type(sources) == "table" and sources.npcs or {}) do own[npcID] = true end
+			for _, npcID in pairs(type(sources) == "table" and sources.quests or {}) do own[npcID] = true end
+		end
+	end
+	for npcID, npc in pairs(db.npcs or {}) do
+		if npc.peer or not (npc.locale or own[npcID]) then npc.name, npc.locale, npc.peer = nil, nil, nil end
+	end
+	for objectID, object in pairs(db.objects or {}) do
+		if object.peer or not (object.locale or own["object:" .. objectID]) then object.name, object.locale, object.peer = nil, nil, nil end
+	end
 end
 
 EventUtil.ContinueOnAddOnLoaded(addonName, function()

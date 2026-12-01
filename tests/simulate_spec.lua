@@ -153,7 +153,7 @@ describe("simulation", function()
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 19, "schema is 19")
+		assert(db.schema == 20, "schema is 20")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -644,10 +644,11 @@ describe("simulation", function()
 		for _, o in ipairs(s or {}) do kinds[o.npc and "npc" or o.object and "object" or o.container and "container" or o.fishing and "fishing"] = true end
 		assert(kinds.npc and kinds.object and kinds.container and kinds.fishing, "shared drop kinds intact")
 	end)
-	-- Fails if a name's language is not sent: the receiver would then never show it.
-	it("shared object name, shown in the sender's language", function()
-		assert(b.db.objects[106318] and b.db.objects[106318].name == "Battered Chest" and b.NameShown(b.db.objects[106318]),
-			"shared object name, shown in the sender's language")
+	-- Fails if a name crosses between players: each client reads its own, in its own language.
+	it("a shared object arrives without the sender's name", function()
+		for _, row in ipairs(rows) do assert(row.nm == nil and row.on == nil and row.nl == nil, "a row is sent with no name") end
+		assert(db.objects[106318].name == "Battered Chest" and b.db.objects[106318] and b.db.objects[106318].name == nil,
+			"a shared object arrives without the sender's name")
 	end)
 	it("shared quest intact", function()
 		sq = b.db.shared.items[2000]
@@ -662,27 +663,27 @@ describe("simulation", function()
 		badFaction = CopyTable(rows[1]); badFaction.nf = "Pirates"
 	end)
 
-	-- A name is shown only in the client's own language: a peer's in another or an unsaid one shows as an unnamed
-	-- source does, until the client's own, asked for by ID, takes its place. Objects have no such lookup.
-	it("a name is shown only when known to be in the client's language, and the client's own lookup replaces any other", function()
+	-- A name is the client's own reading: a peer's is never shown, in any language, and the source shows as an
+	-- unnamed one does until the client's own, asked for by ID, arrives. Objects have no such lookup. Older
+	-- builds send names (nm, on) and one unreleased build their language (nl): such rows are still taken.
+	it("a name is shown only when this client read it in its language; a peer's never is", function()
 		local templates = {}
 		for _, row in ipairs(rows) do
 			local kind = row.k == "drop" and (row.o and "object" or row.n and "npc")
 			if kind then templates[kind] = templates[kind] or row end
 		end
 		local cases = {
-			{ case = "a peer's name in this language", id = 5001, wire = "Defias Guard", nl = "enUS", shown = "Defias Guard" },
+			{ case = "a peer's name in this language", id = 5001, wire = "Defias Guard", nl = "enUS" },
 			{ case = "a peer's name in another language", id = 5002, wire = "Defias-Wache", nl = "deDE" },
 			{ case = "a peer's name in an unsaid language", id = 5003, wire = "Defias Guard" },
-			{ case = "a peer's name in this language, looked up", id = 5004, wire = "Defias Guard", nl = "enUS", answer = "Defias Watcher",
-				shown = "Defias Watcher" },
+			{ case = "no name from the peer, looked up", id = 5004, answer = "Defias Watcher", shown = "Defias Watcher" },
 			{ case = "a peer's name in another language, looked up", id = 5005, wire = "Defias-Wache", nl = "deDE", answer = "Defias Guard",
 				shown = "Defias Guard" },
 			{ case = "a name read here", id = 5006, own = "Murloc Lurker", wire = "Other", nl = "enUS", answer = "Looked up", shown = "Murloc Lurker" },
 			{ case = "a name read here in another language, looked up", id = 5007, own = "Murloc-Lauerer", locale = "deDE",
 				answer = "Murloc Lurker", shown = "Murloc Lurker" },
 			{ case = "an object's name in another language", id = 5008, object = true, wire = "Truhe", nl = "deDE" },
-			{ case = "an object's name in this language", id = 5009, object = true, wire = "Chest", nl = "enUS", shown = "Chest" },
+			{ case = "an object's name in this language", id = 5009, object = true, wire = "Chest", nl = "enUS" },
 		}
 		local c, answers, batch = boot(nil), {}, {}
 		C_TooltipInfo.GetHyperlink = function(link)
@@ -778,19 +779,25 @@ describe("simulation", function()
 		it("a recipe looted from a boss whose name is hidden takes the encounter's name, in either event order", function()
 			local secret, readable = {}, issecretvalue
 			issecretvalue = function(value) return value == secret end
-			local bosses = { { order = "drop first", creature = 910, item = 2110, encounter = 20 },
-				{ order = "loot event first", creature = 911, item = 2111, encounter = 21 } }
+			-- The loot event comes for every looter in the group: a groupmate's must not name the player's creature.
+			local bosses = { { order = "drop first", creature = 910, item = 2110, encounter = 20, looter = "Me" },
+				{ order = "loot event first", creature = 911, item = 2111, encounter = 21, looter = "Me-Realm" },
+				{ order = "a groupmate's loot event", creature = 912, item = 2112, encounter = 22, looter = "Other", unnamed = true },
+				{ order = "a hidden looter", creature = 913, item = 2113, encounter = 23, looter = secret, unnamed = true } }
+			target.playername = "Me"
 			for _, row in ipairs(bosses) do
 				lf.script(lf, "ENCOUNTER_END", row.encounter, "Boss " .. row.creature, 1, 5, 1, secret)
 				target.target, place.instance = secret, 36
 				loot = { { type = 1, link = "item:" .. row.item, sources = { "Creature-0-1-0-1-" .. row.creature .. "-E", 1 } } }
-				if row.order == "loot event first" then lf.script(lf, "ENCOUNTER_LOOT_RECEIVED", row.encounter, row.item) end
+				local first = row.order ~= "drop first"
+				if first then lf.script(lf, "ENCOUNTER_LOOT_RECEIVED", row.encounter, row.item, "item:" .. row.item, 1, row.looter) end
 				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
-				if row.order == "drop first" then lf.script(lf, "ENCOUNTER_LOOT_RECEIVED", row.encounter, row.item) end
+				if not first then lf.script(lf, "ENCOUNTER_LOOT_RECEIVED", row.encounter, row.item, "item:" .. row.item, 1, row.looter) end
 			end
 			issecretvalue, target.target, place.instance = readable, nil, nil
+			target.playername = nil
 			for _, row in ipairs(bosses) do
-				assert(d.db.npcs[row.creature].name == "Boss " .. row.creature, row.order)
+				assert(d.db.npcs[row.creature].name == (not row.unnamed and "Boss " .. row.creature or nil), row.order)
 			end
 		end)
 		-- A trash creature has no encounter: its name is asked for by ID once the player is out of the dungeon.
@@ -824,10 +831,27 @@ describe("simulation", function()
 			target.target, place.instance = nil, nil
 			lf.script(lf, "PLAYER_ENTERING_WORLD")
 			lf.script(lf, "PLAYER_ENTERING_WORLD")
-			issecretvalue = readable
 			for _, row in ipairs(creatures) do
 				assert(d.db.npcs[row.creature].name == row.name and asked[row.creature] <= 2, row.case)
 			end
+			-- The link is made up, so the client may refuse it: that is one quiet failure, then no more asks. Last in
+			-- this spec: the refusal ends lookups for the session.
+			local refused = 0
+			C_TooltipInfo.GetHyperlink = function() refused = refused + 1; error("bad link") end
+			target.target, place.instance = secret, 36
+			for creature = 926, 927 do
+				loot = { { type = 1, link = "item:2120", sources = { "Creature-0-1-0-1-" .. creature .. "-F", 1 } } }
+				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
+			end
+			target.target, place.instance = nil, nil
+			local quiet, problem = pcall(function()
+				lf.script(lf, "PLAYER_ENTERING_WORLD")
+				lf.script(lf, "PLAYER_ENTERING_WORLD")
+			end)
+			issecretvalue = readable
+			C_TooltipInfo.GetHyperlink = function() end
+			assert(quiet and refused == 1 and d.db.npcs[926].name == nil and d.db.npcs[927].name == nil,
+				("a refused link fails quietly, once (%s, %d asks)"):format(tostring(problem), refused))
 		end)
 		it("three zones is a world drop", function()
 			local world = d.DropScope({ { kind = "drop", npc = 1, map = 1 }, { kind = "drop", npc = 2, map = 2 }, { kind = "drop", npc = 3, map = 3 } })
@@ -932,10 +956,6 @@ describe("simulation", function()
 	end)
 	it("an unknown NPC faction is rejected", function()
 		assert(Rejected(boot(nil), badFaction), "an unknown NPC faction is rejected")
-	end)
-	it("a name language that is not a client locale is rejected", function()
-		local badLanguage = CopyTable(rows[1]); badLanguage.nl = "English"
-		assert(Rejected(boot(nil), badLanguage), "a name language that is not a client locale is rejected")
 	end)
 	-- A source both received and seen firsthand is listed once: the same creature in the same place.
 	it("own and shared find of one source listed once", function()
@@ -2336,7 +2356,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 19 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 20 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
@@ -2351,5 +2371,27 @@ describe("simulation", function()
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		assert(next(c.db.exchange.received) == nil, "a peer's cursor survived the upgrade")
 		assert(c.db.exchange.id == id and c.db.exchange.revision == revision, "the player's own collection and revision changed")
+	end)
+
+	-- Fails if a name a peer sent before names stopped crossing survives the upgrade, or one the player read is lost.
+	it("an upgrade from schema 19 drops the names peers sent and keeps the player's own", function()
+		local savedDB = a.db
+		savedDB.schema = 19
+		savedDB.found.items[991] = { { kind = "drop", npc = 9901, count = 1 }, { kind = "drop", object = 9911, count = 1 } }
+		savedDB.npcs[9901] = { name = "Seen Here", positions = {} }
+		savedDB.npcs[9902] = { name = "Sent By A Peer", positions = {} }
+		savedDB.npcs[9903] = { name = "Marked Peer", peer = true, locale = "enUS", positions = {} }
+		savedDB.npcs[9904] = { name = "Read Here Since", locale = "enUS", positions = {} }
+		savedDB.objects[9911] = { name = "Chest Seen Here", positions = {} }
+		savedDB.objects[9912] = { name = "Chest Sent By A Peer", positions = {} }
+		RecipeVacuumDB = savedDB; loaded = {}
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
+		local npcs, objects = c.db.npcs, c.db.objects
+		assert(npcs[9901].name == "Seen Here" and npcs[9904].name == "Read Here Since" and objects[9911].name == "Chest Seen Here",
+			"a name the player read was lost")
+		assert(npcs[9902].name == nil and npcs[9903].name == nil and npcs[9903].peer == nil and objects[9912].name == nil,
+			"a peer's name survived the upgrade")
 	end)
 end)
