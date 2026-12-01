@@ -200,16 +200,19 @@ local nav = {
 	run = 0, -- the collection under way or last done
 	pending = false, -- a change waited for the end of combat
 }
+-- Nothing navigation-related is set or cleared in combat (SmartNavigation.lua:1503-1520); a change waits for PLAYER_REGEN_ENABLED.
+function nav.Deferred()
+	if not InCombatLockdown() then return false end
+	nav.pending = true
+	return true
+end
+
 local function NavAvailable()
 	return SMART_NAV_INPUT_DIRECTION and SmartNavigation_AddJumpNavigationOverride and SmartNavigation_ClearJumpNavigationOverridesInDirection
 end
 
 local function ClearNav()
-	if not NavAvailable() then return end
-	if InCombatLockdown() then
-		nav.pending = true
-		return
-	end
+	if not NavAvailable() or nav.Deferred() then return end
 	for frame, directions in pairs(nav.set) do
 		for direction in pairs(directions) do
 			SmartNavigation_ClearJumpNavigationOverridesInDirection(frame, direction)
@@ -232,6 +235,12 @@ local function SetNav(frame, direction, target)
 	if set[direction] == target then return end
 	SmartNavigation_AddJumpNavigationOverride(frame, direction, target)
 	set[direction] = target
+end
+
+-- Up from the second leads to the first and down from the first to the second.
+function nav.Chain(first, second)
+	SetNav(first, SMART_NAV_INPUT_DIRECTION.DOWN, second)
+	SetNav(second, SMART_NAV_INPUT_DIRECTION.UP, first)
 end
 
 -- The list walks in order; its rows lead right to the details, and every control there leads back to the selected row (the
@@ -297,9 +306,8 @@ nav.queued = {} -- frames made in combat, prepared (nav.Prepare) once it ends
 -- its children given here are never focusable, so a row is one stop (docs/client-notes.md, "Entering the panel").
 function nav.Prepare(frame, ...)
 	if not (SmartNavigation and SmartNavigation_MarkFrameIgnored and SmartNavigation_SetCustomCursorAnchorPointForFrame and CreateAnchor) then return end
-	if InCombatLockdown() then
+	if nav.Deferred() then
 		nav.queued[#nav.queued + 1] = { frame, ... }
-		nav.pending = true
 		return
 	end
 	SmartNavigation_SetCustomCursorAnchorPointForFrame(frame, CreateAnchor("RIGHT", frame, "LEFT", SmartNavigation.cursorOffsetX or 0, 0))
@@ -307,11 +315,7 @@ function nav.Prepare(frame, ...)
 end
 
 function nav.ApplyIgnore()
-	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_ClearIgnoreStatus and detail and detail.Output) then return end
-	if InCombatLockdown() then
-		nav.pending = true
-		return
-	end
+	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_ClearIgnoreStatus and detail and detail.Output) or nav.Deferred() then return end
 	for _, entry in ipairs(nav.queued) do nav.Prepare(unpack(entry)) end
 	wipe(nav.queued)
 	local want, started = {}, debugprofilestop()
@@ -365,11 +369,7 @@ end
 -- cursor is on our list or details it points at ours; the value read first is put back when the cursor leaves, if it is still ours.
 function nav.StickFor(zone)
 	local info = SmartNavigation and SmartNavigation.activeInfo
-	if not (info and SmartNavigation.SetScrollFrameForFrame and scroll and detailScroll) then return end
-	if InCombatLockdown() then
-		nav.pending = true
-		return
-	end
+	if not (info and SmartNavigation.SetScrollFrameForFrame and scroll and detailScroll) or nav.Deferred() then return end
 	local want = (zone == "list" and scroll) or (zone == "details" and detailScroll) or nil
 	local current = info.currentScrollFrame
 	local label
@@ -441,8 +441,7 @@ function nav.Collect()
 		local frame = win.frames[index]
 		if frame and frame:IsShown() then
 			if previous and previousIndex == index - 1 then
-				SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, frame)
-				SetNav(frame, SMART_NAV_INPUT_DIRECTION.UP, previous)
+				nav.Chain(previous, frame)
 			elseif index > 1 then
 				SetNav(frame, SMART_NAV_INPUT_DIRECTION.UP, frame)
 			end
@@ -479,8 +478,7 @@ function nav.Collect()
 	for _, button in ipairs(reagentRows) do
 		if button:IsShown() then
 			firstControl = firstControl or button
-			SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, button)
-			SetNav(button, SMART_NAV_INPUT_DIRECTION.UP, previous)
+			nav.Chain(previous, button)
 			previous = button
 		end
 	end
@@ -488,8 +486,7 @@ function nav.Collect()
 		or (mapButton and mapButton:IsShown() and mapButton:IsEnabled() and ns.PinNavFrame(mapButton))
 	firstControl = firstControl or pin
 	if pin then
-		SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, pin)
-		SetNav(pin, SMART_NAV_INPUT_DIRECTION.UP, previous)
+		nav.Chain(previous, pin)
 	else
 		SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous)
 	end
@@ -506,8 +503,7 @@ function nav.Collect()
 		for _, button in ipairs(sourceButtons) do
 			if button:IsShown() then
 				local target = ns.PinNavFrame(button)
-				SetNav(previous, SMART_NAV_INPUT_DIRECTION.DOWN, target)
-				SetNav(target, SMART_NAV_INPUT_DIRECTION.UP, previous)
+				nav.Chain(previous, target)
 				previous = target
 			end
 		end
@@ -517,11 +513,7 @@ end
 
 -- Only the jumps that changed are set or cleared: each is a secure write, and a list of 64 rows needs about 200 (docs/client-notes.md, "Gamepad navigation").
 local function SyncNav()
-	if not NavAvailable() then return end
-	if InCombatLockdown() then
-		nav.pending = true
-		return
-	end
+	if not NavAvailable() or nav.Deferred() then return end
 	nav.pending = false
 	if not (panel and panel:IsShown()) then
 		ClearNav()
@@ -1057,6 +1049,11 @@ function win.PoolOf(frame)
 	return frame.isRow and win.rows or win.headings
 end
 
+function win.DropOrphan()
+	win.PoolOf(win.orphan):Release(win.orphan)
+	win.orphan = nil
+end
+
 function win.Release(frame)
 	win.frames[frame.index] = nil
 	win.PoolOf(frame):Release(frame)
@@ -1111,10 +1108,7 @@ end
 function win.Reset()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local keep = cursor and cursor.index and win.frames[cursor.index] == cursor and cursor or nil
-	if win.orphan and win.orphan ~= keep then
-		win.PoolOf(win.orphan):Release(win.orphan)
-		win.orphan = nil
-	end
+	if win.orphan and win.orphan ~= keep then win.DropOrphan() end
 	for _, frame in pairs(win.frames) do
 		if frame ~= keep then win.Release(frame) end
 	end
@@ -1193,10 +1187,7 @@ function win.Fill(frameStart)
 		if moved then win.wantCursor = nil end
 		ns.toolkit:Trace(ns.module, "cursor kept", "index", want, "moved", moved)
 	end
-	if win.orphan and not win.wantCursor and win.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then
-		win.PoolOf(win.orphan):Release(win.orphan)
-		win.orphan = nil
-	end
+	if win.orphan and not win.wantCursor and win.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then win.DropOrphan() end
 	local placeMs = debugprofilestop() - started
 	local syncStart = debugprofilestop()
 	if changed then SyncNav() end
