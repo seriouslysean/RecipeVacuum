@@ -27,10 +27,9 @@ local OUTPUT_SUB_GAP = 5
 -- The name and requirement wrap at the pane's own limit (Camelot/Blizzard_ProfessionsRecipeSchematicFormOverride.lua:19-21,
 -- GetOutputItemMaxWidth), and never under the details' scroll bar.
 local OUTPUT_TEXT_MAX = 225
--- The list's rows run down to the box's frame line and are clipped there, as the window's rows run to its frame's border art (a
--- ScrollBox ends 5 above its list, Blizzard_ProfessionsRecipeList.xml:76-79, and the frame's border draws over it): the list's clip edge
--- (its end plus LIST_BOTTOM_INSET) sits LINE_IN_TOP into the box. The made item's ring, drawn above the list, covers a row's corner.
-ns.layout.DETAIL_GAP = -(LINE_IN_TOP + LIST_BOTTOM_INSET)
+-- The list's rows end at the box's frame line, as the window's rows end where its list's border band starts (the clip 5 above the
+-- list's end, Blizzard_ProfessionsRecipeList.xml:76-79): the clip edge, LIST_BOTTOM_INSET above the list's end, is the box's top.
+ns.layout.DETAIL_GAP = -LIST_BOTTOM_INSET
 local DETAIL_BOTTOM = 20 -- content ends this far above the pane's bottom (:62), clear of the border's corner art
 -- Our icon hangs above the box, so our header ends at its requirement line (one line of name, 14, then 5 and 12): the label sits the
 -- window's 33 below that, at the same place in the scrolled content for every recipe.
