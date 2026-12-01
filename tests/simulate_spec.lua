@@ -1778,7 +1778,7 @@ describe("simulation", function()
 			pns.ClearUnlearnedCache(); pns.RequestPanel(); Flush()
 			assert(ok, err)
 		end)
-		-- The list's frames are those near the view, at their true tops, and follow the scroll (Panel.lua, ListMixin:Fill). A long list stands in:
+		-- The list's frames are those near the view, at their true tops, and follow the scroll (List.lua, ListMixin:Fill). A long list stands in:
 		-- 200 recipes of skills 1 to 200, in three bands, in a view of 400 px (about 19 rows).
 		describe("a long list", function()
 			local scroll, saved

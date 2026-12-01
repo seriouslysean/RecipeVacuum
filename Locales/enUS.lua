@@ -40,7 +40,7 @@ L["Coordinates locked! %s triangulated in %s! %s deployed!"] = true
 L["Coordinates locked! %s triangulated! %s deployed!"] = true
 L["Hostiles detected! Refusing to triangulate under fire!"] = true
 
--- Panel (Panel.lua)
+-- Panel (Panel.lua, List.lua, Details.lua)
 L["Skill %d to %d"] = true
 L["[%d]"] = true
 L["%d / %d discovered"] = true
