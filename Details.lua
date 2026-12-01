@@ -6,6 +6,8 @@ local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, DETAIL_WIDTH = ns.layout.
 
 -- The sliced border of the pane (Blizzard_ProfessionsRecipeSchematicForm.xml:8), which Camelot hides (docs/client-notes.md, "Panel").
 local FORM_BORDER_ATLAS, FORM_SLICE = "common-insideframe", 53
+local GENERIC_BACKGROUND = "Professions-Recipe-Background"
+
 -- The details' icon hangs off its pane where the window's portrait ring hangs off the window: the frame places that ring's corner art at
 -- -13, 16 (NineSliceLayouts.lua:20), the ring spanning 5 to 71 of the 95 px art.
 local RING_FROM = 5 -- the portrait ring starts this far into its 95 px corner art
@@ -583,7 +585,9 @@ function ns.DetailsMixin:CropBackground()
 end
 
 function ns.DetailsMixin:SetBackground(profession)
-	local atlas = profession and Professions.GetProfessionBackgroundAtlas(profession)
+	-- The game's recipe background with no profession's emblem (Blizzard_Professions.lua:1446, its own fallback): the pane shows the
+	-- top of the art, where a profession's emblem would be cut off, and one look serves every profession.
+	local atlas = profession and C_Texture.GetAtlasInfo(GENERIC_BACKGROUND) and GENERIC_BACKGROUND
 	self.Background:SetAtlas(atlas or "Professions-background-summarylist", TextureKitConstants.IgnoreAtlasSize)
 	self.backgroundInfo = atlas and C_Texture.GetAtlasInfo(atlas) or false
 	if not self.cropHooked then
