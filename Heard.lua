@@ -172,12 +172,12 @@ local function HookBagFrames()
 	end
 end
 
--- One refresh after a burst of new recipes, and only when the chosen level shows them.
+-- One refresh after a burst of new recipes.
 local REFRESH_DELAY = 1
 local QueueRefresh = ns.toolkit:Coalesce(ns.module, function() ns.SourcesChanged() end, REFRESH_DELAY, "sources refresh")
 
-local function HasProfession(recipeID, caps)
-	return (caps or ns.GetProfessionCaps())[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
+local function HasProfession(recipeID)
+	return ns.GetProfessionCaps()[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
 end
 
 -- Trainers save the recipe; vendors, drops and quests save its items.
@@ -189,13 +189,12 @@ local function SourceKnown(recipeID)
 	return false
 end
 
-local function Note(bucket, id, level, window, caps)
+local function Note(bucket, id, window)
 	local met = ns.db.met[bucket]
-	local mine = level == LEVEL.SELF and not ns.IsMine(ns.db.metBy[bucket], id)
-	if mine then ns.MarkMine(ns.db.metBy[bucket], id) end
-	if met[id] and met[id] <= level then return end
-	met[id] = level
-	if level == LEVEL.SELF and bucket == "recipes" then
+	if not ns.IsMine(ns.db.metBy[bucket], id) then ns.MarkMine(ns.db.metBy[bucket], id) end
+	if met[id] and met[id] <= LEVEL.SELF then return end
+	met[id] = LEVEL.SELF
+	if bucket == "recipes" then
 		window = window or Target()
 		if not window then
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "no_window")
@@ -204,14 +203,14 @@ local function Note(bucket, id, level, window, caps)
 		elseif SourceKnown(id) then
 			-- Its source line already said it: a recipe bought from a vendor lands in the bags right after.
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "source_known")
-		elseif HasProfession(id, caps) then
+		elseif HasProfession(id) then
 			counts[window] = (counts[window] or 0) + 1
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "window", window)
 		else
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "other_profession")
 		end
 	end
-	if level <= math.max(ns.options.sourceLevel, LEVEL.SELF) then QueueRefresh() end
+	QueueRefresh()
 end
 
 -- A recipe any character on the account knows is met at Self Found: knowing it is seeing it.
@@ -229,7 +228,6 @@ local function OnChat(message, kind)
 	if not Readable(message) or not message:find("|H", 1, true) then
 		return
 	end
-	local level = LEVEL.SELF
 	for id in message:gmatch("|Hitem:(%d+)") do
 		local linkedID = tonumber(id)
 		local itemID = ns.IsRecipeItem(linkedID)
@@ -237,9 +235,9 @@ local function OnChat(message, kind)
 			local recipeID = ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]
 			if recipeID then
 				-- A loot line has no kind: it is the player's own window at work (mail, a trade, the auction house).
-				Note("recipes", recipeID, level, kind)
+				Note("recipes", recipeID, kind)
 			else
-				Note("items", itemID, level)
+				Note("items", itemID)
 				ns.db.pendingItems[itemID] = ns.db.pendingItems[itemID] or {} -- linked by ns.LinkPending
 			end
 		end
@@ -247,7 +245,7 @@ local function OnChat(message, kind)
 	for id in message:gmatch("|Henchant:(%d+)") do
 		local spellID = tonumber(id)
 		if C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID) then
-			Note("recipes", spellID, level, kind)
+			Note("recipes", spellID, kind)
 		end
 	end
 end
@@ -278,7 +276,7 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 		elseif recipeInfo.learned then
 			learned = learned + 1
 			-- No caps given: an early read can come back empty, so they are read where the recipe is counted.
-			Note("recipes", ids[at], LEVEL.SELF, LINKED)
+			Note("recipes", ids[at], LINKED)
 		end
 		at = at + 1
 		if debugprofilestop() - stepStart >= SHOWN_STEP_MS then break end
@@ -345,7 +343,7 @@ local function NoteSeenItem(itemID, loadAnswered, silent)
 		itemsDone[itemID] = true
 		deferred[itemID] = nil
 		if recipeID then
-			Note("recipes", recipeID, LEVEL.SELF, window)
+			Note("recipes", recipeID, window)
 		end
 	else
 		itemAttempts[itemID] = (itemAttempts[itemID] or 0) + 1

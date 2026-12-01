@@ -183,9 +183,9 @@ local function Listed(observation)
 	return not ns.IsOtherFactionNPC(observation)
 end
 
-local function AppendLayer(list, layer, recipeInfo, itemIDs)
+local function AppendLayer(list, layer, recipeID, itemIDs)
 	if not layer then return end
-	for _, observation in ipairs(layer.recipes[recipeInfo.recipeID] or {}) do
+	for _, observation in ipairs(recipeID and layer.recipes[recipeID] or {}) do
 		if Listed(observation) then AppendOnce(list, observation) end
 	end
 	for _, itemID in ipairs(itemIDs or {}) do
@@ -202,19 +202,18 @@ function ns.GetSources(recipeInfo)
 	local list = {}
 	local itemIDs = ns.GetRecipeItems(recipeInfo.recipeID)
 	local found, shared, included = VisibleLayers()
-	AppendLayer(list, found, recipeInfo, itemIDs)
-	AppendLayer(list, shared, recipeInfo, itemIDs)
-	AppendLayer(list, included, recipeInfo, itemIDs)
+	AppendLayer(list, found, recipeInfo.recipeID, itemIDs)
+	AppendLayer(list, shared, recipeInfo.recipeID, itemIDs)
+	AppendLayer(list, included, recipeInfo.recipeID, itemIDs)
 	return #list > 0 and list or nil
 end
 
 function ns.GetItemSources(itemID)
 	local list = {}
 	local found, shared, included = VisibleLayers()
-	local none = { recipeID = 0 }
-	AppendLayer(list, found, none, { itemID })
-	AppendLayer(list, shared, none, { itemID })
-	AppendLayer(list, included, none, { itemID })
+	AppendLayer(list, found, nil, { itemID })
+	AppendLayer(list, shared, nil, { itemID })
+	AppendLayer(list, included, nil, { itemID })
 	return list
 end
 
