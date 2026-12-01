@@ -33,6 +33,7 @@ Unlearned.lua
 RecipePanel.lua
 Choice.lua
 Ranks.lua
+Navigation.lua
 Panel.lua
 
 Troubleshooting.lua
