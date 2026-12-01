@@ -3,8 +3,6 @@
 local _, ns = ...
 local L = ns.L
 
--- Which recipes a character has not learned, grouped by category, for the panel.
-
 -- A category keeps its header when a recipe in it is learned or has a
 -- known source; the rest share this one, last. The game's category IDs are
 -- positive and -1 is its Favorites header (Blizzard_Professions.lua).
@@ -15,8 +13,6 @@ local MISCELLANEOUS_CATEGORY_ID = -2
 -- Window opens and source switches change neither.
 local reads = {} -- stage one, [professionID] = { candidates, established, complete, skillChanges }
 local cache = {} -- stage two, [professionID] = categories of a complete read
--- The read runs in slices, a few ms a frame, so a long
--- read never stalls a frame; one job per profession.
 local jobs = {} -- [professionID] = { co, slices, ms, worst, stage, stageMs }
 local partial = {} -- [professionID] = categories of a finished read whose data was incomplete, handed to the next call once
 local listed = {} -- [professionID] = { categories, list, learned }, built with the read
@@ -107,9 +103,8 @@ local function Yield(job)
 	end
 end
 
--- The unlearned recipes of the open skill line that pass the show rule, in one flat list in
--- skill-up order, and how many recipes the character has learned in it, the discovery bar's other
--- half.
+-- The unlearned recipes that pass the show rule, flat in skill-up order, and the learned count
+-- for the discovery bar.
 local function BuildListed(professionID, categories, learned, job)
 	local list = {}
 	for _, category in ipairs(categories) do

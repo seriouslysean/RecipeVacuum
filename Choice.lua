@@ -8,9 +8,7 @@ local L = ns.L
 -- Self Found: finds are recorded and sent, others' are not taken in.
 local LEVEL = ns.LEVEL
 local INSET, TOP, CARD_GAP = 8, 84, 0
--- The game's choice card at character select: the card, the ringed round
--- icon, the name over it, the words under it, and the yellow glow on the
--- cursor's card (Blizzard_GlueXML ExperiencePreset.xml, SuperDistrict.xml).
+-- The game's choice card at character select (Blizzard_GlueXML ExperiencePreset.xml, SuperDistrict.xml).
 local ART_WIDTH, ART_HEIGHT, ART_MARGIN = 520, 530, 44 -- the preset card's art, and the clear space it keeps round the card
 local ICON_SIZE, RING_SIZE = 44, 56 -- the game's are 64 in an 80 ring, on a card more than twice ours
 local NAME_TOP, TEXT_GAP, TEXT_PAD, FOOT_BOTTOM, TITLE_ROOM = 16, 8, 14, 16, 20
@@ -84,7 +82,6 @@ function ns.MakeChoice(parent, picked)
 		line:SetAtlas(ART.card)
 		line:SetBlendMode("ADD")
 		line:SetVertexColor(NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
-		-- A soft light over the card's face, from its top and foot.
 		local top, bottom = card:CreateTexture(nil, "HIGHLIGHT"), card:CreateTexture(nil, "HIGHLIGHT")
 		top:SetAtlas(LIGHT.top)
 		top:SetPoint("TOPLEFT", margin + LIGHT_INSET, -(margin + LIGHT_INSET))

@@ -15,7 +15,6 @@ function ns.SourceTarget(observation)
 	end
 end
 
--- The zone the player is in first, then by label.
 function ns.SortTargets(targets)
 	local here = C_Map.GetBestMapForUnit("player")
 	table.sort(targets, function(left, right)

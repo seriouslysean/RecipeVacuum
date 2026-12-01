@@ -7,9 +7,9 @@ local _, ns = ...
 
 local MAX_TRIES = 3 -- failed tries of one view before it is left alone for the session
 
--- `views`: { { name = "details", ready = function() ... end }, ... }, `ready` saying the view is fully drawn.
--- `take(name)` records one view and answers whether it did; `working()` is true in a working build, never a tester build;
--- `defer(fn)` runs fn a frame later, once anchors have resolved; `gaveUp(name, tries)` is told once per view given up on.
+-- `views`: { { name, ready } }, `ready` saying the view is fully drawn. `take(name)` records one view
+-- and answers whether it did; `working()` is false in a tester build; `defer(fn)` runs fn a frame
+-- later, once anchors resolve; `gaveUp(name, tries)` is told once per view given up on.
 -- Returns the function the draw hooks call.
 function ns.NewViewRecorder(views, take, working, defer, gaveUp)
 	local done, pending, tries, finished = {}, {}, {}, 0
