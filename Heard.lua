@@ -158,16 +158,8 @@ local function Target()
 	return openWindows[BAGS] and BAGS or nil
 end
 
-local bagSyncQueued
-local function QueueBagSync()
-	if bagSyncQueued then return end
-	bagSyncQueued = true
-	-- The bag's frame is hidden as the event fires; ask again once the client has settled.
-	C_Timer.After(0, function()
-		bagSyncQueued = nil
-		SyncBags()
-	end)
-end
+-- The bag's frame is hidden as the event fires; ask again once the client has settled.
+local QueueBagSync = ns.toolkit:Coalesce(ns.module, SyncBags, nil, "bag sync")
 
 -- The client's combined bag frame and each container frame (Blizzard_UIPanels_Game/Mainline/ContainerFrame.xml:298-313); read-only hooks.
 local hookedBagFrames = {}
@@ -186,16 +178,7 @@ end
 
 -- One refresh after a burst of new recipes, and only when the chosen level shows them.
 local REFRESH_DELAY = 1
-local refreshQueued
-
-local function QueueRefresh()
-	if refreshQueued then return end
-	refreshQueued = true
-	C_Timer.After(REFRESH_DELAY, function()
-		refreshQueued = nil
-		ns.SourcesChanged()
-	end)
-end
+local QueueRefresh = ns.toolkit:Coalesce(ns.module, function() ns.SourcesChanged() end, REFRESH_DELAY, "sources refresh")
 
 -- Whether the character has the profession a recipe belongs to: its skill line against GetProfessions' lines.
 local function HasProfession(recipeID, caps)
