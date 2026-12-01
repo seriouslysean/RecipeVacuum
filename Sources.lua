@@ -290,17 +290,22 @@ function ns.GetSeededRecipe(itemID)
 	return scanned or (ns.seed and ns.seed.taught[itemID]) or nil
 end
 
+-- A tooltip's lines, nil while the client has not filled them: no lines yet is not an answer.
+local function TooltipLines(tooltip)
+	return tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines
+end
+
 -- The recipe ID, false when the item teaches nothing, nil while its data loads.
 function ns.GetTaughtRecipe(itemID)
 	if not C_Item.IsItemDataCachedByID(itemID) then
 		C_Item.RequestLoadItemDataByID(itemID)
 		return nil
 	end
-	local tooltip = C_TooltipInfo.GetItemByID(itemID)
-	if not (tooltip and tooltip.lines and tooltip.lines[1]) then
-		return nil -- no tooltip data yet is not an answer
+	local lines = TooltipLines(C_TooltipInfo.GetItemByID(itemID))
+	if not lines then
+		return nil
 	end
-	for _, line in ipairs(tooltip.lines) do
+	for _, line in ipairs(lines) do
 		if line.type == Enum.TooltipDataLineType.ItemSpellTriggerLearn and line.spellID then
 			return line.spellID
 		end
@@ -713,12 +718,12 @@ function ns.GetRecipeFaction(recipeID)
 	local facts = Facts()
 	faction = facts.faction[recipeID]
 	if faction == nil then
-		local tooltip = C_TooltipInfo.GetSpellByID(recipeID)
-		if not (tooltip and tooltip.lines and tooltip.lines[1]) then
+		local lines = TooltipLines(C_TooltipInfo.GetSpellByID(recipeID))
+		if not lines then
 			return nil
 		end
 		faction = false
-		for _, line in ipairs(tooltip.lines) do
+		for _, line in ipairs(lines) do
 			if line.type == Enum.TooltipDataLineType.UsageRequirement and line.leftText
 				and line.requirementType == Enum.TooltipDataUsageRequirementType.Faction then
 				faction = nil -- unreadable until a label matches
@@ -805,13 +810,13 @@ function ns.ReadSpecialization(recipeID)
 		waiting[recipeID] = true
 		return nil
 	end
-	local tooltip = C_TooltipInfo.GetItemByID(itemID)
-	if not (tooltip and tooltip.lines and tooltip.lines[1]) then
-		return nil -- no tooltip data yet is not an answer
+	local lines = TooltipLines(C_TooltipInfo.GetItemByID(itemID))
+	if not lines then
+		return nil
 	end
 	local hasLine
 	state = false
-	for _, line in ipairs(tooltip.lines) do
+	for _, line in ipairs(lines) do
 		if line.type == Enum.TooltipDataLineType.UsageRequirement and line.leftText
 			and line.requirementType == Enum.TooltipDataUsageRequirementType.Skill
 			and not line.leftText:find("%d") then

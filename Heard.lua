@@ -275,7 +275,6 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 			missing = missing + 1
 		elseif recipeInfo.learned then
 			learned = learned + 1
-			-- No caps given: an early read can come back empty, so they are read where the recipe is counted.
 			Note("recipes", ids[at], LINKED)
 		end
 		at = at + 1
@@ -315,6 +314,13 @@ local function ReadShownProfession()
 	end
 	shownRun = shownRun + 1
 	ReadShownStep(shownRun, C_TradeSkillUI.GetAllRecipeIDs(), 1, debugprofilestop(), 0, 0)
+end
+
+-- A profession window opened or switched to another's list: walk it from the start.
+local function ShownProfessionOpened()
+	shownPending, shownStalls, shownLastMissing = true, 0, nil
+	shownRun = shownRun + 1
+	ReadShownProfession()
 end
 
 -- A recipe item seen in the bags or on any item tooltip is met at Self Found, but says nothing of
@@ -451,7 +457,7 @@ local handlers = {
 			ns.toolkit:Trace(ns.module, "recipe learned", "id", recipeID)
 		end
 	end,
-	BAG_UPDATE_DELAYED = function() ReadBags() end,
+	BAG_UPDATE_DELAYED = ReadBags,
 	-- Items a window spoke without that never answered this
 	-- session; with "item late", the measure for DEFERRED_WAIT.
 	PLAYER_LOGOUT = function()
@@ -467,25 +473,17 @@ local handlers = {
 		SayHeard() -- into or out of a dungeon, or through a loading screen
 	end,
 	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() ReadBrowseResults(C_AuctionHouse.GetBrowseResults()) end,
-	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = function(results) ReadBrowseResults(results) end,
+	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = ReadBrowseResults,
 	PLAYERBANKSLOTS_CHANGED = function()
 		if openWindows.bank then ReadBank() end
 	end,
 	GUILDBANKBAGSLOTS_CHANGED = function()
 		if openWindows.guildbank then ReadGuildBank() end
 	end,
-	BAG_CLOSED = function() QueueBagSync() end,
-	TRADE_SKILL_SHOW = function()
-		shownPending, shownStalls, shownLastMissing = true, 0, nil
-		shownRun = shownRun + 1
-		ReadShownProfession()
-	end,
-	TRADE_SKILL_DATA_SOURCE_CHANGED = function()
-		shownPending, shownStalls, shownLastMissing = true, 0, nil
-		shownRun = shownRun + 1
-		ReadShownProfession()
-	end,
-	TRADE_SKILL_LIST_UPDATE = function() ReadShownProfession() end,
+	BAG_CLOSED = QueueBagSync,
+	TRADE_SKILL_SHOW = ShownProfessionOpened,
+	TRADE_SKILL_DATA_SOURCE_CHANGED = ShownProfessionOpened,
+	TRADE_SKILL_LIST_UPDATE = ReadShownProfession,
 }
 for _, event in ipairs(CHAT_EVENTS) do
 	handlers[event] = function(message) OnChat(message, CHAT_KIND[event]) end
