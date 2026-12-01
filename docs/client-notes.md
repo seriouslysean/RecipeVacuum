@@ -217,6 +217,10 @@ To check on the Deck: the d-pad reaches the panel and back, scrolls, no "Interfa
 
 Seen on the Deck (build 71139, 2026-11-30): the d-pad entering the panel, leaving it and returning to the row, 25 round trips on build 385a52f and 10 on build d624277, no blocked action; the right stick on the list and the details and its hand-back, and the focus glow (build 474192a, and d624277 for the stick). Not seen in game: the mouse wheel after build 33c24e0; the empty-list and first-choice views after the restructure; combat with the window open; an update over a beta.2 save; sharing between two players.
 
+### Performance record
+
+The kit's quality bar holds a first open to a frame budget (`docs/quality-bar.md`, "No frame of ours over 5 ms"). What is recorded for the panel: the first fill's worst frame was 12.0 ms (build 71139, Alchemy, 64 rows) and 14.2 ms (build 6d86742), both before the list kept its frames under the hidden holder ("Window of frames"); after the restructure, build d624277 recorded a window fill averaging 1.1 ms (worst 2.3) and a navigation sync averaging 0.5 ms (worst 3.2). No `perf-deck` table exists for the final build, so a first open of the final build against the 5 ms bar is not measured.
+
 ## Profession window
 
 - The client leaves unlearned recipes out of `C_TradeSkillUI.GetFilteredRecipeIDs()` even with Show Unlearned on, so the addon works them out itself from `C_TradeSkillUI.GetAllRecipeIDs()`.
