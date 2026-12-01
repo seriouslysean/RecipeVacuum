@@ -1220,7 +1220,34 @@ describe("simulation", function()
 			return builds
 		end
 		local realCreateFrame
+		-- The panel's files, in the order the TOC loads them: the loader fails if the TOC puts them in another.
+		local PANEL_FILES = { "Panel.lua" }
+		local function LoadPanelFiles(ns)
+			local order = {}
+			for line in io.lines(repo .. "/RecipeVacuum.toc") do
+				local file = line:gsub("\\", "/"):match("^(.-%.lua)%s*$")
+				for _, name in ipairs(PANEL_FILES) do if file == name then order[#order + 1] = name end end
+			end
+			assert(table.concat(order, ",") == table.concat(PANEL_FILES, ","), "the TOC loads the panel's files in the loader's order")
+			for _, file in ipairs(PANEL_FILES) do load(file, ns) end
+		end
 		it("loads on a stand-in window", function()
+			-- Blizzard_SharedXMLBase/Mixin.lua, but a key the target already has fails: a mixin must not replace a frame's or its template's own.
+			function Mixin(object, ...)
+				for index = 1, select("#", ...) do
+					for key, value in pairs((select(index, ...))) do
+						assert(rawget(object, key) == nil, "a mixin overwrites a key the target already has: " .. tostring(key))
+						object[key] = value
+					end
+				end
+				return object
+			end
+			function CreateFromMixins(...) return Mixin({}, ...) end
+			function CreateAndInitFromMixin(mixin, ...)
+				local object = CreateFromMixins(mixin)
+				object:Init(...)
+				return object
+			end
 			pns = boot(nil)
 			realCreateFrame = CreateFrame
 			queue, buttons, traces = {}, {}, {}
@@ -1375,7 +1402,7 @@ describe("simulation", function()
 			pns.db.met.recipes[103] = pns.LEVEL.PUBLIC
 			PROFESSIONS_NO_JOURNAL_ENTRIES = "There are no results with your current filters."
 			pns.toolkit = setmetatable({ Trace = function(self, _, event, ...) traces[#traces + 1] = self.LogLine(event, ...) end }, { __index = pns.toolkit })
-			load("Panel.lua", pns)
+			LoadPanelFiles(pns)
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
 		end)
