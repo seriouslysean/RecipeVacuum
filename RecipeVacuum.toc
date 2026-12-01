@@ -35,6 +35,7 @@ Choice.lua
 Ranks.lua
 Navigation.lua
 List.lua
+Details.lua
 Panel.lua
 
 Troubleshooting.lua
