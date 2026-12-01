@@ -69,8 +69,7 @@ end
 
 local IsRecipeItem = ns.IsRecipeItem
 
--- The watch logs loot windows, quest dialogs and spell targets, to
--- learn what Forever reports for loot and quest givers and rewards.
+-- The watch logs loot windows and spell targets, to learn what Forever reports for loot.
 
 local Describe, Readable = toolkit.Describe, toolkit.Readable
 
@@ -352,23 +351,8 @@ local handlers = {
 		end
 		WatchFound(recipes)
 	end,
-	QUEST_DETAIL = function() end,
 }
 handlers.LOOT_OPENED = handlers.LOOT_READY
-local function Quest(event)
-	toolkit:Trace(ns.module, "quest", "event", event, "id", GetQuestID(), "npc", Describe(UnitName("questnpc")),
-		"guid", Describe(UnitGUID("questnpc")), Where())
-	local recipes = 0
-	for _, kind in ipairs({ "reward", "choice" }) do
-		local count = kind == "reward" and GetNumQuestRewards() or GetNumQuestChoices()
-		for index = 1, count do
-			toolkit:Trace(ns.module, "quest item", "kind", kind, "n", index, "info", (DescribeAll(GetQuestItemInfo(kind, index))))
-			if IsRecipeItem((select(6, GetQuestItemInfo(kind, index)))) then recipes = recipes + 1 end
-		end
-	end
-	WatchFound(recipes)
-end
-handlers.QUEST_DETAIL = function() Quest("QUEST_DETAIL") end
 -- A group roll names the item but not what dropped it; the
 -- handle is logged in case it matches something later.
 handlers.START_LOOT_ROLL = function(rollID, rollTime, lootHandle)
@@ -428,7 +412,6 @@ handlers.TRAINER_SHOW = function()
 		"faction", (UnitFactionGroup("npc")), "profession_trainer", IsTradeskillTrainer() and true or false,
 		"services", GetNumTrainerServices(), Where())
 end
-handlers.QUEST_COMPLETE = function() Quest("QUEST_COMPLETE") end
 for event, handler in pairs(groupLoot) do
 	local own = handlers[event]
 	handlers[event] = own and function(...) handler(...) return own(...) end or handler
