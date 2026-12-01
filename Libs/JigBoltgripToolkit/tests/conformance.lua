@@ -2,7 +2,7 @@
 -- cannot drift apart. It travels with the library; each addon's checks run it:
 --   lua Libs/JigBoltgripToolkit/tests/conformance.lua <addon folder>
 -- Style is checked here, at commit time; the library itself refuses only what would break the page or
--- the line at runtime (docs/rules.md, "Enforced by").
+-- the line at runtime (docs/rules.md, "Conformance").
 -- Also: lua conformance.lua --comments <file.lua>..., the comment rule alone (the kit's own checks use it).
 
 -- Comments carry no history (docs/rules.md, "Comments").
@@ -910,26 +910,44 @@ check("AGENTS.md opens with the toolkit's section", firstSection:gsub("%s+$", ""
 -- The standard docs (docs/rules.md, "Repository"): game facts go in the kit's notes, and each doc stays short.
 check("no docs/client-notes.md", not Read(addonDir .. "/docs/client-notes.md"),
 	"what the game does goes in the kit's notes; what the addon decided, in docs/design.md")
-for _, doc in ipairs({ { "design", 2500 }, { "data", 2500 }, { "dev", 1000 }, { "voice", 700 } }) do
+for _, doc in ipairs({ { "using" }, { "design", 2500 }, { "data", 2500 }, { "dev", 1000 }, { "voice", 700 } }) do
 	local path = "docs/" .. doc[1] .. ".md"
-	local words = select(2, (Read(addonDir .. "/" .. path) or ""):gsub("%S+", ""))
-	check(path .. " is within " .. doc[2] .. " words", words <= doc[2], words .. " words: cut it")
+	local text = Read(addonDir .. "/" .. path)
+	check(path .. " exists", text ~= nil, "every module has the same set of docs")
+	if doc[2] then
+		local words = select(2, (text or ""):gsub("%S+", ""))
+		check(path .. " is within " .. doc[2] .. " words", words <= doc[2], words .. " words: cut it")
+	end
 end
 
 -- One check over the tracked files of the given kinds, the embedded libraries left out.
 local PROSE_FILES = '"*.md" "*.lua" "*.sh" "scripts/*" ".githooks/*"'
 local function Tracked(what, kinds, rule)
 	local problems = {}
-	for path in assert(io.popen('git -C "' .. addonDir .. '" ls-files -- ' .. kinds .. ' ":!Libs" 2>/dev/null')):lines() do
-		for _, problem in ipairs(rule(path, Read(addonDir .. "/" .. path) or "")) do problems[#problems + 1] = problem end
+	-- Libs is left out here, not by an exclude pathspec: git 2.54 lists nothing for "tools/*" ":!Libs".
+	for path in assert(io.popen('git -C "' .. addonDir .. '" ls-files -- ' .. kinds .. ' 2>/dev/null')):lines() do
+		if not path:find("^Libs/") then
+			for _, problem in ipairs(rule(path, Read(addonDir .. "/" .. path) or "")) do problems[#problems + 1] = problem end
+		end
 	end
 	check(what, #problems == 0, table.concat(problems, "; "))
 end
 Tracked("docs and comments carry no attributions", PROSE_FILES, VoiceProblems)
 Tracked("docs and comments name no other addon as a source", PROSE_FILES .. ' ".luacheckrc"', SourceProblems)
 local devDoc = Read(addonDir .. "/docs/dev.md") or ""
+-- A tool is named by its whole path: tools/a.lua.old does not document tools/a.lua.
+local PATH_CHAR = "[%w_/%.%-]"
 Tracked("every tool has a line in docs/dev.md", '"tools/*"', function(path)
-	return devDoc:find(path, 1, true) and {} or { path }
+	local at = 1
+	while true do
+		local first, last = devDoc:find(path, at, true)
+		if not first then return { path } end
+		local after = devDoc:sub(last + 1, last + 2)
+		if not devDoc:sub(first - 1, first - 1):find(PATH_CHAR) and not after:find("^[%w_/%-]") and not after:find("^%.[%w_]") then
+			return {}
+		end
+		at = last + 1
+	end
 end)
 Tracked("no tracked file holds another addon's name", PROSE_FILES .. ' ".luacheckrc" "*.toc" "*.xml" "*.yml" "*.py" ".pkgmeta"', NameProblems)
 
