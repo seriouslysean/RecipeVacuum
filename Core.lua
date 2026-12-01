@@ -7,7 +7,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 18
+local SCHEMA = 19
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -312,6 +312,12 @@ migrations[18] = function(db)
 		if start.shareFinds == false then db.shareFinds = false end
 		start.shareFinds = nil
 	end
+end
+
+-- Schema 19: a build before it refused a drop placed by its dungeon alone and moved past it,
+-- so every peer is asked again from the start. Rows already held merge to nothing.
+migrations[19] = function(db)
+	if db.exchange then db.exchange.received = {} end
 end
 
 EventUtil.ContinueOnAddOnLoaded(addonName, function()

@@ -251,6 +251,7 @@ The mark sits right of the window's link button, as our own Button under `UIPare
 | 16 | Everything kept for one character is keyed by its number, not its GUID ("Characters"): `unsourcedKnown`, `learnedReads` and `metBy` are emptied and `by` marks dropped. |
 | 17 | Finds and sightings with no character mark get the mark `0`, "from before" ("Characters"); a character whose own table was saved before 17 is `fromBefore` and counts them as its own. |
 | 18 | Share My Finds is the account's: the start value schema 15 set aside for new characters (`newCharacter.shareFinds`) is taken back, off turning the account's off. A character's own older answer is taken by the kit at its next login, off winning. |
+| 19 | Every peer's cursor (`exchange.received`) is emptied, so each is asked again from the start: a build before 19 refused a drop placed by its dungeon alone and moved past it. The player's own collection and revision are kept; rows already held merge to nothing. |
 
 ## Learned reads
 

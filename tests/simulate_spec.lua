@@ -148,7 +148,7 @@ describe("simulation", function()
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 18, "schema is 18")
+		assert(db.schema == 19, "schema is 19")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -2166,6 +2166,20 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 18 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 19 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+	end)
+
+	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
+	-- refused, so they are only asked for again from zero.
+	it("an upgrade from schema 18 asks every peer again from the start", function()
+		local savedDB = a.db
+		savedDB.schema, savedDB.exchange.received = 18, { peerA = 12, peerB = 3 }
+		local id, revision = savedDB.exchange.id, savedDB.exchange.revision
+		RecipeVacuumDB = savedDB; loaded = {}
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Included.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
+		assert(next(c.db.exchange.received) == nil, "a peer's cursor survived the upgrade")
+		assert(c.db.exchange.id == id and c.db.exchange.revision == revision, "the player's own collection and revision changed")
 	end)
 end)
