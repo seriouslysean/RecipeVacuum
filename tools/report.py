@@ -143,16 +143,20 @@ def main(path, out, label):
     sessions, events, current = [], [], {}
     log = db.get("devLog") or {}
     numbers = sorted(k for k in log if isinstance(k, int))
-    # The log's session lines name the character; every whole-word use of a name anywhere in the log is replaced.
+    # The log's session lines name the character, quoted when the name has a space; every whole-word use of a name
+    # anywhere in any output is replaced.
     names = {}
     for number in numbers:
-        for name in re.findall(r"\bcharacter=([^\s=]+)", log[number]):
+        name = line_fields(log[number]).get("character")
+        if name:
             names.setdefault(name, "name-%d" % (len(names) + 1))
     named = re.compile(r"(?<!\w)(%s)(?!\w)" % "|".join(map(re.escape, sorted(names, key=len, reverse=True)))) if names else None
+
+    def scrub(text):
+        return named.sub(lambda m: names[m[1]], text) if named and isinstance(text, str) else text
+
     for number in numbers:
-        line = re.sub(r"Player-[0-9]+-[0-9A-Fa-f]+", "player", log[number])
-        if named:
-            line = named.sub(lambda m: names[m[1]], line)
+        line = scrub(re.sub(r"Player-[0-9]+-[0-9A-Fa-f]+", "player", log[number]))
         if not line:
             continue
         head = re.match(r"(?:(\d{4}-\d\d-\d\d) )?(\d\d:\d\d:\d\d) ([a-z][a-z ]*?)(?= [a-z_0-9]+=|$)", line)
@@ -177,9 +181,9 @@ def main(path, out, label):
         with open(os.path.join(out, name + ".csv"), "w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
             writer.writerow(header.split())
-            writer.writerows(rows)
+            writer.writerows([scrub(cell) for cell in row] for row in rows)
     with open(os.path.join(out, "issues.txt"), "w", encoding="utf-8") as handle:
-        handle.write("".join(sorted(line + "\n" for line in issues)))
+        handle.write("".join(sorted(scrub(line) + "\n" for line in issues)))
     print("finds %d, sightings %d, sessions %d, log lines %d, issues %d, characters %d" % (
         len(finds), len(sightings), len(sessions), len(events), len(issues), db.get("characters") or len(people)))
 
