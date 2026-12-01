@@ -9,7 +9,7 @@ describe("automatic layout recording", function()
 
 	-- A recorder over two views, a clock that runs the deferred work on demand and a record log.
 	local function Make(working)
-		local state = { taken = {}, queue = {}, drawn = { details = false, places = false }, takeResult = true }
+		local state = { taken = {}, gaveUp = {}, queue = {}, drawn = { details = false, places = false }, takeResult = true }
 		local views = {
 			{ name = "details", ready = function() return state.drawn.details end },
 			{ name = "places", ready = function() return state.drawn.places end },
@@ -17,7 +17,9 @@ describe("automatic layout recording", function()
 		local check = ns.NewViewRecorder(views, function(name)
 			table.insert(state.taken, name)
 			return state.takeResult
-		end, function() return working end, function(fn) table.insert(state.queue, fn) end)
+		end, function() return working end, function(fn) table.insert(state.queue, fn) end, function(name, tries)
+			table.insert(state.gaveUp, name .. ":" .. tries)
+		end)
 		function state.frame()
 			local run = state.queue
 			state.queue = {}
@@ -65,5 +67,16 @@ describe("automatic layout recording", function()
 		state.check()
 		state.frame()
 		assert(table.concat(state.taken, ",") == "places,places", "taken again once, then not again: " .. table.concat(state.taken, ","))
+	end)
+
+	it("halts after three failed tries of a view, and says so once", function()
+		local state = Make(true)
+		state.drawn.places, state.takeResult = true, false
+		for _ = 1, 6 do
+			state.check()
+			state.frame()
+		end
+		assert(#state.taken == 3, "a record that keeps failing is tried three times, not at every draw: " .. #state.taken)
+		assert(table.concat(state.gaveUp, ",") == "places:3", "the halt is reported once with its tries: " .. table.concat(state.gaveUp, ","))
 	end)
 end)

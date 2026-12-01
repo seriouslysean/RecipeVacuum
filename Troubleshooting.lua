@@ -1166,7 +1166,9 @@ local LAYOUT_VIEWS = {
 if not ns.tester then
 	local check = ns.NewViewRecorder(LAYOUT_VIEWS, function(view)
 		return not InCombatLockdown() and RecordLayout(view) ~= nil
-	end, function() return not ns.tester end, RunNextFrame)
+	end, function() return not (ns.tester or InCombatLockdown()) end, RunNextFrame, function(view, tries) -- combat is a wait, not a failed try
+		ns.toolkit:Trace(ns.module, "layout gave up", "view", view, "tries", tries)
+	end)
 	-- After each step that can finish a view: the panel's redraw, a choice shown, the empty text, the details, the places menu.
 	for _, hook in ipairs({ { ns.PanelMixin, "Update" }, { ns.PanelMixin, "ShowChoice" }, { ns.ListMixin, "ShowEmpty" },
 		{ ns.DetailsMixin, "Fill" }, { ns.PinsMixin, "Update" } }) do

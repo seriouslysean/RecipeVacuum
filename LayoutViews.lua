@@ -5,18 +5,25 @@
 --@debug@
 local _, ns = ...
 
+local MAX_TRIES = 3 -- failed tries of one view before it is left alone for the session
+
 -- `views` is data: { { name = "details", ready = function() ... end }, ... }, `ready` saying the view is fully drawn.
 -- `take(name)` records one view and answers whether it did; `working()` says this is a working build, never a tester build;
 -- `defer(fn)` runs fn a frame later, once anchors have resolved. Returns the function the draw hooks call.
-function ns.NewViewRecorder(views, take, working, defer)
-	local done, pending, finished = {}, {}, 0
+-- `gaveUp(name, tries)` is told once when a view is given up on.
+function ns.NewViewRecorder(views, take, working, defer, gaveUp)
+	local done, pending, tries, finished = {}, {}, {}, 0
 	local function Later(view)
 		pending[view.name] = nil
 		if done[view.name] or not view.ready() then return end
-		-- A record that could not be taken (in combat, the window gone) is tried again at the next draw.
-		if take(view.name) then
+		-- A record that could not be taken (in combat, the window gone) is tried again at the next draw, up to MAX_TRIES: a view
+		-- that never records must not cost a try at every draw for the rest of the session.
+		local taken = take(view.name)
+		tries[view.name] = (tries[view.name] or 0) + 1
+		if taken or tries[view.name] >= MAX_TRIES then
 			done[view.name] = true
 			finished = finished + 1
+			if not taken and gaveUp then gaveUp(view.name, tries[view.name]) end
 		end
 	end
 	return function()
