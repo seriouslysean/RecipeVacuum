@@ -57,7 +57,7 @@ local function NoteVisit(npc)
 	ns.NoteNPCFaction(npc.npcID, npc.npcFaction)
 end
 
--- field identifies the source: object, container, fishing, zone, quest or npc.
+-- field identifies the source: object, container, fishing, zone, instance, quest or npc.
 local function Source(field, value)
 	return { field = field, value = value, faction = (UnitFactionGroup("player")), seen = GetServerTime() }
 end
@@ -1027,6 +1027,16 @@ end
 local ROLL_SETTLE = 1 -- seconds
 local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is that drop
 
+-- Inside a dungeon the dungeon is the whole place: what dropped it is unknown.
+local function SaveInstanceDrop(itemID, instance)
+	NotePendingItem(itemID)
+	local isNew, updated = Save("items", itemID, "drop", Source("instance", instance), { instance = instance })
+	Announce(isNew and 1 or 0, GetRealZoneText(instance), "drop")
+	if updated then
+		ns.SourcesChanged()
+	end
+end
+
 local function ReadRoll(rollID)
 	if not (ns.db and ns.options.selfFound) then
 		return
@@ -1040,23 +1050,27 @@ local function ReadRoll(rollID)
 	if ns.DevRoll then pcall(ns.DevRoll, rollID, link) end
 	--@end-debug@
 	local itemID = ns.IsRecipeItem(link)
-	local looted = itemID and lootedAt[itemID]
-	if not itemID or (looted and GetTime() - looted < ROLL_AFTER_LOOT) then
+	if not itemID then
 		return
 	end
 	local mapID, x, y = GetPlayerLocation()
-	if not mapID then
-		ns.toolkit:Trace(ns.module, "drop skipped", "item", itemID, "reason", "roll_without_map")
+	local area, instance = DropPlace(mapID, x, y)
+	local looted = lootedAt[itemID]
+	local skipped = looted and GetTime() - looted < ROLL_AFTER_LOOT and "looted" or not (mapID or instance) and "no_place" or nil
+	ns.toolkit:Trace(ns.module, "roll read", "item", itemID, "instance", instance or false, "recorded", skipped == nil,
+		"reason", skipped or (instance and "instance" or "zone"), "map", mapID or false, "area", area or false)
+	if skipped then
 		return
 	end
+	if instance then
+		return SaveInstanceDrop(itemID, instance)
+	end
 	NotePendingItem(itemID)
-	local area, instance = DropPlace(mapID, x, y)
-	ns.toolkit:Trace(ns.module, "roll kept", "item", itemID, "map", mapID, "area", area, "instance", instance)
 	-- A roll saved without a place takes this one, so the same roll is not a second find.
 	for _, saved in ipairs(ns.db.found.items[itemID] or {}) do
-		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area, saved.instance = area, instance end
+		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area = area end
 	end
-	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area, instance = instance })
+	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area })
 	local mapInfo = C_Map.GetMapInfo(mapID)
 	Announce(isNew and 1 or 0, mapInfo and mapInfo.name, "drop")
 	if updated then

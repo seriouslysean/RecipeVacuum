@@ -195,6 +195,30 @@ local function AppendLayer(list, layer, recipeID, itemIDs)
 	end
 end
 
+-- Trap: one dungeon drop is saved twice when one player loots the corpse (creature and dungeon) and
+-- another rolls for it (dungeon alone). While a drop naming its creature or object in that dungeon is
+-- listed, the dungeon-only one is the same drop said less exactly, so it is left out of the list.
+local function DropDungeonOnly(list)
+	local named
+	for _, observation in ipairs(list) do
+		if observation.kind == "drop" and observation.instance and (observation.npc or observation.object) then
+			named = named or {}
+			named[observation.instance] = true
+		end
+	end
+	if not named then
+		return list
+	end
+	for index = #list, 1, -1 do
+		local observation = list[index]
+		if observation.kind == "drop" and named[observation.instance] and not (observation.npc or observation.object
+			or observation.container or observation.fishing or observation.zone) then
+			table.remove(list, index)
+		end
+	end
+	return list
+end
+
 function ns.GetSources(recipeInfo)
 	if not ns.db then
 		return nil
@@ -205,6 +229,7 @@ function ns.GetSources(recipeInfo)
 	AppendLayer(list, found, recipeInfo.recipeID, itemIDs)
 	AppendLayer(list, shared, recipeInfo.recipeID, itemIDs)
 	AppendLayer(list, included, recipeInfo.recipeID, itemIDs)
+	DropDungeonOnly(list)
 	return #list > 0 and list or nil
 end
 
@@ -214,7 +239,7 @@ function ns.GetItemSources(itemID)
 	AppendLayer(list, found, nil, { itemID })
 	AppendLayer(list, shared, nil, { itemID })
 	AppendLayer(list, included, nil, { itemID })
-	return list
+	return DropDungeonOnly(list)
 end
 
 function ns.IsRecipeItem(item)

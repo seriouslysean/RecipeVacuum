@@ -79,6 +79,8 @@ local function SourceField(row)
 				field = key
 			end
 		end
+		-- A dungeon roll names no creature: the dungeon alone places it.
+		if not field and PositiveID(row.di) then return "di" end
 		return field
 	end
 end
@@ -121,7 +123,7 @@ local function ValidRow(row)
 	return true
 end
 
-local IDENTITY = { n = "npc", o = "object", ci = "container", fi = "fishing", z = "zone", q = "quest" }
+local IDENTITY = { n = "npc", o = "object", ci = "container", fi = "fishing", z = "zone", di = "instance", q = "quest" }
 
 local MERGED_FIELDS = {
 	npc = "n", object = "o", container = "ci", fishing = "fi", zone = "z", quest = "q", faction = "f",

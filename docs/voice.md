@@ -4,7 +4,7 @@ The addon's voiced lines show the Vacuum at work. Each starts "Boltgrip's Recipe
 
 | Line | Said when | Alert level |
 |---|---|---|
-| "Extraction complete! 8 sources siphoned from Stephen Ryback!" | A vendor, trainer, quest or loot window recorded new sources | Sources |
+| "Extraction complete! 8 sources siphoned from Stephen Ryback!" | A vendor, trainer, quest or loot window, or a group roll, recorded new sources | Sources |
 | "Extraction complete! 8 sources siphoned from Stephen Ryback! 2 entries traced!" | The same, when recipes only seen before now have their first source | Sources |
 | "2 recipes seen at the auction house!" (bags, bank, guild bank, trade, mail) | That window closes on recipes first met while it was open | Sightings |
 | "14 recipes seen in a linked profession!" | Another player's profession, linked or a guild member's, was read; said at the next transition | Sightings |

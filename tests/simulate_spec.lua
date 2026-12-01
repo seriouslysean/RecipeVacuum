@@ -460,6 +460,27 @@ describe("simulation", function()
 		for _, o in ipairs(db.found.items[1000]) do if o.zone then zoneRows = zoneRows + 1 end end
 		assert(zoneRows == 0, "a roll on an item the player looted adds nothing")
 	end)
+	-- A dungeon has no map: a roll there recorded nothing.
+	local function noMap(instance, fn)
+		local best = C_Map.GetBestMapForUnit
+		C_Map.GetBestMapForUnit, place.instance = function() return nil end, instance
+		fn()
+		C_Map.GetBestMapForUnit, place.instance = best, nil
+	end
+	it("a roll in a dungeon saves one drop placed by the dungeon, said by its name", function()
+		rollLinks[3] = "item:3100"
+		noMap(36, function() fire("START_LOOT_ROLL", 3); fire("START_LOOT_ROLL", 3) end)
+		local dungeon = db.found.items[3100]
+		assert(dungeon and #dungeon == 1 and dungeon[1].kind == "drop" and dungeon[1].instance == 36 and dungeon[1].npc == nil
+			and dungeon[1].zone == nil and dungeon[1].count == 2, "a roll in a dungeon saves one drop placed by the dungeon")
+		local said = messages[#messages]
+		assert(said and said:find("1 source siphoned from Instance36!", 1, true), "said " .. tostring(said))
+	end)
+	it("a roll with no map outside a dungeon records nothing", function()
+		rollLinks[4] = "item:3200"
+		noMap(nil, function() fire("START_LOOT_ROLL", 4) end)
+		assert(db.found.items[3200] == nil, "a roll with no map outside a dungeon records nothing")
+	end)
 
 	-- 4. SourceInfo names each kind
 	local function info(o) local n, p, m = a.SourceInfo(o); return n, p and next(p), m end
@@ -896,6 +917,30 @@ describe("simulation", function()
 	it("reject unknown roll zone", function() assert(Rejected(b, { k = "drop", i = 1, z = UNKNOWN_MAP }), "reject unknown roll zone") end)
 	it("shared roll keeps its zone", function()
 		assert(b.db.shared.items[3000] and b.db.shared.items[3000][1].zone == 1429, "shared roll keeps its zone")
+	end)
+	-- An older build refuses this row as having no source, and keeps the rest of its batch (the bad-row spec above).
+	it("a shared dungeon roll keeps its dungeon, and a drop with neither creature nor dungeon is refused", function()
+		local shared = b.db.shared.items[3100]
+		assert(shared and #shared == 1 and shared[1].instance == 36 and shared[1].npc == nil and shared[1].count == 2,
+			"a shared dungeon roll keeps its dungeon")
+		assert(Rejected(b, { k = "drop", i = 1 }) and Rejected(b, { k = "drop", i = 1, di = 0 }) and Rejected(b, { k = "drop", i = 1, di = false }),
+			"a drop with neither creature nor dungeon is refused")
+	end)
+	-- One drop was listed twice: the corpse opener saved it with the creature, a roller with the dungeon alone.
+	it("a dungeon drop naming its creature hides the dungeon-only one in either layer, which shows alone", function()
+		local m = boot(nil)
+		local creature = { kind = "drop", npc = 1700, instance = 36, count = 1 }
+		local dungeon = { kind = "drop", instance = 36, count = 1 }
+		local function listed(found, shared)
+			m.db.found.items[3300], m.db.shared.items[3300] = found, shared
+			return m.GetItemSources(3300)
+		end
+		for _, layers in ipairs({ { { dungeon }, { creature } }, { { creature }, { dungeon } }, { { creature, dungeon }, nil } }) do
+			local sources = listed(layers[1], layers[2])
+			assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1, "both present show the creature's drop")
+		end
+		local alone = listed({ dungeon }, nil)
+		assert(#alone == 1 and alone[1] == dungeon, "the dungeon-only drop shows alone")
 	end)
 	it("reject more rows than the limit", function() assert(b.share:Merge(rows, #rows - 1) == nil, "reject more rows than the limit") end)
 
