@@ -147,7 +147,6 @@ local DETAIL_ROWS_AHEAD = 8 -- reagent rows made before a recipe needs them; a r
 local panel, listArea, scroll, child, empty, rankBar, detail
 local placedKey
 local SelectRecipe -- defined after the list; a row tap selects through it
-local selected -- the recipe whose details show: set by a tap, kept until another is tapped, the profession changes or it leaves the list
 local shownDiscovery
 -- Frames the pools make wait on the holder, hidden, until they are adopted. One table for the rest too: the file is at the client's limit of locals.
 local pool = { holder = CreateFrame("Frame", nil, UIParent) }
@@ -171,7 +170,6 @@ local items = {} -- what the list shows, in order: { band = n } for a heading, {
 -- The frames of the list: win.frames[item index] for the items near the view, and the two pools they come from (docs/client-notes.md, "Window of frames").
 local win = { frames = {}, low = 1, high = 0, ms = 0, passes = 0, moves = 0, made = 0, madeKind = {} }
 local toggled = {} -- [professionID .. ":" .. band] = open, for the session only: the player's own choices
-local professionInfo
 local wanted = false -- a character's own crafting page is open
 -- No list has been read yet for the page that is up, so the panel waits: opening never shows it half-made. An empty list
 -- still shows, and says why it is empty (docs/client-notes.md, "Panel").
@@ -181,7 +179,7 @@ local waitUntil -- when the wait for the client's data ends, for the open profes
 local waitQueued = false
 -- A profession's first draw: what shows while its list is not ready (holdBack), and where the list starts (pickOffset).
 local opening = {}
-local shownSignature, builtProfession
+local shownSignature
 local recipeCount, bandCount
 
 -- Right from a row goes to the details and left from the details goes back to the row, through Blizzard's own jump overrides
@@ -379,7 +377,7 @@ function ns.NavigationMixin:ReturnFrame()
 	local frame = self.lastFocused and win.frames[self.lastFocused]
 	if frame and Visible(frame) then return frame end
 	for _, candidate in pairs(win.frames) do
-		if selected and candidate.recipe and candidate.recipe.recipeID == selected.recipeID and Visible(candidate) then return candidate end
+		if self.panel.selected and candidate.recipe and candidate.recipe.recipeID == self.panel.selected.recipeID and Visible(candidate) then return candidate end
 	end
 end
 
@@ -472,8 +470,8 @@ end
 -- Every jump the list and the details need, set through Set; the count of rows and of the controls that lead back.
 function ns.NavigationMixin:Collect()
 	local details = self.panel.Details
-	if pool.choice and pool.choice:IsShown() then
-		local buttons = pool.choice.buttons
+	if self.panel.choice and self.panel.choice:IsShown() then
+		local buttons = self.panel.choice.buttons
 		for index, button in ipairs(buttons) do
 			self:Set(button, SMART_NAV_INPUT_DIRECTION.UP, buttons[index - 1] or button)
 			self:Set(button, SMART_NAV_INPUT_DIRECTION.DOWN, buttons[index + 1] or button)
@@ -497,7 +495,7 @@ function ns.NavigationMixin:Collect()
 	end
 	-- Down from the window's last frame stays in the list; right is the way to the details.
 	if previous then self:Set(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous) end
-	if not selected then return 0, 0 end
+	if not self.panel.selected then return 0, 0 end
 	local into = details.Output -- right enters the details at their top, the made item
 	local first, rowCount = nil, 0
 	for index = win.low, win.high do
@@ -802,7 +800,7 @@ end
 local Request -- defined below; a heading click asks for a rebuild through it
 
 local function BandKey(band)
-	return professionInfo.professionID .. ":" .. band
+	return panel.profession.professionID .. ":" .. band
 end
 
 -- A band is open unless the player closed it this session.
@@ -843,7 +841,7 @@ end
 -- White when the character's skill can learn it now, grey when not yet or not at all. Skill-up colors would
 -- mislead: a recipe not yet learned cannot be made, so it gives no skill.
 local function NameColor(recipeInfo)
-	local skill = professionInfo and professionInfo.skillLevel or 0
+	local skill = panel.profession and panel.profession.skillLevel or 0
 	if recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill then
 		return DISABLED_FONT_COLOR
 	end
@@ -890,7 +888,7 @@ end
 function ns.RowMixin:ShowRecipe(recipeInfo)
 	Lap()
 	self.recipe = recipeInfo
-	self:SetSelected(selected ~= nil and selected.recipeID == recipeInfo.recipeID) -- the template's own selected look
+	self:SetSelected(panel.selected and panel.selected.recipeID == recipeInfo.recipeID) -- the template's own selected look
 	Lap("selected")
 	recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil
 	Lap("lock")
@@ -969,10 +967,10 @@ end
 
 function ns.HeadingMixin:ShowBand(item)
 	self.band = item.band
-	local professionID = professionInfo.professionID
+	local professionID = panel.profession.professionID
 	self:SetHeaderText(ns.BandTitle(professionID, item.band, function()
 		-- Only if the heading still shows this band when the rank's name arrives.
-		if self.band == item.band and professionInfo and professionInfo.professionID == professionID then
+		if self.band == item.band and panel.profession and panel.profession.professionID == professionID then
 			self:ShowBand(item)
 		end
 	end))
@@ -988,7 +986,7 @@ end
 -- what to do about it; a search or filter that matches nothing is the window's own flat sentence.
 function pool.ShowEmpty()
 	local none = #items == 0
-	local nothing = none and pool.nothingFound
+	local nothing = none and panel.nothingFound
 	empty.Head:SetShown(nothing)
 	empty:ClearAllPoints()
 	if nothing then
@@ -1016,6 +1014,7 @@ end
 -- Where the list starts for the chosen recipe: its row in the middle of the view, though no frame is made for it yet.
 function opening.pickOffset()
 	local room = scroll:GetHeight()
+	local selected = panel.selected
 	if not selected or not room or room <= 0 then return 0 end
 	for _, item in ipairs(items) do
 		if item.recipe and item.recipe.recipeID == selected.recipeID then
@@ -1033,9 +1032,9 @@ local function Finish()
 	-- A cursor left on a card that is gone goes to the list's first item, or with an empty list to the button nearest where
 	-- it was, by the game's own call for any caller, out of combat (Blizzard_GamepadSmartNavigation/SecureHelper.lua:162-190,
 	-- SmartNavigation.lua:1004-1015). The target is cleared again, so the window does not open on it next time.
-	if pool.cursorLost and not InCombatLockdown() then
-		local at, info = pool.cursorLost, SmartNavigation.activeInfo
-		pool.cursorLost = false
+	if panel.cursorLost and not InCombatLockdown() then
+		local at, info = panel.cursorLost, SmartNavigation.activeInfo
+		panel.cursorLost = false
 		local first = #items > 0 and (win.frames[1] or win.frames[win.low])
 		first = first and first:IsShown() and first
 		local target = first or (info and panel.Nav:Nearest(info, at))
@@ -1045,7 +1044,7 @@ local function Finish()
 		end
 		ns.toolkit:Trace(ns.module, "cursor moved", "to", first and "list" or target and "nearest" or "none")
 	end
-	ns.toolkit:Trace(ns.module, "list shown", "id", builtProfession, "rows", recipeCount, "groups", bandCount, "ms", win.ms, "passes", win.passes,
+	ns.toolkit:Trace(ns.module, "list shown", "id", panel.built, "rows", recipeCount, "groups", bandCount, "ms", win.ms, "passes", win.passes,
 		"made", win.madeInFill or 0, "frames", win.made or 0, "active", win.rows:GetNumActive() + win.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs or 0, "max_items_frame", scroll.mostStepItems or 0)
 	--@debug@
 	local names, parts = {}, {}
@@ -1386,7 +1385,7 @@ end
 -- The list as items with their tops, and a signature of what it shows: the recipes in order, which bands are open
 -- and the search. Equal signatures need no rebuild and no re-anchoring (docs/client-notes.md, "Panel").
 local function LayOut(found, search)
-	local newItems, parts, top = {}, { professionInfo.professionID, search }, LIST_PAD
+	local newItems, parts, top = {}, { panel.profession.professionID, search }, LIST_PAD
 	local rowCount, headingCount = 0, 0
 	local index = 1
 	while index <= #found do
@@ -1424,7 +1423,7 @@ local function PlaceList()
 	local top = math.max(panelTop - listTop, CONTENT_TOP)
 	local bottom = math.max(listBottom - panelBottom, FRAME_INSET)
 	-- The details open with the first recipe chosen and keep one size from then on, so only that first choice moves the list's end.
-	local open = selected ~= nil
+	local open = panel.selected and true or false
 	local key = ("%s:%s:%s"):format(top, bottom, tostring(open))
 	if key == placedKey then return end
 	placedKey = key
@@ -1451,14 +1450,14 @@ ns.PanelMixin = {}
 function ns.PanelMixin:ShowDetails()
 	local wasOpen = self.Details:IsShown()
 	PlaceList()
-	if selected and not wasOpen then
+	if self.selected and not wasOpen then
 		RunNextFrame(function()
 			for index, item in ipairs(items) do
-				if item.recipe and selected and item.recipe.recipeID == selected.recipeID then win.ScrollTo(index) break end
+				if item.recipe and self.selected and item.recipe.recipeID == self.selected.recipeID then win.ScrollTo(index) break end
 			end
 		end)
 	end
-	self.Details:Fill(selected, professionInfo)
+	self.Details:Fill(self.selected, self.profession)
 end
 
 -- Keeps a row inside the list's view. The d-pad's jumps land on rows scrolled out of view without scrolling to them, and the
@@ -1489,7 +1488,7 @@ end
 
 local function UpdateDiscovery(found, total)
 	local withTotal = ShowsTotal()
-	local key = ("%s:%d:%d:%s"):format(professionInfo.professionID, found, total, tostring(withTotal))
+	local key = ("%s:%d:%d:%s"):format(panel.profession.professionID, found, total, tostring(withTotal))
 	if key == shownDiscovery then return end
 	shownDiscovery = key
 	if not withTotal then
@@ -1808,7 +1807,7 @@ function ns.DetailsMixin:Init(parent)
 	self.RedrawNow = function()
 		self.redrawQueued = false
 		self.signature = false
-		if selected then self.panel:ShowDetails() end
+		if self.panel.selected then self.panel:ShowDetails() end
 	end
 	-- The details' frames are made one a frame, out of combat, once the panel exists: the first draw of a session made them in its own
 	-- frame (docs/client-notes.md, "Frame pool"). A pause in combat ends with PLAYER_REGEN_ENABLED, which asks again.
@@ -2111,8 +2110,8 @@ end
 local lastPick = {}
 
 SelectRecipe = function(recipeInfo)
-	selected = recipeInfo
-	if professionInfo then lastPick[professionInfo.professionID] = recipeInfo.recipeID end
+	panel.selected = recipeInfo
+	if panel.profession then lastPick[panel.profession.professionID] = recipeInfo.recipeID end
 	detail.Pins:Close()
 	ns.toolkit:Trace(ns.module, "recipe selected", "id", recipeInfo.recipeID)
 	for _, frame in pairs(win.frames) do
@@ -2124,18 +2123,18 @@ end
 
 -- A selected recipe that left the list (a filter, a search) is cleared; one still there is the list's current copy of it.
 local function ReconcileSelection(found)
-	if not selected then return end
+	if not panel.selected then return end
 	local kept
 	for _, recipeInfo in ipairs(found) do
-		if recipeInfo.recipeID == selected.recipeID then kept = recipeInfo break end
+		if recipeInfo.recipeID == panel.selected.recipeID then kept = recipeInfo break end
 	end
-	selected = kept
+	panel.selected = kept or false
 end
 
 -- The list of a profession just switched to is not ready: nothing of the last profession stays up to be read or chosen.
 function opening.holdBack(reason)
-	local professionID = professionInfo.professionID
-	if builtProfession == professionID or opening.held == professionID then return end
+	local professionID = panel.profession.professionID
+	if panel.built == professionID or opening.held == professionID then return end
 	opening.held = professionID
 	scroll:SetAlpha(0) -- shown again when the new list is complete (Reveal)
 	shownDiscovery = nil
@@ -2148,49 +2147,49 @@ function opening.holdBack(reason)
 		rankBar.text:SetText("")
 	end
 	panel:ShowDetails() -- no recipe is chosen yet, so the details close
-	ns.toolkit:Trace(ns.module, "profession open", "id", professionInfo.professionID, "list", "waiting", "reason", reason)
+	ns.toolkit:Trace(ns.module, "profession open", "id", panel.profession.professionID, "list", "waiting", "reason", reason)
 end
 
 -- The first choice takes the list's place and gives it back once made.
-function pool.ShowChoice(shown)
-	if shown == (pool.choice ~= nil and pool.choice:IsShown()) then return end
+function ns.PanelMixin:ShowChoice(shown)
+	if shown == (self.choice and self.choice:IsShown() or false) then return end
 	-- The gamepad's cursor on a card loses its button when the choice goes; it is moved once the list is back (Finish).
 	local cursor = not shown and SmartNavigation and SmartNavigation.currentButton
-	pool.cursorLost = false
-	if cursor and tContains(pool.choice.buttons, cursor) then
+	self.cursorLost = false
+	if cursor and tContains(self.choice.buttons, cursor) then
 		local x, y = cursor:GetCenter()
 		local scale = cursor:GetEffectiveScale()
-		if x then pool.cursorLost = { x = x * scale, y = y * scale } end
+		if x then self.cursorLost = { x = x * scale, y = y * scale } end
 	end
-	pool.choice = pool.choice or ns.MakeChoice(panel, function(level)
+	self.choice = self.choice or ns.MakeChoice(self, function(level)
 		ns.options.sourceLevel = level
 		ns.ChoiceMade()
 		ns.share:Update()
 		ns.SourcesChanged()
 	end)
-	pool.choice:SetShown(shown)
+	self.choice:SetShown(shown)
 	for _, part in ipairs({ listArea, rankBar, detail }) do part:SetShown(not shown) end
 	ns.toolkit:Trace(ns.module, "level choice", "shown", shown)
-	panel.Nav:Sync()
+	self.Nav:Sync()
 end
 
 local function Update()
 	local frameStart = debugprofilestop() -- the build and refresh steps below spend what this frame has left
 	-- Runs while the panel is hidden too: a find, a learned recipe or a search can bring it back.
-	if not (panel and wanted and professionInfo) then return end
+	if not (panel and wanted and panel.profession) then return end
 	local choosing = ns.ChoiceWaits and ns.ChoiceWaits() or false
-	pool.ShowChoice(choosing)
+	panel:ShowChoice(choosing)
 	if choosing then
 		UpdateVisibility()
 		-- The client's recipes are read while the choice is up, so the list is there as soon as it is made: the choice changes
 		-- whose finds count, not what the client knows (Unlearned.lua, Read).
-		ns.GetUnlearnedRecipes(professionInfo)
+		ns.GetUnlearnedRecipes(panel.profession)
 		return
 	end
 	--@debug@
 	local stage = debugprofilestop()
 	--@end-debug@
-	local list, complete, total = ns.GetListedRecipes(professionInfo)
+	local list, complete, total = ns.GetListedRecipes(panel.profession)
 	--@debug@
 	ns.PerfMs("panel update list", debugprofilestop() - stage)
 	stage = debugprofilestop()
@@ -2201,8 +2200,8 @@ local function Update()
 		-- This profession's list already on screen stays up while its recipes are read again (a craft's skill rise clears the
 		-- summaries), so a craft never blanks it (docs/client-notes.md, "Panel"). The read's end comes back here, and the same
 		-- content then refreshes in place.
-		if builtProfession == professionInfo.professionID and shownSignature and scroll.revealed then
-			ns.toolkit:Trace(ns.module, "list kept", "id", professionInfo.professionID, "reason", "reread")
+		if panel.built == panel.profession.professionID and shownSignature and scroll.revealed then
+			ns.toolkit:Trace(ns.module, "list kept", "id", panel.profession.professionID, "reason", "reread")
 			return
 		end
 		scroll:SetAlpha(0)
@@ -2227,7 +2226,7 @@ local function Update()
 	local found, search = CollectRecipes(list)
 	-- A list that is ready shows, empty or not, and an empty one says why: a panel that goes away with nothing found yet reads
 	-- as broken (docs/client-notes.md, "Panel").
-	pool.nothingFound = #list == 0
+	panel.nothingFound = #list == 0
 	bare = false
 	UpdateVisibility()
 	if not panel:IsShown() then return end -- another window holds the center
@@ -2241,15 +2240,15 @@ local function Update()
 	--@end-debug@
 	-- A recipe is always chosen while the list has one, as the window opens on one: the last one chosen in this profession,
 	-- else the first in the list. The details then never open or close under the cursor.
-	if not selected then
+	if not panel.selected then
 		local first, last
 		for _, item in ipairs(newItems) do
 			if item.recipe then
 				first = first or item.recipe
-				if item.recipe.recipeID == lastPick[professionInfo.professionID] then last = item.recipe end
+				if item.recipe.recipeID == lastPick[panel.profession.professionID] then last = item.recipe end
 			end
 		end
-		selected = last or first
+		panel.selected = last or first or false
 	end
 	panel:ShowDetails()
 	--@debug@
@@ -2276,14 +2275,14 @@ local function Update()
 	empty.Head:Hide()
 	-- A new profession stays hidden until the frames in view are placed (Reveal). A shown list of the same profession keeps
 	-- showing while its frames are filled in place, so a content change never blanks it.
-	local keepShown = scroll.revealed and builtProfession == professionInfo.professionID
+	local keepShown = scroll.revealed and panel.built == panel.profession.professionID
 	if not keepShown then
 		scroll:SetAlpha(0)
 		scroll.revealed = false
 	end
-	ns.toolkit:Trace(ns.module, "list build", "id", professionInfo.professionID, "rows", rowCount, "shown", keepShown and "kept" or "hidden_until_placed")
-	if builtProfession ~= professionInfo.professionID then
-		builtProfession = professionInfo.professionID
+	ns.toolkit:Trace(ns.module, "list build", "id", panel.profession.professionID, "rows", rowCount, "shown", keepShown and "kept" or "hidden_until_placed")
+	if panel.built ~= panel.profession.professionID then
+		panel.built = panel.profession.professionID
 		opening.held = nil
 		scroll:SetVerticalScroll(opening.pickOffset())
 	end
@@ -2308,7 +2307,7 @@ Request = ns.toolkit:Coalesce(ns.module, Update, nil, "panel update")
 -- Panel show and hide, kept out of CreatePanel, which holds as many outside names as Lua allows.
 local function PanelHidden()
 	panel.Nav:CursorGone()
-	pool.cursorLost = false -- the cursor follows a pick only while the panel stays up
+	panel.cursorLost = false -- the cursor follows a pick only while the panel stays up
 	detail.Pins:Dismiss() -- the list would show again with the panel, with nothing left to close it
 	--@debug@
 	local started = debugprofilestop()
@@ -2331,6 +2330,12 @@ local function CreatePanel()
 	panel = CreateFrame("Frame", nil, window, "PortraitFrameTemplate")
 	Mixin(panel, ns.PanelMixin)
 	panel.Nav = CreateAndInitFromMixin(ns.NavigationMixin, panel)
+	-- Read by every part and set by the panel, never copied: all exist from the making, false where they hold nothing.
+	panel.selected = false -- the recipe whose details show: set by a tap, kept until another is tapped, the profession changes or it leaves the list
+	panel.profession = false -- the open profession's info, as the window's page last gave it
+	panel.built = false -- the profession whose list was last built
+	panel.choice = false -- the first choice's cards, made when first shown
+	panel.cursorLost, panel.nothingFound, panel.saidUnderFire = false, false, false
 	panel:SetWidth(PANEL_WIDTH)
 	panel:SetPoint("TOPLEFT", window.ProfessionsOverviewTab, "TOPRIGHT", PANEL_GAP, TAB_TOP_OFFSET)
 	panel:Hide()
@@ -2519,14 +2524,14 @@ local function OnInit(_, info)
 		detail:PlaceBar()
 		detail.Resume()
 	end
-	local changed = not (professionInfo and professionInfo.professionID == info.professionID)
-	professionInfo = info
+	local changed = not (panel.profession and panel.profession.professionID == info.professionID)
+	panel.profession = info
 	if changed then
 		waitUntil = nil
 		-- The details stay up until the new list picks its recipe or holds the panel back (opening.holdBack), so they do not close and reopen.
-		selected = nil
+		panel.selected = false
 		detail:Invalidate()
-		pool.cursorLost = false
+		panel.cursorLost = false
 		ns.toolkit:Trace(ns.module, "profession changed", "id", info.professionID, "details", "kept")
 	end
 	-- Only this character's own professions have recipes to learn, and only while their page is the one up: the window also
@@ -2548,8 +2553,8 @@ ns.toolkit:EventFrame(ns.module, {
 		if panel then panel.Nav:CombatStarted() end
 		-- Map Pin opens the map only through its secure button, which cannot be placed in combat: off until it ends, said once.
 		local refused = pins and pins:Lock()
-		if not pool.saidUnderFire and refused and ns.options.announceNewFinds then
-			pool.saidUnderFire = true
+		if refused and not panel.saidUnderFire and ns.options.announceNewFinds then
+			panel.saidUnderFire = true
 			ns.toolkit:Say(ns.module, ns.voice.underFire)
 		end
 	end,
@@ -2598,7 +2603,7 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	-- Tabs switched quickly can hide the page after its Init ran for the profession now open, and show it again with no Init:
 	-- the page showing asks again, so the panel never stays off beside a page that is up (docs/client-notes.md, "Panel").
 	page:HookScript("OnShow", function()
-		if not (panel and professionInfo) then return end
+		if not (panel and panel.profession) then return end
 		wanted = Professions.InLocalCraftingMode() -- the page is up: this is its OnShow
 		UpdateVisibility()
 		Request()
