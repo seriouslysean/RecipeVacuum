@@ -7,7 +7,7 @@
 - Show the unlearned count on the discovery bar
 - Fill the discovery bar as recipes are learned
 - Add an addon icon
-- Add an addon menu entry that opens the options
+- Add an addon menu entry
 - Scroll the list with the right stick
 - Scroll the details with the right stick
 - Glow with the profession window on gamepad focus
@@ -15,6 +15,7 @@
 ### Changed
 
 - Build only the list rows in view
+- Remove the recipe total from the discovery bar
 - Match the profession window's edges
 - Match the profession window's buttons
 - Match the profession window's backgrounds
