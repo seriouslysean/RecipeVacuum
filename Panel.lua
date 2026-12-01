@@ -34,6 +34,7 @@ local WAIT_SECONDS = 1 -- at most: the client may still be loading names and fac
 local PAGE_ATLAS, PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_RIGHT_GAP = "Profession-Background-Template2", 3, 21, 665, 5
 local PAGE_BOTTOM_GAP = 3 -- the page's 570 height in the window's 594
 local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Camelot/Blizzard_ProfessionsFrame.lua:137
+local LIST_BACKGROUND_ATLAS = "Professions-background-summarylist" -- Blizzard_ProfessionsRecipeList.xml:10
 
 local panel -- made on the window's first page; everything before then reaches it through a guard
 
@@ -366,7 +367,7 @@ function ns.PanelMixin:Init()
 	listArea.BackgroundFrame:SetPoint("TOPRIGHT")
 	listArea.BackgroundFrame:SetHeight(1)
 	listArea.Background = listArea.BackgroundFrame:CreateTexture(nil, "BACKGROUND")
-	listArea.Background:SetAtlas("Professions-background-summarylist")
+	listArea.Background:SetAtlas(LIST_BACKGROUND_ATLAS)
 	listArea.Background:SetAllPoints()
 	listArea:SetPoint("TOPLEFT", self, "TOPLEFT", FRAME_INSET, -LIST_TOP_DEFAULT)
 	listArea:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -FRAME_INSET, FRAME_INSET)

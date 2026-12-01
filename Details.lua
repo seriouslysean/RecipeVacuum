@@ -6,9 +6,9 @@ local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, DETAIL_WIDTH = ns.layout.
 
 -- The sliced border of the pane (Blizzard_ProfessionsRecipeSchematicForm.xml:8), which Camelot hides (docs/client-notes.md, "Panel").
 local FORM_BORDER_ATLAS, FORM_SLICE = "common-insideframe", 53
--- The profession's recipe art is 360 x 484 and our pane is shorter: two plain textures show its top rows and its bottom shadow at
--- natural size, and the rows between, which hold the emblem, are not drawn (docs/client-notes.md, "Panel", has the measures).
-local BACKGROUND_EDGE = 24 -- the bottom shadow's depth, the art's last rows
+-- The list's own background, drawn whole as the window's list draws it (Blizzard_ProfessionsRecipeList.xml:10); the profession's
+-- recipe art does not fit a pane this short (docs/client-notes.md, "Panel").
+local LIST_BACKGROUND_ATLAS = "Professions-background-summarylist"
 
 -- The details' icon hangs off its pane where the window's portrait ring hangs off the window: the frame places that ring's corner art at
 -- -13, 16 (NineSliceLayouts.lua:20), the ring spanning 5 to 71 of the 95 px art.
@@ -372,9 +372,6 @@ function ns.DetailsMixin:Init(parent)
 	self.panel = parent
 	self.signature = false -- what the details show, so an unchanged draw writes nothing; false when nothing is
 	self.recipeID, self.itemID = false, false
-	self.backgroundInfo = false -- the art's atlas info, or false while the empty state's art is shown
-	self.OnFit = function() self:FitBackground() end
-	self:HookScript("OnSizeChanged", self.OnFit)
 	self.reagentRows = {}
 	self.itemWait = {} -- reagents whose data is awaited, one wait each
 	self.redrawQueued = false
@@ -391,7 +388,7 @@ function ns.DetailsMixin:Init(parent)
 	end, nil, "details ahead")
 
 	self.Background = self:CreateTexture(nil, "BACKGROUND")
-	self.BackgroundBottom = self:CreateTexture(nil, "BACKGROUND")
+	self.Background:SetAllPoints()
 	-- The frame line is drawn over the list's rows, which run down to it and are clipped there (DETAIL_GAP), and under the panel's
 	-- gold border; a frame of its own at LINE_LEVEL does both, and takes no mouse.
 	local line = CreateFrame("Frame", nil, self)
@@ -559,47 +556,9 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	return data, table.concat(parts, ",")
 end
 
--- What the box shows with no recipe, and between recipes: the schematic background of the profession, as the window's pane has it
--- before a pick.
-
--- Two textures cut by tex coords: the art's top rows, and its last rows as the bottom shadow, both at natural size from the art's
--- right edge; slice margins did not collapse the middle (docs/client-notes.md, "Panel"). The empty state's art draws whole.
-function ns.DetailsMixin:FitBackground()
-	local info, top, bottom = self.backgroundInfo, self.Background, self.BackgroundBottom
-	top:ClearAllPoints()
-	if not info then
-		top:SetAllPoints()
-		bottom:Hide()
-		return
-	end
-	local width, height = self:GetWidth(), self:GetHeight()
-	if width <= 0 or height <= 0 then return end
-	top:SetPoint("TOPLEFT")
-	top:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", 0, BACKGROUND_EDGE)
-	bottom:ClearAllPoints()
-	bottom:SetPoint("BOTTOMLEFT")
-	bottom:SetPoint("BOTTOMRIGHT")
-	bottom:SetHeight(BACKGROUND_EDGE)
-	bottom:Show()
-	local du, dv = info.rightTexCoord - info.leftTexCoord, info.bottomTexCoord - info.topTexCoord
-	local left = info.rightTexCoord - du * math.min(width / info.width, 1)
-	self.topRows = math.min(math.max(height - BACKGROUND_EDGE, 0), info.height - BACKGROUND_EDGE)
-	top:SetTexCoord(left, info.rightTexCoord, info.topTexCoord, info.topTexCoord + dv * self.topRows / info.height)
-	bottom:SetTexCoord(left, info.rightTexCoord, info.bottomTexCoord - dv * BACKGROUND_EDGE / info.height, info.bottomTexCoord)
-end
-
-function ns.DetailsMixin:SetBackground(profession)
-	-- The list's own background, drawn whole as the window's list draws it (Blizzard_ProfessionsRecipeList.xml:10): it has no
-	-- emblem and no fade to cut, so it fits a pane of any height; the profession's 484 px art does not fit this one.
-	local info = false
-	self.backgroundInfo = info or false
-	if info then
-		self.Background:SetTexture(info.file)
-		self.BackgroundBottom:SetTexture(info.file)
-	else
-		self.Background:SetAtlas("Professions-background-summarylist", TextureKitConstants.IgnoreAtlasSize)
-	end
-	self:FitBackground()
+-- What the box shows with no recipe and with one: the list's background, whole.
+function ns.DetailsMixin:SetBackground()
+	self.Background:SetAtlas(LIST_BACKGROUND_ATLAS, TextureKitConstants.IgnoreAtlasSize)
 	--@debug@
 	-- Once a session: what decides the border's and the art's look (docs/client-notes.md, "Panel"), read when the pane first has a size.
 	local pane = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
@@ -608,13 +567,12 @@ function ns.DetailsMixin:SetBackground(profession)
 		self.artTraced = true
 		local border = C_Texture.GetAtlasInfo(FORM_BORDER_ATLAS) or {}
 		ns.toolkit:Trace(ns.module, "details frame art", "border_w", border.width, "border_h", border.height, "slice", FORM_SLICE,
-			"back_h", info and info.height, "top_rows", self.topRows, "bottom_from", info and info.height - BACKGROUND_EDGE,
 			"pane_w", self:GetWidth(), "pane_h", (self:GetHeight()), "form_w", pane:GetWidth(), "form_h", (pane:GetHeight()))
 	end
 	--@end-debug@
 end
 
-function ns.DetailsMixin:ShowEmpty(profession)
+function ns.DetailsMixin:ShowEmpty()
 	self.recipeID, self.itemID = false, false
 	for _, part in ipairs({ self.Output, self.Name, self.Sub, self.ReagentsLabel, self.scroll }) do part:Hide() end
 	for _, button in ipairs(self.reagentRows) do
@@ -625,7 +583,7 @@ function ns.DetailsMixin:ShowEmpty(profession)
 	local pins = self.Pins
 	if pins.mapButton then pins.mapButton:Hide() end
 	if pins.mapMore then pins.mapMore:Hide() end
-	self:SetBackground(profession)
+	self:SetBackground()
 	pins:Close()
 	self.panel.Nav:Sync()
 end
@@ -635,7 +593,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	if not recipe then
 		if self.signature ~= "" then
 			self.signature = ""
-			self:ShowEmpty(profession)
+			self:ShowEmpty()
 		end
 		return
 	end
@@ -668,7 +626,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	end
 	self.Output:Show()
 	self.Name:Show()
-	self:SetBackground(profession) -- the window's own schematic background (Blizzard_ProfessionsCrafting.lua:1032)
+	self:SetBackground()
 
 	self.ReagentsLabel:SetShown(#data.reagents > 0)
 	self.scroll:Show()
