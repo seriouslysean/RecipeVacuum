@@ -11,8 +11,8 @@ Build on a departure only once approved; until then it is pending.
 
 | Blizzard's form | Ours | Evidence | Returns if | Approval |
 |---|---|---|---|---|
-| ScrollBox and data provider | `ScrollFrameTemplate` at full height, Buttons only near the view | An addon-made ScrollBox is refused at selection (Deck, 71139, 2026-11-30) | An own ScrollBox navigates with no taint | Pending; works on the Deck from 02037ad |
-| Defer once, one pass | Slices: reads 2 then 3 ms, fills 4 ms (`BUILD_BUDGET_MS`) | The 5 ms frame bar; a frame made in a shown list cost up to 11.5 ms | Each read fits the bar in one pass | Pending |
+| ScrollBox and data provider | `ScrollFrameTemplate` at full height, Buttons only near the view | An addon-made ScrollBox is refused at selection (Deck, 71139, 2026-11-30) | An own ScrollBox navigates with no taint | Approved 2026-12-01 |
+| Defer once, one pass | Slices: reads 2 then 3 ms, fills 4 ms (`BUILD_BUDGET_MS`) | The 5 ms frame bar; a frame made in a shown list cost up to 11.5 ms | Each read fits the bar in one pass | Pending the one-pass test on the Deck |
 | Zero-delay deferral | Fixed waits (`LEARNED_SETTLE`, `SCAN_DELAY`, `ROLL_SETTLE`, `DEFERRED_WAIT`, `REFRESH_DELAY`, `WAIT_SECONDS`) | Each waits for data the client sends later | An event ends the wait | Review approved 2026-11-30: a measured reason or an event each; not done |
 
 - Not departures: frame pools, item waits (`ContinueOnItemLoad`, `ITEM_DATA_LOAD_RESULT`), the addon-menu entry.
