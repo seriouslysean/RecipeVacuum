@@ -801,58 +801,117 @@ describe("simulation", function()
 				assert(d.db.npcs[row.creature].name == (not row.unnamed and "Boss " .. row.creature or nil), row.order)
 			end
 		end)
-		-- A trash creature has no encounter: its name is asked for by ID once the player is out of the dungeon.
-		it("an unnamed dungeon creature is named by ID once outside, and stays unnamed when the lookup is hidden or empty twice", function()
+		-- A trash creature has no encounter: its name is asked for by ID once the player is out of the dungeon, at once and
+		-- then after gaps that double from a second, eight asks in about two minutes. The clock and the one timer are faked.
+		-- Fails if the asks keep another schedule, stop before an answer that comes late, or go on after the window.
+		local timers, answersBy, asked, realTimer = {}, {}, {}, nil
+		local function advance(seconds)
+			local stop = clock + seconds
+			while true do
+				local due
+				for _, timer in ipairs(timers) do
+					if not (timer.cancelled or timer.fired) and timer.at <= stop and (not due or timer.at < due.at) then due = timer end
+				end
+				if not due then break end
+				clock, due.fired = math.max(clock, due.at), true
+				due.fn(due)
+			end
+			clock = stop
+		end
+		local function lootInside(creature)
+			target.target, place.instance = nil, 36
+			loot = { { type = 1, link = "item:2120", sources = { "Creature-0-1-0-1-" .. creature .. "-F", 1 } } }
+			lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
+		end
+		local function leave()
+			target.target, place.instance = nil, nil
+			lf.script(lf, "PLAYER_ENTERING_WORLD")
+		end
+		it("an unnamed dungeon creature is asked by ID outside at 1, 2, 4 ... seconds, named on a late ask, then left", function()
 			local secret, readable = {}, issecretvalue
 			issecretvalue = function(value) return value == secret end
-			local creatures = {
-				{ case = "readable", creature = 920, answers = { "Defias Lookout" }, name = "Defias Lookout" },
-				{ case = "empty, then readable", creature = 921, answers = { "", "Defias Miner" }, name = "Defias Miner" },
-				{ case = "no data, then readable", creature = 922, answers = { false, "Goblin Engineer" }, name = "Goblin Engineer" },
-				{ case = "hidden twice", creature = 923, answers = { secret, secret } },
-				{ case = "empty twice", creature = 924, answers = { "", "" } },
-				{ case = "unknown twice", creature = 925, answers = { "Unknown", "Unknown" } },
-				{ case = "the client's wait text twice", creature = 928, answers = { "Retrieving data", "Retrieving item information" } },
-				{ case = "the client's wait text, then readable", creature = 929, answers = { "Retrieving data", "Defias Taskmaster" }, name = "Defias Taskmaster" },
-			}
-			local byCreature, asked = {}, {}
-			for _, row in ipairs(creatures) do byCreature[row.creature] = row end
+			realTimer = C_Timer.NewTimer
+			C_Timer.NewTimer = function(seconds, fn)
+				local timer = { at = clock + seconds, fn = fn }
+				function timer:Cancel() self.cancelled = true end
+				timers[#timers + 1] = timer
+				return timer
+			end
 			C_TooltipInfo.GetHyperlink = function(link)
 				local id = tonumber(link:match("^unit:Creature%-0%-0%-0%-0%-(%d+)%-"))
-				asked[id] = (asked[id] or 0) + 1
-				local answer = byCreature[id] and byCreature[id].answers[asked[id]]
+				asked[id] = asked[id] or {}
+				table.insert(asked[id], clock)
+				local answers = answersBy[id]
+				local answer = answers and (answers[#asked[id]] or answers.rest)
 				if not answer then return nil end
 				return { lines = { { leftText = answer } } }
 			end
-			target.target, place.instance = secret, 36
+			local start
+			local creatures = {
+				{ case = "readable", creature = 920, answers = { "Defias Lookout" }, name = "Defias Lookout", asks = 1 },
+				{ case = "empty, then readable", creature = 921, answers = { "", "Defias Miner" }, name = "Defias Miner", asks = 2 },
+				{ case = "no data, then readable", creature = 922, answers = { false, "Goblin Engineer" }, name = "Goblin Engineer", asks = 2 },
+				{ case = "the client's wait text, then readable", creature = 929, answers = { "Retrieving data", "Defias Taskmaster" }, name = "Defias Taskmaster", asks = 2 },
+				{ case = "readable on the last ask", creature = 930, answers = { "", "", "", "", "", "", "", "Defias Overseer" }, name = "Defias Overseer", asks = 8 },
+				{ case = "hidden throughout", creature = 923, answers = { rest = secret }, asks = 8 },
+				{ case = "empty throughout", creature = 924, answers = { rest = "" }, asks = 8 },
+				{ case = "unknown throughout", creature = 925, answers = { rest = "Unknown" }, asks = 8 },
+				{ case = "the client's wait text throughout", creature = 928, answers = { rest = "Retrieving item information" }, asks = 8 },
+			}
 			for _, row in ipairs(creatures) do
-				loot = { { type = 1, link = "item:2120", sources = { "Creature-0-1-0-1-" .. row.creature .. "-F", 1 } } }
-				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
+				answersBy[row.creature] = row.answers
+				lootInside(row.creature)
 			end
 			lf.script(lf, "PLAYER_ENTERING_WORLD")
 			assert(next(asked) == nil, "nothing is asked inside the dungeon")
-			target.target, place.instance = nil, nil
-			lf.script(lf, "PLAYER_ENTERING_WORLD")
-			lf.script(lf, "PLAYER_ENTERING_WORLD")
+			start = clock
+			leave()
+			advance(1000)
+			issecretvalue = readable
+			local gaps = { 0, 1, 3, 7, 15, 31, 63, 127 } -- seconds from the first ask
 			for _, row in ipairs(creatures) do
-				assert(d.db.npcs[row.creature].name == row.name and asked[row.creature] <= 2, row.case)
+				local times = asked[row.creature] or {}
+				local onTime = #times == row.asks
+				for index, at in ipairs(times) do onTime = onTime and at - start == gaps[index] end
+				assert(d.db.npcs[row.creature].name == row.name and onTime,
+					("%s: named %s, asked at %s"):format(row.case, tostring(d.db.npcs[row.creature].name), table.concat(times, ",")))
 			end
-			-- The link is made up, so the client may refuse it: that is one quiet failure, then no more asks. Last in
-			-- this spec: the refusal ends lookups for the session.
+		end)
+		-- Fails if a row the player looks at after its window never fills in, or if each draw asks the client again.
+		it("a creature shown after its window is asked once more, not again within 30 seconds", function()
+			local earlier = #asked[924]
+			d.NPCName(924)
+			local once = #asked[924]
+			advance(10); d.NPCName(924)
+			local within = #asked[924]
+			answersBy[924] = { rest = "Defias Henchman" }
+			advance(25); d.NPCName(924)
+			assert(once == earlier + 1 and within == once and #asked[924] == once + 1 and d.NPCName(924) == "Defias Henchman",
+				("asked %d, %d, %d, %d times; named %s"):format(earlier, once, within, #asked[924], tostring(d.NPCName(924))))
+		end)
+		-- Fails if time spent in a dungeon, or in combat, uses up a creature's window, which would leave it unnamed on the way out.
+		it("entering an instance pauses a creature's asks without spending its window", function()
+			answersBy[931] = { "", "", "", "Defias Strip Miner" }
+			lootInside(931); leave()
+			advance(1)
+			local outside = #asked[931]
+			place.instance = 36
+			lf.script(lf, "PLAYER_ENTERING_WORLD")
+			advance(600)
+			local inside = #asked[931]
+			leave()
+			advance(4)
+			assert(outside == 2 and inside == 2 and #asked[931] == 4 and asked[931][3] == clock - 4
+				and d.db.npcs[931].name == "Defias Strip Miner", ("asked %d, %d, %d"):format(outside, inside, #asked[931]))
+		end)
+		-- The link is made up, so the client may refuse it: that is one quiet failure, then no more asks. Last of the
+		-- lookup specs: the refusal ends lookups for the session.
+		it("a refused link fails quietly, once, and ends the session's asks", function()
 			local refused = 0
 			C_TooltipInfo.GetHyperlink = function() refused = refused + 1; error("bad link") end
-			target.target, place.instance = secret, 36
-			for creature = 926, 927 do
-				loot = { { type = 1, link = "item:2120", sources = { "Creature-0-1-0-1-" .. creature .. "-F", 1 } } }
-				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
-			end
-			target.target, place.instance = nil, nil
-			local quiet, problem = pcall(function()
-				lf.script(lf, "PLAYER_ENTERING_WORLD")
-				lf.script(lf, "PLAYER_ENTERING_WORLD")
-			end)
-			issecretvalue = readable
-			C_TooltipInfo.GetHyperlink = function() end
+			for creature = 926, 927 do lootInside(creature) end
+			local quiet, problem = pcall(function() leave(); advance(200) end)
+			C_TooltipInfo.GetHyperlink, C_Timer.NewTimer = function() end, realTimer
 			assert(quiet and refused == 1 and d.db.npcs[926].name == nil and d.db.npcs[927].name == nil,
 				("a refused link fails quietly, once (%s, %d asks)"):format(tostring(problem), refused))
 		end)

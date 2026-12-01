@@ -909,16 +909,31 @@ end
 -- When ENCOUNTER_END lists no readable bosses, the fight's own name still is (Deadmines, build 71139): a recipe
 -- the encounter's loot event names takes it. The two events came in the same second, in either order.
 local ENCOUNTER_LOOT_SECONDS = 5
-local LOOKUP_ASKS = 2 -- asks of the client for a creature's name, a session
 local encounterNames = {} -- [encounterID] = name of a won encounter, for the session
 local unnamedDrops = {} -- [itemID] = { id = creatureID, at = GetTime() }, the last unnamed dungeon creature it dropped from
 local encounterLoot = {} -- [itemID] = { encounter = encounterID, at = GetTime() }, a loot event before its drop
--- Creatures this session will ask the client to name, at most once each: [creatureID] = lookups asked so far.
-local lookups = {}
 
-local function NameTrace(id, route, result, attempt, had)
-	ns.toolkit:Trace(ns.module, "creature name", "id", id, "route", route, "result", result, "attempt", attempt, "had", had,
-		"instance", (InDungeon()))
+-- Outside a dungeon a creature is asked for by ID: the client fills the name in its own language. An ask can come back
+-- empty while the client loads the creature, so one with no answer is asked at once, then again after gaps that double
+-- from LOOKUP_FIRST_GAP (1, 2, 4 ... 64 s, about two minutes in all), then its window closes for the session.
+local CREATURE_LINK = "unit:Creature-0-0-0-0-%d-0000000000"
+local LOOKUP_FIRST_GAP = 1 -- seconds between a creature's first ask and its second
+local LOOKUP_ASKS = 8 -- asks in a creature's window: the first, and one after each of seven doubling gaps
+local SHOWN_ASK_SECONDS = 30 -- after its window, a creature shown to the player is asked once more at most this often
+local LOOKUPS_PER_FRAME = 2 -- a tooltip read each; a few keep a frame well under the 4 ms budget (List.lua)
+-- [creatureID] = { asks = in its window, tries = in all, first = GetTime() of the first, due = GetTime() of the next,
+-- closed = the window is over, shownAt = GetTime() of the last ask after it, again = one ask after it waits }, this session.
+local lookups = {}
+local lookupFrame, lookupTimer, passQueued
+local lookupFailed = false -- the client refused the link once: no more asks this session
+-- The open windows' numbers for one log line once they close: whether TOOLTIP_DATA_UPDATE could replace the timer.
+local batch = { asked = 0, named = 0, unnamed = 0, longest = 0, updates = 0, matched = 0 }
+local waitingData = {} -- [dataInstanceID] = true, of an ask still waiting
+local watchingUpdates = false
+
+local function NameTrace(id, route, result, attempt, had, first)
+	ns.toolkit:Trace(ns.module, "creature name", "id", id, "route", route, "result", result, "attempt", attempt,
+		"after_s", first and math.floor(GetTime() - first + 0.5) or 0, "had", had, "instance", (InDungeon()))
 end
 
 -- Returns the name given, or nil. A name this client read in its own language is never replaced.
@@ -927,14 +942,18 @@ local function NameFromEncounter(id, encounterID)
 	local result = had == "own" and "kept" or name and "named" or "hidden"
 	if result == "named" then
 		ns.NoteNPC(ns.db.npcs, id, name)
-		lookups[id] = LOOKUP_ASKS
+		lookups[id] = nil
 	end
 	NameTrace(id, "encounter", result, 1, had)
 	return result == "named" and name or nil
 end
 
+local function NewLookup()
+	return { asks = 0, tries = 0, due = 0 }
+end
+
 local function NoteUnnamedDrop(itemID, id)
-	lookups[id] = lookups[id] or 0
+	if not lookups[id] or lookups[id].closed then lookups[id] = NewLookup() end -- each run out of a dungeon asks again
 	local loot = encounterLoot[itemID]
 	if loot and GetTime() - loot.at <= ENCOUNTER_LOOT_SECONDS then
 		encounterLoot[itemID] = nil
@@ -967,22 +986,26 @@ local function OnEncounterEnd(encounterID, encounterName, _, _, success, units)
 	NoteBosses(units)
 end
 
--- Outside a dungeon a creature is asked for by ID: the client fills the name in its own language. A first ask can
--- come back empty while the creature loads, so each is asked twice, a second apart, then left for the session.
-local CREATURE_LINK = "unit:Creature-0-0-0-0-%d-0000000000"
-local LOOKUP_RETRY_SECONDS = 1
-local LOOKUPS_PER_FRAME = 2 -- a tooltip read each; a few keep a frame well under the 4 ms budget (List.lua)
-local lookingUp, StartLookups
-local lookupFailed = false -- the client refused the link once: no more asks this session
+-- Ends the creature's window with no name.
+local function CloseLookup(id, entry, now)
+	entry.closed, entry.shownAt = true, now
+	batch.unnamed = batch.unnamed + 1
+end
 
-local function LookUp(id)
-	local asks = lookups[id] + 1
-	lookups[id] = asks
+-- One ask of the client. Returns whether a shown name changed.
+local function LookUp(id, entry, now)
+	local again = entry.again
+	entry.again, entry.tries = nil, entry.tries + 1
+	if not again then
+		entry.asks = entry.asks + 1
+		if entry.asks == 1 then entry.first, batch.asked = now, batch.asked + 1 end
+	end
 	local had, result = ns.NameStanding(ns.GetNPC(id)), "kept"
 	if had == "own" then
-		lookups[id] = LOOKUP_ASKS
+		lookups[id] = nil
+		if not entry.closed then batch.named = batch.named + 1 end
 	elseif lookupFailed then
-		lookups[id] = LOOKUP_ASKS
+		if entry.closed then entry.shownAt = now else CloseLookup(id, entry, now) end
 		return false
 	else
 		-- The link is made up from the ID, which no client documentation promises to accept.
@@ -998,55 +1021,102 @@ local function LookUp(id)
 		if not ok then lookupFailed = true end
 		if result == "named" then
 			ns.NoteNPC(ns.db.npcs, id, text)
-			lookups[id] = LOOKUP_ASKS
+			lookups[id] = nil
+			if not entry.closed then
+				batch.named, batch.longest = batch.named + 1, math.max(batch.longest, now - (entry.first or now))
+			end
+		else
+			local dataID = data and Visible(data.dataInstanceID)
+			if dataID then waitingData[dataID] = true end
+			if again then
+				entry.shownAt = now
+			elseif entry.asks >= LOOKUP_ASKS or not ok then
+				CloseLookup(id, entry, now)
+			else
+				entry.due = now + LOOKUP_FIRST_GAP * 2 ^ (entry.asks - 1)
+			end
 		end
 	end
-	NameTrace(id, "lookup", result, asks, had)
+	NameTrace(id, again and "shown" or "lookup", result, entry.tries, had, entry.first)
 	return result == "named"
 end
 
-local function LookupPass(ids, at)
-	if InDungeon() then lookingUp = nil return end -- the next time out asks again
-	if InCombatLockdown() then
-		C_Timer.After(LOOKUP_RETRY_SECONDS, function() LookupPass(ids, at) end)
-		return
+-- Counted only while a lookup waits: whether the game's own signal could stand in for the timer.
+local function WatchUpdates(on)
+	if on == watchingUpdates or not lookupFrame then return end
+	watchingUpdates = on
+	if on then lookupFrame:RegisterEvent("TOOLTIP_DATA_UPDATE") else lookupFrame:UnregisterEvent("TOOLTIP_DATA_UPDATE") end
+end
+
+local function OnTooltipDataUpdate(dataInstanceID)
+	batch.updates = batch.updates + 1
+	local id = Visible(dataInstanceID)
+	if id and waitingData[id] then batch.matched = batch.matched + 1 end
+end
+
+local Pass
+
+local function QueuePass()
+	if passQueued then return end
+	passQueued = true -- the next frame, never inside the tooltip or list draw that asked
+	RunNextFrame(function() Pass() end)
+end
+
+-- Inside a dungeon or in combat nothing is asked and no window is spent; leaving (PLAYER_ENTERING_WORLD,
+-- PLAYER_REGEN_ENABLED) calls this again. One timer serves the whole queue, set for its next due ask.
+local function Schedule()
+	if lookupTimer then lookupTimer:Cancel() end
+	lookupTimer = nil
+	if not ns.db or InDungeon() or InCombatLockdown() then return WatchUpdates(false) end
+	local now, soonest, open = GetTime(), nil, false
+	for _, entry in pairs(lookups) do
+		local due = entry.again and now or not entry.closed and entry.due
+		if due then soonest = math.min(soonest or due, due) end
+		open = open or not entry.closed
 	end
-	local last, named = math.min(at + LOOKUPS_PER_FRAME - 1, #ids), false
-	for index = at, last do named = LookUp(ids[index]) or named end
-	if named then ns.SourcesChanged() end
-	if last < #ids then
-		RunNextFrame(function() LookupPass(ids, last + 1) end)
-		return
+	WatchUpdates(open)
+	if not open and batch.asked > 0 then
+		ns.toolkit:Trace(ns.module, "name lookups", "updates", batch.updates, "updates_matched", batch.matched, "asked", batch.asked,
+			"named", batch.named, "unnamed", batch.unnamed, "longest_s", (math.floor(batch.longest + 0.5)))
+		for key in pairs(batch) do batch[key] = 0 end
+		wipe(waitingData)
 	end
-	lookingUp = nil
-	for _, asks in pairs(lookups) do
-		if asks < LOOKUP_ASKS then
-			C_Timer.After(LOOKUP_RETRY_SECONDS, StartLookups)
-			return
+	if not soonest then return end
+	if soonest <= now then
+		QueuePass()
+	else
+		lookupTimer = C_Timer.NewTimer(soonest - now, function() Pass(soonest) end)
+	end
+end
+
+-- at: when the timer was set for; a timer that fires a moment early still asks what it was set for.
+function Pass(at)
+	passQueued = nil
+	if not ns.db or InDungeon() or InCombatLockdown() then return Schedule() end
+	local now, asked, named = math.max(GetTime(), at or 0), 0, false
+	for id, entry in pairs(lookups) do
+		if asked < LOOKUPS_PER_FRAME and (entry.again or not entry.closed and entry.due <= now) then
+			asked = asked + 1
+			named = LookUp(id, entry, now) or named
 		end
 	end
+	if named then ns.SourcesChanged() end
+	Schedule()
 end
 
-function StartLookups()
-	if lookingUp or not ns.db then return end
-	local ids = {}
-	for id, asks in pairs(lookups) do
-		if asks < LOOKUP_ASKS then ids[#ids + 1] = id end
-	end
-	if #ids == 0 then return end
-	lookingUp = true
-	LookupPass(ids, 1)
-end
-
--- A creature a player is shown, or a peer just sent, whose name this client did not read in its own language.
-local startQueued
+-- A creature a player is shown, or a peer just sent, whose name this client did not read in its own language. After
+-- its window it is asked once more at most every SHOWN_ASK_SECONDS, so a row the player looks at can still fill in.
 function ns.QueueNameLookup(id)
-	if lookups[id] or ns.NameStanding(ns.GetNPC(id)) == "own" then return end
-	lookups[id] = 0
-	if not startQueued then
-		startQueued = true -- started next frame, never inside the tooltip or list draw that asked
-		RunNextFrame(function() startQueued = nil; StartLookups() end)
+	if ns.NameStanding(ns.GetNPC(id)) == "own" then return end
+	local entry, now = lookups[id], GetTime()
+	if not entry then
+		lookups[id] = NewLookup()
+	elseif entry.closed and not entry.again and now - entry.shownAt >= SHOWN_ASK_SECONDS then
+		entry.again = true
+	else
+		return
 	end
+	QueuePass()
 end
 
 local function LootSource(guid)
@@ -1229,7 +1299,7 @@ local function ReadRoll(itemID)
 	end
 end
 
-ns.toolkit:EventFrame(ns.module, {
+lookupFrame = ns.toolkit:EventFrame(ns.module, {
 	START_LOOT_ROLL = function(rollID)
 		-- Read now: a roll everyone answers at once is gone, and its link with it, before the wait ends.
 		local link = GetLootRollItemLink(rollID)
@@ -1256,5 +1326,7 @@ ns.toolkit:EventFrame(ns.module, {
 	QUEST_COMPLETE = function() ReadQuest("QUEST_COMPLETE") end,
 	ENCOUNTER_END = OnEncounterEnd,
 	ENCOUNTER_LOOT_RECEIVED = OnEncounterLoot,
-	PLAYER_ENTERING_WORLD = function() StartLookups() end,
-})
+	PLAYER_ENTERING_WORLD = Schedule,
+	PLAYER_REGEN_ENABLED = Schedule,
+	TOOLTIP_DATA_UPDATE = OnTooltipDataUpdate,
+}, { later = { TOOLTIP_DATA_UPDATE = true } })
