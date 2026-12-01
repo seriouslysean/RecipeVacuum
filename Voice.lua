@@ -17,6 +17,16 @@ ns.voice = {
 	-- The count picks the first word's number, so the second's needs a line of its own.
 	intakeLocatedOne = { noise = L["whirs and rattles"],
 		report = L["Extraction complete! %d sources siphoned from %s! %d entry traced!"] },
+	-- Other players' finds brought sources the player did not hold; said at the next transition.
+	-- Argument: count.
+	shared = { noise = L["whirs and rattles"], report = L["Signal received! %d sources siphoned from friends!"],
+		reportOne = L["Signal received! %d source siphoned from friends!"] },
+	-- The same, when recipes only seen before have their first source. Arguments: count, how many of them.
+	sharedLocated = { noise = L["whirs and rattles"],
+		report = L["Signal received! %d sources siphoned from friends! %d entries traced!"],
+		reportOne = L["Signal received! %d source siphoned from friends! %d entry traced!"] },
+	sharedLocatedOne = { noise = L["whirs and rattles"],
+		report = L["Signal received! %d sources siphoned from friends! %d entry traced!"] },
 	-- When the last of the bags, auction house, bank, trade or mail closes on recipes first seen
 	-- while it was open, for a profession the character has. Argument: count.
 	seenBags = { noise = L["whirs and rattles"], report = L["%d recipes seen in your bags!"], reportOne = L["%d recipe seen in your bags!"] },

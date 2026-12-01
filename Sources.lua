@@ -28,6 +28,7 @@ local function VisibleLayers()
 	end
 	return db.found
 end
+ns.VisibleLayers = VisibleLayers
 
 function ns.GetNPC(npcID)
 	return npcID and (ns.db.npcs[npcID] or ns.included.npcs[npcID])
@@ -198,10 +199,19 @@ end
 -- Trap: one dungeon drop is saved twice when one player loots the corpse (creature and dungeon) and
 -- another rolls for it (dungeon alone). While a drop naming its creature or object in that dungeon is
 -- listed, the dungeon-only one is the same drop said less exactly, so it is left out of the list.
+local function NamedDungeonDrop(observation)
+	return observation.kind == "drop" and observation.instance ~= nil and (observation.npc or observation.object) ~= nil
+end
+
+local function DungeonOnlyDrop(observation)
+	return observation.kind == "drop" and observation.instance ~= nil and not (observation.npc or observation.object
+		or observation.container or observation.fishing or observation.zone)
+end
+
 local function DropDungeonOnly(list)
 	local named
 	for _, observation in ipairs(list) do
-		if observation.kind == "drop" and observation.instance and (observation.npc or observation.object) then
+		if NamedDungeonDrop(observation) then
 			named = named or {}
 			named[observation.instance] = true
 		end
@@ -211,12 +221,47 @@ local function DropDungeonOnly(list)
 	end
 	for index = #list, 1, -1 do
 		local observation = list[index]
-		if observation.kind == "drop" and named[observation.instance] and not (observation.npc or observation.object
-			or observation.container or observation.fishing or observation.zone) then
+		if DungeonOnlyDrop(observation) and named[observation.instance] then
 			table.remove(list, index)
 		end
 	end
 	return list
+end
+
+-- Whether a list already holds this source, the dungeon drop said with or without its creature
+-- counting as one, as DropDungeonOnly lists them.
+function ns.HoldsSource(list, observation)
+	if not list then return false end
+	if ns.FindSource(list, observation) then return true end
+	local twin = NamedDungeonDrop(observation) and DungeonOnlyDrop or DungeonOnlyDrop(observation) and NamedDungeonDrop
+	if not twin then return false end
+	for _, held in ipairs(list) do
+		if held.instance == observation.instance and twin(held) then return true end
+	end
+	return false
+end
+
+local function HasSource(layer, bucket, id)
+	local list = id and layer[bucket][id]
+	return list ~= nil and #list > 0
+end
+
+-- A recipe or recipe item come across with no source in any of the given layers, so the
+-- source about to be saved for it is its first: an "entry traced" (docs/voice.md, rule 2).
+function ns.OnlySeen(bucket, id, ...)
+	local db = ns.db
+	local recipeID = id
+	if bucket == "items" then recipeID = ns.GetSeededRecipe(id) or db.itemRecipe[id] end
+	for index = 1, select("#", ...) do
+		local layer = select(index, ...)
+		if HasSource(layer, bucket, id) or (recipeID and HasSource(layer, "recipes", recipeID)) then return false end
+		-- Another item that teaches the same recipe already has a source.
+		for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
+			if HasSource(layer, "items", itemID) then return false end
+		end
+	end
+	if bucket == "recipes" then return db.met.recipes[id] ~= nil end
+	return db.met.items[id] ~= nil or (recipeID and db.met.recipes[recipeID] ~= nil) or false
 end
 
 function ns.GetSources(recipeInfo)
@@ -302,6 +347,11 @@ function ns.GetProfessionCaps()
 		if skillLine then caps[skillLine] = maxRank end
 	end
 	return caps
+end
+
+-- caps from ns.GetProfessionCaps, read once by a caller that asks for many recipes.
+function ns.HasProfession(recipeID, caps)
+	return (caps or ns.GetProfessionCaps())[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
 end
 
 -- A recipe with no known source within the player's level, and not come across within it, is left out.

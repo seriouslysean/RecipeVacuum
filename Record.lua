@@ -69,22 +69,6 @@ local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID
 
 -- Recipes only seen before whose first source was just saved, by kind, for the announcement.
 local located = {}
-local function OnlySeen(bucket, id)
-	local met, found = ns.db.met, ns.db.found
-	if bucket == "recipes" then
-		for _, itemID in ipairs(ns.GetRecipeItems(id) or {}) do
-			if found.items[itemID] then return false end
-		end
-		return met.recipes[id] ~= nil
-	end
-	local recipeID = ns.GetSeededRecipe(id) or ns.db.itemRecipe[id]
-	if recipeID and found.recipes[recipeID] then return false end
-	-- Another item that teaches the same recipe already has a source.
-	for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
-		if itemID ~= id and found.items[itemID] then return false end
-	end
-	return met.items[id] ~= nil or (recipeID ~= nil and recipeID ~= false and met.recipes[recipeID] ~= nil)
-end
 
 -- Returns isNew and whether anything besides the seen time changed, which bumps the revision.
 local function Save(bucket, id, kind, npc, details)
@@ -97,7 +81,7 @@ local function Save(bucket, id, kind, npc, details)
 		map = details.map, area = details.area, instance = details.instance })
 	local isNew = observation == nil
 	if isNew then
-		if #observations == 0 and OnlySeen(bucket, id) then located[kind] = (located[kind] or 0) + 1 end
+		if ns.OnlySeen(bucket, id, ns.db.found) then located[kind] = (located[kind] or 0) + 1 end
 		observation = { kind = kind, [npc.field] = npc.value }
 		local class, race, level, skills = ns.toolkit.CharacterFacts()
 		-- A level the client has not answered yet is left out: a peer refuses a row whose level is 0.

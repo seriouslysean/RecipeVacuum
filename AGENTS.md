@@ -42,7 +42,7 @@ The short form of the shared standards, as they apply here.
 | `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items |
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
-| `Finds.lua` | The row shape for the toolkit's share: wire rows, validation, merge, export |
+| `Finds.lua` | The row shape for the toolkit's share: wire rows, validation, merge, export; and the count of sources new to the player, said at the next transition |
 | `Unlearned.lua` | Which recipes the character hasn't learned, by category (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`); no UI |
 | `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, and the mark right of the window's link button, our own Button that follows the crafting page by hooks |
 | `Choice.lua` | A new character's first choice of whose recipes show, drawn in the panel (`ns.MakeChoice`) |

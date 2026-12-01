@@ -6,13 +6,17 @@ The addon's voiced lines show the Vacuum at work. Each starts "Boltgrip's Recipe
 |---|---|---|
 | "Extraction complete! 8 sources siphoned from Stephen Ryback!" | A vendor, trainer, quest or loot window, or a group roll, recorded new sources | Sources |
 | "Extraction complete! 8 sources siphoned from Stephen Ryback! 2 entries traced!" | The same, when recipes only seen before now have their first source | Sources |
+| "Signal received! 3 sources siphoned from friends!" | Other players' finds, merged from any number of peers and batches, brought sources the player's own finds do not hold, for recipes of the character's professions; said at the next transition | Sources |
+| "Signal received! 3 sources siphoned from friends! 1 entry traced!" | The same, when recipes only seen before now have the first source the player can see | Sources |
 | "2 recipes seen at the auction house!" (bags, bank, guild bank, trade, mail) | That window closes on recipes first met while it was open | Sightings |
 | "14 recipes seen in a linked profession!" | Another player's profession, linked or a guild member's, was read; said at the next transition | Sightings |
 | "3 recipes heard in public chat!" (from your group, from your guild, in whispers, nearby) | Recipes were linked in chat; said at the next transition: a window closing, a new zone, a loading screen, a change to the group | Everything |
 | "Coordinates locked! Stephen Ryback triangulated in Stormwind City! [Map Pin Location] deployed!" | A press sets a map pin; the link is the game's own and sets the pin again from chat | any |
 | "Hostiles detected! Refusing to triangulate under fire!" | Once a session, when combat starts on a recipe whose Map Pin greys out | any |
 
-Show Chat Alerts turns every one of them off. A line never says "Unknown": a source with no name is said by its place.
+A shared source counts once it is new to the shared layer and the player's own layer has no same source (the same dungeon drop said with or without its creature is one, as the list shows it), and only when the recipe it teaches is already known; one that only refreshes a shared source (a later time, a name) does not. A drop everyone in the group saw for themselves says nothing.
+
+Show Chat Alerts turns every one of them off. The lines said at the next transition keep their counts only until it, in memory: with alerts off the transition drops them, and a reload loses them. A line never says "Unknown": a source with no name is said by its place.
 
 Every line is in `Voice.lua`; a new or changed line goes there, never inline in code. The rules and the delivery are the toolkit's, in the library repository's `docs/standards.md` ("Voice"); this page holds what is the Vacuum's own.
 

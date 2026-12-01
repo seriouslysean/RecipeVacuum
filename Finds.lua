@@ -136,9 +136,39 @@ local KNOWN_KINDS = { trainer = true, vendor = true, quest = true, drop = true }
 -- A peer's rows cannot be checked against the game, so they cannot grow a recipe without end.
 local MAX_SHARED_SOURCES = 64
 
+-- Sources other players' finds brought that the player did not hold, from every batch since the last
+-- transition, said as one line at the next (Heard.lua, SayHeard); kept only until then, as its counts are.
+local news = { sources = 0, traced = 0, batches = 0 }
+
+function ns.SayShared()
+	local sources, traced, batches = news.sources, news.traced, news.batches
+	news.sources, news.traced, news.batches = 0, 0, 0
+	if sources == 0 or not ns.options.announceNewFinds then return end
+	ns.toolkit:Trace(ns.module, "share alert", "sources", sources, "traced", traced, "batches", batches)
+	local voice = ns.voice
+	if traced > 0 then
+		ns.toolkit:Say(ns.module, traced == 1 and sources > 1 and voice.sharedLocatedOne or voice.sharedLocated, sources, traced)
+	else
+		ns.toolkit:Say(ns.module, voice.shared, sources)
+	end
+end
+
+-- Whether a source new to the shared layer can be news to the player: its recipe is known, as a
+-- sighting's must be (Heard.lua), and of the character's professions. Also whether it is the first
+-- source the player can see for a recipe they came across (an entry traced). The share's self test
+-- merges onto a scratch copy with no own layer: no news.
+local function MayBeNews(row, caps)
+	local db = ns.db
+	local recipeID = row.r or ns.GetSeededRecipe(row.i) or db.itemRecipe[row.i]
+	if not (db.found and recipeID and ns.HasProfession(recipeID, caps)) then return false end
+	local bucket = row.r and "recipes" or "items"
+	return true, ns.OnlySeen(bucket, row.r or row.i, ns.VisibleLayers())
+end
+
 -- Returns whether anything changed.
 local function MergeFinds(rows)
 	local db, changed, capped = ns.db, false, 0
+	local sources, traced, caps = 0, 0, nil
 	for _, row in ipairs(rows) do
 		local wireField = SourceField(row)
 		local field, value = IDENTITY[wireField], row[wireField]
@@ -155,7 +185,11 @@ local function MergeFinds(rows)
 				if not db.npcs[row.n].faction then ns.NoteNPCFaction(row.n, row.nf) end
 			end
 			if row.o then ns.NoteNPC(db.objects, row.o, row.on, row.m, row.x, row.y, row.s, true) end
+			-- Asked before the source joins the shared layer, which the first-source test reads.
+			local candidate, first = false, false
 			if not observation then
+				caps = caps or ns.GetProfessionCaps() -- read once a batch
+				candidate, first = MayBeNews(row, caps)
 				observation = { kind = row.k, [field] = value, map = row.k == "drop" and row.m or nil }
 				table.insert(bucket[id], observation)
 				changed = true
@@ -220,12 +254,21 @@ local function MergeFinds(rows)
 			if seen > (observation.seen or 0) then
 				observation.seen, observation.build = seen, row.b or observation.build
 			end
+			-- Compared once the row's place and giver are on it; another faction's NPC is no source the player sees.
+			local own = candidate and db.found[row.r and "recipes" or "items"][id]
+			if candidate and not ns.IsOtherFactionNPC(observation) and not ns.HoldsSource(own, observation) then
+				sources = sources + 1
+				if first then traced = traced + 1 end
+			end
 			if row.i and not db.itemRecipe[row.i] and not ns.GetSeededRecipe(row.i) then
 				db.pendingItems[row.i] = db.pendingItems[row.i] or {}
 			end
 		end
 	end
 	if capped > 0 then ns.toolkit:Trace(ns.module, "sources capped", "rows", capped, "limit", MAX_SHARED_SOURCES) end
+	if sources > 0 then
+		news.sources, news.traced, news.batches = news.sources + sources, news.traced + traced, news.batches + 1
+	end
 	return changed
 end
 

@@ -92,6 +92,7 @@ local function SayHeard()
 	for _, kind in ipairs(HEARD) do
 		if counts[kind] then Say(kind) end
 	end
+	ns.SayShared()
 end
 
 local function OpenWindow(window)
@@ -167,10 +168,6 @@ end
 local REFRESH_DELAY = 1
 local QueueRefresh = ns.toolkit:Coalesce(ns.module, function() ns.SourcesChanged() end, REFRESH_DELAY, "sources refresh")
 
-local function HasProfession(recipeID)
-	return ns.GetProfessionCaps()[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
-end
-
 -- Trainers save the recipe; vendors, drops and quests save its items.
 local function SourceKnown(recipeID)
 	if ns.db.found.recipes[recipeID] then return true end
@@ -194,7 +191,7 @@ local function Note(bucket, id, window)
 		elseif SourceKnown(id) then
 			-- Its source line already said it: a recipe bought from a vendor lands in the bags right after.
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "source_known")
-		elseif HasProfession(id) then
+		elseif ns.HasProfession(id) then
 			counts[window] = (counts[window] or 0) + 1
 			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "window", window)
 		else

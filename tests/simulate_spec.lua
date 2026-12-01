@@ -1190,6 +1190,67 @@ describe("simulation", function()
 				assert(#said == 1, "the bags saw none of their own")
 			end)
 		end)
+		-- Other players' finds merged into the shared layer: one line at the next transition for the sources the player did not hold.
+		describe("shared line", function()
+			local said, lineFor
+			local function Event(event) frames[#frames].script(frames[#frames], event) end
+			local function Transition() Event("ZONE_CHANGED_NEW_AREA") end
+			local function Teach(itemID, recipeID) h.scanned[itemID] = recipeID end
+			-- Sets the client's globals, so it runs on the real global table.
+			local Begin = real(function()
+				h.options.announceNewFinds = true
+				GetProfessions = function() return 1 end
+				GetProfessionInfo = function() return "Tailoring", 0, 1, 75, 0, 0, 197 end
+				lineFor = {}
+				C_TradeSkillUI.GetTradeSkillLineForRecipe = function(id) return lineFor[id] or 197 end
+				Transition() -- says whatever earlier specs left in the bucket
+				said = {}
+				h.toolkit = setmetatable({ Say = function(_, _, line, first, ...)
+					said[#said + 1] = (first == 1 and line.reportOne or line.report):format(first, ...)
+				end }, { __index = h.toolkit })
+			end)
+			-- Fails if a merge says its line at once, if two batches say two lines, or if the count or the tail is wrong.
+			it("two batches from two peers say nothing at merge and one line at the next transition", function()
+				Begin()
+				Teach(2300, 7300); Teach(2301, 7301); Teach(2302, 7302)
+				h.ResetRecipeItems()
+				h.db.met.recipes[7301] = h.LEVEL.SELF -- come across, with no source: the merge traces it
+				h.share:Merge({ { k = "vendor", i = 2300, n = 9300 }, { k = "drop", i = 2301, n = 9301, di = 36 } }, 2)
+				h.share:Merge({ { k = "quest", i = 2302, q = 9302 }, { k = "vendor", i = 2300, n = 9300, s = 600 } }, 2)
+				assert(#said == 0, "nothing is said at merge, said " .. tostring(said[1]))
+				Transition()
+				assert(#said == 1 and said[1] == "Signal received! 3 sources siphoned from friends! 1 entry traced!",
+					"one line for both batches, said " .. tostring(said[1]) .. " x" .. #said)
+				Transition()
+				assert(#said == 1, "the bucket is empty once said")
+			end)
+			-- Fails if a source the player found themselves, the same dungeon drop said with or without its creature,
+			-- or a recipe of another profession is counted, or if nothing counted says a line.
+			it("a source the player holds, or of another profession, is not counted, and none says nothing", function()
+				Begin()
+				Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313)
+				lineFor[7313] = 333
+				h.db.found.items[2310] = { { kind = "vendor", npc = 9310 } }
+				h.db.found.items[2311] = { { kind = "drop", npc = 9311, instance = 36 } }
+				h.db.found.items[2312] = { { kind = "drop", instance = 36 } }
+				h.share:Merge({ { k = "vendor", i = 2310, n = 9310 }, { k = "drop", i = 2311, di = 36 },
+					{ k = "drop", i = 2312, n = 9312, di = 36 }, { k = "vendor", i = 2313, n = 9313 } }, 4)
+				Transition()
+				assert(#said == 0, "nothing new to the player says nothing, said " .. tostring(said[1]))
+			end)
+			-- Fails if a line is said with Show Chat Alerts off, or its count is kept to be said once they are turned on.
+			it("with chat alerts off nothing is said, and nothing is kept for later", function()
+				Begin()
+				h.options.announceNewFinds = false
+				Teach(2320, 7320)
+				h.share:Merge({ { k = "vendor", i = 2320, n = 9320 } }, 1)
+				Transition()
+				assert(#said == 0, "nothing is said with alerts off")
+				h.options.announceNewFinds = true
+				Transition()
+				assert(#said == 0, "the count was dropped at the transition, said " .. tostring(said[1]))
+			end)
+		end)
 		-- Fails if a linked profession is walked once from its first snapshot: a recipe whose info had not loaded, or one the list
 		-- gained on a later update, was never met at Self Found.
 		it("a linked profession is walked again on the list update until every recipe answered", function()
