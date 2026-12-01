@@ -1228,7 +1228,6 @@ local function RecordLayout(view)
 	Level("ours made item ring", detail and detail.Output)
 	Level("ours map pin", parts.mapButton)
 	ns.db.devLayout = ns.db.devLayout or {}
-	-- Every record is kept, by view and time, so each view and each build of it stays to be read.
 	record.recipe = parts.detail.recipeID and parts.detail.Name:GetText() or "no recipe selected"
 	record.when = date("%Y-%m-%d %H:%M:%S")
 	-- A record taken by itself is keyed by its view, so a later session's replaces the
