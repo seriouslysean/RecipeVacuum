@@ -2,10 +2,9 @@
 
 local _, ns = ...
 
--- Records where recipes come from, for every profession, into the self-found layer (Core.lua); trainers by recipe ID from tooltips.
+-- Records where recipes come from, for every profession, into the self-found layer.
 -- Only Enum.ItemClass.Recipe items are kept, so other loot costs one item-class check.
 
--- Positions are rounded to three decimals of the 0..1 map coordinate.
 local COORDINATE_PRECISION = 1000
 
 local function Round(value)
@@ -30,18 +29,18 @@ local GetPlayerLocation = ns.GetPlayerLocation
 
 local BUILD = ns.BUILD
 local Readable, GUID = ns.toolkit.Readable, ns.toolkit.GUID
--- A name or faction the client may hide: a hidden value is nil here, as a bare test of one is a Lua error on this client.
+-- A hidden value is nil here: a bare test of one is a Lua error on this client.
 local function Visible(value)
 	return Readable(value) and value or nil
 end
 
--- The ID of the creature being talked to, nil for anything else or when the client hides it.
+-- nil for anything but a creature, or when the client hides it.
 local function TalkedNPCID()
 	local unitType, npcID = GUID(UnitGUID("npc"))
 	if unitType == "Creature" then return npcID end
 end
 
--- The NPC being talked to, or nil when the client hides it (secret values); saved by NoteVisit only for an NPC with a recipe.
+-- nil when the client hides it (secret values); NoteVisit saves it only for an NPC with a recipe.
 local function CurrentNPC()
 	local npcID = TalkedNPCID()
 	if not npcID then
@@ -53,22 +52,22 @@ local function CurrentNPC()
 		name = Visible(UnitName("npc")), mapID = mapID, x = x, y = y, npcFaction = Visible((UnitFactionGroup("npc"))) }
 end
 
--- Runs when a scan found at least one recipe, new or saved, so a trainer whose recipes are all known still refreshes its position.
+-- Runs when a scan found any recipe, new or saved, so a trainer whose recipes are all known still refreshes its position.
 local function NoteVisit(npc)
 	ns.NoteNPC(ns.db.npcs, npc.npcID, npc.name, npc.mapID, npc.x, npc.y, npc.seen)
 	ns.NoteNPCFaction(npc.npcID, npc.npcFaction)
 end
 
--- A source of another kind; field is the observation field that identifies it (object, container, fishing, zone, quest, or npc).
+-- field identifies the source: object, container, fishing, zone, quest or npc.
 local function Source(field, value)
 	return { field = field, value = value, faction = (UnitFactionGroup("player")), seen = GetServerTime() }
 end
 
--- Details compared on every sighting; a missing field keeps its saved value. npc is a detail for quests (the giver), the identity otherwise.
+-- Compared on every sighting; a missing field keeps its saved value. npc is a detail for quests (the giver).
 local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID", "choice", "npc",
 	"finisher", "giverItem", "map", "x", "y", "area", "instance" }
 
--- Recipes only seen before, whose first source was just saved, by kind of source: each announcement says its own kinds.
+-- Recipes only seen before whose first source was just saved, by kind: each announcement says its own kinds.
 local located = {}
 local function OnlySeen(bucket, id)
 	local met, found = ns.db.met, ns.db.found
@@ -87,7 +86,7 @@ local function OnlySeen(bucket, id)
 	return met.items[id] ~= nil or (recipeID ~= nil and recipeID ~= false and met.recipes[recipeID] ~= nil)
 end
 
--- Adds or updates one self-found observation; returns isNew and whether anything besides the seen time changed (which bumps the revision).
+-- Returns isNew and whether anything besides the seen time changed, which bumps the revision.
 local function Save(bucket, id, kind, npc, details)
 	local observations = ns.db.found[bucket][id]
 	if not observations then
@@ -100,7 +99,7 @@ local function Save(bucket, id, kind, npc, details)
 	if isNew then
 		if #observations == 0 and OnlySeen(bucket, id) then located[kind] = (located[kind] or 0) + 1 end
 		observation = { kind = kind, [npc.field] = npc.value }
-		-- Who found it first, as class, race, level and profession ranks; sent with the find (docs/data.md, "Finder").
+		-- Who found it first; sent with the find.
 		local class, race, level, skills = ns.toolkit.CharacterFacts()
 		-- A level the client has not answered yet is left out: a peer refuses a row whose level is 0.
 		observation.finderClass, observation.finderRace, observation.finderLevel = class, race, level > 0 and level or nil
@@ -110,8 +109,8 @@ local function Save(bucket, id, kind, npc, details)
 	details.faction = npc.faction
 	local changed = isNew
 	if kind == "drop" then
-		-- Each loot window is one more time seen. A repeat alone is not a new revision: farming would
-		-- add one per kill, and every reply walks them; the count goes out with the next real change.
+		-- Each loot window is one more time seen. A repeat alone is not a new revision: farming would add one per kill,
+		-- and every reply walks them. The count goes out with the next real change.
 		observation.count = (observation.count or 0) + 1
 	end
 	for _, field in ipairs(DETAIL_FIELDS) do
@@ -120,7 +119,7 @@ local function Save(bucket, id, kind, npc, details)
 			changed = true
 		end
 	end
-	-- No deletion on absence: a visit only refreshes seen time and build.
+	-- Nothing is deleted on absence: a visit only refreshes seen time and build.
 	observation.seen, observation.build = npc.seen, BUILD
 	ns.MarkMine(observation, "by") -- not a change: it is never sent
 	if changed then
@@ -129,7 +128,7 @@ local function Save(bucket, id, kind, npc, details)
 	return isNew, changed
 end
 
--- The line never says "Unknown": a source with no name is said by where the player stands.
+-- A source with no name is said by where the player stands, never as "Unknown".
 local function Here()
 	local mapID = C_Map.GetBestMapForUnit("player")
 	local mapInfo = mapID and C_Map.GetMapInfo(mapID)
@@ -154,7 +153,7 @@ local function Announce(count, name, ...)
 	end
 end
 
--- A recipe item waits here until its tooltip data loads and names its recipe (ns.LinkPending).
+-- Waits here until its tooltip data loads and names its recipe.
 local function NotePendingItem(itemID)
 	if not ns.db.itemRecipe[itemID] and not ns.GetSeededRecipe(itemID) then
 		ns.db.pendingItems[itemID] = ns.db.pendingItems[itemID] or {}
@@ -165,26 +164,25 @@ local function IsRecipeItem(itemID)
 	return itemID ~= nil and ns.IsRecipeItem(itemID) ~= nil
 end
 
--- Some NPCs teach recipes without the profession trainer flag, so a service counts only when its spell belongs to a profession (docs/client-notes.md, "Trainers").
--- The scan reads what the window shows under the player's own filters and never sets one: a filter change makes Blizzard's trainer list
--- rebuild (TRAINER_UPDATE), which showed as a flicker (docs/client-notes.md, "Trainers").
+-- Some NPCs teach recipes without the profession trainer flag, so a service counts only when its spell belongs to a profession.
+-- The scan never sets a filter: a filter change rebuilds Blizzard's trainer list (TRAINER_UPDATE), which flickers.
 local TRAINER_SERVICE_TYPES = { "available", "unavailable", "used" }
 
--- The spell a trainer's service teaches is saved per account, by NPC and the service's name (RecipeVacuumDB.trainerSpells, docs/data.md): the
--- name is only a key into what the tooltip said, the recipe is matched by the spell's ID. A trainer is read once, on any character.
-local trainerMisses = {} -- "npcID:service name" = tooltip reads that gave no spell this session; capped like an item that never answers
-local trainerJob -- the scan in progress: { npc, professionTrainer, index, services, skipped, ... }
+-- Saved per account by NPC and service name: the name is only a key into what the tooltip said,
+-- and the recipe is matched by the spell's ID. A trainer is read once, on any character.
+local trainerMisses = {} -- "npcID:service name" = reads that gave no spell this session
+local trainerJob -- { npc, professionTrainer, index, services, skipped, ... }
 
--- The first read of a trainer is a tooltip per service (docs/client-notes.md, "Trainers"), so it runs in steps of
--- TRAINER_STEP_MS, one frame apart; a service already in the saved spell cache costs none. A step ends before a tooltip would pass the
--- 5 ms frame bar, so the budget is the bar less one tooltip (docs/client-notes.md, "Trainers").
+-- The first read of a trainer is a tooltip per service, so it runs in steps one frame apart.
+-- A step ends before a tooltip would pass the 5 ms frame bar, so the budget is the bar less one tooltip
+-- (docs/client-notes.md, "Trainers").
 local TRAINER_STEP_MS = 3
 local TRAINER_MAX_RESTARTS = 5 -- the list changed under a scan this many times (filters, a purchase): stop and let the next update ask again
-local FinishScan -- defined below, after Scan's pieces
-local LearnedStep -- the read of learned services, below
+local FinishScan
+local LearnedStep
 local QueueLearned
--- Our own filter change fires TRAINER_UPDATE; those are counted and not taken for the player's change (docs/client-notes.md, "Trainers").
-local LEARNED_SETTLE = 0.5 -- seconds the window for our own TRAINER_UPDATEs stays open
+-- Our own filter change fires TRAINER_UPDATE; those are counted and not taken for the player's change.
+local LEARNED_SETTLE = 0.5 -- seconds
 local ownWindow, ownUpdates
 
 local function CachedSpell(npcID, name)
@@ -192,9 +190,9 @@ local function CachedSpell(npcID, name)
 	return byName and byName[name]
 end
 
--- The spell ID in a service's tooltip, from the saved cache or one tooltip read; also the ms the read took and whether a tooltip was read.
--- Forever's TooltipUtil.GetDisplayedSpell checks the tooltip type before reading id. One trainer's services of a name teach the same spell;
--- one that gave no spell is asked again only up to MAX_ITEM_ATTEMPTS.
+-- Also returns the ms the read took and whether a tooltip was read.
+-- A tooltip's id is a spell ID only when its type is Spell.
+-- One trainer's services of a name teach the same spell; one that gave no spell is asked again only up to MAX_ITEM_ATTEMPTS.
 local function ReadServiceSpell(npcID, name, index)
 	local spellID = CachedSpell(npcID, name)
 	if spellID then return spellID, 0, false end
@@ -224,7 +222,7 @@ local function EndTrainerJob(job)
 	if trainerJob == job then trainerJob = nil end
 end
 
--- A scan that ends before its finish frame still saved the recipes it read, so the visit's count and the panel's sources follow.
+-- A scan that ends early still saved the recipes it read, so the visit's count and the panel's sources follow.
 local function AbortTrainerJob(job, reason)
 	if trainerJob ~= job then return end
 	ns.toolkit:Trace(ns.module, "trainer scan stopped", "service", job.index, "of", job.services, "reason", reason, "kept_new", job.count)
@@ -236,8 +234,7 @@ local function Skip(job, reason)
 	job.skipped[reason] = (job.skipped[reason] or 0) + 1
 end
 
--- "used 1, no spell 2" for the trace.
--- Skip counts as log pairs, by reason in a stable order: "skipped_<reason>", n.
+-- Skip counts as log pairs in a stable order: "skipped_<reason>", n.
 local function SkippedPairs(skipped)
 	local reasons, out = {}, {}
 	for reason in pairs(skipped) do reasons[#reasons + 1] = reason end
@@ -249,7 +246,7 @@ local function SkippedPairs(skipped)
 	return out
 end
 
--- Which of the player's filters hide a type of service, for the trace; they are only read.
+-- Only read, never set.
 local function HiddenTypes()
 	local hidden = {}
 	for _, serviceType in ipairs(TRAINER_SERVICE_TYPES) do
@@ -276,7 +273,6 @@ local function ReadTrainerService(job, index)
 		local cost = GetTrainerServiceCost(index)
 		local spellID, tooltipMs = ReadServiceSpell(npc.npcID, name, index)
 		job.tooltipMs = job.tooltipMs + tooltipMs
-		-- No Spell tooltip means no recipe ID; skip it.
 		if not spellID then
 			Skip(job, "no spell")
 		elseif job.professionTrainer or C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID) then
@@ -300,8 +296,8 @@ end
 local function TrainerStep(job)
 	if trainerJob ~= job then return end -- the window closed or another trainer opened
 	local started = debugprofilestop()
-	-- The player changed a filter (or a purchase moved the list): the indices read so far are stale, so read again from the top. Services
-	-- already asked for cost no tooltip (the spell cache), so a restart is cheap.
+	-- The player changed a filter, or a purchase moved the list: the indices read so far are stale, so read again from the top.
+	-- Services already read are in the spell cache, so a restart is cheap.
 	if job.stale then
 		job.stale = nil
 		job.restarts = job.restarts + 1
@@ -330,7 +326,7 @@ local function TrainerStep(job)
 		RunNextFrame(function() TrainerStep(job) end)
 		return
 	end
-	-- The closing work is one step a frame (the rank read is a tooltip, the finish saves and redraws), each timed (docs/client-notes.md, "Trainers").
+	-- One step a frame: the rank read is a tooltip, the finish saves and redraws.
 	local function Closing(name, work, after)
 		RunNextFrame(function()
 			if trainerJob ~= job then return end
@@ -346,7 +342,7 @@ local function TrainerStep(job)
 		end)
 	end
 	Closing("rank", function()
-		-- The trainer's next rank for this character (Blizzard's trainer window shows it apart, as its skill step).
+		-- Blizzard's trainer window shows the next rank apart, as its skill step.
 		if job.professionTrainer and ns.NoteTrainerRank(job.npc.npcID) then
 			job.rankNoted = true
 		end
@@ -375,16 +371,16 @@ local function TrainerStep(job)
 	end)
 end
 
--- Learned ("used") services: atomic one-frame passes, each with "used" on only inside its own frame, reading spell IDs from
--- tooltips for as long as the tooltips' own time allows; a pass always reads one service, so it never starves
+-- Learned ("used") services: atomic one-frame passes, each with "used" on only inside its own frame.
+-- A pass reads tooltips for as long as LEARNED_PASS_MS allows, and always at least one, so it never starves
 -- (docs/client-notes.md, "Trainers").
-local LEARNED_PASS_MS = 4 -- the tooltip time of one pass; the filter calls around it are a fixed cost that cannot be split
+local LEARNED_PASS_MS = 4 -- the filter calls around it are a fixed cost that cannot be split
 local FRAME_BAR_MS = 5 -- the kit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
-local LEARNED_MAX_PASSES = 300 -- a hard cap on the passes of one read; no trainer lists this many services
-local learned = {} -- [npcID] = { attempts, done, visit }: this session's reads of that trainer's learned services
--- A trainer read to the end is done for the account (ns.db.learnedReads, docs/data.md, "Learned reads"): what a trainer hides as learned
--- differs by character only in which rows are hidden, so a character asks again only when it knows a recipe of that profession with no
--- trainer source recorded since the read (ns.NoteUnsourced, from the profession window's read of known recipes).
+local LEARNED_MAX_PASSES = 300 -- no trainer lists this many services
+local learned = {} -- [npcID] = { attempts, done, visit }, this session only
+-- A trainer read to the end is done for the account. Characters differ only in which rows are hidden as learned,
+-- so a character asks again only when it knows a recipe of that profession with no trainer source
+-- recorded since the read.
 local function CharacterKey() return ns.Me() or 0 end
 
 local function UnsourcedRev(line)
@@ -400,8 +396,7 @@ local function HasTrainerSource(recipeID)
 	return false
 end
 
--- A known recipe of skill line `line` with no trainer source; true when it is new for this character, which makes done trainers of
--- that profession ask once more.
+-- True when it is new for this character, which makes done trainers of that profession ask once more.
 function ns.NoteUnsourced(line, recipeID)
 	if not line or HasTrainerSource(recipeID) then return false end
 	local key = CharacterKey()
@@ -413,15 +408,15 @@ function ns.NoteUnsourced(line, recipeID)
 	byLine.ids[recipeID], byLine.rev = true, byLine.rev + 1
 	return true
 end
--- Each trainer window shown is one visit; a read runs at most once a visit, so a pass that finds nothing waits for a later visit instead of
--- toggling the filter again when the scan finishes (docs/client-notes.md, "Trainers").
+-- A read runs at most once per trainer window shown, so a pass that finds nothing waits for a later visit
+-- instead of toggling the filter again when the scan finishes.
 local visitSerial = 0
-local learnedQueued -- the npcID whose read is queued or running; one at a time
-local learnedJob -- the read in progress
+local learnedQueued -- one at a time
+local learnedJob
 
 local ownTimer, ownNpc
 
--- Closes the window for our own TRAINER_UPDATEs; the split (inside the filter calls, between passes) is in the finish line, the total here.
+-- The split inside the filter calls and between passes is in the finish line; the total is here.
 local function EndOwnWindow(reason)
 	if not ownWindow then return end
 	if ownTimer then ownTimer:Cancel() end
@@ -429,7 +424,7 @@ local function EndOwnWindow(reason)
 	ns.toolkit:Trace(ns.module, "trainer updates", "npc", ownNpc, "count", ownUpdates or 0, "reason", reason, "used_filter", (GetTrainerServiceTypeFilter("used")))
 end
 
--- Blizzard's trainer list selection and gamepad focus, read only, for the Deck to compare before and after our filter calls.
+-- Read only, to compare before and after our filter calls.
 local function SelectionPairs(prefix)
 	local window = ClassTrainerFrame
 	local button = window and window.isFocused and SmartNavigation and SmartNavigation:GetCurrentButton()
@@ -438,7 +433,6 @@ local function SelectionPairs(prefix)
 		prefix .. "focused", window and window.isFocused or false, prefix .. "cursor_service", button and button.displayIndex }
 end
 
--- Two pair lists as one, for a log call that ends with both.
 local function Joined(first, second)
 	local out = {}
 	for _, list in ipairs({ first, second }) do
@@ -460,7 +454,7 @@ local function LearnedState(npcID)
 	return state
 end
 
--- Ends the read, keeping what it saved; the trainer is asked again on a later visit unless every service was read.
+-- The trainer is asked again on a later visit unless every service was read.
 local function EndLearned(job, reason)
 	if learnedJob ~= job then return end
 	learnedJob, learnedQueued = nil, nil
@@ -478,7 +472,7 @@ local function EndLearned(job, reason)
 	end
 	if job.saved > 0 then NoteVisit(job.npc) end
 	FinishScan(job.count, job.npc, job.changed)
-	-- The window for our own updates stays open a moment after the last pass, for the deferred ones.
+	-- Stays open a moment after the last pass, for the deferred updates.
 	if ownWindow then
 		if ownTimer then ownTimer:Cancel() end
 		local timer
@@ -495,14 +489,13 @@ local function EndLearned(job, reason)
 		unpack(SkippedPairs(job.skipped)))
 end
 
--- Why the read must end before this pass, or nil.
 local function LearnedStopReason(job)
 	if not AtTrainer(job.npc) then return "the window closed or another trainer opened" end
 	if InCombatLockdown() then return "combat" end
 	if GetTrainerServiceTypeFilter("used") then return "the player shows learned services" end
 	local shown = GetNumTrainerServices()
 	if job.shown and shown ~= job.shown then
-		-- The player changed a filter or bought something; the next pass walks the new list from its names, so only the count of changes is kept.
+		-- The player changed a filter or bought something; the next pass walks the new list by name, so only the count is kept.
 		job.restarts = job.restarts + 1
 		ns.toolkit:Trace(ns.module, "trainer list moved", "npc", job.npc.npcID, "from", job.shown, "to", shown, "change", job.restarts)
 		if job.restarts > TRAINER_MAX_RESTARTS then return ("the list kept changing through %d changes"):format(TRAINER_MAX_RESTARTS) end
@@ -510,7 +503,7 @@ local function LearnedStopReason(job)
 	if job.passes >= LEARNED_MAX_PASSES then return "the pass cap" end
 end
 
--- One atomic pass. Rows are named in the walk and read by index in the same frame, because indices exist only while the filter is on.
+-- Rows are named in the walk and read by index in the same frame, because indices exist only while the filter is on.
 local function LearnedPass(job)
 	if learnedJob ~= job then return end
 	local reason = LearnedStopReason(job)
@@ -550,8 +543,7 @@ local function LearnedPass(job)
 		pending = #rows
 		for _, row in ipairs(rows) do
 			local spellID = CachedSpell(npc.npcID, row.name)
-			-- A pass always takes one row (no starvation), then stops when its tooltips have had their time. The two filter calls
-			-- cost far more than a tooltip (docs/client-notes.md, "Trainers"), so a pass reads as many rows as that time allows.
+			-- The two filter calls cost far more than a tooltip, so a pass reads as many rows as LEARNED_PASS_MS allows.
 			if processed > 0 and tipMs >= LEARNED_PASS_MS then
 				left = left + 1
 			else
@@ -585,11 +577,11 @@ local function LearnedPass(job)
 	local atomicMs = debugprofilestop() - started
 	if not ok then geterrorhandler()(failure) end
 	if not restored then geterrorhandler()(restoreFailure) end
-	-- Saving is outside the filter calls but inside the frame, so it is in the pass's time.
+	-- Saving is outside the filter calls but inside the frame, so it counts in the pass's time.
 	for _, row in ipairs(resolved) do
 		if job.professionTrainer or C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID) then
 			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID))
-			-- Blizzard hides a learned row's cost and skill, so 0 is "not shown", never a value to save over a real one.
+			-- 0 is "not shown", never a value to save over a real one.
 			local details = {}
 			if row.skill and row.skill > 0 then details.skill = row.skill end
 			if row.cost and row.cost > 0 then details.cost = row.cost end
@@ -617,7 +609,7 @@ local function LearnedPass(job)
 	if not ok or not restored or filterBack then
 		return EndLearned(job, "an error")
 	end
-	-- A read begun on an empty list has no proof the list had arrived: no row at all is no answer, so it is asked again.
+	-- A read begun on an empty list has no proof the list had arrived, so no row at all is no answer.
 	if job.unproven and shownDuring == 0 then job.gap = true end
 	if left > 0 then
 		RunNextFrame(function() LearnedPass(job) end)
@@ -626,10 +618,10 @@ local function LearnedPass(job)
 	end
 end
 
--- Once per trainer and session after the scan's finish frame, only when the player hides "used", at a profession trainer, out of combat,
--- and still at that trainer. hadRecipes: the scan saved a recipe here (some NPCs teach recipes without the trainer flag).
+-- Once per trainer and session, only when the player hides "used", at a profession trainer, out of combat, and still there.
+-- hadRecipes: the scan saved a recipe here (some NPCs teach recipes without the trainer flag).
 function LearnedStep(npc, hadRecipes, line, unproven)
-	if trainerJob or not AtTrainer(npc) then -- a rescan is running and queues this again at its end
+	if trainerJob or not AtTrainer(npc) then -- a running rescan queues this again at its end
 		learnedQueued = nil
 		return
 	end
@@ -689,14 +681,14 @@ function QueueLearned(npc, hadRecipes, line, unproven)
 		end
 		ns.toolkit:Trace(ns.module, "trainer read again", "npc", npc.npcID, "new_unsourced", rev - seen, "line", read.line or line)
 	end
-	if read then learned[npc.npcID] = nil end -- a re-ask is a fresh read, whatever this session read before
+	if read then learned[npc.npcID] = nil end -- a re-ask is a fresh read
 	learnedQueued = npc.npcID
 	RunNextFrame(function() LearnedStep(npc, hadRecipes, line, unproven) end)
 end
 
-local listUpdated = false -- the window has had an update of its own this visit, so an empty list is its answer and not a list still to come
+local listUpdated = false -- an empty list after the window's own update is its answer, not a list still to come
 
--- Starts the scan; true when the services are there, false when the window has none yet (the caller asks again on the next update).
+-- False when the window has no services yet; the caller asks again on the next update.
 local function RecordTrainer()
 	if not ns.options.selfFound then
 		return true
@@ -704,7 +696,7 @@ local function RecordTrainer()
 	local professionTrainer = IsTradeskillTrainer()
 	local npc = CurrentNPC()
 	if not npc then
-		-- The client can hide the NPC's GUID at the show; the next update asks again.
+		-- The client can hide the NPC's GUID at the show.
 		ns.toolkit:Trace(ns.module, "trainer waits", "reason", "no_creature")
 		return false
 	end
@@ -714,29 +706,29 @@ local function RecordTrainer()
 	end
 	local services = GetNumTrainerServices()
 	if services == 0 then
-		-- Still empty after the window's own update: the character knows all this trainer teaches and hides learned services, so there
-		-- is nothing to scan and the learned read is the whole visit (docs/client-notes.md, "Trainers").
+		-- Still empty after the window's own update: the character knows all this trainer teaches and hides learned services,
+		-- so the learned read is the whole visit.
 		if listUpdated and professionTrainer and not GetTrainerServiceTypeFilter("used") then
 			ns.toolkit:Trace(ns.module, "trainer list empty", "npc", npc.npcID)
 			QueueLearned(npc, false, nil, true)
 			return true
 		end
-		return false -- the window has none yet; the next update asks again
+		return false
 	end
 	local job = { npc = npc, professionTrainer = professionTrainer, index = 1, first = 1, services = services,
-		-- A recipe has a category; a profession rank has none.
+		-- A profession rank has no category.
 		stepIndex = GetTrainerServiceStepIndex(), count = 0, recipes = 0, changed = false, steps = 0, ms = 0, worstMs = 0, tooltipMs = 0, closingMs = 0, restarts = 0, skipped = {} }
 	trainerJob = job
 	local hidden = HiddenTypes()
 	if hidden ~= "none" then
-		-- Services of a hidden type are not in the list, so they are not seen and their count is not known without changing the filter.
+		-- Services of a hidden type are not in the list, and their count is unknown without changing the filter.
 		ns.toolkit:Trace(ns.module, "trainer filters", "off", hidden)
 	end
 	TrainerStep(job)
 	return true
 end
 
--- Vendor recipe items; also runs on MERCHANT_UPDATE, since a row's details can arrive after the window opens.
+-- MERCHANT_UPDATE reads again, since a row's details can arrive after the window opens.
 local missingItems = {}
 local function RecordVendor()
 	if not ns.options.selfFound then
@@ -753,7 +745,6 @@ local function RecordVendor()
 		local itemID = GetMerchantItemID(index)
 		if IsRecipeItem(itemID) then
 			local info = C_MerchantFrame.GetItemInfo(index)
-			-- The row can arrive after the window opens; MERCHANT_UPDATE reads it again.
 			if not info then
 				missingItems[itemID] = true
 			end
@@ -774,9 +765,9 @@ local function RecordVendor()
 	return count, npc, items > 0, changed
 end
 
--- Coalesce late names within the visit and report the total once; filter changes also fire TRAINER_UPDATE, so wait for service names.
+-- Late names within the visit coalesce into one report; filter changes also fire TRAINER_UPDATE, so wait for service names.
 local SCAN_DELAY = 0.2
-local frame -- made below, once its handlers exist
+local frame
 local record, timer, visitNPC
 local newSources = 0
 
@@ -799,7 +790,7 @@ local function FinishVisit()
 	frame:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 end
 
--- What follows a scan, whether it ran at once (a vendor) or in steps (a trainer).
+-- Whether the scan ran at once (a vendor) or in steps (a trainer).
 function FinishScan(count, npc, changed)
 	if next(missingItems) then
 		frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -847,8 +838,8 @@ local function OnVisitEvent(event, itemID)
 		or (event == "MERCHANT_CLOSED" and record == RecordVendor) then
 		FinishVisit()
 	elseif trainerJob and (event == "TRAINER_UPDATE" or (event == "TRAINER_SERVICE_INFO_NAME_UPDATE" and trainerJob.skipped["no name yet"])) then
-		-- Filters and purchases fire TRAINER_UPDATE, and a name that arrives after the scan skipped its service fills it in; either way a
-		-- scan in progress reads again from the top (services read before cost no tooltip), as the 0.2 s timer would find the job still running.
+		-- A filter, a purchase or a late service name restarts a running scan from the top (read services cost no tooltip):
+		-- the timer would find the job still running.
 		trainerJob.stale = true
 		return
 	elseif not ((record == RecordTrainer and (event == "TRAINER_SERVICE_INFO_NAME_UPDATE" or event == "TRAINER_UPDATE"))
@@ -863,7 +854,7 @@ local function OnVisitEvent(event, itemID)
 end
 
 --@debug@
--- Working-build test: one learned read at the open trainer, whatever this session's reads did, to see whether "used" rows appear at all.
+-- One learned read at the open trainer, whatever this session's reads did, to see whether "used" rows appear at all.
 function ns.ReadLearnedNow()
 	local npc = CurrentNPC()
 	if record ~= RecordTrainer or not npc then
@@ -891,14 +882,13 @@ end
 -- The item event is asked for only while a scan waits on item data.
 frame = ns.toolkit:EventFrame(ns.module, visitHandlers, { later = { GET_ITEM_INFO_RECEIVED = true } })
 
--- Loot windows, read once each; sources come from GetLootSourceInfo and fishing is kept by zone (docs/client-notes.md, "Loot, quests and vendors").
+-- Sources come from GetLootSourceInfo; fishing is kept by zone.
 local castTarget, castAt, lootRead
--- An object's name is the target of the cast that opened it. Opening, mining and herb casts run at most
--- about five seconds, so an older cast was at something else and its target is not this object's name.
+-- An object's name is the target of the cast that opened it. Opening, mining and herb casts run at most about
+-- five seconds, so an older cast was at something else.
 local OPEN_CAST_SECONDS = 6
 
--- Where a drop happened, by ID: the dungeon or raid when inside one, else the subzone at the spot
--- (docs/data.md, "Drops").
+-- The dungeon or raid when inside one, else the subzone at the spot.
 local function DropPlace(mapID, x, y)
 	local inInstance, instanceType = IsInInstance()
 	if inInstance and (instanceType == "party" or instanceType == "raid") then
@@ -938,7 +928,7 @@ local function LootSource(guid)
 	end
 end
 
--- Recipe items in the player's own loot window, by time, so a roll on the same item adds nothing.
+-- By time, so a roll on the same item adds nothing.
 local lootedAt = {}
 
 local function ReadLoot()
@@ -946,7 +936,7 @@ local function ReadLoot()
 		return
 	end
 	lootRead = true
-	-- One loot window is one sighting per recipe item and source, however many slots hold it.
+	-- One sighting per recipe item and source, however many slots hold it.
 	local counted, newItems, names, changed, unnamed = {}, {}, {}, false, false
 	for slot = 1, GetNumLootItems() do
 		local link = GetLootSlotType(slot) == Enum.LootSlotType.Item and GetLootSlotLink(slot)
@@ -968,7 +958,7 @@ local function ReadLoot()
 					changed = changed or updated
 					if isNew then
 						newItems[itemID] = true
-						-- A source with no name (a dungeon hides its creatures') is not "Unknown": the line names the place.
+						-- A dungeon hides its creatures' names; the line names the place instead.
 						if name then names[name] = true else unnamed = true end
 					end
 				end
@@ -985,7 +975,7 @@ local function ReadLoot()
 	end
 end
 
--- QUEST_DETAIL has the giver, QUEST_COMPLETE the finisher; both list rewards, and an item-started quest reports an Item GUID as giver.
+-- QUEST_DETAIL has the giver, QUEST_COMPLETE the finisher; an item-started quest reports an Item GUID as giver.
 local function ReadQuest(event)
 	if not (ns.db and ns.options.selfFound) then
 		return
@@ -994,7 +984,7 @@ local function ReadQuest(event)
 	if not questID or questID == 0 then
 		return
 	end
-	-- The quest NPC is saved only when the quest rewards a recipe (NoteQuestNPC).
+	-- Saved only when the quest rewards a recipe.
 	local details, questNPC = {}, nil
 	local guid = UnitGUID("questnpc")
 	local unitType, id = GUID(guid)
@@ -1035,8 +1025,8 @@ local function ReadQuest(event)
 	end
 end
 
--- A group roll names no creature, so the find is kept by its place, read a moment later so the player's own loot window counts first.
-local ROLL_SETTLE = 1 -- seconds before a roll is read
+-- A roll names no creature, so the find is kept by its place, read a moment later so the player's own loot counts first.
+local ROLL_SETTLE = 1 -- seconds
 local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is that drop
 
 local function ReadRoll(rollID)
@@ -1048,7 +1038,7 @@ local function ReadRoll(rollID)
 		return
 	end
 	--@debug@
-	-- The roll's shape, once for each kind (Troubleshooting.lua); an error in the log line must not lose the roll.
+	-- An error in the log line must not lose the roll.
 	if ns.DevRoll then pcall(ns.DevRoll, rollID, link) end
 	--@end-debug@
 	local itemID = ns.IsRecipeItem(link)
@@ -1062,10 +1052,10 @@ local function ReadRoll(rollID)
 		return
 	end
 	NotePendingItem(itemID)
-	-- The place is known as a looted drop's is; the creature is not, as the roll names none.
+	-- The roll names no creature.
 	local area, instance = DropPlace(mapID, x, y)
 	ns.toolkit:Trace(ns.module, "roll kept", "item", itemID, "map", mapID, "area", area, "instance", instance)
-	-- A roll saved before places were kept has none: it takes this one, so the same roll is not a second find.
+	-- A roll saved without a place takes this one, so the same roll is not a second find.
 	for _, saved in ipairs(ns.db.found.items[itemID] or {}) do
 		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area, saved.instance = area, instance end
 	end

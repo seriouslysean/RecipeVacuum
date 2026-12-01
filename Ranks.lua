@@ -3,15 +3,14 @@
 local _, ns = ...
 local L = ns.L
 
--- Ranks come only from what the client shows, so no rank list ships (docs/data.md, "Ranks").
--- The mark beside the window's link button names a recorded source with a place and pins it on the map.
--- It is our frame in our panel, only anchored to the window's, so it writes nothing into Blizzard's frames.
+-- Ranks come only from what the client shows, so no rank list ships.
+-- The mark beside the window's link button is our frame, only anchored to the window's.
 local MARK_SIZE = 20
 local MARK_GAP = 4 -- space after the link button
-local LINK_X, LINK_Y = -2, -4 -- the link button's anchor offsets on the rank bar (Blizzard_ProfessionsCrafting.xml)
+local LINK_X, LINK_Y = -2, -4 -- the link button's offsets on the rank bar (Blizzard_ProfessionsCrafting.xml)
 
--- A cap that rises this soon after a book use or quest turn-in is taken as caused by it; the client sends
--- SKILL_LINES_CHANGED right after the rank is learned. Unmeasured: kept short so play in between is not blamed.
+-- A cap that rises this soon after a book use or quest turn-in is taken as caused by it: the client sends
+-- SKILL_LINES_CHANGED right after the rank is learned. Unmeasured; short so play in between is not blamed.
 local CAUSE_SECONDS = 5
 
 local function RankSources(skillLine, fromCap)
@@ -28,8 +27,7 @@ local function RankSources(skillLine, fromCap)
 	return sources
 end
 
--- Called by the trainer scan (Record.lua); true when the trainer offers a rank this character lacks.
--- The skill step is Blizzard's next-rank row (Blizzard_TrainerUI.lua); a "used" step is one already known,
+-- True when the trainer offers a rank this character lacks. A "used" step is one already known,
 -- which a trainer the character has outgrown still shows.
 function ns.NoteTrainerRank(npcID)
 	local step = GetTrainerServiceStepIndex()
@@ -49,19 +47,18 @@ function ns.NoteTrainerRank(npcID)
 	-- A profession the character lacks has no cap: its next rank is the first, from 0.
 	local sources = RankSources(skillLine, ns.GetProfessionCaps()[skillLine] or 0)
 	sources.npcs[npcID] = GetServerTime()
-	sources.spell = spellID -- the trainer's rank spell, for its name in the tooltip
+	sources.spell = spellID -- for its name in the tooltip
 	return true
 end
 
--- A cap rise is credited to a book or a quest only when it is unambiguous: one profession's cap rose,
--- exactly one cause is recent, and no trainer window is open (a rank bought there is the trainer's).
--- Anything else is left unrecorded rather than guessed.
+-- A cap rise is credited only when it is unambiguous: one profession's cap rose, exactly one cause is recent,
+-- and no trainer window is open (a rank bought there is the trainer's). Anything else is not guessed.
 local recentBook, recentQuest, knownCaps, atTrainer
 hooksecurefunc(C_Container, "UseContainerItem", function(bag, slot)
 	-- Read straight after the call; the server removes a used book later, with BAG_UPDATE.
 	local itemID = C_Container.GetContainerItemID(bag, slot)
-	-- A recipe item that teaches a recipe never raises a cap; only one known to teach none can. An item
-	-- whose data has not loaded has given no answer yet, and is not taken for a book.
+	-- A recipe item that teaches a recipe never raises a cap; only one known to teach none can.
+	-- One whose data has not loaded is not taken for a book.
 	if itemID and ns.IsRecipeItem(itemID) and not ns.GetSeededRecipe(itemID) and ns.GetTaughtRecipe(itemID) == false then
 		recentBook = { item = itemID, at = GetTime() }
 	end
@@ -128,11 +125,11 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 })
 
--- The open profession's next rank: its usable recorded sources and their pins, or nil when none has a place.
+-- nil when no recorded source has a place.
 local function NextRank()
 	local info = ProfessionsFrame.CraftingPage.professionInfo
 	local skillLine = info and ns.ProfessionLine(info.professionID, nil, info.parentProfessionID)
-	-- ns.rankOverlay: the working build's session-only test sources, never saved (Troubleshooting.lua).
+	-- ns.rankOverlay: the working build's test sources, never saved.
 	local byLine = skillLine and (ns.rankOverlay and ns.rankOverlay[skillLine] or ns.db.ranks[skillLine])
 	local sources = byLine and byLine[ns.GetProfessionCaps()[skillLine] or 0]
 	if not sources then
@@ -161,8 +158,7 @@ local function NextRank()
 	return #targets > 0 and { sources = sources, profession = info.professionName, entries = entries, targets = targets } or nil
 end
 
--- Titled with the game's own name for what is learned. Read at hover, since item and quest names can
--- arrive after the window opens.
+-- Read at hover, since item and quest names can arrive after the window opens.
 local function RankName(rank)
 	local sources = rank.sources
 	local name = sources.spell and C_Spell.GetSpellName(sources.spell)
@@ -199,8 +195,8 @@ end
 function ns.UpdateRankMark()
 	local page = ProfessionsFrame.CraftingPage
 	if not mark then
-		-- Ours, never a child of Blizzard's page (Gamepad UI rule); it follows the page's showing and hiding instead, since our panel
-		-- hides when it has nothing to list and the mark belongs beside Blizzard's bar either way.
+		-- Never a child of Blizzard's page under the Gamepad UI. It follows the page's showing and hiding,
+		-- not our panel's, since the panel hides when it has nothing to list.
 		mark = CreateFrame("Button", nil, UIParent)
 		page:HookScript("OnHide", function() mark:Hide() end)
 		page:HookScript("OnShow", ns.UpdateRankMark)
@@ -208,8 +204,8 @@ function ns.UpdateRankMark()
 		mark:SetFrameStrata("HIGH") -- drawn over the window it is positioned on, though it is ours
 		local icon = mark:CreateTexture(nil, "ARTWORK")
 		icon:SetAllPoints()
-		icon:SetAtlas(ns.sourceTypes.trainer.atlas) -- the same book as the trainer mark
-		-- Brightens on hover, as Blizzard's buttons do, so it reads as clickable without a hint line.
+		icon:SetAtlas(ns.sourceTypes.trainer.atlas)
+		-- Reads as clickable without a hint line.
 		mark:SetHighlightAtlas(ns.sourceTypes.trainer.atlas, "ADD")
 		mark:SetScript("OnEnter", OnEnter)
 		mark:SetScript("OnLeave", GameTooltip_Hide)

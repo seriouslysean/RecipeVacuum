@@ -5,20 +5,19 @@ local L = ns.L
 
 -- Every line the Vacuum says; read docs/voice.md before adding one.
 ns.voice = {
-	-- The voiced line: the noise, then the report (the toolkit's docs/standards.md, "Voice"); the library
-	-- puts "Boltgrip's Recipe Vacuum" in front and the period after the noise.
+	-- The library puts "Boltgrip's Recipe Vacuum" before the noise and the period after it.
 	-- Report arguments: count, who or where.
 	intake = { noise = L["whirs and rattles"], report = L["Extraction complete! %d sources siphoned from %s!"],
 		reportOne = L["Extraction complete! %d source siphoned from %s!"] },
-	-- The same, when recipes only seen before now have their first source. Arguments: count, who or where, how many of them.
+	-- When recipes only seen before have their first source. Arguments: count, who or where, how many of them.
 	intakeLocated = { noise = L["whirs and rattles"],
 		report = L["Extraction complete! %d sources siphoned from %s! %d entries traced!"],
 		reportOne = L["Extraction complete! %d source siphoned from %s! %d entry traced!"] },
-	-- The same with one of several: the count picks the first word's number, so the second's has a line of its own.
+	-- The count picks the first word's number, so the second's needs a line of its own.
 	intakeLocatedOne = { noise = L["whirs and rattles"],
 		report = L["Extraction complete! %d sources siphoned from %s! %d entry traced!"] },
-	-- Said when the last of the bags, auction house, bank, trade or mail closes on recipes first seen while it was open
-	-- for a profession the character has. Argument: count.
+	-- When the last of the bags, auction house, bank, trade or mail closes on recipes first seen
+	-- while it was open, for a profession the character has. Argument: count.
 	seenBags = { noise = L["whirs and rattles"], report = L["%d recipes seen in your bags!"], reportOne = L["%d recipe seen in your bags!"] },
 	seenBank = { noise = L["whirs and rattles"], report = L["%d recipes seen at the bank!"], reportOne = L["%d recipe seen at the bank!"] },
 	seenGuildbank = { noise = L["whirs and rattles"], report = L["%d recipes seen at the guild bank!"],
@@ -30,8 +29,7 @@ ns.voice = {
 	-- Another player's profession, linked or a guild member's; said when it closes or at the next transition.
 	seenLinked = { noise = L["whirs and rattles"], report = L["%d recipes seen in a linked profession!"],
 		reportOne = L["%d recipe seen in a linked profession!"] },
-	-- Recipes linked in chat, by where they were heard; said at the player's next transition (a window closing, a new zone,
-	-- leaving a group).
+	-- Recipes linked in chat, by where they were heard; said at the player's next transition.
 	heardChannel = { noise = L["whirs and rattles"], report = L["%d recipes heard in public chat!"],
 		reportOne = L["%d recipe heard in public chat!"] },
 	heardGroup = { noise = L["whirs and rattles"], report = L["%d recipes heard from your group!"],
@@ -40,11 +38,11 @@ ns.voice = {
 		reportOne = L["%d recipe heard from your guild!"] },
 	heardWhisper = { noise = L["whirs and rattles"], report = L["%d recipes heard in whispers!"], reportOne = L["%d recipe heard in whispers!"] },
 	heardNearby = { noise = L["whirs and rattles"], report = L["%d recipes heard nearby!"], reportOne = L["%d recipe heard nearby!"] },
-	-- Said when a map pin is set. Arguments: who, where, and the game's own link to the pin, which sets it again from chat.
+	-- Arguments: who, where, and the game's own pin link, which sets the pin again from chat.
 	pinned = { noise = L["whirs and rattles"], report = L["Coordinates locked! %s triangulated in %s! %s deployed!"] },
 	-- The same for a source with no name. Arguments: where, the link.
 	pinnedPlace = { noise = L["whirs and rattles"], report = L["Coordinates locked! %s triangulated! %s deployed!"] },
-	-- Once a session, when combat starts on a recipe whose Map Pin greys out (docs/voice.md).
+	-- Once a session, when combat starts on a recipe whose Map Pin greys out.
 	underFire = { noise = L["whirs and rattles"], report = L["Hostiles detected! Refusing to triangulate under fire!"] },
 }
 

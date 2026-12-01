@@ -5,12 +5,12 @@ local L = ns.L
 
 function ns.SourcesChanged()
 	ns.ClearUnlearnedCache()
-	if ns.RequestPanel then ns.RequestPanel() end -- the panel hides itself when empty and must hear of a find
+	if ns.RequestPanel then ns.RequestPanel() end -- the panel hides itself when empty, so it must hear of a find
 end
 
 ns.sourceOrder = { "trainer", "vendor", "quest", "drop" }
 
--- Labels reuse Blizzard's localized source names; marks are Blizzard art, size is the drawn height (docs/client-notes.md, "Requirements").
+-- Labels are Blizzard's localized source names; size is the mark's drawn height.
 ns.sourceTypes = {
 	trainer = { label = L["Trainer"],                     atlas = "Class", size = 14 },
 	vendor  = { label = BATTLE_PET_SOURCE_3 or "Vendor", atlas = "Auctioneer", size = 14 },
@@ -18,7 +18,7 @@ ns.sourceTypes = {
 	drop    = { label = BATTLE_PET_SOURCE_1 or "Drop",   atlas = "lootroll-icon-need", size = 14 },
 }
 
--- Self Found shows only the player's own finds, Friends adds the shared layer, and the shipped data shows only at Public (docs/data.md).
+-- Self Found shows only the player's own finds, Friends adds the shared layer, Public the shipped data.
 local function VisibleLayers()
 	local db = ns.db
 	if ns.options.sourceLevel >= ns.LEVEL.PUBLIC then
@@ -45,8 +45,6 @@ local function GetObject(objectID)
 	return ns.db.objects[objectID] or ns.included.objects[objectID]
 end
 
--- Name and positions ({ [mapID] = { x, y, seen } }) of an observation, plus a map ID when it has no position (instance drops).
--- Names come from the client where it can say them (items, quests, the Fishing spell), else the saved NPC and object tables.
 -- A drop's own spot, where that creature was killed for this recipe; other sources use the NPC's.
 local function OwnPosition(observation)
 	if observation.kind == "drop" and observation.x and observation.map then
@@ -54,6 +52,7 @@ local function OwnPosition(observation)
 	end
 end
 
+-- Name, positions ({ [mapID] = { x, y, seen } }) and a map ID for a source with no position (instance drops).
 function ns.SourceInfo(observation)
 	if observation.quest then
 		local giver = ns.GetNPC(observation.npc) or ns.GetNPC(observation.finisher)
@@ -74,13 +73,13 @@ function ns.SourceInfo(observation)
 		return UNKNOWN, nil, observation.zone
 	end
 	local npc = ns.GetNPC(observation.npc)
-	-- A drop is placed by its own spot only; without one it keeps its map and gets no pin .
+	-- A drop is pinned only at its own spot, never at its NPC's positions.
 	local positions = OwnPosition(observation)
 	if observation.kind ~= "drop" then positions = positions or npc and npc.positions end
 	return npc and npc.name, positions, observation.map
 end
 
--- Drop scope from sightings; why these thresholds: docs/data.md, "Drops".
+-- Drop scope from sightings; docs/data.md, "Drops", has why these thresholds.
 local ZONE_DROP_CREATURES = 2 -- creature types in one zone or dungeon for a zone drop
 local WORLD_DROP_ZONES = 3    -- zones or dungeons for a world drop
 local DROP_SCOPE_LABELS = {
@@ -99,8 +98,8 @@ local function DropZone(observation)
 	return zone and "map", zone
 end
 
--- Scope of a recipe's drops: single, zone, world or mixed, with the evidence behind it. Fishing and
--- container drops keep their own lines and do not count toward scope.
+-- Scope of a recipe's drops: single, zone, world or mixed, with the evidence behind it.
+-- Fishing and container drops keep their own lines and do not count toward scope.
 function ns.DropScope(entries)
 	local creatures, places, times, placeCount, creatureCount = {}, {}, 0, 0, 0
 	local onlyPlace
@@ -150,13 +149,12 @@ function ns.NewestPosition(positions)
 	return newestMap, newest
 end
 
--- The fields that identify a source (Core.lua); for a quest the NPC is a detail.
 -- Two drops are in the same place when map, subzone and dungeon all match.
 function ns.SamePlace(a, b)
 	return a.map == b.map and a.area == b.area and a.instance == b.instance
 end
 
--- One test of "the same source" for recording, merging and listing, so the three cannot drift apart.
+-- The one test of "the same source" for recording, merging and listing, so the three cannot drift apart.
 -- A drop is one creature in one place: the same creature elsewhere is a separate sighting.
 function ns.SameSource(a, b)
 	if a.kind ~= b.kind then return false end
@@ -171,8 +169,8 @@ function ns.FindSource(list, key)
 	end
 end
 
--- A source found by the player and a peer is in two layers; the first layer read wins, unless only the
--- other copy has a spot to show on the map.
+-- A source found by the player and a peer is in two layers. The first layer read wins,
+-- unless only the other copy has a spot to show on the map.
 local function AppendOnce(list, observation)
 	for index, listed in ipairs(list) do
 		if ns.SameSource(listed, observation) then
@@ -212,7 +210,6 @@ function ns.GetSources(recipeInfo)
 	return #list > 0 and list or nil
 end
 
--- Every source recorded for one item, across the visible layers.
 function ns.GetItemSources(itemID)
 	local list = {}
 	local found, shared, included = VisibleLayers()
@@ -223,7 +220,6 @@ function ns.GetItemSources(itemID)
 	return list
 end
 
--- Instant client lookup, no server request.
 function ns.IsRecipeItem(item)
 	local itemID, _, _, _, _, classID = C_Item.GetItemInfoInstant(item)
 	return classID == Enum.ItemClass.Recipe and itemID or nil
@@ -242,8 +238,8 @@ function ns.MetLevel(recipeID)
 	return level
 end
 
--- The skill needed to learn a recipe: the lowest of the seed's (from its recipe items) and any recorded trainer's; nil when
--- neither says (docs/data.md, "Required skill"). Zero is no requirement given, not a free recipe.
+-- The lowest of the seed's skill and any recorded trainer's; nil when neither says.
+-- Zero is no requirement given, not a free recipe.
 local function RequiredSkill(recipeID, entries)
 	local skill = ns.seed and ns.seed.learnSkill and ns.seed.learnSkill[recipeID]
 	for _, entry in ipairs(entries or {}) do
@@ -255,7 +251,7 @@ local function RequiredSkill(recipeID, entries)
 	return skill
 end
 
--- Caches sourceTypes (nil when no source is known), met and requiredSkill on the recipe, so redraws and filtering read fields.
+-- Cached on the recipe so redraws and filtering read fields; sourceTypes is nil when no source is known.
 function ns.SummarizeSources(recipeInfo)
 	recipeInfo.sourceTypes = nil
 	recipeInfo.met = ns.MetLevel(recipeInfo.recipeID)
@@ -271,14 +267,12 @@ function ns.SummarizeSources(recipeInfo)
 	recipeInfo.sourceTypes = types
 end
 
--- A profession's own skill line. The game can report a child line with its parent third
--- (GetTradeSkillLineForRecipe for Journeyman Mining gave 2946, "Mining", 186 on build 71091), and caps and
--- the profession window use the parent.
+-- The game can report a child line with its parent third, and caps and the profession window use the parent
+-- (Journeyman Mining gave 2946, "Mining", 186 on build 71091).
 function ns.ProfessionLine(line, _, parent)
 	return parent and parent > 0 and parent or line
 end
 
--- Each known profession's cap, by skill line (GetProfessionInfo, as Blizzard's Camelot professions book reads it).
 function ns.GetProfessionCaps()
 	local caps = {}
 	-- GetProfessions leaves nil for an empty slot, which pairs skips.
@@ -289,21 +283,19 @@ function ns.GetProfessionCaps()
 	return caps
 end
 
--- The panel's show rule (docs/data.md, "Show rule"): a recipe with a known source within the player's level, or come across within it.
--- A recipe with neither is left out, which drops the client's later-expansion recipes without a list of them.
+-- A recipe with no known source within the player's level, and not come across within it, is left out.
+-- That drops the client's later-expansion recipes without a list of them.
 function ns.IsListed(recipeInfo)
 	return recipeInfo.sourceTypes ~= nil or (recipeInfo.met ~= nil and recipeInfo.met <= ns.options.sourceLevel)
 end
 
--- The recipe an item teaches, by ID (docs/data.md, "Recipe items").
-
--- From the seed or this session's scan.
+-- The recipe an item teaches, from the seed or this session's scan.
 function ns.GetSeededRecipe(itemID)
 	local scanned = ns.scanned and ns.scanned[itemID]
 	return scanned or (ns.seed and ns.seed.taught[itemID]) or nil
 end
 
--- From the item's tooltip data: the recipe ID, false when it teaches nothing, nil while its data loads.
+-- The recipe ID, false when the item teaches nothing, nil while its data loads.
 function ns.GetTaughtRecipe(itemID)
 	if not C_Item.IsItemDataCachedByID(itemID) then
 		C_Item.RequestLoadItemDataByID(itemID)
@@ -321,14 +313,16 @@ function ns.GetTaughtRecipe(itemID)
 	return false
 end
 
--- Items whose data was requested and has not answered, by the time of the request. A failed or silent load is asked again on a later LinkPending, up to MAX_ITEM_ATTEMPTS times a session; some items never answer (docs/client-notes.md, "Recipe items"), so a request older than LOAD_TIMEOUT seconds counts as failed. Unmeasured: kept long enough for a slow server.
+-- Items whose data was requested and has not answered, by the time of the request.
+-- Some items never answer, so a request older than LOAD_TIMEOUT seconds counts as failed and is asked again
+-- on a later LinkPending, up to MAX_ITEM_ATTEMPTS times a session. The timeout is unmeasured.
 ns.MAX_ITEM_ATTEMPTS = 3 -- also the cap on Heard's re-reads of an item that never answers
 local LOAD_TIMEOUT = 10
 local awaitedItems, linkAttempts = {}, {}
 local LINK_LOG_MS = 1 -- an item read at least this slow gets a trace line
 
--- Saved NPC and object positions on a continent move to their zone at login, when the map data is there, so reads stop
--- converting them (docs/client-notes.md, "Gamepad").
+-- Saved positions on a continent move to their zone at login, when the map data is there,
+-- so reads stop converting them.
 local function RepairPositions(positions)
 	local moves = {} -- a new key added during pairs() is undefined in Lua, so the moves wait for the walk to end
 	for mapID, position in pairs(positions or {}) do
@@ -362,7 +356,7 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 })
 
--- The recipe items per recipe: the seed and this session's scan inverted once, then the links saved in play.
+-- The seed and this session's scan inverted once, then the links saved in play.
 local seededItems
 local joinedItems = {}
 
@@ -390,7 +384,6 @@ function ns.GetRecipeItems(recipeID)
 	if not (seeded and saved) then
 		return seeded or saved
 	end
-	-- Both layers: the joined list is made once and dropped with the index.
 	local joined = joinedItems[recipeID]
 	if not joined or #joined ~= #seeded + #saved then
 		joined = {}
@@ -401,7 +394,8 @@ function ns.GetRecipeItems(recipeID)
 	return joined
 end
 
--- Links recorded recipe items to the recipes they teach; true only when no item is outstanding. An item is outstanding while its data loads or is unanswered, until it has been tried MAX_ITEM_ATTEMPTS times.
+-- True only when no item is outstanding: one whose data loads or is unanswered,
+-- until it has been tried MAX_ITEM_ATTEMPTS times.
 function ns.LinkPending(yield)
 	local db = ns.db
 	local complete = true
@@ -410,14 +404,14 @@ function ns.LinkPending(yield)
 	for itemID in pairs(db.pendingItems) do ids[#ids + 1] = itemID end
 	for _, itemID in ipairs(ids) do
 		local item = db.pendingItems[itemID]
-		-- No item left means it was linked or dropped while the read waited.
+		-- No item means it was linked or dropped while the read waited.
 		if item and ns.GetSeededRecipe(itemID) then
 			db.pendingItems[itemID] = nil
 		elseif item and awaitedItems[itemID] and GetTime() - awaitedItems[itemID] < LOAD_TIMEOUT then
 			complete = false
 		elseif item and not item.none and (linkAttempts[itemID] or 0) < ns.MAX_ITEM_ATTEMPTS then
 			awaitedItems[itemID] = nil
-			-- One item's tooltip cannot be split; the read yields before the next and the cost is logged (docs/client-notes.md, "Panel").
+			-- One item's tooltip cannot be split, so the read yields between items.
 			local started = debugprofilestop()
 			local recipeID = ns.GetTaughtRecipe(itemID)
 			local ms = debugprofilestop() - started
@@ -451,26 +445,25 @@ function ns.LinkPending(yield)
 	return complete
 end
 
--- The client localizes the Fishing spell's name for fishing sources.
+-- The client localizes this spell's name, which names fishing sources.
 ns.FISHING_SPELL_ID = 7620
 
--- Indent in pixels for tooltip lines under a source.
 local SUBLINE_INDENT = 10
 local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
 ns.COORDINATE_SCALE = COORDINATE_SCALE
 
--- From Blizzard's strings (SOURCE, UNKNOWN), as journals label sources.
+-- Blizzard's own label for a source.
 ns.SOURCE_LABEL = SOURCE or "Source:"
 
--- The mark for "not found yet"; pixel sizes are set by eye, since the Gossip files draw smaller than the atlases.
+-- Pixel sizes are set by eye: the Gossip files draw smaller than the atlases.
 ns.marks = {
 	unknown = { atlas = "common-search-magnifyingglass", size = 11 },
-	-- Blizzard's padlock for a locked reagent slot (Blizzard_ProfessionsRecipeReagentSlotBase.xml, LockedIcon).
-	-- Its art has a clear edge, so 14 draws as tall as the magnifier (docs/client-notes.md, "Requirements").
+	-- The locked reagent slot's padlock (Blizzard_ProfessionsRecipeReagentSlotBase.xml).
+	-- Its art has a clear edge, so 14 draws as tall as the magnifier.
 	locked = { atlas = "AdventureMapIcon-Lock", size = 14 },
 }
 
--- Marks for a recipe in display order, filled into out; returns the count.
+-- Fills out in display order and returns the count.
 function ns.GetMarks(recipeInfo, out)
 	wipe(out)
 	-- The lock comes first so the source marks stay in line down the list.
@@ -489,7 +482,7 @@ function ns.GetMarks(recipeInfo, out)
 	return #out
 end
 
--- Marks are drawn in color at half strength, so they sit behind the recipe names, and at full strength under the pointer.
+-- Half strength sits behind the recipe names; full strength under the pointer.
 local MARK_ALPHA = 0.5
 
 local function SetArt(texture, info)
@@ -508,13 +501,12 @@ function ns.GetMarkAspect(info)
 	return info.aspect
 end
 
--- A mark's drawn width: size is the height, and atlas art keeps its own shape (the padlock is not square).
+-- size is the height; atlas art keeps its own shape (the padlock is not square).
 function ns.MarkWidth(mark)
 	local info = ns.sourceTypes[mark] or ns.marks[mark]
 	return info.size * ns.GetMarkAspect(info)
 end
 
--- Draws a mark on an icon frame with a centered .Texture.
 function ns.ApplyMark(icon, mark)
 	local info = ns.sourceTypes[mark] or ns.marks[mark]
 	icon.Texture:SetSize(ns.MarkWidth(mark), info.size)
@@ -537,15 +529,14 @@ function ns.SourcePosition(observation)
 	end
 	local mapID, newest = ns.NewestPosition(positions)
 	if newest then
-		return ns.ZonePosition(mapID, newest.x, newest.y) -- also repairs positions saved on a continent before the save did
+		return ns.ZonePosition(mapID, newest.x, newest.y) -- also repairs positions saved on a continent
 	end
 	return fallbackMap
 end
 
--- Detail lines use Blizzard's gold labels (REQUIRES_LABEL, COSTS_LABEL) as the trainer and bank frames do.
 -- Tooltip text is led by its row mark at text height.
 local MARK_TEXT_HEIGHT = 14
--- Lines under a marked heading align with its text: the mark plus the space after it (about 4 in the tooltip font).
+-- The space after a mark, about 4 in the tooltip font, so lines under a heading align with its text.
 local MARK_TEXT_GAP = 4
 local MARK_TEXT_INDENT = MARK_TEXT_HEIGHT + MARK_TEXT_GAP
 
@@ -557,7 +548,6 @@ local function MarkText(mark, text)
 	return art .. " " .. text
 end
 
--- Money is drawn with GetMoneyString like item sell prices.
 local function AddDetailLines(tooltip, observation)
 	if observation.skill and observation.skill > 0 then
 		local profession = Professions.GetProfessionInfo().professionName
@@ -571,8 +561,7 @@ local function AddDetailLines(tooltip, observation)
 	end
 end
 
--- One source type's lines: an optional gold header, one "who | where" line per source (as the Wardrobe sources tooltip, CollectionsUtil.lua), and indented lines under it.
--- A drop's place as precisely as it was recorded: the dungeon, or "subzone, zone"; else the zone.
+-- As precisely as it was recorded: the dungeon, or "subzone, zone"; else the zone.
 function ns.PlaceName(observation, mapInfo)
 	if observation.instance then
 		return GetRealZoneText(observation.instance)
@@ -585,7 +574,7 @@ function ns.PlaceName(observation, mapInfo)
 	return zone or UNKNOWN
 end
 
--- One string per count form, so a translation can word each (singular and plural keys in Locales/enUS.lua).
+-- One string per count form, so a translation can word each.
 local function Plural(count, one, many)
 	return (count == 1 and one or many):format(count)
 end
@@ -600,7 +589,6 @@ local DROP_LINES = 6 -- sightings listed under a drop header before "and N more"
 
 local AddKindLines
 
--- The header naming a drop's scope: "Drop", "Zone Drop: Duskwood", "World Drop".
 function ns.DropHeader(scope)
 	local header = DROP_SCOPE_LABELS[scope.scope]
 	if scope.scope == "zone" and scope.place then
@@ -609,7 +597,7 @@ function ns.DropHeader(scope)
 	return header
 end
 
--- Drops: the header names the scope, then the sightings (a world drop lists its zones instead), then the evidence line.
+-- The header names the scope, then the sightings (a world drop lists its zones), then the evidence line.
 local function AddDropLines(tooltip, entries, detailed, withHeader)
 	local scope = ns.DropScope(entries)
 	if not scope then
@@ -688,20 +676,19 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 end
 
 
--- Source lines for a list of entries, without a title (the rank tooltip names its own rows).
+-- Without a title: the rank tooltip names its own rows.
 function ns.AddEntryLines(tooltip, entries, detailed)
 	for _, kind in ipairs(ns.sourceOrder) do
 		AddKindLines(tooltip, entries, kind, detailed, true)
 	end
 end
 
--- The source tooltip for the recipe pane: the recipe as title, then every source type.
--- appended: the tooltip already shows the game's own tooltip for what the recipe makes, so other addons' lines are in it.
+-- appended: the tooltip already holds the game's tooltip for what the recipe makes,
+-- so other addons' lines are in it and the title is not set again.
 function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	if not appended then
 		GameTooltip_SetTitle(tooltip, recipeInfo.name)
 	end
-	-- Blizzard's row disabled reason (Blizzard_ProfessionsRecipeList.lua, LockedIcon OnEnter).
 	if recipeInfo.lockReason then
 		GameTooltip_AddDisabledLine(tooltip, MarkText("locked", recipeInfo.lockReason))
 	end
@@ -713,7 +700,7 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	ns.AddEntryLines(tooltip, entries, detailed)
 end
 
--- Faction comes from the recipe's tooltip, a specialization from the made item's (docs/client-notes.md, "Requirements").
+-- Faction comes from the recipe's tooltip, a specialization from the made item's.
 -- recipeFacts keeps what is fixed for a game build.
 local recipeFactions, recipeSpecs = {}, {}
 
@@ -753,8 +740,8 @@ function ns.GetRecipeFaction(recipeID)
 			end
 		end
 		if faction == nil then
-			-- A faction line no label matches: shown for this session rather than asked again on every
-			-- refresh, and not saved, so the next session reads it again.
+			-- No label matches: shown as none for this session rather than read on every refresh,
+			-- and not saved, so the next session reads it again.
 			recipeFactions[recipeID] = false
 			return false
 		end
@@ -764,7 +751,7 @@ function ns.GetRecipeFaction(recipeID)
 	return faction
 end
 
--- Met requirements draw white and unmet ones red; that red is the tooltip's own, so the test is low green (docs/client-notes.md, "Requirements").
+-- Unmet requirements are drawn in the tooltip's own red, so the test is low green (docs/client-notes.md, "Requirements").
 local UNMET_MAX_GREEN = 0.5
 
 local function IsUnmet(color)
@@ -774,11 +761,11 @@ end
 local loadingItems = {}
 
 -- recipeSpecs: false for no specialization requirement, MET, or the requirement text when unmet.
--- specialized: professions where the character meets one, which is how a picked specialization is told (docs/client-notes.md, "Requirements").
+-- specialized: professions where the character meets one, the only sign of a picked specialization.
 local MET = true
 local specialized = {}
 
--- Cached: row redraws ask often and it never changes.
+-- Row redraws ask often and it never changes.
 local professions = {}
 
 local function Profession(recipeID)
@@ -791,8 +778,7 @@ local function Profession(recipeID)
 	return profession
 end
 
--- Reads the specialization requirement of what a recipe makes; nil while that item's data loads.
--- Recipes known to have none are skipped.
+-- nil while the made item's data loads; recipes known to have none are skipped.
 function ns.ReadSpecialization(recipeID)
 	local state = recipeSpecs[recipeID]
 	if state ~= nil then
@@ -859,8 +845,8 @@ function ns.HasSpecialization(recipeID)
 	return profession and specialized[profession] or false
 end
 
--- The requirement text when a specialization other than the made item's is picked; false for no lock, nil while data loads.
--- Nothing locks before a specialization is picked.
+-- The requirement text when a specialization other than the made item's is picked;
+-- false for no lock, nil while data loads. Nothing locks before a specialization is picked.
 function ns.GetRecipeLock(recipeID)
 	local state = ns.ReadSpecialization(recipeID)
 	if state == nil then
@@ -870,7 +856,6 @@ function ns.GetRecipeLock(recipeID)
 	return state ~= MET and state and profession and specialized[profession] and state or false
 end
 
--- Choosing or dropping a specialization changes which requirements are met.
 function ns.ClearRecipeLocks()
 	wipe(recipeSpecs)
 	wipe(specialized)

@@ -2,12 +2,13 @@
 
 local _, ns = ...
 
--- Recipes come across without a known source: chat links, nearby loot, shown professions (docs/data.md, "Come across").
+-- Recipes come across without a known source: chat links, nearby loot, shown professions.
 -- Only the recipe and its level are kept, never who or which channel.
 local LEVEL = ns.LEVEL
 local Readable = ns.toolkit.Readable
 
--- A link in any chat is something the player saw, so every channel counts at Self Found (docs/data.md, "Come across"). Loot lines include the player's own loot, which the recorder already saves with its source.
+-- A link in any chat is something the player saw, so every channel counts at Self Found.
+-- Loot lines include the player's own loot, which the recorder already saves with its source.
 local CHAT_EVENTS = {
 	"CHAT_MSG_LOOT",
 	"CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
@@ -15,20 +16,19 @@ local CHAT_EVENTS = {
 	"CHAT_MSG_WHISPER", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL",
 }
 
--- Windows that show the player many items at once. Recipes first seen while one is open are said when that window closes
--- (docs/data.md, "Come across"). Events: Blizzard_APIDocumentationGenerated (AuctionHouse, Bank, MailInfo, TradeInfo);
--- bags have no one event, so they are asked of IsAnyBagOpen (Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua).
+-- Windows that show the player many items at once; recipes first seen while one is open are said when it closes.
+-- The bags have no one event, so they are asked of IsAnyBagOpen.
 local WINDOW_OPENED = {
 	AUCTION_HOUSE_SHOW = "auction", BANKFRAME_OPENED = "bank", GUILDBANKFRAME_OPENED = "guildbank", TRADE_SHOW = "trade", MAIL_SHOW = "mail",
 }
 local WINDOW_CLOSED = {
 	AUCTION_HOUSE_CLOSED = "auction", BANKFRAME_CLOSED = "bank", GUILDBANKFRAME_CLOSED = "guildbank", TRADE_CLOSED = "trade", MAIL_CLOSED = "mail",
 }
--- Counts are per window (docs/data.md, "Come across"): a sighting credits the most recently opened window that is not the bags and is
--- still open, and the bags only when none is. Each window says its own count when it closes.
+-- A sighting credits the most recently opened window that is not the bags and is still open,
+-- and the bags only when none is. Each window says its own count when it closes.
 local BAGS = "bags"
--- A recipe linked in chat, or listed in another player's profession, is no window's: each kind keeps its own count, and every
--- count is said at the player's next transition: a window closing, a new zone, leaving a group (docs/data.md, "Chat alerts").
+-- A recipe linked in chat, or listed in another player's profession, is no window's: each kind keeps its own count,
+-- said at the player's next transition (a window closing, a new zone, leaving a group).
 local HEARD = { "channel", "group", "guild", "whisper", "nearby", "linked" }
 local CHAT_KIND = {
 	CHAT_MSG_CHANNEL = "channel", CHAT_MSG_PARTY = "group", CHAT_MSG_PARTY_LEADER = "group", CHAT_MSG_RAID = "group",
@@ -43,17 +43,17 @@ local SEEN_LINES = { bags = ns.voice.seenBags, bank = ns.voice.seenBank, guildba
 local openWindows = {}  -- [window] = true while open, the bags included
 local openOrder = {}    -- the windows other than the bags, oldest first
 local counts = {}       -- [window] = recipes first met while it was the credited window
--- Recipe items sighted while a window was open whose data had not loaded: a search lists items the client has not met, and their recipes
--- are known only when the load answers (ITEM_DATA_LOAD_RESULT), often after the window closes. The line waits for them, at most this long.
--- Unmeasured: how long a search's items take to load.
+-- Recipe items sighted under a window before their data loaded: a search lists items the client has not met,
+-- and their recipes are known only when the load answers, often after the window closes.
+-- The line waits for them at most this long. Unmeasured.
 local DEFERRED_WAIT = 3
 local deferred = {}     -- [itemID] = the window it was sighted under
 local late = {}         -- [itemID] = when its window spoke without it
-local LATE = "late"     -- not a window: a recipe that answers after its window spoke is kept and never said
+local LATE = "late" -- not a window: a recipe that answers after its window spoke is kept and never said
 local closing = {}      -- [window] = token while its closed window waits for deferred items
 local closeToken = 0
 
--- What is heard in chat is said only at Everything; a linked profession is a window, said at Sightings.
+-- Chat is said only at Everything; a linked profession is a window, said at Sightings.
 local CHAT_LEVEL = { channel = ns.ALERT.ALL, group = ns.ALERT.ALL, guild = ns.ALERT.ALL, whisper = ns.ALERT.ALL, nearby = ns.ALERT.ALL }
 
 local function Unanswered(window)
@@ -74,7 +74,7 @@ local function Say(window)
 	end
 end
 
--- Said once nothing waits any more, or the wait is up; a window opened meanwhile keeps the count for its own close.
+-- Said once nothing waits, or the wait is up; a window opened meanwhile keeps the count for its own close.
 local function EndClosing(window, token)
 	if not closing[window] or (token and token ~= closing[window]) then
 		return
@@ -95,10 +95,10 @@ local function EndClosing(window, token)
 			late[itemID] = GetTime() -- its answer is still taken, without a line
 		end
 	end
-	Say(window) -- the count as it stands: a recipe that answers later joins the list without a line
+	Say(window) -- the count as it stands; a recipe that answers later joins the list without a line
 end
 
--- A transition: every count kept outside a window is said now, one line for each kind.
+-- Every count kept outside a window is said, one line for each kind.
 local function SayHeard()
 	for _, kind in ipairs(HEARD) do
 		if counts[kind] then Say(kind) end
@@ -115,7 +115,7 @@ local function OpenWindow(window)
 	end
 end
 
--- A closing window says its own line, after the items it saw have answered, whatever else is still open.
+-- A closing window says its own line once the items it saw have answered, whatever else is still open.
 local function CloseWindow(window)
 	if not openWindows[window] then
 		ns.toolkit:Trace(ns.module, "window closed", "window", window, "was_open", "false")
@@ -137,8 +137,8 @@ local function CloseWindow(window)
 	Say(window)
 end
 
--- The bags have no one open or close event and the client does not always send BAG_CLOSED (docs/data.md, "Bags"), so their state is
--- asked of IsAnyBagOpen whenever it can have changed.
+-- The bags have no one open or close event and the client does not always send BAG_CLOSED,
+-- so their state is asked of IsAnyBagOpen whenever it can have changed.
 local function SyncBags()
 	local open = IsAnyBagOpen()
 	if open then
@@ -148,7 +148,6 @@ local function SyncBags()
 	end
 end
 
--- The window a sighting counts for, or nil when none is open.
 local function Target()
 	local latest = openOrder[#openOrder]
 	if latest then
@@ -161,7 +160,7 @@ end
 -- The bag's frame is hidden as the event fires; ask again once the client has settled.
 local QueueBagSync = ns.toolkit:Coalesce(ns.module, SyncBags, nil, "bag sync")
 
--- The client's combined bag frame and each container frame (Blizzard_UIPanels_Game/Mainline/ContainerFrame.xml:298-313); read-only hooks.
+-- The bag frames named in Blizzard_UIPanels_Game ContainerFrame.xml; the hooks only read.
 local hookedBagFrames = {}
 local function HookBagFrames()
 	local names = { "ContainerFrameCombinedBags" }
@@ -180,12 +179,11 @@ end
 local REFRESH_DELAY = 1
 local QueueRefresh = ns.toolkit:Coalesce(ns.module, function() ns.SourcesChanged() end, REFRESH_DELAY, "sources refresh")
 
--- Whether the character has the profession a recipe belongs to: its skill line against GetProfessions' lines.
 local function HasProfession(recipeID, caps)
 	return (caps or ns.GetProfessionCaps())[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
 end
 
--- Whether the player recorded where the recipe comes from: trainers save the recipe, vendors, drops and quests its items.
+-- Trainers save the recipe; vendors, drops and quests save its items.
 local function SourceKnown(recipeID)
 	if ns.db.found.recipes[recipeID] then return true end
 	for _, itemID in ipairs(ns.GetRecipeItems(recipeID) or {}) do
@@ -194,8 +192,7 @@ local function SourceKnown(recipeID)
 	return false
 end
 
--- A recipe met at Self Found for the first time while a window is open counts toward that window's closing line, once:
--- a repeat sighting changes nothing here, so it is not counted again.
+-- Counted toward the open window's closing line once: a repeat sighting is not counted again.
 local function Note(bucket, id, level, window, caps)
 	local met = ns.db.met[bucket]
 	local mine = level == LEVEL.SELF and not ns.IsMine(ns.db.metBy[bucket], id)
@@ -221,8 +218,8 @@ local function Note(bucket, id, level, window, caps)
 	if level <= math.max(ns.options.sourceLevel, LEVEL.SELF) then QueueRefresh() end
 end
 
--- A recipe any character on the account knows is met at Self Found: knowing it is seeing it, the details stay the player's own
--- (docs/data.md, "Come across"). One table write, no window count and no refresh; true when it is new.
+-- A recipe any character on the account knows is met at Self Found: knowing it is seeing it.
+-- One table write, no window count and no refresh; true when it is new.
 function ns.NoteKnown(recipeID)
 	local met = ns.db.met.recipes
 	ns.MarkMine(ns.db.metBy.recipes, recipeID)
@@ -251,7 +248,6 @@ local function OnChat(message, kind)
 			end
 		end
 	end
-	-- A recipe linked from a profession window.
 	for id in message:gmatch("|Henchant:(%d+)") do
 		local spellID = tonumber(id)
 		if C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID) then
@@ -260,31 +256,31 @@ local function OnChat(message, kind)
 	end
 end
 
--- A shown profession lists every recipe its player knows: another player's, linked or a guild member's, is something the player saw
--- for themselves. The walk is sliced like the unlearned read, one recipe at least a frame (docs/client-notes.md, "Panel").
+-- Another player's shown profession lists every recipe they know, which the player saw for themselves.
+-- The walk is sliced like the unlearned read, at least one recipe a frame.
 local shownPending
 local shownRun = 0 -- a newer profession shown ends the walk of an older one
 local SHOWN_STEP_MS = 2
--- Full passes of one shown profession whose missing count did not shrink; at ns.MAX_ITEM_ATTEMPTS the walk ends, as an item that
--- never answers does, since TRADE_SKILL_LIST_UPDATE repeats every few seconds (docs/client-notes.md, "Panel").
+-- Full passes whose missing count did not shrink. TRADE_SKILL_LIST_UPDATE repeats every few seconds,
+-- so at ns.MAX_ITEM_ATTEMPTS the walk ends, as an item that never answers does.
 local shownStalls, shownLastMissing = 0, nil
 
--- The walk is over a snapshot of the list, so it is only done once a pass found info for every id: a recipe whose info has not
--- loaded stays pending, and the next list update walks the list again. Notes are idempotent, so a repeat pass costs only reads.
+-- The walk is over a snapshot of the list, so it is done only once a pass found info for every id:
+-- the next list update walks again. Notes are idempotent, so a repeat pass costs only reads.
 local function ReadShownStep(run, ids, at, started, learned, missing)
 	if run ~= shownRun then return end
 	local stepStart = debugprofilestop()
 	local count = #ids
 	while at <= count do
-		-- The window closed or switched, or its data is reloading: shownPending is still set, so the next list update walks again.
+		-- The window closed or switched, or its data is reloading: shownPending is still set, so the next update walks again.
 		if not C_TradeSkillUI.IsTradeSkillReady() then return end
 		local recipeInfo = C_TradeSkillUI.GetRecipeInfo(ids[at])
-		-- A table without its name is the not-loaded case, as in Unlearned.lua: not an answer.
+		-- A table without its name is not loaded yet: not an answer.
 		if not (recipeInfo and recipeInfo.name) then
 			missing = missing + 1
 		elseif recipeInfo.learned then
 			learned = learned + 1
-			-- No caps given: they are read where the recipe is counted, as an early read can come back empty.
+			-- No caps given: an early read can come back empty, so they are read where the recipe is counted.
 			Note("recipes", ids[at], LEVEL.SELF, LINKED)
 		end
 		at = at + 1
@@ -326,10 +322,10 @@ local function ReadShownProfession()
 	ReadShownStep(shownRun, C_TradeSkillUI.GetAllRecipeIDs(), 1, debugprofilestop(), 0, 0)
 end
 
--- A recipe item the player sees, in the bags or on any item tooltip, is met at Self Found: not where it came from
--- (docs/data.md, "Come across"). An item whose data is still loading is not an answer: it is read again on the next sighting.
+-- A recipe item seen in the bags or on any item tooltip is met at Self Found, but says nothing of where it came from.
+-- An item whose data is still loading is read again on the next sighting.
 local itemsDone = {} -- [itemID] = true once read this session, a recipe or not
-local itemAttempts = {} -- [itemID] = reads that got no answer; some recipe items never answer (docs/client-notes.md, "Recipe items")
+local itemAttempts = {} -- [itemID] = reads that got no answer; some recipe items never answer
 
 local function NoteSeenItem(itemID, loadAnswered, silent)
 	if itemsDone[itemID] then
@@ -340,7 +336,7 @@ local function NoteSeenItem(itemID, loadAnswered, silent)
 		return
 	end
 	local recipeID = ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]
-	-- A load answer still gets through; a fresh sighting past the cap does not ask the client again, deferred or not.
+	-- A load answer still gets through; a fresh sighting past the cap does not ask the client again.
 	if recipeID == nil then
 		if (itemAttempts[itemID] or 0) >= ns.MAX_ITEM_ATTEMPTS and not loadAnswered then
 			return
@@ -378,8 +374,8 @@ local function ReadBags()
 	end
 end
 
--- The bank's contents, read while it is open: its tabs as the window lists them (Camelot/BankFrame.lua, GetNumPagesForBankType), or its
--- single container on a client without tabs.
+-- Its tabs as the window lists them (Camelot BankFrame.lua, GetNumPagesForBankType),
+-- or its single container on a client without tabs.
 local function ReadBank()
 	local containers = {}
 	if C_Bank and C_Bank.FetchPurchasedBankTabData and Enum.BankType then
@@ -402,9 +398,9 @@ local function ReadBank()
 	ns.toolkit:Trace(ns.module, "bank read", "containers", #containers, "items", items, "recipe_items", recipes)
 end
 
--- The guild bank tab on screen, read as its items arrive: the client holds a tab only once the window asks for it
--- (Blizzard_GuildBankUI/Mainline/Blizzard_GuildBankUI.lua), and asking for the others would be a server request the player did not make.
-local GUILD_BANK_SLOTS = 98 -- MAX_GUILDBANK_SLOTS_PER_TAB, a local there
+-- The tab on screen, read as its items arrive. The client holds a tab only once the window asks for it,
+-- and asking for the others would be a server request the player did not make.
+local GUILD_BANK_SLOTS = 98 -- MAX_GUILDBANK_SLOTS_PER_TAB, a local in Blizzard_GuildBankUI.lua
 local function ReadGuildBank()
 	local tab = GetCurrentGuildBankTab()
 	local items, recipes = 0, 0
@@ -420,8 +416,7 @@ local function ReadGuildBank()
 	ns.toolkit:Trace(ns.module, "guild bank read", "tab", tab, "items", items, "recipe_items", recipes)
 end
 
--- Auction house search results: every item a search lists is seen, as the window shows it
--- (Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseBrowseResultsFrame.lua, UpdateBrowseResults: each result's itemKey).
+-- Every item a search lists counts as seen.
 local function ReadBrowseResults(results)
 	for _, result in ipairs(results or {}) do
 		local itemID = result.itemKey and result.itemKey.itemID
@@ -429,8 +424,7 @@ local function ReadBrowseResults(results)
 	end
 end
 
--- Blizzard's tooltip data hook (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua:199) runs after the tooltip is built;
--- this only reads the item ID and never touches the tooltip.
+-- Only reads the item ID; never touches the tooltip.
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(_, data)
 	local itemID = ns.db and data and data.id
 	if itemID and Readable(itemID) then
@@ -464,7 +458,7 @@ local handlers = {
 		end
 	end,
 	BAG_UPDATE_DELAYED = function() ReadBags() end,
-	-- Items a window spoke without that never answered this session: with "item late", the measure for DEFERRED_WAIT.
+	-- Items a window spoke without that never answered this session; with "item late", the measure for DEFERRED_WAIT.
 	PLAYER_LOGOUT = function()
 		local count, longest = 0, 0
 		for _, since in pairs(late) do
@@ -478,7 +472,7 @@ local handlers = {
 		SayHeard() -- into or out of a dungeon, or through a loading screen
 	end,
 	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() ReadBrowseResults(C_AuctionHouse.GetBrowseResults()) end,
-	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = function(results) ReadBrowseResults(results) end, -- the newly added results
+	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = function(results) ReadBrowseResults(results) end,
 	PLAYERBANKSLOTS_CHANGED = function()
 		if openWindows.bank then ReadBank() end
 	end,
@@ -501,14 +495,13 @@ local handlers = {
 for _, event in ipairs(CHAT_EVENTS) do
 	handlers[event] = function(message) OnChat(message, CHAT_KIND[event]) end
 end
--- A group can last for hours, so its own changes are transitions too: joining, a member coming or going, leaving.
+-- A group can last for hours, so its own changes are transitions too.
 for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "GROUP_JOINED", "GROUP_ROSTER_UPDATE", "GROUP_LEFT", "TRADE_SKILL_CLOSE" }) do
 	handlers[event] = SayHeard
 end
 for event, window in pairs(WINDOW_OPENED) do
 	handlers[event] = function()
 		OpenWindow(window)
-		-- The bank's contents count as seen, as the bags do.
 		if event == "BANKFRAME_OPENED" then ReadBank() end
 		if event == "GUILDBANKFRAME_OPENED" then ReadGuildBank() end
 	end
@@ -526,7 +519,7 @@ for event, handler in pairs(handlers) do
 	end
 end
 --@debug@
--- Each event's own cost in the timing table, by name, so a slow frame is traced to the event that ran in it.
+-- Each event's own cost by name, so a slow frame is traced to the event that ran in it.
 for event, handler in pairs(handlers) do
 	handlers[event] = function(...)
 		local started = debugprofilestop()

@@ -3,27 +3,27 @@
 local _, ns = ...
 local L = ns.L
 
--- Works out which recipes a character has not learned, grouped by category, for Recipe Vacuum's own panel. It writes nothing into Blizzard's frames (docs/client-notes.md, "Gamepad").
+-- Which recipes a character has not learned, grouped by category, for the panel.
 
--- A category keeps its header when a recipe in it is learned or has a known source; the rest share MISCELLANEOUS, last.
--- The ID is ours: the game's category IDs are positive and -1 is its Favorites header (Blizzard_Professions.lua).
+-- A category keeps its header when a recipe in it is learned or has a known source; the rest share this one, last.
+-- The game's category IDs are positive and -1 is its Favorites header (Blizzard_Professions.lua).
 local MISCELLANEOUS_CATEGORY_ID = -2
 
--- Two stages, each cleared by what changes its inputs: the client's answer (learning a recipe; a rank or cap change only refreshes
--- difficulty) and our source summaries (any change to the known sources). Window opens and source switches change neither
--- (docs/client-notes.md, "Panel").
+-- Two stages, each cleared by what changes its inputs: the client's answer (learning a recipe;
+-- a rank or cap change only refreshes difficulty) and our source summaries.
+-- Window opens and source switches change neither.
 local reads = {} -- stage one, [professionID] = { candidates, established, complete, skillChanges }
 local cache = {} -- stage two, [professionID] = categories of a complete read
--- The read runs in slices, a few ms a frame, as a coroutine, so a long read never stalls a frame; one job per profession.
+-- The read runs in slices, a few ms a frame, so a long read never stalls a frame; one job per profession.
 local jobs = {} -- [professionID] = { co, slices, ms, worst, stage, stageMs }
 local partial = {} -- [professionID] = categories of a finished read whose data was incomplete, handed to the next call once
 local listed = {} -- [professionID] = { categories, list, learned }, built with the read
--- The read shares its first frame with the panel's other work, so that slice stays well under the 5 ms frame bar; the frames
--- after are its own and take more, which shortens the wait for a profession's first list (docs/client-notes.md, "Panel").
+-- The first slice shares its frame with the panel's other work, so it stays well under the 5 ms frame bar.
+-- Later frames are the read's own and take more, which shortens the wait for a first list (docs/client-notes.md, "Panel").
 local SLICE_MS, LATER_SLICE_MS = 2, 3
 local skillChanges = 0 -- raised when a profession's rank or cap changed, which moves every recipe's difficulty
 
--- A profession's rank and cap, as the skill bar reads them (GetProfessionInfo), to tell a skill event that moved nothing.
+-- Tells a skill event that moved nothing.
 local function SkillSnapshot()
 	local parts = {}
 	for _, index in pairs({ GetProfessions() }) do
@@ -61,12 +61,11 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 })
 
--- New recorded sources invalidate the cached source summaries.
 function ns.ClearUnlearnedCache()
 	ForgetSummaries("new sources")
 end
 
--- The skill a recipe is ordered and shown by: the skill to learn it where known, else the trivial level, the nearest threshold the client gives.
+-- The skill to learn it where known, else the trivial level, the nearest threshold the client gives.
 function ns.SkillOf(recipeInfo)
 	return recipeInfo.requiredSkill or recipeInfo.maxTrivialLevel
 end
@@ -105,8 +104,8 @@ local function Yield(job)
 	end
 end
 
--- What the panel lists for a profession: the unlearned recipes of the open skill line that pass the show rule (ns.IsListed), in one flat
--- list in skill-up order, and how many recipes the character has learned in it, the discovery bar's other half (docs/data.md, "Discovery").
+-- The unlearned recipes of the open skill line that pass the show rule, in one flat list in skill-up order,
+-- and how many recipes the character has learned in it, the discovery bar's other half.
 local function BuildListed(professionID, categories, learned, job)
 	local list = {}
 	for _, category in ipairs(categories) do
@@ -123,8 +122,7 @@ local function BuildListed(professionID, categories, learned, job)
 	return entry
 end
 
--- Stage one: the client's answer for a profession, its unlearned candidates (another faction's left out) and the categories its
--- learned recipes establish.
+-- Stage one: the client's unlearned candidates (another faction's left out) and the categories its learned recipes establish.
 local function ReadClient(professionID, job)
 	local candidates, established = {}, {}
 	local playerFaction = UnitFactionGroup("player")
@@ -140,7 +138,7 @@ local function ReadClient(professionID, job)
 		-- A recipe without its name is as unloaded as no recipe: the sort and the search fold read the name.
 		if not (recipeInfo and recipeInfo.name) then
 			indexComplete = false
-		-- professionID is the window's open skill line, so another expansion's recipes of the same profession are not candidates (docs/data.md, "Show rule").
+		-- The window's open skill line, so another expansion's recipes of the same profession are not candidates.
 		elseif C_TradeSkillUI.IsRecipeInSkillLine(recipeID, professionID) then
 			-- A learned recipe is read only to find a picked specialization, and only until one is found;
 			-- unlearned ones are read when listed.
@@ -150,7 +148,7 @@ local function ReadClient(professionID, job)
 			if recipeInfo.learned then
 				knownCount = knownCount + 1
 				if ns.NoteKnown(recipeID) then knownNew = knownNew + 1 end
-				-- A known recipe with no trainer source makes the profession's done trainers ask once more (Record.lua, "learned read").
+				-- A known recipe with no trainer source makes the profession's done trainers ask once more.
 				line = line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))
 				if ns.NoteUnsourced and ns.NoteUnsourced(line, recipeID) then unsourced = unsourced + 1 end
 			end
@@ -166,7 +164,7 @@ local function ReadClient(professionID, job)
 				if faction == nil then
 					factionsComplete = false
 				end
-				-- Other-faction versions are left out, as Blizzard never lists them.
+				-- Blizzard never lists other-faction versions.
 				if not (faction and faction ~= playerFaction) then
 					table.insert(candidates, recipeInfo)
 				end
@@ -177,15 +175,15 @@ local function ReadClient(professionID, job)
 	return { candidates = candidates, established = established, learned = learnedCount, complete = indexComplete and factionsComplete, skillChanges = skillChanges }
 end
 
--- A rank or cap change moves only each recipe's difficulty and whether it can raise skill, so those are read again for the candidates.
--- The change is marked as read only once every candidate answered: a nil answer (data not loaded yet) would keep the old difficulty
--- under the new stamp. True when it did.
+-- A rank or cap change moves only each recipe's difficulty and whether it can raise skill.
+-- The change is marked read only once every candidate answered: a nil answer (not loaded yet)
+-- would keep the old difficulty under the new stamp. True when it did.
 local function RefreshSkill(professionID, read, job)
 	local answered = true
 	for _, recipeInfo in ipairs(read.candidates) do
 		Yield(job)
 		local fresh = C_TradeSkillUI.GetRecipeInfo(recipeInfo.recipeID)
-		-- A table without its name or difficulty is the not-loaded case (see ReadClient): it must not blank a good difficulty.
+		-- A table without its name or difficulty is not loaded yet: it must not blank a good difficulty.
 		if fresh and fresh.name and fresh.relativeDifficulty ~= nil then
 			recipeInfo.relativeDifficulty, recipeInfo.canSkillUp = fresh.relativeDifficulty, fresh.canSkillUp
 		else
@@ -197,7 +195,7 @@ local function RefreshSkill(professionID, read, job)
 	return answered
 end
 
--- Stage two: sources first, since one known source keeps its whole category's header; then the categories and the list.
+-- Sources first, since one known source keeps its whole category's header.
 local function Summarize(professionID, read, job)
 	local established = {}
 	for categoryID in pairs(read.established) do established[categoryID] = true end
@@ -240,7 +238,7 @@ local function Summarize(professionID, read, job)
 	return categories
 end
 
--- The read itself. Returns the categories and whether the client's data was complete; job is nil outside a sliced run.
+-- Returns the categories and whether the client's data was complete; job is nil outside a sliced run.
 local function Read(professionID, job)
 	-- Recorded recipe items link to their recipes first, so their sources count below.
 	Stage(job, "links")
@@ -261,7 +259,6 @@ local function Read(professionID, job)
 	return Summarize(professionID, read, job), read.complete and linksComplete and skillComplete
 end
 
--- Each stage's time as log pairs, "<stage>_ms", in a stable order.
 local function StagePairs(job)
 	local names, out = {}, {}
 	for name in pairs(job.stageMs) do names[#names + 1] = name end
@@ -270,7 +267,7 @@ local function StagePairs(job)
 	return out
 end
 
--- Runs one slice of a job; true once it has finished. A job that was cleared meanwhile stops without a result.
+-- True once finished. A job cleared meanwhile stops without a result.
 local function Slice(professionID, job)
 	if jobs[professionID] ~= job then return true end
 	job.sliceStart = debugprofilestop()
@@ -302,15 +299,15 @@ end
 
 local function NextSlice(professionID, job)
 	if Slice(professionID, job) then
-		-- The panel held back while the read ran; it draws now.
+		-- The panel held back while the read ran.
 		if ns.RequestPanel then ns.RequestPanel() end
 	else
 		RunNextFrame(function() NextSlice(professionID, job) end)
 	end
 end
 
--- This profession's unlearned recipes as categories, each { info, recipes }, unsorted: the panel's flat list is sorted once (BuildListed).
--- nil while the client loads or while the read runs across frames; the panel asks again when it ends (ns.RequestPanel).
+-- Categories, each { info, recipes }, unsorted. nil while the client loads or the read runs across frames;
+-- the panel is asked to draw again when it ends.
 function ns.GetUnlearnedRecipes(professionInfo)
 	local professionID = professionInfo.professionID
 	if not C_TradeSkillUI.IsTradeSkillReady() then
@@ -337,8 +334,8 @@ function ns.GetUnlearnedRecipes(professionInfo)
 	return cache[professionID] or partial[professionID] and ns.GetUnlearnedRecipes(professionInfo)
 end
 
--- What the panel lists for a profession (BuildListed, built with the read). The second result is true once the client's data was
--- complete; the third is how many recipes the character has learned in it (the discovery bar's fill).
+-- The second result is true once the client's data was complete; the third is how many recipes
+-- the character has learned in it.
 function ns.GetListedRecipes(professionInfo)
 	local categories = ns.GetUnlearnedRecipes(professionInfo)
 	if not categories then
@@ -352,20 +349,20 @@ function ns.GetListedRecipes(professionInfo)
 	return entry.list, cache[professionID] ~= nil, entry.learned
 end
 
--- The panel groups recipes by the rank caps of a profession (75, 150, 225, 300); band 1 is skill 1 to 75.
+-- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75.
 ns.RANK_BAND = 75
 
 function ns.BandOf(skill)
 	return math.max(1, math.ceil(skill / ns.RANK_BAND))
 end
 
--- A band's heading: the rank its rank spell names (docs/data.md, "Rank spells"), else the skill range. onLoad
--- runs when that spell's data arrives: ranks above the character's are not loaded until asked for.
+-- The rank its rank spell names, else the skill range. onLoad runs when that spell's data arrives:
+-- ranks above the character's are not loaded until asked for.
 function ns.BandTitle(professionID, band, onLoad)
 	local ranks = ns.seed and ns.seed.rankSpell and ns.seed.rankSpell[professionID]
 	local spellID = ranks and ranks[band]
 	if spellID then
-		-- A rank spell is named after its profession; the rank (Apprentice, Journeyman) is the spell's subtext.
+		-- A rank spell is named after its profession; the rank (Apprentice, Journeyman) is its subtext.
 		local name = C_Spell.GetSpellSubtext(spellID)
 		if name and name ~= "" then
 			return name

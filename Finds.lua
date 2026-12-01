@@ -4,14 +4,13 @@ local _, ns = ...
 local L = ns.L
 local wire = ns.toolkit.wire
 
--- Self-found finds are one collection with an ID and a revision counter; the toolkit's share keeps both and the
--- transport (docs/data.md, "Sharing"). This file is Recipe Vacuum's row shape: what a row says, what makes it valid, how it merges.
+-- Recipe Vacuum's row shape for the toolkit's share: what a row says, what makes it valid, how it merges.
+-- The share keeps the collection ID, its revision counter and the transport.
 
 function ns.MarkFind(observation, ref, id)
 	ns.share:Mark(observation, { ref = ref, id = id })
 end
 
--- Derived from the saved layer, not saved.
 function ns.InitFinds()
 	local db = ns.db
 	ns.share:Load(db, function(add)
@@ -25,7 +24,7 @@ function ns.InitFinds()
 	end)
 end
 
--- Wire rows carry IDs; names are sent only for NPCs and objects. Keys: docs/data.md, "Sharing".
+-- Wire rows carry IDs; names are sent only for NPCs and objects.
 local MAX_NAME_LENGTH = 64 -- caps what a peer can send
 local MAX_SKILLS_LENGTH = 96
 
@@ -59,13 +58,12 @@ local function WireRow(observation, context)
 	}
 end
 
--- Validate every received row before saving; received data is parsed, never run as code (docs/data.md, "Sharing").
+-- Received data is parsed, never run as code, and every row is validated before it is saved.
 local PositiveID, OptionalID = wire.ID, function(value) return wire.Optional(wire.ID, value) end
 
 local FACTIONS = { Alliance = true, Horde = true }
 local NPC_FACTIONS = { Alliance = true, Horde = true, Neutral = true }
 
--- Identifying field by kind; nil when malformed.
 local function SourceField(row)
 	if row.k == "trainer" then
 		return PositiveID(row.r) and row.i == nil and PositiveID(row.n) and "n"
@@ -85,10 +83,10 @@ local function SourceField(row)
 	end
 end
 
--- The toolkit calls this for each row of a kind this version reads; false carries the reason the log shows.
+-- Called by the toolkit for each row of a kind this version reads; false carries the reason the log shows.
 local function ValidRow(row)
 	if not SourceField(row) then return false, "has no valid source" end
-	-- Local data answers both; an ID that is neither would wait in pendingItems for good.
+	-- An ID that is not a recipe item would wait in pendingItems for good.
 	if row.i and not ns.IsRecipeItem(row.i) then return false, "item is not a recipe item" end
 	if row.r and not C_TradeSkillUI.GetTradeSkillLineForRecipe(row.r) then return false, "recipe is unknown" end
 	-- Each kind carries only its own identity: a quest ID on quests, a drop's origin on drops.
@@ -114,30 +112,27 @@ local function ValidRow(row)
 	if row.sp ~= nil and not PositiveID(row.sp) then return false, "bad spell" end
 	if not (wire.Optional(wire.Flag, row.l) and wire.Optional(wire.Flag, row.ch)) then return false, "bad flag" end
 	if not (OptionalID(row.wc) and OptionalID(row.wr) and OptionalID(row.wl)) then return false, "bad finder" end
-	-- Skill line and rank pairs, "164:210,185:75": digits only, and no longer than a character's professions can be.
+	-- Skill line and rank pairs, "164:210,185:75": digits only, and at most as long as a character's professions.
 	if row.wp ~= nil and not (type(row.wp) == "string" and #row.wp <= MAX_SKILLS_LENGTH and row.wp:find("^%d+:%d+[%d:,]*$")) then
 		return false, "bad finder skills"
 	end
 	return true
 end
 
--- Wire key of each identifying field, and the observation field it fills.
 local IDENTITY = { n = "npc", o = "object", ci = "container", fi = "fishing", z = "zone", q = "quest" }
 
--- Wire key of each saved field of a shared observation.
 local MERGED_FIELDS = {
 	npc = "n", object = "o", container = "ci", fishing = "fi", zone = "z", quest = "q", faction = "f",
 	skill = "sk", cost = "c", price = "p", limited = "l", spellID = "sp", choice = "ch", finisher = "fn",
 	giverItem = "gi", map = "m", x = "x", y = "y", area = "a", instance = "di", count = "cn",
 }
 
--- Row kinds this version reads; the toolkit skips the rest (docs/sharing.md, "Versions").
+-- The toolkit skips the rest.
 local KNOWN_KINDS = { trainer = true, vendor = true, quest = true, drop = true }
--- Shared sources one recipe keeps: a peer's rows cannot be checked against the game, so they cannot grow a recipe
--- without end (docs/data.md, "Sharing").
+-- A peer's rows cannot be checked against the game, so they cannot grow a recipe without end.
 local MAX_SHARED_SOURCES = 64
 
--- The checked rows into the shared layer, newest per source. Returns whether anything changed.
+-- Returns whether anything changed.
 function ns.MergeFinds(rows)
 	local db, changed, capped = ns.db, false, 0
 	for _, row in ipairs(rows) do
@@ -161,8 +156,8 @@ function ns.MergeFinds(rows)
 				table.insert(bucket[id], observation)
 				changed = true
 			end
-			-- Per field, with the time it was learned (observation.at): fill what is missing, let a newer sighting correct, never clear.
-			-- Reports reach the same result in any order; repeating the same facts changes nothing.
+			-- Per field, by the time it was learned (observation.at): fill what is missing, let a newer sighting correct,
+			-- never clear. Reports reach the same result in any order, and repeating one changes nothing.
 			local at = observation.at
 			if not at then
 				at = {}
@@ -201,7 +196,7 @@ function ns.MergeFinds(rows)
 					at.x, at.y = seen, seen
 				end
 			end
-			-- The finder is one person, merged whole like a position: its fields never mix two reports, and a missing one is cleared.
+			-- The finder is one person, merged whole like a position: fields never mix two reports, and a missing one is cleared.
 			if row.wc or row.wr or row.wl or row.wp then
 				local learned = at.finder
 				local incoming = ("%s,%s,%s,%s"):format(tostring(row.wc), tostring(row.wr), tostring(row.wl), tostring(row.wp))
@@ -230,7 +225,7 @@ end
 
 -- Export an array, not a table with sparse numeric keys: C_EncodingUtil.SerializeJSON rejects those.
 ns.EXPORT_FORMAT_VERSION = 3
-local EXPORT_FORMAT = "RecipeVacuum" -- the export's format name, which readers match on
+local EXPORT_FORMAT = "RecipeVacuum" -- readers match on this name
 
 function ns.ExportFinds()
 	local rows = ns.share:Since(0, math.huge)
@@ -242,8 +237,7 @@ function ns.ExportFinds()
 		ns.module.title .. ": " .. L["Recipe Sources"], json)
 end
 
--- The saved collection and revisions are Recipe Vacuum's; the toolkit's share runs the exchange. Protocol 2 is
--- the wire this addon has always spoken (prefix RecipeVacuum2): raise it only when a row's meaning changes.
+-- Protocol 2 is the prefix RecipeVacuum2: raise it only when a row's meaning changes.
 ns.share = ns.toolkit:NewShare(ns.module, {
 	protocol = 2,
 	kinds = KNOWN_KINDS,
@@ -251,6 +245,6 @@ ns.share = ns.toolkit:NewShare(ns.module, {
 	validate = ValidRow,
 	-- Looked up when called, so the working build's timing wrapper counts it.
 	merge = function(rows) return ns.MergeFinds(rows) end,
-	options = function() return ns.options end, -- the kit's rules: sent while Share My Finds is on, taken in at Friends and above
+	options = function() return ns.options end, -- sent while Share My Finds is on, taken in at Friends and above
 	changed = function() ns.SourcesChanged() end,
 })

@@ -1,27 +1,24 @@
 -- GPL-3.0 with additional terms under section 7: README.md, "License".
 
 local addonName, ns = ...
--- The locale, looked up once; the kit's Work.lua has set ns.toolkit before this file runs.
 ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)
 local toolkit = ns.toolkit
 
--- The module's record, named to the toolkit from file load on; the druid's color is the Vacuum's name in chat.
+-- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
--- Saved data layout and migrations: docs/data.md.
 local SCHEMA = 18
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
--- How near knowledge arrived, and how far the player listens; each level includes the ones before (docs/data.md, "Levels").
--- The levels, their names and range openings are the toolkit's source choices (its docs/standards.md, "Options").
+-- How far the player listens for sources; each level includes the ones before it.
 ns.LEVEL = toolkit.SOURCE_LEVEL
 
--- Below Self Found: only what this character found or came across (docs/data.md, "Levels").
+-- Below Self Found: only what this character found or came across.
 ns.LEVEL_SOLO = toolkit.SOURCE_LEVEL.SOLO
 
--- This character's number on the account (the kit's Character), kept with each find and sighting on this account only:
--- never in a shared row or an export, and never a GUID, so the saved file names no character (docs/data.md, "Characters").
+-- This character's number on the account, kept with its own finds and sightings.
+-- Never a GUID, and never in a shared row or an export, so the saved file names no character.
 local function Me()
 	return toolkit:Character(ns.module)
 end
@@ -38,7 +35,7 @@ function ns.MarkMine(marks, id)
 	by[guid] = true
 end
 
--- Marks a find from before characters were told apart; it counts for every character that existed then (docs/data.md, "Characters").
+-- Marks a find from before characters were told apart: it counts for every character that existed then.
 ns.BEFORE_MARKS = 0
 
 function ns.IsMine(marks, id)
@@ -53,42 +50,39 @@ function ns.NewLayer()
 	return { recipes = {}, items = {} }
 end
 
--- The options the page and the commands set, saved for each character (docs/data.md, "Layers"); everything
--- else below is account data. Option defaults for a character's first load; the page's own defaults cover the rest.
+-- Saved per character; everything else in the saved data is the account's.
 local optionDefaults = {
 	sourceLevel = ns.LEVEL.FRIENDS,
 }
--- Share My Finds is not among them: it is one switch for the account, kept and answered by the kit (its decision 0103), so schema 15 leaves it where it is.
+-- Share My Finds is one switch for the account, kept by the kit, so it is not among them.
 local OPTION_KEYS = { "sourceLevel", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
--- What Show Chat Alerts speaks of; each level includes the ones before it (docs/data.md, "Chat alerts").
+-- What Show Chat Alerts speaks of; each level includes the ones before it.
 ns.ALERT = { SOURCES = 1, SIGHTINGS = 2, ALL = 3 }
 
 local defaults = {
 	met = { recipes = {}, items = {} }, -- come across without a source: [recipeID or recipe itemID] = ns.LEVEL
-	metBy = { recipes = {}, items = {} }, -- the characters that came across it: [recipeID or recipe itemID] = { [character number] = true }
+	metBy = { recipes = {}, items = {} }, -- [recipeID or recipe itemID] = { [character number] = true }
 	npcs = {},
 	objects = {},
-	-- Profession rank sources seen by this account (Ranks.lua): [skill line][cap it raises from] =
-	-- { npcs = { [trainer npcID] = seen }, items = { [book itemID] = seen }, quests = { [questID] = giver npcID },
-	--   spell = the trainer's rank spell }
+	-- Profession rank sources: [skill line][cap it raises from] = { npcs = { [npcID] = seen },
+	-- items = { [book itemID] = seen }, quests = { [questID] = giver npcID }, spell = rank spell }
 	ranks = {},
-	-- Links made in play, only for recipe items the seed (Data/Seed.lua) does not have:
+	-- Links made in play, only for recipe items the seed does not have:
 	itemRecipe = {},       -- [recipe itemID] = recipeID
 	recipeItems = {},      -- [recipeID] = { recipe itemIDs }
 	pendingItems = {},     -- [recipe itemID] = {} until its data loads and names the recipe it teaches
-	-- The spell each trainer service teaches, read from its tooltip once, on any character (Record.lua): [trainer npcID][service name] = spellID
+	-- Read from each trainer service's tooltip once: [trainer npcID][service name] = spellID
 	trainerSpells = {},
-	-- Trainers whose learned services were read to the end, for the account (Record.lua): [npcID] = { line = skill line,
+	-- Trainers whose learned services were read to the end: [npcID] = { line = skill line,
 	-- revs = { [character number] = that character's unsourced count when it was read } }
 	learnedReads = {},
-	-- Each character's known recipes with no trainer source, by skill line (Record.lua, ns.NoteUnsourced):
-	-- [character number][skill line] = { rev = count, ids = { [recipeID] = true } }
+	-- Known recipes with no trainer source: [character number][skill line] = { rev = count, ids = { [recipeID] = true } }
 	unsourcedKnown = {},
--- recipeFacts: per-build facts from recipe tooltips (Sources.lua), rebuilt on a new game build.
+-- recipeFacts: per-build facts from recipe tooltips, rebuilt on a new game build.
 }
 
--- The game can place the player on a continent map with no zone (Odd Child, map 1415): move such a position to the zone under
--- it (C_Map.GetMapInfoAtPosition, GetMapRectOnMap), so the pin and the map open on the zone.
+-- The game can place the player on a continent map with no zone (Odd Child, map 1415).
+-- Move such a position to the zone under it, so the pin and the map open on the zone.
 function ns.ZonePosition(mapID, x, y)
 	local mapInfo = mapID and x and C_Map.GetMapInfo(mapID)
 	if not (mapInfo and mapInfo.mapType and mapInfo.mapType <= Enum.UIMapType.Continent) then
@@ -112,7 +106,7 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 		npc = { positions = {} }
 		npcs[npcID] = npc
 	end
-	-- A peer only fills gaps: it never replaces our NPC name or a position the player saw.
+	-- A peer only fills gaps: never our NPC name or a position the player saw.
 	if name and not (fromPeer and npc.name) then npc.name = name end
 	if mapID and x and y then
 		mapID, x, y = ns.ZonePosition(mapID, x, y) -- a peer's or an older build's continent position
@@ -123,13 +117,12 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	end
 end
 
--- Keeps the map from pointing at the other faction's trainer or vendor; unknown stays nil.
 function ns.NoteNPCFaction(npcID, faction)
 	local npc = ns.db.npcs[npcID]
 	if npc and faction then npc.faction = faction end
 end
 
--- One migration per schema number, in order; never remove one.
+-- One migration per schema number; never remove one.
 local migrations = {}
 
 -- Schema 2 reads schema 1 vendors and trainers keyed by lowercased recipe name.
@@ -152,7 +145,8 @@ migrations[2] = function(db)
 	db.sources, db.pendingItems = sources, pending
 end
 
--- Schema 3 splits self-found and shared layers and keeps each NPC once; renumbered revisions get a new collection ID so peers resync.
+-- Schema 3 splits self-found and shared layers and keeps each NPC once.
+-- Renumbered revisions get a new collection ID so peers resync.
 migrations[3] = function(db)
 	local found, shared, npcs = ns.NewLayer(), ns.NewLayer(), db.npcs or {}
 	for key, entries in pairs(db.sources or {}) do
@@ -232,13 +226,13 @@ migrations[8] = function(db)
 	db.shareWithFriends = nil
 end
 
--- Schema 9 splits sending from the level; a player at Self Found keeps not sending (docs/data.md, "Schema").
+-- Schema 9 splits sending from the level; a player at Self Found keeps not sending.
 migrations[9] = function(db)
 	db.shareFinds = db.sourceLevel ~= ns.LEVEL.SELF
 end
 
--- Old trainer rank records may name a rank already known; they cannot be told apart, so all go and the next
--- visits record them again (docs/data.md, "Ranks").
+-- Old trainer rank records may name a rank already known. They cannot be told apart,
+-- so all go and the next visits record them again.
 migrations[10] = function(db)
 	for skillLine, byCap in pairs(db.ranks or {}) do
 		for cap, sources in pairs(byCap) do
@@ -249,27 +243,27 @@ migrations[10] = function(db)
 	end
 end
 
--- Schema 11 drops the options and first-run flag of the rows once added to Blizzard's recipe list (docs/client-notes.md, "Gamepad").
+-- Schema 11 drops the options and first-run flag of the rows once added to Blizzard's recipe list.
 migrations[11] = function(db)
 	db.showUnlearned, db.showUnavailable, db.sourceFilter, db.levelTipSeen = nil, nil, nil, nil
 end
 
--- Schema 12 drops the panel's step choice; the panel groups by rank band instead (docs/client-notes.md, "Panel").
+-- Schema 12 drops the panel's step choice; the panel groups by rank band instead.
 migrations[12] = function(db)
 	db.panelStep = nil
 end
 
--- Schema 13 adds the trainer spell cache (docs/data.md, "Trainer spells"); the defaults make it, the step keeps the order.
+-- Schema 13 adds the trainer spell cache. The defaults make it; the step keeps the order.
 migrations[13] = function(db)
 	db.trainerSpells = db.trainerSpells or {}
 end
 
--- Schema 14 adds the saved learned-read records (docs/data.md, "Learned reads"); the defaults make them, the step keeps the order.
+-- Schema 14 adds the saved learned-read records. The defaults make them; the step keeps the order.
 migrations[14] = function(db)
 	db.learnedReads, db.unsourcedKnown = db.learnedReads or {}, db.unsourcedKnown or {}
 end
 
--- Schema 16 keys everything kept for one character by its number (docs/data.md, "Characters"). What was kept by GUID is dropped:
+-- Schema 16 keys everything kept for one character by its number, and drops what was kept by GUID:
 -- every trainer is read again once, and a character's own marks start from its next finds.
 migrations[16] = function(db)
 	db.unsourcedKnown, db.learnedReads, db.metBy, db.testerCharacters = {}, {}, { recipes = {}, items = {} }, nil
@@ -280,8 +274,8 @@ migrations[16] = function(db)
 	end
 end
 
--- Schema 15 moves the options to each character (docs/data.md, "Schema"); the account's values stay as
--- newCharacter, the start of every character's first load.
+-- Schema 15 moves the options to each character. The account's values stay as newCharacter,
+-- the start of every character's first load.
 migrations[15] = function(db)
 	db.newCharacter = db.newCharacter or {}
 	for _, key in ipairs(OPTION_KEYS) do
@@ -290,8 +284,8 @@ migrations[15] = function(db)
 	end
 end
 
--- Schema 17 marks what was found or come across before characters were told apart, so a level for one character alone would keep it for the
--- characters that existed then (docs/data.md, "Characters").
+-- Schema 17 marks what was found or come across before characters were told apart,
+-- so a level for one character alone keeps it for the characters that existed then.
 migrations[17] = function(db)
 	for _, bucket in pairs(db.found or {}) do
 		for _, observations in pairs(bucket) do
@@ -310,7 +304,7 @@ migrations[17] = function(db)
 	end
 end
 
--- Schema 18: Share My Finds is the account's (kit decision 0103). The start value schema 15 set aside for new characters
+-- Schema 18: Share My Finds is the account's. The start value schema 15 set aside for new characters
 -- is taken back, off winning, so a new character can never switch the account's answer.
 migrations[18] = function(db)
 	local start = db.newCharacter
@@ -321,8 +315,8 @@ migrations[18] = function(db)
 end
 
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
-	-- A character with no saved table yet starts from the account's options; the step alone would serve only the
-	-- first character to log in.
+	-- A character with no saved table yet starts from the account's options;
+	-- the migration alone would serve only the first character to log in.
 	local character = _G[addonName .. "CharDB"]
 	local firstLoad = character == nil
 	-- A character saved before schema 17 existed before finds were marked: the older finds count as its own.
@@ -334,9 +328,9 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
 	options.fromBefore = fromBefore or nil
-	-- Solo Self Found is not offered (docs/data.md, "Levels"): a character saved on it is on Self Found.
+	-- Solo Self Found is not offered: a character saved on it is on Self Found.
 	if options.sourceLevel == ns.LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
-	-- A new character of a new install chooses in the panel (Choice.lua); one with saved options, or an account's to start from, has chosen.
+	-- Only a new character of a new install chooses in the panel.
 	if options.levelPicked == nil then
 		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)
 		if not options.levelPicked then options.sourceLevel = ns.LEVEL.SELF end
