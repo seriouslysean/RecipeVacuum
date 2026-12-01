@@ -679,7 +679,7 @@ end
 -- A plain scroll frame (a ScrollBox would hold our data in Blizzard's secure code) with Blizzard's minimal scroll bar as its
 -- recipe list places it: right of the frame, thumb sized to the share in view, hidden while all fits. The bar's column is only
 -- reserved while it shows, so `place(frame, barShown)` anchors the far corner; the child follows the frame's width.
-local function CreateSlimScroll(parent, place)
+function ns.CreateSlimScroll(parent, place)
 	local frame = CreateFrame("ScrollFrame", nil, parent, "ScrollFrameTemplate")
 	frame.ScrollBar:ClearAllPoints()
 	frame.ScrollBar:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, 0)
@@ -697,7 +697,7 @@ end
 
 -- Keeps a row inside a scroll frame's view. The d-pad's jumps land on rows scrolled out of view without scrolling to them, and the
 -- list's end moves up once when the details open; both would leave the cursor on a row nobody can see.
-local function ScrollIntoView(row, frame)
+function ns.ScrollIntoView(row, frame)
 	local top, bottom = frame:GetTop(), frame:GetBottom()
 	local rowTop, rowBottom = row:GetTop(), row:GetBottom()
 	if not (top and bottom and rowTop and rowBottom) then return end
@@ -724,7 +724,7 @@ ns.RowMixin, ns.HeadingMixin = {}, {}
 function ns.RowMixin:OnRowEnter()
 	if not self.recipe then return end
 	local list = self.list
-	ScrollIntoView(self, list.scroll)
+	ns.ScrollIntoView(self, list.scroll)
 	list.panel.Nav:NoteListFocus(self)
 	self.Label:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	self.Count:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
@@ -799,7 +799,7 @@ local function InitRow(row)
 end
 
 function ns.HeadingMixin:OnHeadingEnter()
-	ScrollIntoView(self, self.list.scroll)
+	ns.ScrollIntoView(self, self.list.scroll)
 	self.list.panel.Nav:NoteListFocus(self)
 end
 
@@ -979,7 +979,7 @@ function ns.ListMixin:Init(parent)
 	-- Frames the pools make wait on the holder, hidden, until they are adopted.
 	self.holder = CreateFrame("Frame", nil, UIParent)
 	self.holder:Hide()
-	self.scroll, self.child = CreateSlimScroll(self, function(frame, barShown)
+	self.scroll, self.child = ns.CreateSlimScroll(self, function(frame, barShown)
 		frame:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", barShown and -SCROLLBAR_WIDTH or 0, LIST_BOTTOM_INSET)
 	end)
 	local scroll = self.scroll
@@ -1940,7 +1940,7 @@ function ns.DetailsMixin:Init(parent)
 	end)
 	output:SetScript("OnLeave", GameTooltip_Hide)
 	-- One scroll for the rest of the box: it clips, so the hanging icon stays on the box itself, as the window's portrait stays put.
-	self.scroll, self.child = CreateSlimScroll(self, function(frame, barShown)
+	self.scroll, self.child = ns.CreateSlimScroll(self, function(frame, barShown)
 		frame:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(DETAIL_SCROLL_RIGHT + (barShown and SCROLLBAR_WIDTH or 0)), DETAIL_BOTTOM)
 	end)
 	self.scroll:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -DETAIL_SCROLL_TOP)
@@ -1994,7 +1994,7 @@ function ns.DetailsMixin:MakeReagentRow()
 	Mixin(button, ns.NavStopMixin)
 	button.navKind = "reagent"
 	button:SetScript("OnEnter", function(control)
-		ScrollIntoView(control, self.scroll) -- a reagent the d-pad reaches is scrolled into view, as a list row is
+		ns.ScrollIntoView(control, self.scroll) -- a reagent the d-pad reaches is scrolled into view, as a list row is
 		ns.OwnTooltip(control)
 		GameTooltip:SetItemByID(control.itemID)
 		GameTooltip:Show()
