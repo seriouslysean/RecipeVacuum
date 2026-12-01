@@ -23,7 +23,8 @@ local PANEL_WIDTH = LIST_WIDTH + LIST_LEFT + SCROLLBAR_WIDTH + 2 * FRAME_INSET -
 -- The frame's top edge art (NineSliceLayouts.lua:24, drawn over the frame's own layers) is taller than the 21 px at which the
 -- background starts (SharedUIPanelTemplates.xml:629), so nothing sits higher than this.
 local CONTENT_TOP = 40
--- The measures that the list, the details and the panel all lay out from.
+-- The measures that the list, the details and the panel all lay out from. Details.lua adds its own when its file loads, so read
+-- them at call time, never aliased at load.
 ns.layout = { FRAME_INSET = FRAME_INSET, SCROLLBAR_WIDTH = SCROLLBAR_WIDTH, LIST_BOTTOM_INSET = LIST_BOTTOM_INSET, CONTENT_TOP = CONTENT_TOP,
 	PANEL_WIDTH = PANEL_WIDTH, PANEL_INNER_WIDTH = PANEL_WIDTH - 2 * FRAME_INSET }
 -- Blizzard_ProfessionsRecipeList.lua: view spacing, indent and pad; the element extents (20 per recipe, 20 + 5 per category).

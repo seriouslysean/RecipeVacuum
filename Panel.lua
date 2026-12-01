@@ -63,12 +63,12 @@ end
 -- (docs/data.md, "Discovery"). Made with the panel, on the bar's frame.
 ns.DiscoveryBarMixin = {}
 
-function ns.DiscoveryBarMixin:ShowsTotal()
+local function ShowsTotal()
 	return ns.options.sourceLevel >= ns.LEVEL.PUBLIC
 end
 
 function ns.DiscoveryBarMixin:UpdateDiscovery(found, total)
-	local withTotal = self:ShowsTotal()
+	local withTotal = ShowsTotal()
 	local key = ("%s:%d:%d:%s"):format(self.panel.profession.professionID, found, total, tostring(withTotal))
 	if key == self.shownKey then return end
 	self.shownKey = key
@@ -86,7 +86,7 @@ end
 
 function ns.DiscoveryBarMixin:OnEnter()
 	ns.OwnTooltip(self)
-	GameTooltip_AddNormalLine(GameTooltip, self:ShowsTotal() and L["Recipes you have found, out of those Recipe Vacuum knows you can still learn."]
+	GameTooltip_AddNormalLine(GameTooltip, ShowsTotal() and L["Recipes you have found, out of those Recipe Vacuum knows you can still learn."]
 		or L["Recipes you have found and can still learn in this profession."])
 	GameTooltip:Show()
 end
@@ -459,8 +459,8 @@ function ns.PanelMixin:Init()
 	-- The recipe's details, drawn as the window's recipe pane is, in a box of fixed size under the list (PlaceList, Panel:ShowDetails).
 	local detail = CreateFrame("Frame", nil, self)
 	Mixin(detail, ns.DetailsMixin)
-	detail:Init(self)
 	self.Details = detail
+	detail:Init(self)
 	listArea:Init(self)
 
 	self:HookScript("OnHide", self.Hidden)
