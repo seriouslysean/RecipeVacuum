@@ -16,7 +16,12 @@ local OUTPUT_BACKING_SIZE = 56 -- a disc inside the 58 px ring, over the 53 px i
 local LINE_IN_LEFT, LINE_IN_TOP = 2, 5
 local RING_LEFT = 13 - RING_FROM + LINE_IN_LEFT -- the ring's offset past the box's left, as the frame's corner piece less the art's own margin
 local RING_RISE = 16 - RING_FROM - LINE_IN_TOP
-local ICON_LEVEL = 600 -- above the list's whole tree and every frame of ours, so the ring draws over both boxes' borders
+-- The window's gold border is a NineSlice at level 500 (NineSlicePanelTemplate, SharedUIPanelTemplates.xml:381) over its pages, which
+-- sit at the default level just above the window's; our pane's frame line takes the last level under it, above the list's tree, so
+-- the gold covers whatever of the pane reaches under it (docs/client-notes.md, "Panel").
+local LINE_LEVEL = 499
+-- The ring hangs off the pane's edge over the gold, as the window's portrait does (the portrait ring's art is in the NineSlice).
+local ICON_LEVEL = 600 -- above the gold (500), its glow (505) and the list's whole tree
 -- The pane's layout as measured in the live window (docs/client-notes.md, "Panel"): name 27.5 down and 14 right of the icon, the
 -- requirement 5 under it; "Reagents:" 33 below the header (the window's icon ends at 75, its label at 108); icons 25.5 under the
 -- label, 28 in, 45 apart, each name 46 right of its icon.
@@ -381,11 +386,11 @@ function ns.DetailsMixin:Init(parent)
 
 	self.Background = self:CreateTexture(nil, "BACKGROUND")
 	self.Background:SetAllPoints()
-	-- The frame line is drawn over the list's rows, which run down to it and are clipped there (DETAIL_GAP); a frame of its own at
-	-- ICON_LEVEL - 1 is above the list's tree, and takes no mouse.
+	-- The frame line is drawn over the list's rows, which run down to it and are clipped there (DETAIL_GAP), and under the panel's
+	-- gold border; a frame of its own at LINE_LEVEL does both, and takes no mouse.
 	local line = CreateFrame("Frame", nil, self)
 	line:SetAllPoints()
-	line:SetFrameLevel(ICON_LEVEL - 1)
+	line:SetFrameLevel(LINE_LEVEL)
 	self.Border = line:CreateTexture(nil, "BORDER")
 	self.Border:SetAtlas(FORM_BORDER_ATLAS)
 	self.Border:SetAllPoints()

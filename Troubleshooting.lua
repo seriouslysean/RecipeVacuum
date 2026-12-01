@@ -1108,6 +1108,28 @@ local function RecordLayout(view)
 	Pieces("ours panel", parts.panel and parts.panel.NineSlice, true)
 	Pieces("blizzard list inset", page.RecipeList and page.RecipeList.BackgroundNineSlice)
 	Pieces("blizzard schematic", form and form.NineSlice)
+	-- Frame level and strata, which decide what draws over the gold border (docs/client-notes.md, "Panel"): a texture takes its
+	-- frame's.
+	record.levels = {}
+	local function Level(name, object)
+		local frame = object and (object.GetFrameLevel and object or object.GetParent and object:GetParent())
+		if frame then record.levels[name] = { level = frame:GetFrameLevel(), strata = frame:GetFrameStrata() } end
+	end
+	local detail = parts.detail
+	Level("blizzard window", ProfessionsFrame)
+	Level("blizzard window nine slice", ProfessionsFrame.NineSlice)
+	Level("blizzard crafting page", page)
+	Level("blizzard schematic", form)
+	Level("ours panel", parts.panel)
+	Level("ours panel nine slice", parts.panel and parts.panel.NineSlice)
+	Level("ours panel glow", parts.panel and parts.panel.FrameGlow)
+	Level("ours list", parts.listArea)
+	Level("ours list rows", parts.scroll)
+	Level("ours details", detail)
+	Level("ours details art", detail and detail.Background)
+	Level("ours details border", detail and detail.Border)
+	Level("ours made item ring", detail and detail.Output)
+	Level("ours map pin", parts.mapButton)
 	ns.db.devLayout = ns.db.devLayout or {}
 	-- Every record is kept, by view and time, so each view and each build of it stays to be read: debugging data, nothing is
 	-- dropped.
