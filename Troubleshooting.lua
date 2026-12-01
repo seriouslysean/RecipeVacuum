@@ -436,7 +436,7 @@ ns.tester = toolkit.IsTester(ns.module)
 ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true, CHAT_MSG_LOOT = true, UNIT_DIED = true, CHAT_MSG_OPENING = true, UNIT_SPELLCAST_SUCCEEDED = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
-for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "creature name", "dungeon names", "name lookups", "object name", "group loot", "loot rules", "opening seen", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
+for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "creature name", "dungeon names", "dungeon line", "name lookups", "object name", "group loot", "loot rules", "opening seen", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
 	"level choice", "level chosen", "cursor moved", "item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped" }) do
 	ns.module.testerKeep[event] = true
 end

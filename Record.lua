@@ -938,9 +938,11 @@ local lookupFailed = false -- the client refused the link once: no more asks thi
 local batch = { asked = 0, named = 0, unnamed = 0, longest = 0, updates = 0, matched = 0 }
 local waitingData = {} -- [dataInstanceID] = true, of an ask still waiting
 local watchingUpdates = false
--- Creatures that left a dungeon with no name, this session: named by lookup, showing their fight's name, or neither.
--- final once none of them is still being asked.
-local dungeon = { named = 0, fellBack = 0, unnamed = 0, final = true }
+-- Each dungeon's creatures that left it with no name, by instance ID, for its "Analysis complete!" line (docs/voice.md):
+-- held in memory until said at a transition once none of them is still asked. open = [creatureID] = true while asked;
+-- credits = [creatureID] = sources the drop lines counted from it; sources = the credits of those a lookup named;
+-- named, fellBack, unnamed = its creatures by how their lookups ended. dungeonOrder: first dropped first.
+local dungeons, dungeonOrder = {}, {}
 
 local function NameTrace(id, route, result, attempt, had, first)
 	ns.toolkit:Trace(ns.module, "creature name", "id", id, "route", route, "result", result, "attempt", attempt,
@@ -959,9 +961,41 @@ local function NewLookup()
 	return { asks = 0, tries = 0, due = 0 }
 end
 
-local function NoteUnnamedDrop(itemID, id)
+local function DungeonRun(instance)
+	local run = dungeons[instance]
+	if not run then
+		run = { open = {}, credits = {}, sources = 0, named = 0, fellBack = 0, unnamed = 0 }
+		dungeons[instance] = run
+		table.insert(dungeonOrder, instance)
+	end
+	return run
+end
+
+-- A source the drop line counted from an unnamed creature in this dungeon; said once a lookup names the creature.
+local function CreditDrop(instance, id)
+	local credits = DungeonRun(instance).credits
+	credits[id] = (credits[id] or 0) + 1
+end
+
+-- The creature's lookups ended: "named" by a lookup, "fellBack" to its fight's name, or "unnamed" (no name, or one it
+-- got some other way). Only a lookup's name counts its sources.
+local function EndDungeonCreature(id, outcome)
+	for instance, run in pairs(dungeons) do
+		if run.open[id] then
+			run.open[id] = nil
+			if outcome == "named" then run.sources = run.sources + (run.credits[id] or 0) end
+			run.credits[id], run[outcome] = nil, run[outcome] + 1
+			if not next(run.open) then
+				ns.toolkit:Trace(ns.module, "dungeon names", "instance", instance, "named", run.named, "fell_back", run.fellBack,
+					"unnamed", run.unnamed, "sources", run.sources)
+			end
+		end
+	end
+end
+
+local function NoteUnnamedDrop(itemID, id, instance)
 	if not lookups[id] or lookups[id].closed then lookups[id] = NewLookup() end -- each run out of a dungeon asks again
-	lookups[id].dungeon, dungeon.instance, dungeon.final = true, Visible((select(8, GetInstanceInfo()))), false
+	lookups[id].dungeon, DungeonRun(instance).open[id] = true, true
 	local loot = encounterLoot[itemID]
 	if loot and GetTime() - loot.at <= ENCOUNTER_LOOT_SECONDS then
 		encounterLoot[itemID] = nil
@@ -1004,9 +1038,7 @@ local function CloseLookup(id, entry, now)
 		ns.ShowFightName(npc)
 		NameTrace(id, "fallback", "shown", entry.tries, had, entry.first)
 	end
-	if entry.dungeon then
-		if had == "held" or had == "fallback" then dungeon.fellBack = dungeon.fellBack + 1 else dungeon.unnamed = dungeon.unnamed + 1 end
-	end
+	if entry.dungeon then EndDungeonCreature(id, (had == "held" or had == "fallback") and "fellBack" or "unnamed") end
 	return had == "held"
 end
 
@@ -1021,7 +1053,10 @@ local function LookUp(id, entry, now)
 	local had, result, shown = ns.NameStanding(ns.GetNPC(id)), "kept", false
 	if had == "own" then
 		lookups[id] = nil
-		if not entry.closed then batch.named = batch.named + 1 end
+		if not entry.closed then
+			batch.named = batch.named + 1
+			if entry.dungeon then EndDungeonCreature(id, "unnamed") end -- named some other way, not by its lookup
+		end
 	elseif lookupFailed then
 		if not entry.closed then return CloseLookup(id, entry, now) end
 		entry.shownAt = now
@@ -1043,7 +1078,7 @@ local function LookUp(id, entry, now)
 			lookups[id] = nil
 			if not entry.closed then
 				batch.named, batch.longest = batch.named + 1, math.max(batch.longest, now - (entry.first or now))
-				if entry.dungeon then dungeon.named = dungeon.named + 1 end
+				if entry.dungeon then EndDungeonCreature(id, "named") end
 			end
 		else
 			local dataID = data and Visible(data.dataInstanceID)
@@ -1088,17 +1123,11 @@ local function Schedule()
 	if lookupTimer then lookupTimer:Cancel() end
 	lookupTimer = nil
 	if not ns.db or InDungeon() or InCombatLockdown() then return WatchUpdates(false) end
-	local now, soonest, open, fromDungeon = GetTime(), nil, false, false
+	local now, soonest, open = GetTime(), nil, false
 	for _, entry in pairs(lookups) do
 		local due = entry.again and now or not entry.closed and entry.due
 		if due then soonest = math.min(soonest or due, due) end
 		open = open or not entry.closed
-		fromDungeon = fromDungeon or entry.dungeon and not entry.closed
-	end
-	if not (fromDungeon or dungeon.final) then
-		dungeon.final = true
-		ns.toolkit:Trace(ns.module, "dungeon names", "instance", dungeon.instance or "-", "named", dungeon.named,
-			"fell_back", dungeon.fellBack, "unnamed", dungeon.unnamed)
 	end
 	WatchUpdates(open)
 	if not open and batch.asked > 0 then
@@ -1130,12 +1159,25 @@ function Pass(at)
 	Schedule()
 end
 
--- Creatures that left a dungeon with no name since the last call: how many a lookup named, how many show their fight's
--- name, the dungeon's instance ID, and whether the counts are final (none of them is still being asked).
-function ns.DungeonNamesResolved()
-	local named, fellBack = dungeon.named, dungeon.fellBack
-	dungeon.named, dungeon.fellBack, dungeon.unnamed = 0, 0, 0
-	return named, fellBack, dungeon.instance, dungeon.final
+-- At a transition (Heard.lua, SayHeard), one line for each dungeon none of whose creatures is still asked, first
+-- dropped first, then forgotten; a dungeon still asking waits for a later transition. Its level is the shared line's.
+function ns.SayDungeonNames()
+	local index = 1
+	while dungeonOrder[index] do
+		local instance = dungeonOrder[index]
+		local run = dungeons[instance]
+		if next(run.open) then
+			index = index + 1
+		else
+			table.remove(dungeonOrder, index)
+			dungeons[instance] = nil
+			local options = ns.options
+			local result = run.sources == 0 and "nothing_named" or not options.announceNewFinds and "alerts_off"
+				or options.alertLevel < ns.ALERT.SOURCES and "level" or "said"
+			ns.toolkit:Trace(ns.module, "dungeon line", "instance", instance, "count", run.sources, "result", result)
+			if result == "said" then ns.toolkit:Say(ns.module, ns.voice.identified, run.sources, ns.DropPlaceName("instance", instance)) end
+		end
+	end
 end
 
 -- A creature a player is shown, or a peer just sent, whose name this client did not read in its own language. After
@@ -1225,6 +1267,8 @@ local function ReadLoot()
 	end
 	lootRead = true
 	local counted, newItems, names, changed, unnamed = {}, {}, {}, false, false
+	-- The drop line's count, each recipe item credited once to an unnamed dungeon creature it came from.
+	local credited, announced = {}, ns.options.announceNewFinds
 	for slot = 1, GetNumLootItems() do
 		local link = GetLootSlotType(slot) == Enum.LootSlotType.Item and GetLootSlotLink(slot)
 		local itemID = link and ns.IsRecipeItem(link)
@@ -1232,9 +1276,9 @@ local function ReadLoot()
 			local sources = { GetLootSourceInfo(slot) }
 			for index = 1, #sources, 2 do
 				local source, details, name = LootSource(sources[index])
-				if source and source.field == "npc" and details.instance and ns.NameStanding(ns.db.npcs[source.value]) ~= "own" then
-					NoteUnnamedDrop(itemID, source.value)
-				end
+				local unnamedHere = source and source.field == "npc" and details.instance
+					and ns.NameStanding(ns.db.npcs[source.value]) ~= "own"
+				if unnamedHere then NoteUnnamedDrop(itemID, source.value, details.instance) end
 				local key = source and ("%d %s %s"):format(itemID, source.field, tostring(source.value))
 				if not key then ns.toolkit:Trace(ns.module, "drop skipped", "item", itemID, "reason", "no_source") end
 				if key and not counted[key] then
@@ -1249,6 +1293,10 @@ local function ReadLoot()
 						newItems[itemID] = true
 						-- A dungeon hides its creatures' names; the line names the place instead.
 						if name then names[name] = true else unnamed = true end
+						if unnamedHere and announced and not credited[itemID] then
+							credited[itemID] = true
+							CreditDrop(details.instance, source.value)
+						end
 					end
 				end
 			end

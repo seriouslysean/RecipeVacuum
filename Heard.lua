@@ -92,6 +92,7 @@ local function SayHeard()
 	for _, kind in ipairs(HEARD) do
 		if counts[kind] then Say(kind) end
 	end
+	ns.SayDungeonNames()
 	ns.SayShared()
 end
 

@@ -37,6 +37,10 @@ ns.voice = {
 		reportOne = L["Signal received! %d source siphoned from friends! %d entry traced!"] },
 	sharedLocatedOne = { noise = NOISE,
 		report = L["Signal received! %d sources siphoned from friends! %d entry traced!"] },
+	-- A dungeon's creatures, hidden inside, named by their lookups outside: the sources its drop lines counted from them,
+	-- said at the first transition once its lookups end. Arguments: count, the dungeon.
+	identified = { noise = NOISE, report = L["Analysis complete! %d sources identified in %s!"],
+		reportOne = L["Analysis complete! %d source identified in %s!"] },
 	-- When the last of the bags, auction house, bank, trade or mail closes on recipes first seen
 	-- while it was open, for a profession the character has. Argument: count.
 	seenBags = { noise = NOISE, report = L["%d recipes seen in your bags!"], reportOne = L["%d recipe seen in your bags!"] },

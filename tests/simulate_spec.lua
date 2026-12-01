@@ -986,7 +986,6 @@ describe("simulation", function()
 				assert(run.NPCName(row.creature) == row.shown and (row.case ~= "named by lookup outside" or npc.fight == nil),
 					("%s: shown %s"):format(row.case, tostring(run.NPCName(row.creature))))
 			end
-			local named, fellBack, instance, final = run.DungeonNamesResolved()
 			-- A shown fight's name is still replaced by a later answer, here the ask made when a player is shown it.
 			answersBy[941] = { rest = "Defias Pirate" }
 			advance(31)
@@ -994,8 +993,6 @@ describe("simulation", function()
 			issecretvalue = readable
 			assert(inside == nil and run.NPCName(941) == "Defias Pirate" and run.db.npcs[941].fight == nil,
 				"a later lookup replaces a shown fight's name: shown " .. tostring(run.NPCName(941)))
-			assert(named == 1 and fellBack == 1 and instance == 36 and final,
-				("dungeon names: %s named, %s fell back, instance %s, final %s"):format(named, fellBack, tostring(instance), tostring(final)))
 		end)
 		-- Fails if a reload or logout inside the dungeon loses the fight's name, or it shows before the lookups outside end.
 		-- A name held from an earlier session is asked for when a player is shown it, as any other.
@@ -1056,6 +1053,162 @@ describe("simulation", function()
 				local said = Report(messages[#messages])
 				assert(#messages == earlier + 1 and said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
+		end)
+		-- The "Analysis complete!" line. Each run is its own boot with Heard.lua, whose transitions say it; a zone change
+		-- stands in for every transition, since the loading screen's own handler also reads the bags, which these do not fake.
+		local function DungeonRun(saved)
+			fakeLookups()
+			local run, event = bootRun(saved)
+			run.options.announceNewFinds, run.options.alertLevel = true, run.ALERT.SOURCES
+			NUM_BAG_SLOTS, IsAnyBagOpen = 1, function() return false end
+			load("Heard.lua", run)
+			local heard, mark, t = frames[#frames], #messages, { event = event }
+			t.heard = function(...) heard.script(heard, ...) end
+			-- Every item from every creature, in one loot window.
+			function t.drop(instance, items, creatures)
+				target.target, place.instance, loot = nil, instance, {}
+				for _, item in ipairs(items) do
+					local sources = {}
+					for _, creature in ipairs(creatures) do
+						sources[#sources + 1], sources[#sources + 2] = "Creature-0-1-0-1-" .. creature .. "-J", 1
+					end
+					loot[#loot + 1] = { type = 1, link = "item:" .. item, sources = sources }
+				end
+				event("LOOT_READY"); event("LOOT_CLOSED")
+			end
+			-- A won fight whose loot event names the item: the boss holds the fight's name, unshown inside.
+			function t.boss(instance, creature, item)
+				event("ENCOUNTER_END", creature, "Fight " .. creature, 1, 5, 1, nil)
+				target.playername = "Me"
+				t.drop(instance, { item }, { creature })
+				event("ENCOUNTER_LOOT_RECEIVED", creature, item, "item:" .. item, 1, "Me")
+				target.playername = nil
+			end
+			function t.transition() t.heard("ZONE_CHANGED_NEW_AREA") end
+			function t.enter(instance) place.instance = instance; event("PLAYER_ENTERING_WORLD"); t.transition() end
+			function t.leave() place.instance = nil; event("PLAYER_ENTERING_WORLD"); t.transition() end
+			-- The reports said since the last call.
+			function t.said()
+				local out = {}
+				for index = mark + 1, #messages do out[#out + 1] = Report(messages[index]) end
+				mark = #messages
+				return out
+			end
+			return run, t
+		end
+		local function Answer(id, name) answersBy[id] = name == "" and { rest = "" } or { name } end
+		local function Lines(said) return table.concat(said, " | ") end
+		local function EndRuns() C_TooltipInfo.GetHyperlink, C_Timer.NewTimer, place.instance = function() end, realTimer, nil end
+		-- Fails if the count is not the drop lines' sources whose creature a lookup named (a fallen-back boss, a creature that stayed
+		-- unnamed or one named before the visit counted), if it can pass what the drop line said, if a dungeon where nothing was
+		-- named says anything, if two dungeons share a line, or if a creature's name is in it.
+		it("each dungeon says the sources its drop lines counted whose creatures the lookups outside then named", function()
+			local cases = {
+				{ case = "one creature with two recipes", answers = { [960] = "Defias Thug" },
+					run = function(t) t.drop(36, { 2150, 2151 }, { 960 }) end,
+					said = { "Analysis complete! 2 sources identified in Instance36!" } },
+				{ case = "two creatures with one each", answers = { [961] = "Defias Miner", [962] = "Defias Pirate" },
+					run = function(t) t.drop(36, { 2152 }, { 961 }); t.drop(36, { 2153 }, { 962 }) end,
+					said = { "Analysis complete! 2 sources identified in Instance36!" } },
+				{ case = "one recipe from two creatures in one window, said once at the drop", answers = { [963] = "Kobold Miner", [964] = "Kobold Tunneler" },
+					run = function(t) t.drop(36, { 2154 }, { 963, 964 }) end,
+					said = { "Analysis complete! 1 source identified in Instance36!" } },
+				{ case = "a boss that fell back to its fight's name", answers = { [965] = "", [966] = "Defias Henchman" },
+					run = function(t) t.boss(36, 965, 2155); t.drop(36, { 2156 }, { 966 }) end,
+					said = { "Analysis complete! 1 source identified in Instance36!" } },
+				{ case = "a creature this client named before the visit", answers = { [968] = "Goblin Woodcarver" },
+					run = function(t, run) run.NoteNPC(run.db.npcs, 967, "Goblin Engineer"); t.drop(36, { 2157 }, { 967 }); t.drop(36, { 2158 }, { 968 }) end,
+					said = { "Analysis complete! 1 source identified in Instance36!" } },
+				{ case = "nothing named", answers = { [969] = "" }, run = function(t) t.drop(36, { 2159 }, { 969 }) end, said = {} },
+				{ case = "two dungeons back to back", answers = { [970] = "Sneed's Shredder", [971] = "Gnoll Brute", [972] = "Gnoll Mystic" },
+					run = function(t) t.boss(36, 970, 2160); t.enter(47); t.drop(47, { 2161 }, { 971 }); t.drop(47, { 2162 }, { 972 }) end,
+					said = { "Analysis complete! 1 source identified in Instance36!", "Analysis complete! 2 sources identified in Instance47!" } },
+			}
+			for _, row in ipairs(cases) do
+				for id, name in pairs(row.answers) do Answer(id, name) end
+				local run, t = DungeonRun()
+				row.run(t, run)
+				t.said()
+				t.leave(); advance(200); t.transition()
+				local said = t.said()
+				assert(Lines(said) == Lines(row.said), ("%s: said %s"):format(row.case, Lines(said)))
+			end
+			EndRuns()
+		end)
+		-- Fails if the line is said at the loading screen out, before its lookups end, as one line per transition while names
+		-- arrive, without the drops of a return to the same dungeon, or twice.
+		it("a dungeon's line waits for every lookup to end, and a return before it is said adds to its count", function()
+			local _, t = DungeonRun()
+			answersBy[980] = { "", "", "Defias Evoker" } -- named on the third ask, 3 s out
+			Answer(981, "") -- out of asks 127 s out
+			Answer(982, "Defias Conjurer")
+			t.drop(36, { 2170 }, { 980 }); t.drop(36, { 2171 }, { 981 }); t.said()
+			t.leave()
+			local loadingScreen = t.said()
+			advance(10); t.transition()
+			local oneNamed = t.said()
+			t.enter(36); t.drop(36, { 2172 }, { 982 }); t.said()
+			t.leave(); advance(200); t.transition()
+			local ended = t.said()
+			t.transition()
+			local again = t.said()
+			EndRuns()
+			assert(#loadingScreen == 0 and #oneNamed == 0 and #again == 0, ("said early or twice: %s / %s / %s"):format(Lines(loadingScreen),
+				Lines(oneNamed), Lines(again)))
+			assert(Lines(ended) == "Analysis complete! 2 sources identified in Instance36!", "said " .. Lines(ended))
+		end)
+		-- Fails if the line is said with Show Chat Alerts off, kept to be said once they are on, said below the Sources level's
+		-- reach, or kept through a reload.
+		it("a dungeon's line follows Show Chat Alerts and the alert level, and lives in memory only", function()
+			local cases = {
+				{ case = "alerts on, at Sources", alerts = true, level = "SOURCES", said = "Analysis complete! 1 source identified in Instance36!" },
+				{ case = "alerts on, at Everything", alerts = true, level = "ALL", said = "Analysis complete! 1 source identified in Instance36!" },
+				{ case = "alerts off at the transition", alerts = false, level = "SOURCES", said = "" },
+				{ case = "a reload before the transition", alerts = true, level = "SOURCES", reload = true, said = "" },
+			}
+			for index, row in ipairs(cases) do
+				local creature = 983 + index
+				Answer(creature, "Defias Digger")
+				local run, t = DungeonRun()
+				t.drop(36, { 2173 }, { creature }); t.said()
+				place.instance = nil
+				t.event("PLAYER_ENTERING_WORLD")
+				advance(200)
+				if row.reload then run, t = DungeonRun(run.db) end
+				run.options.announceNewFinds, run.options.alertLevel = row.alerts, run.ALERT[row.level]
+				t.transition()
+				local said = t.said()
+				run.options.announceNewFinds = true
+				t.transition()
+				local later = t.said()
+				assert(Lines(said) == row.said and #later == 0, ("%s: said %s, then %s"):format(row.case, Lines(said), Lines(later)))
+			end
+			EndRuns()
+		end)
+		-- Fails if the shared line comes before the dungeon's, or the heard lines lose their place before both.
+		it("at one transition the heard lines come first, then the dungeon's line, then the shared line", function()
+			local run, t = DungeonRun()
+			run.options.alertLevel = run.ALERT.ALL
+			local professions, professionInfo, lineOf = GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe
+			GetProfessions = function() return 1 end
+			GetProfessionInfo = function() return "Tailoring", 0, 1, 75, 0, 0, 197 end
+			C_TradeSkillUI.GetTradeSkillLineForRecipe = function() return 197 end
+			Answer(990, "Defias Digger")
+			t.drop(36, { 2180 }, { 990 })
+			place.instance = nil
+			t.event("PLAYER_ENTERING_WORLD")
+			advance(200)
+			t.said()
+			t.heard("CHAT_MSG_PARTY", "|Henchant:7390|h[Gizmo]|h", "Someone-Realm")
+			run.scanned = { [2390] = 7391 }
+			run.ResetRecipeItems()
+			run.share:Merge({ { k = "vendor", i = 2390, n = 9390 } }, 1)
+			t.transition()
+			local said = t.said()
+			GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe = professions, professionInfo, lineOf
+			EndRuns()
+			assert(Lines(said) == "1 recipe heard from your group! | Analysis complete! 1 source identified in Instance36! | "
+				.. "Signal received! 1 source siphoned from friends!", "said " .. Lines(said))
 		end)
 		it("three zones is a world drop", function()
 			local world = d.DropScope({ { kind = "drop", npc = 1, map = 1 }, { kind = "drop", npc = 2, map = 2 }, { kind = "drop", npc = 3, map = 3 } })
