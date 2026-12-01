@@ -240,7 +240,7 @@ local handlers = {
 		if itemID then
 			GroupLoot(text, looter, itemID, true)
 		elseif link and InstanceID() then
-			GroupLoot(text, looter, C_Item.GetItemInfoInstant(link) or 0, false)
+			GroupLoot(text, looter, tonumber(link:match("|Hitem:(%d+)")) or 0, false)
 		end
 		if ns.tester then return end
 		local who = not Readable(looter) and "hidden" or looter == UnitGUID("player") and "mine" or looter and "other" or "none"
@@ -346,7 +346,7 @@ end
 handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
 	if not (Readable(unit) and type(unit) == "string" and (unit:find("^party%d") or unit:find("^raid%d"))) then return end
 	local cast = castBy[unit] or {}
-	castBy[unit], cast.at, cast.spell = cast, GetTime(), Describe(spellID)
+	castBy[unit], cast.at, cast.spell = cast, GetTime(), Readable(spellID) and spellID or "hidden"
 end
 handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, groupSize, success, units)
 	encounterAt = GetTime()
