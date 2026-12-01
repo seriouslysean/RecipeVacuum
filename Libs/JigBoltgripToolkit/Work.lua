@@ -1282,6 +1282,11 @@ local function Trace(share, event, ...)
 	work:Trace(share.module, "share " .. event, ...)
 end
 
+-- Counts for the one share session line at logout.
+local function Count(share, key, amount)
+	share.counts[key] = share.counts[key] + (amount or 1)
+end
+
 local function NewCollectionID()
 	return ("%d-%d"):format(GetServerTime(), math.random(COLLECTION_ID_RANGE))
 end
@@ -1347,11 +1352,16 @@ function work:NewShare(module, spec)
 	local share = setmetatable({
 		module = module, spec = spec, prefix = prefix, dataPrefix = prefix .. "D", testPrefix = prefix .. "T",
 		revisions = {}, friends = {}, waiting = {}, replied = {}, cachedReplies = {}, whispered = {}, unreachable = {},
-		replyTimers = {}, bnetPresence = {}, changedFriends = {}, inWorld = IsLoggedIn() == true,
+		replyTimers = {}, bnetPresence = {}, changedFriends = {}, inWorld = IsLoggedIn() == true, peersSeen = {},
+		counts = { hellos_sent = 0, hellos_heard = 0, offers_sent = 0, offers_heard = 0, requests_answered = 0,
+			batches_received = 0, batches_changed = 0, rows_received = 0, rows_rejected = 0, gave_up = 0, dropped = 0 },
 	}, { __index = Share })
 	self.shares[module.addon] = share
 	-- The connection events are registered while the share is connected (Share:UpdateEvents).
-	local handlers, later = { PLAYER_ENTERING_WORLD = function(...) share:OnEvent("PLAYER_ENTERING_WORLD", ...) end }, {}
+	local handlers, later = {
+		PLAYER_ENTERING_WORLD = function(...) share:OnEvent("PLAYER_ENTERING_WORLD", ...) end,
+		PLAYER_LOGOUT = function() share:LogSession() end,
+	}, {}
 	for _, event in ipairs(SHARE_EVENTS) do
 		handlers[event] = function(...) share:OnEvent(event, ...) end
 		later[event] = true
@@ -1494,16 +1504,36 @@ function Share:WhisperSent(target)
 	self.whispered[target] = GetTime()
 end
 
+-- A watcher for one message's chunks: AceComm (MINOR 14) hands on ChatThrottleLib's didSend as a boolean and drops
+-- the client's SendAddonMessageResult, so a failed chunk is known but not why. One line per failed message.
+function Share:SendWatch(text, channel, target)
+	local failed
+	return function(sent, total, didSend)
+		if didSend ~= false or failed then return false end
+		failed = true
+		Trace(self, "send failed", "kind", text:sub(1, 1), "channel", channel, "target", target, "sent_bytes", sent,
+			"total_bytes", total)
+		return true
+	end
+end
+
 function Share:Send(text, channel, target)
 	if channel == "WHISPER" and self.unreachable[target] then
 		Trace(self,  "not sent", "target", target, "reason", "unreachable")
 		return
 	end
 	Trace(self, "sent", "message", text, "channel", channel, "target", target)
+	if text:sub(1, 1) == KIND.HELLO then Count(self, "hellos_sent") end
+	local watch = self:SendWatch(text, channel, target)
 	if channel == "WHISPER" then
-		self.comm:SendCommMessage(self.prefix, text, channel, target, "BULK", function(name) self:WhisperSent(name) end, target)
+		self.comm:SendCommMessage(self.prefix, text, channel, target, "BULK", function(name, sent, total, didSend)
+			self:WhisperSent(name)
+			watch(sent, total, didSend)
+		end, target)
 	else
-		self.comm:SendCommMessage(self.prefix, text, channel, target, "BULK")
+		self.comm:SendCommMessage(self.prefix, text, channel, target, "BULK", function(_, sent, total, didSend)
+			watch(sent, total, didSend)
+		end)
 	end
 end
 
@@ -1516,10 +1546,16 @@ function Share:SendData(text, target, isReply)
 	self.replying = self.replying or {}
 	local started = GetTime()
 	if isReply then self.replying[target] = started end
-	self.comm:SendCommMessage(self.dataPrefix, text, "WHISPER", target, "BULK", function(name, sent, total)
+	local watch, failed = self:SendWatch(text, "WHISPER", target), false
+	self.comm:SendCommMessage(self.dataPrefix, text, "WHISPER", target, "BULK", function(name, sent, total, didSend)
 		self:WhisperSent(name)
+		failed = watch(sent, total, didSend) or failed
 		-- Only its own send: a reply that outlasts REQUEST_TIMEOUT finishes after a newer one has started.
 		if isReply and sent >= total and self.replying[name] == started then self.replying[name] = nil end
+		if isReply and sent >= total and not failed then
+			local after, through = text:match("^%u %S+ (%d+) (%d+)")
+			Trace(self, "reply sent", "name", name, "from", tonumber(after), "to", tonumber(through), "bytes", total)
+		end
 	end, target)
 end
 
@@ -1562,6 +1598,7 @@ function Share:Broadcast(kind)
 		end
 	end
 	Trace(self,  "offer", "message", message, "targets", sent)
+	Count(self, "offers_sent")
 end
 
 function Share:ScheduleOffer()
@@ -1611,7 +1648,7 @@ function Share:FinishRequest()
 end
 
 function Share:Ask(peer)
-	Trace(self,  "asked", "name", peer.sender, "from", peer.after, "to", peer.tip, "tries_left", peer.retries)
+	Trace(self,  "asked", "name", peer.sender, "collection", peer.id, "from", peer.after, "to", peer.tip, "tries_left", peer.retries)
 	if peer.timer then peer.timer:Cancel() end
 	self:SendData(("%s %s %d"):format(KIND.GET, peer.id, peer.after), peer.sender)
 	peer.timer = C_Timer.NewTimer(REQUEST_TIMEOUT, function()
@@ -1622,6 +1659,7 @@ function Share:Ask(peer)
 			self:Ask(peer)
 		else
 			Trace(self,  "gave up", "name", peer.sender)
+			Count(self, "gave_up")
 			self:FinishRequest()
 		end
 	end)
@@ -1677,8 +1715,13 @@ function Share:ScheduleChannelReply(channel)
 	end)
 end
 
+-- A message the client held back (chat lockdown) or hid (a secret sender) is dropped unread; only counted.
+function Share:Dropped()
+	if self.enabled then Count(self, "dropped") end
+end
+
 function Share:OnProbe(message, channel, sender)
-	if not self:Ready() or issecretvalue(sender) or issecretvalue(message) then return end
+	if not self:Ready() or issecretvalue(sender) or issecretvalue(message) then return self:Dropped() end
 	if channel == "WHISPER" then
 		if not self:IsTrusted(sender) then
 			Trace(self,  "probe ignored", "name", sender, "reason", "not_friend_guild_or_group")
@@ -1695,7 +1738,10 @@ function Share:OnProbe(message, channel, sender)
 	end
 	-- Our own probe comes back on a group or guild channel; with sharing off it carries no ID to know it by.
 	if id == self.exchange.id or (id == NO_COLLECTION_ID and sender == UnitName("player")) then return end
-	Trace(self,  "heard", "kind", kind, "name", sender, "channel", channel, "collection", id, "revision", revision)
+	Trace(self,  "heard", "kind", kind, "name", sender, "channel", channel, "collection", id, "revision", revision,
+		"have", self.exchange.received[id] or 0)
+	self.peersSeen[sender] = true
+	if kind == KIND.HELLO then Count(self, "hellos_heard") elseif kind == KIND.OFFER then Count(self, "offers_heard") end
 	if kind == KIND.HELLO then
 		if channel == "WHISPER" then
 			-- Friends outside guild and group: answer the prober directly.
@@ -1723,7 +1769,7 @@ function Share:OnProbe(message, channel, sender)
 end
 
 function Share:OnData(message, channel, sender)
-	if not self:Ready() or issecretvalue(sender) or issecretvalue(message) then return end
+	if not self:Ready() or issecretvalue(sender) or issecretvalue(message) then return self:Dropped() end
 	local started = debugprofilestop()
 	self:HandleData(message, channel, sender)
 	work:Time(self.module, "share data", started)
@@ -1741,8 +1787,10 @@ function Share:HandleData(message, channel, sender)
 	local kind, id, after, rest = ParseHeader(message)
 	local exchange = self.exchange
 	if kind == KIND.GET then
-		if not self.spec.sending() or rest ~= "" or id ~= exchange.id or after >= exchange.revision then
-			Trace(self,  "request ignored", "name", sender, "after", after or -1, "reason", "off_malformed_or_other")
+		local refused = not self.spec.sending() and "sending_off" or rest ~= "" and "malformed"
+			or id ~= exchange.id and "other_collection" or after >= exchange.revision and "nothing_newer"
+		if refused then
+			Trace(self,  "request ignored", "name", sender, "after", after or -1, "reason", refused)
 			return
 		end
 		-- One reply in flight per sender: each costs an encode and up to SEND_LIMIT bytes of the send queue, so a peer that
@@ -1753,8 +1801,12 @@ function Share:HandleData(message, channel, sender)
 			return
 		end
 		local reply = self:Reply(after)
-		Trace(self,  "request", "name", sender, "after", after, "reply_bytes", reply and #reply or 0)
-		if reply then self:SendData(reply, sender, true) end
+		Trace(self,  "request", "name", sender, "collection", id, "after", after,
+			"to", reply and tonumber(reply:match("^%u %S+ %d+ (%d+)")), "reply_bytes", reply and #reply or 0)
+		if reply then
+			Count(self, "requests_answered")
+			self:SendData(reply, sender, true)
+		end
 	elseif kind == KIND.DATA and self.spec.receiving() then
 		-- Accept only the reply to our own request.
 		local peer = self.active
@@ -1777,9 +1829,13 @@ function Share:HandleData(message, channel, sender)
 		elseif ok and rows then
 			changed, skipped = self:Merge(rows)
 		end
-		Trace(self, "received", "bytes", #encoded, "name", sender, "from", after, "to", through,
+		Trace(self, "received", "bytes", #encoded, "name", sender, "collection", id, "from", after, "to", through,
 			"result", not (ok and rows) and "unreadable" or changed == nil and "rejected" or changed and "merged" or "nothing_new",
 			"rows", count, "skipped", skipped)
+		Count(self, "batches_received")
+		Count(self, "rows_received", count or 0)
+		Count(self, "rows_rejected", skipped or 0)
+		if changed then Count(self, "batches_changed") end
 		if changed == nil then
 			-- Asked for again it would fail the same way, so the cursor moves past it.
 			exchange.received[id] = through
@@ -1897,7 +1953,12 @@ function Share:OnEvent(event, index)
 		self:OnSystem(index)
 		return
 	end
-	if event == "CHAT_SERVER_RECONNECTED" or (self.deferred and not C_ChatInfo.InChatMessagingLockdown()) then
+	local lifted = self.deferred and not C_ChatInfo.InChatMessagingLockdown()
+	if event == "CHAT_SERVER_RECONNECTED" or lifted then
+		if lifted then
+			Trace(self, "lockdown", "dropped", self.counts.dropped - (self.droppedLogged or 0))
+			self.droppedLogged = self.counts.dropped
+		end
 		self.deferred = nil
 		return self:Hello()
 	elseif event == "GROUP_JOINED" then
@@ -1925,8 +1986,10 @@ end
 -- sharing advertises at once, one who starts receiving says hello (an idle peer answers only that), and one who
 -- stops receiving drops pending requests.
 function Share:Update()
+	local connected = self.enabled
 	self:Connect(self:Wanted())
 	if not self.enabled then return end
+	if connected then self:TraceConnection() end
 	if self.spec.receiving() then
 		self:Hello()
 	else
@@ -1937,10 +2000,31 @@ function Share:Update()
 	self:ScheduleOffer()
 end
 
+function Share:TraceConnection()
+	-- The switches are the module's own functions; asked only for a line that is kept.
+	if not work:IsLogging(self.module) then return end
+	local sending, receiving = self.spec.sending() and true or false, self.spec.receiving() and true or false
+	if self.enabled then
+		Trace(self, "connected", "prefix", self.prefix, "data_prefix", self.dataPrefix, "sending", sending, "receiving", receiving)
+	else
+		Trace(self, "disconnected", "prefix", self.prefix, "data_prefix", self.dataPrefix, "sending", sending, "receiving", receiving)
+	end
+end
+
+function Share:LogSession()
+	local counts, peers = self.counts, 0
+	for _ in pairs(self.peersSeen) do peers = peers + 1 end
+	Trace(self, "session", "hellos_sent", counts.hellos_sent, "hellos_heard", counts.hellos_heard,
+		"offers_sent", counts.offers_sent, "offers_heard", counts.offers_heard, "requests_answered", counts.requests_answered,
+		"batches_received", counts.batches_received, "batches_changed", counts.batches_changed,
+		"rows_received", counts.rows_received, "rows_rejected", counts.rows_rejected, "peers", peers,
+		"gave_up", counts.gave_up, "dropped", counts.dropped)
+end
+
 function Share:Connect(value)
 	if not self.inWorld or (self.enabled or false) == value then return end
 	self.enabled = value
-	Trace(self, value and "connected" or "disconnected", "prefix", self.prefix, "data_prefix", self.dataPrefix)
+	self:TraceConnection()
 	self:UpdateEvents()
 	if value then
 		if not self.comm then
