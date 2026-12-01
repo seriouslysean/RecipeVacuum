@@ -148,11 +148,12 @@ function ns.DevRoll(rollID, link)
 	end
 end
 
--- Group loot measurement, removed with its merge into the watch below and its testerWatch and testerKeep entries
--- once a log answers its questions (docs/client-notes.md, "Loot, quests and vendors", unmeasured): can another
--- player's corpse loot be told from a container, chest or lockbox by their last finished cast or an opening line;
--- which loot methods the client offers; are a boss's names readable (Record.lua's `encounter names`).
--- Its lines: `group loot`, `loot rules`, `opening seen`.
+-- Group loot measurement: it goes, with its merge into the watch below and its testerWatch and testerKeep entries,
+-- once a log answers these (docs/client-notes.md, "Loot, quests and vendors", unmeasured).
+-- question group loot: can another player's corpse loot be told from a container, chest or lockbox by their last cast?
+-- question opening seen: does an opening line show another player opening a container, chest or lockbox?
+-- question loot rules: which loot methods does the client offer, and which does a dungeon group run on?
+-- question encounter names: are the boss names an encounter's end lists readable (Record.lua)?
 local groupLoot = {} -- watch handlers, run before the watch's own for the same event
 local OTHER_LOOT_FORMATS = { "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ITEM_WHILE_PLAYER_INELIGIBLE", "LOOT_ITEM_PUSHED_MULTIPLE",
 	"LOOT_ITEM_PUSHED", "LOOT_ITEM_BONUS_ROLL_MULTIPLE", "LOOT_ITEM_BONUS_ROLL" }
