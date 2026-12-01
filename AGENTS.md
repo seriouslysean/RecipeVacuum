@@ -52,6 +52,7 @@ The short form of the shared standards, as they apply here.
 | `Details.lua` | The chosen recipe's details on their frame (`panel.Details`): the made item, reagents, background and the sources; and Map Pin's buttons and list of places (`details.Pins`) |
 | `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar, the first choice and the empty list's reason, rebuilds only when its content changes; holds the hooks and events that run before the panel exists |
 | `Settings.lua` | Options page and player commands |
+| `LayoutViews.lua` | Debug block only: records each named view of the layout once per session in the working build |
 | `Troubleshooting.lua` | Development commands and their log, in debug blocks; a tagged build keeps them as a tester build |
 | `Libs/JigBoltgripToolkit` | The toolkit's core (shared page, `/boltgrip`, copy window, log views) and `Work.lua`, which loads into this addon's namespace as `ns.toolkit` (commands, help, voice, options rows, the log's lines and the sharing transport) |
 

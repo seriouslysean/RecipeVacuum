@@ -41,4 +41,5 @@ List.lua
 Details.lua
 Panel.lua
 
+LayoutViews.lua
 Troubleshooting.lua

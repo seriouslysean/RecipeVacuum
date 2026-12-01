@@ -736,8 +736,8 @@ end
 -- A value read from a frame that may not have the method or may hold a secret.
 local function Read(object, method, ...)
 	if not (object and object[method]) then return end
-	local ok, first, second, third = pcall(object[method], object, ...)
-	if ok and Readable(first) then return first, second, third end
+	local ok, first, second, third, fourth = pcall(object[method], object, ...)
+	if ok and Readable(first) then return first, second, third, fourth end
 end
 
 local function ScaleOf(region)
@@ -780,6 +780,14 @@ local function Measure(region, pane)
 		result.atlas = Read(region, "GetAtlas")
 		local texture = Read(region, "GetTexture")
 		result.texture = result.atlas == nil and (type(texture) == "string" or type(texture) == "number") and texture or nil
+		-- How an art is cut and drawn: the atlas's own size, and the slice margins only where it is nine-sliced.
+		local info = result.atlas and C_Texture.GetAtlasInfo(result.atlas)
+		result.atlasWidth, result.atlasHeight = info and info.width, info and info.height
+		local cutLeft, cutTop, cutRight, cutBottom = Read(region, "GetTextureSliceMargins")
+		if (Number(cutLeft) or 0) + (Number(cutTop) or 0) + (Number(cutRight) or 0) + (Number(cutBottom) or 0) > 0 then
+			result.sliceLeft, result.sliceTop, result.sliceRight, result.sliceBottom = cutLeft, cutTop, cutRight, cutBottom
+			result.sliceMode = Read(region, "GetTextureSliceMode")
+		end
 	end
 	return result
 end
@@ -822,14 +830,21 @@ local function BlizzardListFrames(scrollBox)
 	return ShownFrames(headings), ShownFrames(rows)
 end
 
-local function LayoutRecord(parts)
+-- A region of a frame found by its atlas, where it has no key.
+local function RegionBy(frame, atlas)
+	for _, region in ipairs({ frame and frame.GetRegions and frame:GetRegions() or nil }) do
+		if region.GetAtlas and region:GetAtlas() == atlas then return region end
+	end
+end
+
+local function LayoutRecord(parts, view)
 	local page = ProfessionsFrame.CraftingPage
 	local form, list, window = page.SchematicForm, page.RecipeList, ProfessionsFrame
 	local record = { pairs = {} }
 	local function Pair(pane, measure, blizzard, ours)
 		record.pairs[#record.pairs + 1] = { pane = pane, measure = measure, blizzard = blizzard, ours = ours }
 		for side, values in pairs({ blizzard = blizzard, ours = ours }) do
-			if values.missing then toolkit:Trace(ns.module, "layout missing", "measure", measure, "side", side, "pane", pane) end
+			if values.missing and not view then toolkit:Trace(ns.module, "layout missing", "measure", measure, "side", side, "pane", pane) end
 		end
 	end
 	-- Both sides of one measure, each from its own pane.
@@ -843,6 +858,9 @@ local function LayoutRecord(parts)
 		Both("detail", measure, form, blizzardRegion, detail, oursRegion)
 	end
 	Detail("pane", form, detail)
+	-- The pane's border and art: drawn size, atlas size and slice margins (Blizzard draws the border whole; ours is nine-sliced).
+	Detail("pane border", RegionBy(form, "common-insideframe"), detail.Border)
+	Detail("pane art", form.Background, detail.Background)
 	Detail("icon", form.OutputIcon, detail.Output)
 	Detail("icon art", Path(form, "OutputIcon.Icon"), Path(detail, "Output.Icon"))
 	Detail("icon border", Path(form, "OutputIcon.IconBorder"), Path(detail, "Output.IconBorder"))
@@ -948,7 +966,7 @@ local function LayoutRecord(parts)
 end
 
 -- One record of the window and our panel beside it; nil with the reason when the two are not both on screen with a recipe selected.
-local function RecordLayout()
+local function RecordLayout(view)
 	local parts = ns.DevPanelParts()
 	local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
 	-- The details are measured only while a recipe is selected in ours; the rest is measured either way.
@@ -975,7 +993,8 @@ local function RecordLayout()
 		return nil, "Open a profession, then run it again."
 	end
 	local profession = Professions.GetProfessionInfo()
-	local ok, record = pcall(LayoutRecord, parts)
+	local started = debugprofilestop()
+	local ok, record = pcall(LayoutRecord, parts, view)
 	if not ok then
 		return nil, "Layout failed: " .. tostring(record)
 	end
@@ -993,8 +1012,11 @@ local function RecordLayout()
 		local left, right = shown and region:GetLeft(), shown and region:GetRight()
 		record.edges[#record.edges + 1] = { name = name, top = top and top * scale, bottom = bottom and bottom * scale,
 			left = left and left * scale, right = right and right * scale }
-		toolkit:Trace(ns.module, "layout edge", "name", name, "top", top and top * scale, "bottom", bottom and bottom * scale,
-			"left", left and left * scale, "right", right and right * scale)
+		-- A record taken by itself writes one line in all (below); the typed command also traces each edge.
+		if not view then
+			toolkit:Trace(ns.module, "layout edge", "name", name, "top", top and top * scale, "bottom", bottom and bottom * scale,
+				"left", left and left * scale, "right", right and right * scale)
+		end
 	end
 	record.edges = {}
 	local form = page.SchematicForm
@@ -1015,7 +1037,7 @@ local function RecordLayout()
 	-- and the button's own regions, so what hides it is measured.
 	local pin = parts.mapButton and parts.mapButton:IsShown() and parts.mapButton or parts.mapMore
 	local x, y
-	if pin and pin:IsVisible() then
+	if pin and pin:IsVisible() and not view then
 		x, y = pin:GetCenter()
 		if not x then toolkit:Trace(ns.module, "layout pin unplaced", "points", pin:GetNumPoints()) end
 	end
@@ -1055,11 +1077,6 @@ local function RecordLayout()
 	Edge("ours details box", parts.detail)
 	-- The art and clip edges around the list and the recipe pane, the buttons and the frames' own rects, for both windows (read only;
 	-- a region with no key is found by its atlas).
-	local function RegionBy(frame, atlas)
-		for _, region in ipairs({ frame and frame.GetRegions and frame:GetRegions() or nil }) do
-			if region.GetAtlas and region:GetAtlas() == atlas then return region end
-		end
-	end
 	Edge("blizzard list art", page.RecipeList and page.RecipeList.Background)
 	Edge("blizzard list inset", page.RecipeList and page.RecipeList.BackgroundNineSlice)
 	Edge("blizzard schematic border", RegionBy(form, "common-insideframe"))
@@ -1077,13 +1094,33 @@ local function RecordLayout()
 	Edge("ours more places", parts.mapMore)
 	Edge("ours panel bg", parts.panel and parts.panel.Bg)
 	Edge("ours panel nine slice", parts.panel and parts.panel.NineSlice)
+	-- The pieces of each gold border, so its inner boundary is a measure: the top edge's bottom, the bottom edge's top, the left
+	-- edge's right and the right edge's left (Blizzard_SharedXML/NineSlice.lua:135, the piece names). Corners only for the windows.
+	local function Pieces(name, nineSlice, withCorners)
+		for _, piece in ipairs({ "TopEdge", "BottomEdge", "LeftEdge", "RightEdge" }) do
+			Edge(name .. " " .. piece, type(nineSlice) == "table" and nineSlice[piece] or nil)
+		end
+		for _, piece in ipairs(withCorners and { "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner" } or {}) do
+			Edge(name .. " " .. piece, type(nineSlice) == "table" and nineSlice[piece] or nil)
+		end
+	end
+	Pieces("blizzard window", ProfessionsFrame.NineSlice, true)
+	Pieces("ours panel", parts.panel and parts.panel.NineSlice, true)
+	Pieces("blizzard list inset", page.RecipeList and page.RecipeList.BackgroundNineSlice)
+	Pieces("blizzard schematic", form and form.NineSlice)
 	ns.db.devLayout = ns.db.devLayout or {}
 	-- Every record is kept, by view and time, so each view and each build of it stays to be read: debugging data, nothing is
 	-- dropped.
 	record.recipe = parts.detail.recipeID and parts.detail.Name:GetText() or "no recipe selected"
 	record.when = date("%Y-%m-%d %H:%M:%S")
-	ns.db.devLayout[record.profession .. " / " .. record.recipe .. " @ " .. record.when] = record
-	toolkit:Trace(ns.module, "layout recorded", "measures", #record.pairs, "profession", record.profession)
+	-- A record taken by itself is keyed by its view, so a later session's replaces the earlier one: at most one per view
+	-- (LAYOUT_VIEWS), however many sessions. Typed records keep the key above and are all kept.
+	record.view = view
+	local key = view and ("view / " .. view) or (record.profession .. " / " .. record.recipe .. " @ " .. record.when)
+	ns.db.devLayout[key] = record
+	local ms = debugprofilestop() - started
+	ns.PerfMs("layout record", ms)
+	toolkit:Trace(ns.module, "layout recorded", "view", view, "ms", ms, "measures", #record.pairs + #record.edges)
 	return record
 end
 
@@ -1096,8 +1133,46 @@ table.insert(troubleshooting, { "layout", label = "Window Layout", button = "Rec
 	ns.toolkit:Debug(("layout recorded measures=%d profession=%s next=reload"):format(#record.pairs, LV(record.profession)))
 end, quiet = true })
 
--- The layout is recorded only from its Window Layout [Record] row: a development tool logs only when its button is
--- pressed (kit docs/standards.md, "Working build").
+-- The working build also records the layout by itself, once per session for each view named here, a frame after the view is
+-- fully drawn (docs/development.md, "Working build"; LayoutViews.lua). A tester build runs none of it: ns.tester is the TOC's
+-- `X-Toolkit-Build: tester`, which the release workflow stamps on every tag, and a release build has no debug blocks at all.
+-- Each view's `ready` reads the panel's own state, never changing it.
+local function PanelPart(key)
+	local panel = ns.panel
+	return panel and panel:IsShown() and panel[key]
+end
+local LAYOUT_VIEWS = {
+	{ name = "choice", ready = function()
+		local panel = ns.panel
+		return panel and panel:IsShown() and panel.choice and panel.choice:IsShown() or false
+	end },
+	-- The list drawn with nothing in it: the empty text is showing.
+	{ name = "empty", ready = function()
+		local list = PanelPart("List")
+		return list and list.scroll.revealed and list.empty:IsShown() or false
+	end },
+	-- The list drawn with a recipe chosen, the details filled and every reagent's item data arrived, no menu over them.
+	{ name = "details", ready = function()
+		local list, detail = PanelPart("List"), PanelPart("Details")
+		return list and detail and list.scroll.revealed and not list.empty:IsShown() and detail:IsShown() and detail.recipeID
+			and next(detail.itemWait) == nil and not (detail.Pins.placeMenu and detail.Pins.placeMenu:IsShown()) and true or false
+	end },
+	-- The places menu open over the details.
+	{ name = "places", ready = function()
+		local detail = PanelPart("Details")
+		return detail and detail.Pins.placeMenu and detail.Pins.placeMenu:IsShown() or false
+	end },
+}
+if not ns.tester then
+	local check = ns.NewViewRecorder(LAYOUT_VIEWS, function(view)
+		return not InCombatLockdown() and RecordLayout(view) ~= nil
+	end, function() return not ns.tester end, RunNextFrame)
+	-- After each step that can finish a view: the panel's redraw, a choice shown, the empty text, the details, the places menu.
+	for _, hook in ipairs({ { ns.PanelMixin, "Update" }, { ns.PanelMixin, "ShowChoice" }, { ns.ListMixin, "ShowEmpty" },
+		{ ns.DetailsMixin, "Fill" }, { ns.PinsMixin, "Update" } }) do
+		hooksecurefunc(hook[1], hook[2], check)
+	end
+end
 -- Sharing self-test for one account: the toolkit's share builds, checks and whispers every reply (its docs/sharing.md,
 -- "Working build"); the merge goes into a scratch copy of the data and the line counts what arrived.
 local function CountFinds(layer)
