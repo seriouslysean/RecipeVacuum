@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Cleans a player's RecipeVacuum.lua save into tables: finds.csv, sightings.csv, sessions.csv, events.csv and issues.txt.
 
-The save is parsed as data and never run. Characters become me-1, me-2 and no GUID is written.
+The save is parsed as data and never run. Character marks become me-1, me-2, names in the log name-1, name-2;
+no GUID or name is written.
   tools/report.py SAVE OUT_DIR LABEL     LABEL names the player in the tables, such as friend-1
 """
 import csv
@@ -105,7 +106,7 @@ def main(path, out, label):
                     where = "%s %s %s" % (layer, bucket, number)
                     for field in set(entry) - FIELDS:
                         issues.append("%s: unknown field %s" % (where, field))
-                    source = next(((f, entry[f]) for f in ("npc", "object", "container", "fishing", "zone", "quest") if entry.get(f) is not None), (None, None))
+                    source = next(((f, entry[f]) for f in ("npc", "object", "container", "fishing", "zone", "quest", "instance") if entry.get(f) is not None), (None, None))
                     if entry.get("kind") == "quest":
                         source = ("quest", entry.get("quest"))
                     key = (layer, bucket, number, entry.get("kind"), source, entry.get("map"), entry.get("area"), entry.get("instance"))
@@ -141,8 +142,17 @@ def main(path, out, label):
 
     sessions, events, current = [], [], {}
     log = db.get("devLog") or {}
-    for number in sorted(k for k in log if isinstance(k, int)):
+    numbers = sorted(k for k in log if isinstance(k, int))
+    # The log's session lines name the character; every whole-word use of a name anywhere in the log is replaced.
+    names = {}
+    for number in numbers:
+        for name in re.findall(r"\bcharacter=([^\s=]+)", log[number]):
+            names.setdefault(name, "name-%d" % (len(names) + 1))
+    named = re.compile(r"(?<!\w)(%s)(?!\w)" % "|".join(map(re.escape, sorted(names, key=len, reverse=True)))) if names else None
+    for number in numbers:
         line = re.sub(r"Player-[0-9]+-[0-9A-Fa-f]+", "player", log[number])
+        if named:
+            line = named.sub(lambda m: names[m[1]], line)
         if not line:
             continue
         head = re.match(r"(?:(\d{4}-\d\d-\d\d) )?(\d\d:\d\d:\d\d) ([a-z][a-z ]*?)(?= [a-z_0-9]+=|$)", line)
@@ -154,7 +164,7 @@ def main(path, out, label):
         if event == "session" or event == "perf session":
             current = {"day": day, "clock": clock, "event": event, **fields}
         if event == "cpu" and current:
-            sessions.append([label, current.get("day"), clock, current.get("event"), current.get("addon"), current.get("character"), current.get("level")]
+            sessions.append([label, current.get("day"), clock, current.get("event"), current.get("build"), current.get("character"), current.get("level")]
                             + [fields.get(f) for f in ("avg_ms", "peak_ms", "over_1ms", "over_5ms", "over_10ms")])
         events.append([label, current.get("day") or day, clock, event, " ".join("%s=%s" % pair for pair in fields.items())])
 
@@ -171,7 +181,7 @@ def main(path, out, label):
     with open(os.path.join(out, "issues.txt"), "w", encoding="utf-8") as handle:
         handle.write("".join(sorted(line + "\n" for line in issues)))
     print("finds %d, sightings %d, sessions %d, log lines %d, issues %d, characters %d" % (
-        len(finds), len(sightings), len(sessions), len(events), len(issues), len(people)))
+        len(finds), len(sightings), len(sessions), len(events), len(issues), db.get("characters") or len(people)))
 
 
 if __name__ == "__main__":
