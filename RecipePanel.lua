@@ -146,14 +146,6 @@ local function MakeShield(control)
 	control:HookScript("OnEnter", function()
 		if InCombatLockdown() or not shield:IsShown() or shield:GetFrameStrata() == HOVER_STRATA then return end
 		shield:SetFrameStrata(HOVER_STRATA)
-		--@debug@
-		RunNextFrame(function()
-			local top = GetMouseFoci()[1]
-			ns.toolkit:Trace(ns.module, "pin button lifted", "strata", shield:GetFrameStrata(), "button_level", shield:GetFrameLevel(),
-				"control_strata", control:GetFrameStrata(), "control_raised", control:GetRaisedFrameLevel(),
-				"under_mouse", top == shield and "button" or top == control and "control" or "other")
-		end)
-		--@end-debug@
 	end)
 	control:HookScript("OnShow", function() Place(shield) end)
 	control:HookScript("OnHide", function() Place(shield) end)

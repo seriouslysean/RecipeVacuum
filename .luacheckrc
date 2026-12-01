@@ -20,7 +20,7 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 	"GetLootRollItemLink", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo", "GetMerchantItemID",
 	"C_LootHistory", "GetCurrentGuildBankTab", "GetGuildBankItemLink", "GetMerchantItemLink", "GetMerchantNumItems", "GetMoneyString", "GetNumLootItems",
 	"GetNumQuestChoices", "GetNumQuestRewards", "GetNumTrainerServices", "GetQuestID",
-	"GetQuestItemInfo", "GetMouseFoci", "GetServerTime", "GetTime", "GetTrainerServiceCost",
+	"GetQuestItemInfo", "GetServerTime", "GetTime", "GetTrainerServiceCost",
 	"GetTrainerServiceInfo", "GetTrainerServiceSkillReq", "GetTrainerServiceStepIndex",
 	"GetTrainerServiceTypeFilter", "GRAY_FONT_COLOR", "HIGHLIGHT_FONT_COLOR", "hooksecurefunc", "IsFishingLoot", "IsInInstance", "issecretvalue", "IsTradeskillTrainer", "Item", "LibStub", "MISCELLANEOUS", "PROFESSIONS_CATEGORY_UNLEARNED", "NORMAL_FONT_COLOR",
 	"Professions", "ProfessionsFrame", "QUEST", "RAID_CLASS_COLORS", "REQUIRES_LABEL",
