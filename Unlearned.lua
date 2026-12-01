@@ -351,10 +351,10 @@ function ns.GetListedRecipes(professionInfo)
 end
 
 -- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75.
-ns.RANK_BAND = 75
+local RANK_BAND = 75
 
 function ns.BandOf(skill)
-	return math.max(1, math.ceil(skill / ns.RANK_BAND))
+	return math.max(1, math.ceil(skill / RANK_BAND))
 end
 
 -- The rank its rank spell names, else the skill range. onLoad runs when that spell's data arrives:
@@ -372,6 +372,6 @@ function ns.BandTitle(professionID, band, onLoad)
 			Spell:CreateFromSpellID(spellID):ContinueOnSpellLoad(onLoad)
 		end
 	end
-	local first = (band - 1) * ns.RANK_BAND + 1
-	return L["Skill %d to %d"]:format(first, first + ns.RANK_BAND - 1)
+	local first = (band - 1) * RANK_BAND + 1
+	return L["Skill %d to %d"]:format(first, first + RANK_BAND - 1)
 end

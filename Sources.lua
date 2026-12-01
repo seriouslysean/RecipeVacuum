@@ -130,7 +130,7 @@ function ns.DropScope(entries)
 	return { scope = scope, times = times, creatures = creatureCount, places = placeCount, place = placeCount == 1 and onlyPlace or nil }
 end
 
-function ns.DropPlaceName(kind, id)
+local function DropPlaceName(kind, id)
 	if kind == "instance" then
 		return GetRealZoneText(id)
 	end
@@ -148,22 +148,22 @@ function ns.NewestPosition(positions)
 	return newestMap, newest
 end
 
-function ns.SamePlace(a, b)
+local function SamePlace(a, b)
 	return a.map == b.map and a.area == b.area and a.instance == b.instance
 end
 
 -- The one test of "the same source" for recording, merging and listing, so the three cannot drift
 -- apart. A drop is one creature in one place: the same creature elsewhere is a separate sighting.
-function ns.SameSource(a, b)
+local function SameSource(a, b)
 	if a.kind ~= b.kind then return false end
 	if a.quest or b.quest then return a.quest == b.quest end
 	return a.npc == b.npc and a.object == b.object and a.container == b.container and a.fishing == b.fishing
-		and a.zone == b.zone and (a.kind ~= "drop" or ns.SamePlace(a, b))
+		and a.zone == b.zone and (a.kind ~= "drop" or SamePlace(a, b))
 end
 
 function ns.FindSource(list, key)
 	for _, existing in ipairs(list) do
-		if ns.SameSource(existing, key) then return existing end
+		if SameSource(existing, key) then return existing end
 	end
 end
 
@@ -171,7 +171,7 @@ end
 -- unless only the other copy has a spot to show on the map.
 local function AppendOnce(list, observation)
 	for index, listed in ipairs(list) do
-		if ns.SameSource(listed, observation) then
+		if SameSource(listed, observation) then
 			if listed.x == nil and observation.x ~= nil then list[index] = observation end
 			return
 		end
@@ -223,7 +223,7 @@ function ns.IsRecipeItem(item)
 end
 
 -- The nearest level at which a recipe, or an item that teaches it, was come across; nil if never.
-function ns.MetLevel(recipeID)
+local function MetLevel(recipeID)
 	local met = ns.db.met
 	local level = met.recipes[recipeID]
 	for _, itemID in ipairs(ns.GetRecipeItems(recipeID) or {}) do
@@ -250,7 +250,7 @@ end
 -- sourceTypes is nil when no source is known.
 function ns.SummarizeSources(recipeInfo)
 	recipeInfo.sourceTypes = nil
-	recipeInfo.met = ns.MetLevel(recipeInfo.recipeID)
+	recipeInfo.met = MetLevel(recipeInfo.recipeID)
 	local entries = ns.GetSources(recipeInfo)
 	recipeInfo.requiredSkill = RequiredSkill(recipeInfo.recipeID, entries)
 	if not entries then
@@ -447,10 +447,10 @@ local SUBLINE_INDENT = 10
 local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
 ns.COORDINATE_SCALE = COORDINATE_SCALE
 
-ns.SOURCE_LABEL = SOURCE or "Source:"
+local SOURCE_LABEL = SOURCE or "Source:"
 
 -- Pixel sizes are set by eye: the Gossip files draw smaller than the atlases.
-ns.marks = {
+local marks = {
 	unknown = { atlas = "common-search-magnifyingglass", size = 11 },
 	-- The locked reagent slot's padlock (Blizzard_ProfessionsRecipeReagentSlotBase.xml).
 	-- Its art has a clear edge, so 14 draws as tall as the magnifier.
@@ -486,7 +486,7 @@ local function SetArt(texture, info)
 	end
 end
 
-function ns.GetMarkAspect(info)
+local function GetMarkAspect(info)
 	if not info.aspect then
 		local atlas = info.atlas and C_Texture.GetAtlasInfo(info.atlas)
 		info.aspect = atlas and atlas.width / atlas.height or 1
@@ -496,12 +496,12 @@ end
 
 -- size is the height; atlas art keeps its own shape (the padlock is not square).
 function ns.MarkWidth(mark)
-	local info = ns.sourceTypes[mark] or ns.marks[mark]
-	return info.size * ns.GetMarkAspect(info)
+	local info = ns.sourceTypes[mark] or marks[mark]
+	return info.size * GetMarkAspect(info)
 end
 
 function ns.ApplyMark(icon, mark)
-	local info = ns.sourceTypes[mark] or ns.marks[mark]
+	local info = ns.sourceTypes[mark] or marks[mark]
 	icon.Texture:SetSize(ns.MarkWidth(mark), info.size)
 	-- Compared by the art's own table, so replaced art redraws.
 	if icon.markInfo ~= info then
@@ -533,8 +533,8 @@ local MARK_TEXT_GAP = 4
 local MARK_TEXT_INDENT = MARK_TEXT_HEIGHT + MARK_TEXT_GAP
 
 local function MarkText(mark, text)
-	local info = ns.sourceTypes[mark] or ns.marks[mark]
-	local width = math.floor(MARK_TEXT_HEIGHT * ns.GetMarkAspect(info) + 0.5)
+	local info = ns.sourceTypes[mark] or marks[mark]
+	local width = math.floor(MARK_TEXT_HEIGHT * GetMarkAspect(info) + 0.5)
 	local art = info.atlas and CreateAtlasMarkup(info.atlas, width, MARK_TEXT_HEIGHT)
 		or ("|T%s:%d:%d|t"):format(info.texture, MARK_TEXT_HEIGHT, width)
 	return art .. " " .. text
@@ -584,7 +584,7 @@ local AddKindLines
 function ns.DropHeader(scope)
 	local header = DROP_SCOPE_LABELS[scope.scope]
 	if scope.scope == "zone" and scope.place then
-		header = ("%s: %s"):format(header, ns.DropPlaceName(scope.place.kind, scope.place.id))
+		header = ("%s: %s"):format(header, DropPlaceName(scope.place.kind, scope.place.id))
 	end
 	return header
 end
@@ -607,7 +607,7 @@ local function AddDropLines(tooltip, entries, detailed, withHeader)
 				own[#own + 1] = observation
 			elseif observation.kind == "drop" and place and not seen[kind .. place] then
 				seen[kind .. place] = true
-				names[#names + 1] = ns.DropPlaceName(kind, place)
+				names[#names + 1] = DropPlaceName(kind, place)
 			end
 		end
 		table.sort(names, function(a, b) return strcmputf8i(a, b) < 0 end)
@@ -685,7 +685,7 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	end
 	local entries = ns.GetSources(recipeInfo)
 	if not entries then
-		GameTooltip_AddNormalLine(tooltip, MarkText("unknown", ns.SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN)))
+		GameTooltip_AddNormalLine(tooltip, MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN)))
 		return
 	end
 	ns.AddEntryLines(tooltip, entries, detailed)

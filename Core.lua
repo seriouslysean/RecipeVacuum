@@ -15,7 +15,7 @@ ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.LEVEL = toolkit.SOURCE_LEVEL
 
 -- Below Self Found: only what this character found or came across.
-ns.LEVEL_SOLO = toolkit.SOURCE_LEVEL.SOLO
+local LEVEL_SOLO = toolkit.SOURCE_LEVEL.SOLO
 
 -- This character's number on the account, kept with its own finds and sightings.
 -- Never a GUID, and never in a shared row or an export, so the saved file names no character.
@@ -330,7 +330,7 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	end
 	options.fromBefore = fromBefore or nil
 	-- Solo Self Found is not offered: a character saved on it is on Self Found.
-	if options.sourceLevel == ns.LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
+	if options.sourceLevel == LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
 	-- Only a new character of a new install chooses in the panel.
 	if options.levelPicked == nil then
 		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)

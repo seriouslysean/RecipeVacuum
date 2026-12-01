@@ -195,14 +195,14 @@ end
 
 -- Run after Blizzard's page rebuilds, and by the panel once it
 -- exists (its hook runs after this one on the first Init).
-function ns.UpdateRankMark()
+local function UpdateRankMark()
 	local page = ProfessionsFrame.CraftingPage
 	if not mark then
 		-- Never a child of Blizzard's page under the Gamepad UI. It follows the page's showing and hiding,
 		-- not our panel's, since the panel hides when it has nothing to list.
 		mark = CreateFrame("Button", nil, UIParent)
 		page:HookScript("OnHide", function() mark:Hide() end)
-		page:HookScript("OnShow", ns.UpdateRankMark)
+		page:HookScript("OnShow", UpdateRankMark)
 		mark:SetSize(MARK_SIZE, MARK_SIZE)
 		mark:SetFrameStrata("HIGH") -- drawn over the window it is positioned on, though it is ours
 		local icon = mark:CreateTexture(nil, "ARTWORK")
@@ -227,5 +227,5 @@ function ns.UpdateRankMark()
 end
 
 EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
-	hooksecurefunc(ProfessionsFrame.CraftingPage, "Init", ns.UpdateRankMark)
+	hooksecurefunc(ProfessionsFrame.CraftingPage, "Init", UpdateRankMark)
 end)

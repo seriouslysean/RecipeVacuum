@@ -135,7 +135,7 @@ local KNOWN_KINDS = { trainer = true, vendor = true, quest = true, drop = true }
 local MAX_SHARED_SOURCES = 64
 
 -- Returns whether anything changed.
-function ns.MergeFinds(rows)
+local function MergeFinds(rows)
 	local db, changed, capped = ns.db, false, 0
 	for _, row in ipairs(rows) do
 		local wireField = SourceField(row)
@@ -228,13 +228,13 @@ function ns.MergeFinds(rows)
 end
 
 -- Export an array, not a table with sparse numeric keys: C_EncodingUtil.SerializeJSON rejects those.
-ns.EXPORT_FORMAT_VERSION = 3
+local EXPORT_FORMAT_VERSION = 3
 local EXPORT_FORMAT = "RecipeVacuum" -- readers match on this name
 
 function ns.ExportFinds()
 	local rows = ns.share:Since(0, math.huge)
 	local json = C_EncodingUtil.SerializeJSON({
-		format = EXPORT_FORMAT, version = ns.EXPORT_FORMAT_VERSION, exportBuild = ns.BUILD, locale = GetLocale(),
+		format = EXPORT_FORMAT, version = EXPORT_FORMAT_VERSION, exportBuild = ns.BUILD, locale = GetLocale(),
 		observations = rows,
 	})
 	ns.toolkit:ShowText(
@@ -247,8 +247,7 @@ ns.share = ns.toolkit:NewShare(ns.module, {
 	kinds = KNOWN_KINDS,
 	wire = WireRow,
 	validate = ValidRow,
-	-- Looked up when called, so the working build's timing wrapper counts it.
-	merge = function(rows) return ns.MergeFinds(rows) end,
+	merge = MergeFinds,
 	options = function() return ns.options end, -- sent while Share My Finds is on, taken in at Friends and above
 	changed = function() ns.SourcesChanged() end,
 })

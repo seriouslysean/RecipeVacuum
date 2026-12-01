@@ -56,9 +56,9 @@ end
 
 -- Learned over learned plus found and unlearned, so the bar fills as the character learns them.
 -- The count is the list's own, so it names nothing the show rule hides.
-ns.DiscoveryBarMixin = {}
+local DiscoveryBarMixin = {}
 
-function ns.DiscoveryBarMixin:UpdateDiscovery(unlearned, learned)
+function DiscoveryBarMixin:UpdateDiscovery(unlearned, learned)
 	local key = ("%s:%d:%d"):format(self.panel.profession.professionID, unlearned, learned)
 	if key == self.shownKey then return end
 	self.shownKey = key
@@ -69,7 +69,7 @@ function ns.DiscoveryBarMixin:UpdateDiscovery(unlearned, learned)
 	self.text:SetText(L["%d %s"]:format(unlearned, PROFESSIONS_CATEGORY_UNLEARNED))
 end
 
-function ns.DiscoveryBarMixin:OnEnter()
+function DiscoveryBarMixin:OnEnter()
 	ns.OwnTooltip(self)
 	GameTooltip_AddNormalLine(GameTooltip, L["Recipes you have found and can still learn in this profession."])
 	GameTooltip:Show()
@@ -343,7 +343,7 @@ function ns.PanelMixin:Init()
 	-- to keep its edges at our width. The fill is the reputation bar's still green, since the
 	-- template's fills are each profession's animated art, which its code recolors.
 	local rankBar = CreateFrame("Frame", nil, self)
-	Mixin(rankBar, ns.DiscoveryBarMixin)
+	Mixin(rankBar, DiscoveryBarMixin)
 	self.DiscoveryBar = rankBar
 	rankBar.panel, rankBar.shownKey = self, false
 	rankBar:SetSize(BAR_WIDTH, RANK_BAR_HEIGHT)
