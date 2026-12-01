@@ -318,7 +318,7 @@ local function TrainerStep(job)
 	job.ms = job.ms + stepMs
 	job.worstMs = math.max(job.worstMs, stepMs)
 	--@debug@
-	ns.PerfMs("trainer scan step", debugprofilestop() - started)
+	ns.PerfMs("trainer scan step", stepMs)
 	--@end-debug@
 	if job.index <= job.services then
 		job.first = job.index

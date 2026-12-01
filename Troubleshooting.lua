@@ -556,18 +556,6 @@ local function Scan()
 end
 
 
--- Shared functions timed from here; the record is written out at session end.
-for name, label in pairs({ AddSourceLines = "source tooltip", MergeFinds = "merge shared finds", LinkPending = "link recipe items",
-	GetUnlearnedRecipes = "unlearned recipes" }) do
-	local inner = ns[name]
-	ns[name] = function(...)
-		local started = debugprofilestop()
-		local first, second, third = inner(...)
-		ns.Perf(label, started)
-		return first, second, third
-	end
-end
-
 toolkit:EventFrame(ns.module, {
 	PLAYER_LOGOUT = function()
 		-- Data of removed probes, so it does not stay in the saved file.
