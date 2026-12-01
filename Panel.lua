@@ -252,16 +252,6 @@ function ns.PanelMixin:Update()
 	end
 	area:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
 end
---@debug@
-do
-	local redraw = ns.PanelMixin.Update
-	ns.PanelMixin.Update = function(self)
-		local started = debugprofilestop()
-		redraw(self)
-		ns.Perf("panel update", started)
-	end
-end
---@end-debug@
 
 -- Another window beside Professions takes the center slot, or one before it (the world map)
 -- pushes Professions out of the left slot: the panel steps aside until Blizzard lays its

@@ -1083,23 +1083,11 @@ local function ReadRoll(rollID)
 end
 
 local function ReadLootWindow()
-	--@debug@
-	local perfStart = debugprofilestop()
-	--@end-debug@
 	ReadLoot()
-	--@debug@
-	ns.Perf("loot window", perfStart)
-	--@end-debug@
 end
 
 local function ReadQuestWindow(event)
-	--@debug@
-	local perfStart = debugprofilestop()
-	--@end-debug@
 	ReadQuest(event)
-	--@debug@
-	ns.Perf("quest window", perfStart)
-	--@end-debug@
 end
 
 ns.toolkit:EventFrame(ns.module, {
