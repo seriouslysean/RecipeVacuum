@@ -1977,6 +1977,8 @@ describe("simulation", function()
 				-- 6 px of the row above the view's top edge
 				row.GetTop, row.GetBottom = function() return 1006 end, function() return 986 end
 				local offset0 = scroll:GetVerticalScroll()
+				local nav = pns.panel.Nav
+				nav.lastFocused = false
 				local realTip, realBlank, realOwn, realLines = GameTooltip, GameTooltip_AddBlankLineToTooltip, pns.OwnTooltip, pns.AddSourceLines
 				pns.OwnTooltip, pns.AddSourceLines = function() end, function() end
 				GameTooltip = setmetatable({}, { __index = function() return function() end end }) -- the tooltip is the game's; only the scroll is read
@@ -1985,7 +1987,10 @@ describe("simulation", function()
 				GameTooltip, GameTooltip_AddBlankLineToTooltip, pns.OwnTooltip, pns.AddSourceLines = realTip, realBlank, realOwn, realLines
 				assert(entered, err)
 				assert(scroll:GetVerticalScroll() == offset0, "a pointer's OnEnter scrolled the list from " .. offset0 .. " to " .. scroll:GetVerticalScroll())
+				-- Blizzard's SmartNavigation remembers a button on select and mouse-down only, never on hover.
+				assert(nav.lastFocused == false, "a pointer's OnEnter moved the row the gamepad returns to")
 				row:OnSmartNavSelect()
+				assert(nav.lastFocused == row.index, "the cursor's select did not note the row to return to")
 				assert(scroll:GetVerticalScroll() == offset0 - 6, "the cursor's select did not bring the row into view: " .. scroll:GetVerticalScroll())
 				scroll.GetTop, scroll.GetBottom, row.GetTop, row.GetBottom = nil, nil, nil, nil
 			end)

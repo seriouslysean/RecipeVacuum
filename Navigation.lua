@@ -499,7 +499,9 @@ end
 ns.NavStopMixin = {}
 -- Scrolling into view is the cursor's alone. The engine also fires OnEnter when the wheel moves a row
 -- under a resting pointer, and SelectButton never calls this for a hover.
+-- A resting mouse runs OnEnter and never this, so it cannot move the row the gamepad returns to.
 function ns.NavStopMixin:OnSmartNavSelect()
+	if self.list then ns.panel.Nav:NoteListFocus(self) end
 	if self.scrollFrame then ns.ScrollIntoView(self, self.scrollFrame) end
 	ns.panel.Nav:Entered(self)
 end

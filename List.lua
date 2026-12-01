@@ -110,8 +110,6 @@ ns.RowMixin, ns.HeadingMixin = {}, {}
 -- Blizzard's would select a recipe in its own list.
 function ns.RowMixin:OnRowEnter()
 	if not self.recipe then return end
-	local list = self.list
-	list.panel.Nav:NoteListFocus(self)
 	self.Label:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	self.Count:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	for slot = 1, self.markCount do
@@ -146,6 +144,7 @@ end
 -- A menu would taint (docs/client-notes.md, "Gamepad").
 function ns.RowMixin:OnRowClick(button)
 	if not self.recipe or button == "RightButton" then return end
+	self.list.panel.Nav:NoteListFocus(self)
 	PlaySound(SOUNDKIT.UI_90_BLACKSMITHING_TREEITEMCLICK)
 	self.list.panel:SelectRecipe(self.recipe)
 end
@@ -184,12 +183,9 @@ local function InitRow(row)
 	row:Setup()
 end
 
-function ns.HeadingMixin:OnHeadingEnter()
-	self.list.panel.Nav:NoteListFocus(self)
-end
-
 function ns.HeadingMixin:OnHeadingClick()
 	local list = self.list
+	list.panel.Nav:NoteListFocus(self)
 	local key = list:BandKey(self.band)
 	list.toggled[key] = not list:IsOpen(self.band)
 	ns.toolkit:Trace(ns.module, "band toggled", "band", self.band, "open", list.toggled[key] and true or false)
@@ -203,7 +199,6 @@ function ns.HeadingMixin:Setup()
 	self.RankBar:Hide() -- a band has no skill bar
 	self.Count = self:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
 	-- The template's own OnEnter and OnLeave stay: they only light the title and the marker.
-	self:HookScript("OnEnter", ns.HeadingMixin.OnHeadingEnter)
 	self:SetScript("OnClick", ns.HeadingMixin.OnHeadingClick)
 end
 
