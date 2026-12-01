@@ -45,11 +45,10 @@ local REAGENT_NAME_WIDTH, REAGENT_NAME_HEIGHT = 108, 36 -- Blizzard_ProfessionsR
 -- Show Map sits in the strip under the box as the window's Create button does: 7 above the bottom, the pane ending 38 above it
 -- (Blizzard_ProfessionsCrafting.lua:1036; 594 less the pane's 72 top and 484 height).
 local BUTTON_BOTTOM = 7
--- The window's Create button: SharedButtonSmallTemplate, 28 tall (Camelot GetButtonTemplate, Camelot/Blizzard_ProfessionsCrafting.lua:30;
--- ThreeSliceButtonTemplate.xml:88), 9 in from the frame's right (Blizzard_ProfessionsCrafting.lua:1018, 1036). Ours is as far in from
--- the left too and spans the rest, so the two windows' button rows line up.
+-- The window's Create button: SharedButtonSmallTemplate, 28 tall (Camelot/Blizzard_ProfessionsCrafting.lua:30). Its row starts flush
+-- with its pane's left (Create All at -362, :34): ours spans the box's edges too (docs/client-notes.md, "Map Pin row").
 local SOURCE_HEIGHT = 28
-local BUTTON_SIDE = 9
+local BUTTON_SIDE = FRAME_INSET
 local BUTTON_TEMPLATE = "SharedButtonSmallTemplate"
 local BUTTON_WIDTH = ns.layout.PANEL_WIDTH - 2 * BUTTON_SIDE
 ns.layout.STRIP_HEIGHT = 38
