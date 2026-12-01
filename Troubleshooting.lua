@@ -196,6 +196,22 @@ local function SecondsSince(at)
 	return at and math.floor(GetTime() - at) or "-"
 end
 
+-- Which loot rule the group is on decides whether a roll happens at all: said with each line, and the rules the client offers once.
+local rulesLogged
+local function LootRules()
+	local method, threshold = Describe(C_PartyInfo.GetLootMethod and (C_PartyInfo.GetLootMethod())), Describe(GetLootThreshold and GetLootThreshold())
+	if not rulesLogged then
+		rulesLogged = true
+		local offered = {}
+		for _, value in pairs(Enum.LootMethod or {}) do
+			if C_PartyInfo.IsLootMethodAvailable and C_PartyInfo.IsLootMethodAvailable(value) then offered[#offered + 1] = value end
+		end
+		table.sort(offered)
+		toolkit:Trace(ns.module, "loot rules", "method", method, "threshold", threshold, "offered", (table.concat(offered, ",")))
+	end
+	return method, threshold
+end
+
 local function GroupLoot(text, looter, itemID, recipe)
 	local format = MatchedFormat(text)
 	if not format or (Readable(looter) and looter == UnitGUID("player")) then return end
@@ -204,6 +220,7 @@ local function GroupLoot(text, looter, itemID, recipe)
 		otherLoot = otherLoot + 1
 	end
 	local castSeconds, castSpell, castOf = LastCast(looter)
+	local method, threshold = LootRules()
 	local kind = Readable(looter) and toolkit.GUID(looter)
 	-- Hidden is asked first: comparing a hidden value errors.
 	local looterKind = Describe(looter) == "<secret>" and "hidden" or looter == nil and "none" or kind and kind ~= "" and kind or "other"
@@ -216,7 +233,7 @@ local function GroupLoot(text, looter, itemID, recipe)
 		"after_roll", rolled, "roll_s", SecondsSince(rolledAt[itemID]),
 		"after_encounter", encounterAt ~= nil and GetTime() - encounterAt < GROUP_LOOT_WINDOW, "encounter_s", SecondsSince(encounterAt),
 		"loot_open", lootOpen, "loot_s", SecondsSince(lootAt), "death_s", (SecondsSince(diedAt)),
-		"opening_s", (SecondsSince(openingAt)), "cast_s", castSeconds, "cast_spell", castSpell, "cast_of", castOf)
+		"opening_s", (SecondsSince(openingAt)), "cast_s", castSeconds, "cast_spell", castSpell, "cast_of", castOf, "method", method, "threshold", threshold)
 end
 
 -- One entry per loot window (both loot events can arrive for one),
@@ -331,7 +348,10 @@ handlers.START_LOOT_ROLL = function(rollID, rollTime, lootHandle)
 		"target", Describe(UnitGUID("target")), Where())
 	local itemID = link and Readable(link) and C_Item.GetItemInfoInstant(link)
 	local recipe = IsRecipeItem(itemID)
-	if recipe then rolledAt[recipe] = GetTime() end
+	if recipe then
+		rolledAt[recipe] = GetTime()
+		LootRules()
+	end
 	WatchFound(recipe and 1 or 0)
 end
 -- Whether a boss's loot names the boss for everyone in the group. Nothing about the players is logged.
@@ -408,7 +428,7 @@ ns.tester = toolkit.IsTester(ns.module)
 ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true, CHAT_MSG_LOOT = true, UNIT_DIED = true, CHAT_MSG_OPENING = true, UNIT_SPELLCAST_SUCCEEDED = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
-for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "group loot", "opening seen", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
+for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "group loot", "loot rules", "opening seen", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
 	"level choice", "level chosen", "cursor moved", "item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped" }) do
 	ns.module.testerKeep[event] = true
 end
