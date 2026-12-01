@@ -198,7 +198,7 @@ local function SecondsSince(at)
 	return at and math.floor(GetTime() - at) or "-"
 end
 
-local function LootRules()
+local function ReadLootRules()
 	local method, threshold = Describe((C_PartyInfo.GetLootMethod())), Describe(GetLootThreshold and GetLootThreshold())
 	if not rulesLogged then
 		rulesLogged = true
@@ -210,6 +210,12 @@ local function LootRules()
 		toolkit:Trace(ns.module, "loot rules", "method", method, "threshold", threshold, "offered", (table.concat(offered, ",")))
 	end
 	return method, threshold
+end
+
+-- Unmeasured on this client: a missing call here must not cost the loot line it rides on.
+local function LootRules()
+	local ok, method, threshold = pcall(ReadLootRules)
+	return ok and method or "error", ok and threshold or "error"
 end
 
 local function GroupLoot(text, looter, itemID, recipe)
