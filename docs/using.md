@@ -1,32 +1,49 @@
 # Using Recipe Vacuum
 
-Recipe Vacuum tracks where recipes come from and which ones you don't know yet. It leaves Blizzard's profession window alone, so controller navigation and other windows keep working; a panel of its own beside the window lists the recipes you have found and not yet learned, by rank, with a discovery bar and each recipe's details and sources.
+![The panel beside the profession window, with a mouse](media/1-panel-mouse.png)
+![The panel beside the profession window, on a gamepad](media/2-panel-gamepad.png)
 
-It tracks a recipe once you have come across it, and fills in where it comes from as you learn more. Recipe sources are recorded from the trainers, vendors, quests and loot you see. How far it listens beyond that is a choice under Settings → AddOns → Jig Boltgrip's Toolkit → Recipe Vacuum:
+> The name's Jig Boltgrip! I make gadgets to make my life easier. Why, you ask? It's simple. I may be smart, but I'm a warrior at heart. Every second saved is another for smashing!
 
-On a new install, a character is asked the first time it opens a profession, and is on Self Found until then. A new character on an account that already has options starts from those and is not asked.
+Recipe Vacuum remembers every recipe you find and where it comes from.
 
-- **Self Found**: only what you have found yourself, on any of your characters. A recipe linked in chat counts as seen, without where it comes from. Nothing is taken in from other players.
-- **Friends** (the default): also what your party, raid, guild and friends who use Recipe Vacuum find.
+## Features
 
-On a profession's rank bar, a mark appears when the next rank has a known place; clicking it sets a map pin. **Show Chat Alerts** turns the chat lines on or off, and **Alert Me About** sets how much is said: Sources for recipes with a new source, Sightings to add recipes seen in your bags, banks, mail, trades and the auction house, Everything to add recipes linked in chat. Map Pin's line ends in a link that sets the pin again; with **Open Map With Pin** off, the press only sets the pin.
+- Lists recipes you haven't learned
+- Shows who sells, teaches or drops them
+- Can mark the place on your map
+- Adds recipes from vendors, trainers, quests and loot
+- Adds recipes seen in chat, banks and the auction house
+- Shares finds with friends
+- Works with a controller
 
-## Sharing
+## Settings
 
-**Share My Finds** (on by default) sends what you find to your party, guild and friends who use Recipe Vacuum; turn it off to keep your finds to yourself. It is one switch for all your characters.
+You'll find these under AddOns, in Jig Boltgrip's Toolkit.
 
-What sharing shows them that the game does not: that your characters are one player (your finds carry one ID for the whole account), and, for a drop or a fishing find, where you stood and when. With Share My Finds off, neither is sent.
+**Track Recipes From** lets you pick whose recipes you want to see, and you'll be asked the first time you open your professions.
 
-## Commands
+- **Friends** includes recipes your friends, guild and group have found
+- **Self Found** only includes recipes your characters have found
 
-`/recipevacuum help` (or `/boltgrip recipevacuum help`) lists the commands in chat. Player commands also appear in the options page's Commands section.
+**Share My Finds** sends your finds to your party, guild and friends.
 
-To contribute discoveries collected while playing alone, type `/recipevacuum export` (or press Run next to it in the options), copy the selected text, and send it to the maintainer as a JSON file. The export contains firsthand observations across the account.
+- One switch for all your characters
+- Shows them your characters are one player
+- Shows where you stood for a drop or a fishing find
+
+**Show Chat Alerts** turns the chat lines on or off.
+
+**Alert Me About** picks how much is said.
+
+- **Sources** for recipes with a new source
+- **Sightings** adds recipes seen in bags, banks, mail, trades and the auction house
+- **Everything** adds recipes linked in chat
+
+**Open Map With Pin** opens the map when you press Map Pin.
 
 ## Bugs, Suggestions?
 
-Found a weird bug, or just want to contribute? A log is saved while you play that contains information on the recipes that can help!
+Open an issue on [GitHub](https://github.com/seriouslysean/RecipeVacuum/issues) and attach your log
 
 `_forever_\WTF\Account\<account>\SavedVariables\RecipeVacuum.lua`
-
-Send it through GitHub by [opening an issue](https://github.com/seriouslysean/RecipeVacuum/issues), thanks!
