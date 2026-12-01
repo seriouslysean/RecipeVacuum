@@ -62,7 +62,7 @@ describe("simulation", function()
 		GetInstanceInfo = function() return "Dungeon", "party", 1, "", 5, 0, false, place.instance end
 		C_MapExplorationInfo = { GetExploredAreaIDsAtPosition = function() return place.area and { place.area } or nil end }
 		CreateVector2D = function(x, y) return { x = x, y = y } end
-		GetRealZoneText = function(id) return "Instance" .. id end
+		GetRealZoneText = function(id) return id and "Instance" .. id or "Zone text" end -- with no ID, the zone the player is in
 		C_Map.GetAreaInfo = function(id) return "Area" .. id end
 		BATTLE_PET_SOURCE_1, TRANSMOG_SOURCE_4 = "Drop", "World Drop"
 		strcmputf8i = strcmputf8i or function(a, b) return a < b and -1 or (a > b and 1 or 0) end
@@ -477,6 +477,14 @@ describe("simulation", function()
 			and dungeon[1].zone == nil and dungeon[1].count == 2, "a roll in a dungeon saves one drop placed by the dungeon")
 		local said = messages[#messages]
 		assert(said and said:find("1 source siphoned from Instance36!", 1, true), "said " .. tostring(said))
+	end)
+	-- A dungeon drop with no creature name was said as the zone text while its details named the instance.
+	it("a dungeon drop with no creature name is said by the place its details show", function()
+		target.target = nil
+		loot = { { type = 1, link = "item:3210", sources = { "Creature-0-1-0-1-3201-G", 1 } } }
+		noMap(36, function() fire("LOOT_READY"); fire("LOOT_CLOSED") end)
+		local shown, said = a.PlaceName(db.found.items[3210][1]), messages[#messages]
+		assert(said and said:find("siphoned from " .. shown .. "!", 1, true), "said " .. tostring(said) .. ", shown " .. shown)
 	end)
 	-- Fails if the item is read after the wait: a roll everyone answers at once is gone by then and its link with it.
 	it("a roll that ends before it is read is still recorded", function()

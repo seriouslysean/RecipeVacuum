@@ -112,7 +112,16 @@ local function Save(bucket, id, kind, npc, details)
 end
 
 -- A source with no name is said by where the player stands, never as "Unknown".
+local function InDungeon()
+	local inInstance, instanceType = IsInInstance()
+	return inInstance and (instanceType == "party" or instanceType == "raid") or false
+end
+
+-- Inside a dungeon, the name its drops' details show.
 local function Here()
+	if InDungeon() then
+		return ns.DropPlaceName("instance", select(8, GetInstanceInfo()))
+	end
 	local mapID = C_Map.GetBestMapForUnit("player")
 	local mapInfo = mapID and C_Map.GetMapInfo(mapID)
 	return mapInfo and mapInfo.name
@@ -872,11 +881,6 @@ local castTarget, castAt, lootRead
 -- An object's name is the target of the cast that opened it. Opening, mining and herb
 -- casts run at most about five seconds, so an older cast was at something else.
 local OPEN_CAST_SECONDS = 6
-
-local function InDungeon()
-	local inInstance, instanceType = IsInInstance()
-	return inInstance and (instanceType == "party" or instanceType == "raid") or false
-end
 
 local function DropPlace(mapID, x, y)
 	if InDungeon() then
