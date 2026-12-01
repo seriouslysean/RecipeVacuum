@@ -119,7 +119,14 @@ describe("simulation", function()
 		  return "", 1, 1, 1, true, id end
 
 		debugprofilestop = function() return 0 end -- the checkout build times itself
-		function load(file, ns) local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns) end
+		-- The kit's Trace writes nothing unless a log is open, so a malformed line would pass; this one builds every line with the
+		-- kit's own LogLine, which refuses a bad key, so each traced path any spec runs is checked.
+		function load(file, ns)
+			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
+			if file:find("Work.lua", 1, true) then
+				ns.toolkit = setmetatable({ Trace = function(self, _, event, ...) self.LogLine(event, ...) end }, { __index = ns.toolkit })
+			end
+		end
 		function boot(saved)
 		  RecipeVacuumDB, RecipeVacuumCharDB = nil, nil; loaded = {}; frames = {}
 		  if saved then dofile(saved) end
