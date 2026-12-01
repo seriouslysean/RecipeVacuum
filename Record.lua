@@ -909,30 +909,32 @@ end
 -- When ENCOUNTER_END lists no readable bosses, the fight's own name still is (Deadmines, build 71139): a recipe
 -- the encounter's loot event names takes it. The two events came in the same second, in either order.
 local ENCOUNTER_LOOT_SECONDS = 5
+local LOOKUP_ASKS = 2 -- asks of the client for a creature's name, a session
 local encounterNames = {} -- [encounterID] = name of a won encounter, for the session
 local unnamedDrops = {} -- [itemID] = { id = creatureID, at = GetTime() }, the last unnamed dungeon creature it dropped from
 local encounterLoot = {} -- [itemID] = { encounter = encounterID, at = GetTime() }, a loot event before its drop
--- Dungeon creatures this session saved with no name: [creatureID] = lookups asked so far.
-local unnamedCreatures = {}
+-- Creatures this session will ask the client to name, at most once each: [creatureID] = lookups asked so far.
+local lookups = {}
 
-local function NameTrace(id, route, result, attempt)
-	ns.toolkit:Trace(ns.module, "creature name", "id", id, "route", route, "result", result, "attempt", attempt, "instance", (InDungeon()))
+local function NameTrace(id, route, result, attempt, had)
+	ns.toolkit:Trace(ns.module, "creature name", "id", id, "route", route, "result", result, "attempt", attempt, "had", had,
+		"instance", (InDungeon()))
 end
 
--- Returns the name given, or nil. A name already saved is never replaced.
+-- Returns the name given, or nil. A name this client read in its own language is never replaced.
 local function NameFromEncounter(id, encounterID)
-	local npc, name = ns.db.npcs[id], encounterNames[encounterID]
-	local result = npc and npc.name and "kept" or name and "named" or "hidden"
+	local had, name = ns.NameStanding(ns.GetNPC(id)), encounterNames[encounterID]
+	local result = had == "own" and "kept" or name and "named" or "hidden"
 	if result == "named" then
 		ns.NoteNPC(ns.db.npcs, id, name)
-		unnamedCreatures[id] = nil
+		lookups[id] = LOOKUP_ASKS
 	end
-	NameTrace(id, "encounter", result, 1)
+	NameTrace(id, "encounter", result, 1, had)
 	return result == "named" and name or nil
 end
 
 local function NoteUnnamedDrop(itemID, id)
-	unnamedCreatures[id] = unnamedCreatures[id] or 0
+	lookups[id] = lookups[id] or 0
 	local loot = encounterLoot[itemID]
 	if loot and GetTime() - loot.at <= ENCOUNTER_LOOT_SECONDS then
 		encounterLoot[itemID] = nil
@@ -965,17 +967,16 @@ end
 -- Outside a dungeon a creature is asked for by ID: the client fills the name in its own language. A first ask can
 -- come back empty while the creature loads, so each is asked twice, a second apart, then left for the session.
 local CREATURE_LINK = "unit:Creature-0-0-0-0-%d-0000000000"
-local LOOKUP_ASKS = 2
 local LOOKUP_RETRY_SECONDS = 1
 local LOOKUPS_PER_FRAME = 2 -- a tooltip read each; a few keep a frame well under the 4 ms budget (List.lua)
 local lookingUp, StartLookups
 
 local function LookUp(id)
-	local asks = unnamedCreatures[id] + 1
-	unnamedCreatures[id] = asks
-	local npc, result = ns.db.npcs[id]
-	if npc and npc.name then
-		result, unnamedCreatures[id] = "kept", LOOKUP_ASKS
+	local asks = lookups[id] + 1
+	lookups[id] = asks
+	local had, result = ns.NameStanding(ns.GetNPC(id)), "kept"
+	if had == "own" then
+		lookups[id] = LOOKUP_ASKS
 	else
 		local data = Visible(C_TooltipInfo.GetHyperlink(CREATURE_LINK:format(id)))
 		local lines = data and Visible(data.lines)
@@ -985,10 +986,10 @@ local function LookUp(id)
 			or text == UNKNOWNOBJECT and "unknown" or "named"
 		if result == "named" then
 			ns.NoteNPC(ns.db.npcs, id, text)
-			unnamedCreatures[id] = LOOKUP_ASKS
+			lookups[id] = LOOKUP_ASKS
 		end
 	end
-	NameTrace(id, "lookup", result, asks)
+	NameTrace(id, "lookup", result, asks, had)
 	return result == "named"
 end
 
@@ -1006,7 +1007,7 @@ local function LookupPass(ids, at)
 		return
 	end
 	lookingUp = nil
-	for _, asks in pairs(unnamedCreatures) do
+	for _, asks in pairs(lookups) do
 		if asks < LOOKUP_ASKS then
 			C_Timer.After(LOOKUP_RETRY_SECONDS, StartLookups)
 			return
@@ -1017,12 +1018,23 @@ end
 function StartLookups()
 	if lookingUp or not ns.db then return end
 	local ids = {}
-	for id, asks in pairs(unnamedCreatures) do
+	for id, asks in pairs(lookups) do
 		if asks < LOOKUP_ASKS then ids[#ids + 1] = id end
 	end
 	if #ids == 0 then return end
 	lookingUp = true
 	LookupPass(ids, 1)
+end
+
+-- A creature a player is shown, or a peer just sent, whose name this client did not read in its own language.
+local startQueued
+function ns.QueueNameLookup(id)
+	if lookups[id] or ns.NameStanding(ns.GetNPC(id)) == "own" then return end
+	lookups[id] = 0
+	if not startQueued then
+		startQueued = true -- started next frame, never inside the tooltip or list draw that asked
+		RunNextFrame(function() startQueued = nil; StartLookups() end)
+	end
 end
 
 local function LootSource(guid)
@@ -1079,7 +1091,7 @@ local function ReadLoot()
 			local sources = { GetLootSourceInfo(slot) }
 			for index = 1, #sources, 2 do
 				local source, details, name = LootSource(sources[index])
-				if source and source.field == "npc" and details.instance and not name then
+				if source and source.field == "npc" and details.instance and ns.NameStanding(ns.db.npcs[source.value]) ~= "own" then
 					name = NoteUnnamedDrop(itemID, source.value)
 					changed = changed or name ~= nil
 				end

@@ -34,6 +34,13 @@ function ns.GetNPC(npcID)
 	return npcID and (ns.db.npcs[npcID] or ns.included.npcs[npcID])
 end
 
+-- The NPC's name for display; one this client did not read in its language is asked for by ID (Record.lua).
+function ns.NPCName(npcID)
+	local npc = ns.GetNPC(npcID)
+	if npc and ns.NameStanding(npc) ~= "own" then ns.QueueNameLookup(npcID) end
+	return npc and npc.name
+end
+
 local OTHER_FACTION = { Alliance = "Horde", Horde = "Alliance" }
 
 -- An NPC of the other faction: this character cannot buy
@@ -78,7 +85,7 @@ function ns.SourceInfo(observation)
 	-- A drop is pinned only at its own spot, never at its NPC's positions.
 	local positions = OwnPosition(observation)
 	if observation.kind ~= "drop" then positions = positions or npc and npc.positions end
-	return npc and npc.name, positions, observation.map
+	return ns.NPCName(observation.npc), positions, observation.map
 end
 
 -- Drop scope from sightings; docs/data.md, "Drops", has why these thresholds.
@@ -730,9 +737,10 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 			end
 			GameTooltip_AddColoredDoubleLine(tooltip, name or UNKNOWN, where, HIGHLIGHT_FONT_COLOR, GRAY_FONT_COLOR,
 				false, MARK_TEXT_INDENT)
-			local questNPC = observation.quest and (ns.GetNPC(observation.npc) or ns.GetNPC(observation.finisher))
-			if questNPC and questNPC.name then
-				GameTooltip_AddColoredLine(tooltip, questNPC.name, GRAY_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
+			local questNPC = observation.quest and (ns.GetNPC(observation.npc) and observation.npc or observation.finisher)
+			local questNPCName = questNPC and ns.NPCName(questNPC)
+			if questNPCName then
+				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
 			end
 			if detailed then
 				AddDetailLines(tooltip, observation)

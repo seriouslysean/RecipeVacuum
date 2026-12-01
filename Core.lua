@@ -106,8 +106,11 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 		npc = { positions = {} }
 		npcs[npcID] = npc
 	end
-	-- A peer only fills gaps: never our NPC name or a position the player saw.
-	if name and not (fromPeer and npc.name) then npc.name = name end
+	-- A peer only fills gaps: never our NPC name or a position the player saw. A name keeps the language
+	-- it was read in, and a peer's is marked as one (docs/data.md, "Observations").
+	if name and not (fromPeer and npc.name) then
+		npc.name, npc.locale, npc.peer = name, not fromPeer and GetLocale() or nil, fromPeer or nil
+	end
 	if mapID and x and y then
 		mapID, x, y = ns.ZonePosition(mapID, x, y) -- a peer's or an older build's continent position
 		local position = npc.positions[mapID]
@@ -115,6 +118,14 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 			npc.positions[mapID] = { x = x, y = y, seen = seen }
 		end
 	end
+end
+
+-- "own": read by this client in its language, as is a name saved before names were marked; "wire": a peer's,
+-- language unknown; "other_locale": read in another language; "none": no name.
+function ns.NameStanding(entry)
+	if not (entry and entry.name) then return "none" end
+	if entry.locale and entry.locale ~= GetLocale() then return "other_locale" end
+	return entry.peer and "wire" or "own"
 end
 
 function ns.NoteNPCFaction(npcID, faction)

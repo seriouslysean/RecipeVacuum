@@ -99,7 +99,10 @@ describe("simulation", function()
 		dofile(repo .. "/Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua")
 		C_Timer = { NewTimer = function() return { Cancel = function() end } end, After = function(_, fn) fn() end }
 		GetTime = function() return clock end
-		UNKNOWN = "Unknown"
+		UNKNOWN, UNKNOWNOBJECT = "Unknown", "Unknown"
+		-- A creature's name asked for by ID: nothing comes back unless a spec answers.
+		C_TooltipInfo = { GetHyperlink = function() end }
+		InCombatLockdown, RunNextFrame = function() return false end, function(fn) fn() end
 		GetLootRollItemLink = function(rollID) return rollLinks[rollID] end
 		CreateFrame = function() local f = { events = {} }
 		  function f:RegisterEvent(e) self.events[e] = true end
@@ -533,14 +536,14 @@ describe("simulation", function()
 			C_Item.IsItemDataCachedByID = function(id) return itemLoaded[id] == true end
 			Item = { CreateFromItemID = function(_, id) return { ContinueOnItemLoad = function(_, fn) loadCallbacks[id] = fn end } end }
 			C_Timer.After = function(_, fn) fn() end
-			C_TooltipInfo = { GetItemByID = function(id)
+			C_TooltipInfo.GetItemByID = function(id)
 				itemReads = itemReads + 1
 				local lines = { { leftText = "Name" } }
 				for _, l in ipairs(requirements[id - MADE] or {}) do
 					table.insert(lines, { type = 1, requirementType = 2, leftText = l[1], leftColor = l[2] })
 				end
 				return { lines = lines }
-			end }
+			end
 			assert(a.GetRecipeLock(1) == nil and itemReads == 0, "no answer while the made item loads")
 		end)
 		it("no lock while no met specialization has been seen", function()
@@ -657,6 +660,46 @@ describe("simulation", function()
 		badFaction = CopyTable(rows[1]); badFaction.nf = "Pirates"
 	end)
 
+	-- A peer's creature name is in the peer's language; the client's own, asked for by ID, takes its place.
+	it("a creature's name is the client's own once its lookup answers, and a name it read itself is never replaced", function()
+		local template
+		for _, row in ipairs(rows) do
+			if row.n and not row.o and row.k == "drop" then template = row break end
+		end
+		local cases = {
+			{ case = "a peer's name, lookup answers", id = 5001, wire = "Defias Guard", answer = "Defias-Wache", shown = "Defias-Wache" },
+			{ case = "a peer's name, lookup empty", id = 5002, wire = "Defias Guard", shown = "Defias Guard" },
+			{ case = "a name read here", id = 5003, own = "Murloc Lurker", wire = "Other", answer = "Looked up", shown = "Murloc Lurker" },
+			{ case = "a name read here in another language", id = 5004, own = "Murloc-Lauerer", locale = "deDE", answer = "Murloc Lurker",
+				shown = "Murloc Lurker" },
+		}
+		local c, answers, batch = boot(nil), {}, {}
+		C_TooltipInfo.GetHyperlink = function(link)
+			local text = answers[tonumber(link:match("%-(%d+)%-0000000000$"))]
+			return text and { lines = { { leftText = text } } }
+		end
+		for _, case in ipairs(cases) do
+			answers[case.id] = case.answer
+			if case.own then
+				c.NoteNPC(c.db.npcs, case.id, case.own)
+				c.db.npcs[case.id].locale = case.locale or c.db.npcs[case.id].locale
+			end
+			local row = CopyTable(template)
+			row.n, row.nm = case.id, case.wire or case.own
+			batch[#batch + 1] = row
+		end
+		c.share:Merge(batch, #batch)
+		C_TooltipInfo.GetHyperlink = function() end
+		local bucket = template.r and c.db.shared.recipes[template.r] or c.db.shared.items[template.i]
+		for _, case in ipairs(cases) do
+			local shown
+			for _, observation in ipairs(bucket) do
+				if observation.npc == case.id then shown = c.SourceInfo(observation) end
+			end
+			assert(shown == case.shown, case.case .. ": shown " .. tostring(shown))
+		end
+	end)
+
 	-- 2b. Drop places and scope. Fails if a drop loses its subzone, dungeon, own spot or count; if the same
 	-- creature in another subzone merges into one sighting; or if the scope labels or Show Map rules
 	-- stop following the thresholds (one creature; 2 creatures in one zone; 3 zones).
@@ -753,9 +796,6 @@ describe("simulation", function()
 			}
 			local byCreature, asked = {}, {}
 			for _, row in ipairs(creatures) do byCreature[row.creature] = row end
-			UNKNOWNOBJECT, RunNextFrame = "Unknown", function(fn) fn() end
-			InCombatLockdown = function() return false end
-			C_TooltipInfo = C_TooltipInfo or {}
 			C_TooltipInfo.GetHyperlink = function(link)
 				local id = tonumber(link:match("^unit:Creature%-0%-0%-0%-0%-(%d+)%-"))
 				asked[id] = (asked[id] or 0) + 1
