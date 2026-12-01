@@ -307,7 +307,7 @@ The player chooses how far the addon listens (`sourceLevel`, `ns.LEVEL` in `Core
 - Ask `IsAnyBagOpen()` when a bag event or a close can have changed it; a sighting reads the open auction house, bank, trade or mail without asking.
 - Also ask it when a window closes, on `BAG_CLOSED`, and the next frame after `OnShow` or `OnHide` of the combined bag frame and `ContainerFrame1` onward.
 - Those are read-only `HookScript`s; names in `Blizzard_UIPanels_Game/Mainline/ContainerFrame.xml:298-313`.
-- A working build logs each window opening and closing, each recipe counted (and for which window) or skipped with the reason, and each close decision (counted, silent and why, or waiting for items).
+- A working build logs (`window`, `recipe seen` lines) each window opening and closing, each recipe counted (and for which window) or skipped with the reason, and each close decision (counted, silent and why, or waiting for items).
 
 | Window | Opens | Closes | Source in the Forever UI |
 |---|---|---|---|
