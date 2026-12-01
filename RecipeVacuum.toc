@@ -10,6 +10,9 @@
 ## SavedVariables: RecipeVacuumDB
 ## SavedVariablesPerCharacter: RecipeVacuumCharDB
 ## IconTexture: Interface\Icons\INV_Gizmo_01
+## AddonCompartmentFunc: RecipeVacuum_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: RecipeVacuum_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: RecipeVacuum_OnAddonCompartmentLeave
 
 Libs\LibStub\LibStub.lua
 Libs\AceLocale-3.0\AceLocale-3.0.lua

@@ -2,7 +2,8 @@
 -- `globals` lists the only globals the addon sets; add each game global it reads to `read_globals`.
 std = "lua51"
 exclude_files = { "Libs/JigBoltgripToolkit", "Libs/AceLocale-3.0", "Libs/AceComm-3.0", "Libs/CallbackHandler-1.0", "Libs/LibStub" } -- the kit is linted in its own repository
-globals = { "RecipeVacuumDB", "RecipeVacuumCharDB", "SlashCmdList", "SLASH_BOLTGRIP1", "BINDING_HEADER_JIGBOLTGRIPTOOLKIT" }
+globals = { "RecipeVacuumDB", "RecipeVacuumCharDB", "SlashCmdList", "SLASH_BOLTGRIP1", "BINDING_HEADER_JIGBOLTGRIPTOOLKIT",
+	"RecipeVacuum_OnAddonCompartmentClick", "RecipeVacuum_OnAddonCompartmentEnter", "RecipeVacuum_OnAddonCompartmentLeave" }
 max_line_length = false
 ignore = { "21./self", "212" }
 read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateUnsecuredFramePool", "DisplayInterfaceActionBlockedMessage", "WorldMapFrame", "SLASH_MAPPIN1", "GameTooltip_AddErrorLine", "ERR_NOT_IN_COMBAT",
