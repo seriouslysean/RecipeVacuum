@@ -53,7 +53,6 @@ local logOnly
 local LOG_TAG = ns.module.title .. ": "
 local voice = ns.voice
 
--- Logged, and shown in chat unless a watch callback is running.
 local function Say(line, ...)
 	line = select("#", ...) > 0 and line:format(...) or line
 	Append(LOG_TAG .. line)
@@ -382,7 +381,6 @@ local function Timing(scan)
 	return scan.timing
 end
 
--- How many of the open profession's unlearned recipes have a recipe item.
 local function Report(scan)
 	scanning = nil
 	local reportStart = debugprofilestop()
@@ -750,7 +748,6 @@ local function ScaleOf(region)
 	return Number(Read(region, "GetEffectiveScale") or Read(Read(region, "GetParent"), "GetEffectiveScale"))
 end
 
--- nil as soon as one key is missing.
 local function Path(root, path)
 	local value = root
 	for key in path:gmatch("[^.]+") do
@@ -856,8 +853,6 @@ local function LayoutRecord(parts, view)
 		Pair(pane, measure, Measure(blizzardRegion, blizzardPane), Measure(oursRegion, oursPane))
 	end
 
-	-- The recipe pane: output icon and its ring, name, requirement,
-	-- Reagents label, slots, bottom margin, action button.
 	local detail = parts.detail
 	local function Detail(measure, blizzardRegion, oursRegion)
 		Both("detail", measure, form, blizzardRegion, detail, oursRegion)
@@ -919,7 +914,6 @@ local function LayoutRecord(parts, view)
 	local action = parts.mapMore and parts.mapMore:IsShown() and parts.mapMore or parts.mapButton
 	Both("detail", "action button", form, page.CreateButton, detail, action)
 
-	-- The recipe list: headings, rows, their text insets, the row pitch and the scroll bar.
 	local area = parts.listArea
 	local function List(measure, blizzardRegion, oursRegion)
 		Both("list", measure, list, blizzardRegion, area, oursRegion)
@@ -1069,7 +1063,6 @@ local function RecordLayout(view)
 				"text", not isTexture and region.GetText and region:GetText() or nil)
 		end
 	end
-	-- Blizzard's list bar against ours, and the details bar.
 	local function Bar(name, bar)
 		Edge(name .. " up arrow", bar and bar.Back)
 		Edge(name .. " down arrow", bar and bar.Forward)
@@ -1080,8 +1073,6 @@ local function RecordLayout(view)
 	Bar("ours details bar", parts.detailScroll and parts.detailScroll.ScrollBar)
 	Edge("ours first heading", parts.headings and parts.headings[1])
 	Edge("ours details box", parts.detail)
-	-- The art and clip edges around the list and the recipe pane,
-	-- the buttons and the frames' own rects, for both windows.
 	Edge("blizzard list art", page.RecipeList and page.RecipeList.Background)
 	Edge("blizzard list inset", page.RecipeList and page.RecipeList.BackgroundNineSlice)
 	Edge("blizzard schematic border", RegionBy(form, "common-insideframe"))
@@ -1158,9 +1149,9 @@ table.insert(troubleshooting, { "layout", label = "Window Layout", button = "Rec
 	ns.toolkit:Debug(("layout recorded measures=%d profession=%s next=reload"):format(#record.pairs, LV(record.profession)))
 end, quiet = true })
 
--- The working build also records the layout by itself, once per session for each view named here, a frame after
--- the view is fully drawn. A tester build runs none of it: ns.tester is the TOC's `X-Toolkit-Build: tester`,
--- which the release workflow stamps on every tag. Each view's `ready` reads the panel's state, never changing it.
+-- The working build also records the layout by itself, once a session for each view named here,
+-- a frame after it is fully drawn. A tester build runs none of it (ns.tester is the TOC's
+-- `X-Toolkit-Build: tester`, stamped on every tag). Each view's `ready` only reads the panel.
 local function PanelPart(key)
 	local panel = ns.panel
 	return panel and panel:IsShown() and panel[key]
@@ -1170,7 +1161,6 @@ local LAYOUT_VIEWS = {
 		local panel = ns.panel
 		return panel and panel:IsShown() and panel.choice and panel.choice:IsShown() or false
 	end },
-	-- The empty text is showing.
 	{ name = "empty", ready = function()
 		local list = PanelPart("List")
 		return list and list.scroll.revealed and list.empty:IsShown() or false

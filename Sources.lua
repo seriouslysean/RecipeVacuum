@@ -90,7 +90,6 @@ local DROP_SCOPE_LABELS = {
 	mixed = BATTLE_PET_SOURCE_1 or "Drop",
 }
 
--- The place a drop counts in: its dungeon, else its zone.
 local function DropZone(observation)
 	if observation.instance then
 		return "instance", observation.instance
@@ -99,7 +98,6 @@ local function DropZone(observation)
 	return zone and "map", zone
 end
 
--- Scope of a recipe's drops: single, zone, world or mixed, with the evidence behind it.
 -- Fishing and container drops keep their own lines and do not count toward scope.
 function ns.DropScope(entries)
 	local creatures, places, times, placeCount, creatureCount = {}, {}, 0, 0, 0
@@ -150,7 +148,6 @@ function ns.NewestPosition(positions)
 	return newestMap, newest
 end
 
--- Two drops are in the same place when map, subzone and dungeon all match.
 function ns.SamePlace(a, b)
 	return a.map == b.map and a.area == b.area and a.instance == b.instance
 end
@@ -239,7 +236,6 @@ function ns.MetLevel(recipeID)
 	return level
 end
 
--- The lowest of the seed's skill and any recorded trainer's; nil when neither says.
 -- Zero is no requirement given, not a free recipe.
 local function RequiredSkill(recipeID, entries)
 	local skill = ns.seed and ns.seed.learnSkill and ns.seed.learnSkill[recipeID]
@@ -252,8 +248,7 @@ local function RequiredSkill(recipeID, entries)
 	return skill
 end
 
--- Cached on the recipe so redraws and filtering read
--- fields; sourceTypes is nil when no source is known.
+-- sourceTypes is nil when no source is known.
 function ns.SummarizeSources(recipeInfo)
 	recipeInfo.sourceTypes = nil
 	recipeInfo.met = ns.MetLevel(recipeInfo.recipeID)
@@ -291,7 +286,6 @@ function ns.IsListed(recipeInfo)
 	return recipeInfo.sourceTypes ~= nil or (recipeInfo.met ~= nil and recipeInfo.met <= ns.options.sourceLevel)
 end
 
--- The recipe an item teaches, from the seed or this session's scan.
 function ns.GetSeededRecipe(itemID)
 	local scanned = ns.scanned and ns.scanned[itemID]
 	return scanned or (ns.seed and ns.seed.taught[itemID]) or nil
@@ -358,7 +352,6 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 })
 
--- The seed and this session's scan inverted once, then the links saved in play.
 local seededItems
 local joinedItems = {}
 
@@ -455,7 +448,6 @@ local SUBLINE_INDENT = 10
 local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
 ns.COORDINATE_SCALE = COORDINATE_SCALE
 
--- Blizzard's own label for a source.
 ns.SOURCE_LABEL = SOURCE or "Source:"
 
 -- Pixel sizes are set by eye: the Gossip files draw smaller than the atlases.
@@ -485,7 +477,6 @@ function ns.GetMarks(recipeInfo, out)
 	return #out
 end
 
--- Half strength sits behind the recipe names; full strength under the pointer.
 local MARK_ALPHA = 0.5
 
 local function SetArt(texture, info)
@@ -537,7 +528,6 @@ function ns.SourcePosition(observation)
 	return fallbackMap
 end
 
--- Tooltip text is led by its row mark at text height.
 local MARK_TEXT_HEIGHT = 14
 -- The space after a mark, about 4 in the tooltip font, so lines under a heading align with its text.
 local MARK_TEXT_GAP = 4
@@ -600,8 +590,6 @@ function ns.DropHeader(scope)
 	return header
 end
 
--- The header names the scope, then the sightings (a
--- world drop lists its zones), then the evidence line.
 local function AddDropLines(tooltip, entries, detailed, withHeader)
 	local scope = ns.DropScope(entries)
 	if not scope then

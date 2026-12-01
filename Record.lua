@@ -2,7 +2,6 @@
 
 local _, ns = ...
 
--- Records where recipes come from, for every profession, into the self-found layer.
 -- Only Enum.ItemClass.Recipe items are kept, so other loot costs one item-class check.
 
 local COORDINATE_PRECISION = 1000
@@ -52,8 +51,7 @@ local function CurrentNPC()
 		name = Visible(UnitName("npc")), mapID = mapID, x = x, y = y, npcFaction = Visible((UnitFactionGroup("npc"))) }
 end
 
--- Runs when a scan found any recipe, new or saved, so a trainer
--- whose recipes are all known still refreshes its position.
+-- Runs when a scan found any recipe, new or saved, so a known trainer still refreshes its position.
 local function NoteVisit(npc)
 	ns.NoteNPC(ns.db.npcs, npc.npcID, npc.name, npc.mapID, npc.x, npc.y, npc.seen)
 	ns.NoteNPCFaction(npc.npcID, npc.npcFaction)
@@ -69,8 +67,7 @@ end
 local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID", "choice", "npc",
 	"finisher", "giverItem", "map", "x", "y", "area", "instance" }
 
--- Recipes only seen before whose first source was just
--- saved, by kind: each announcement says its own kinds.
+-- Recipes only seen before whose first source was just saved, by kind, for the announcement.
 local located = {}
 local function OnlySeen(bucket, id)
 	local met, found = ns.db.met, ns.db.found
@@ -102,7 +99,6 @@ local function Save(bucket, id, kind, npc, details)
 	if isNew then
 		if #observations == 0 and OnlySeen(bucket, id) then located[kind] = (located[kind] or 0) + 1 end
 		observation = { kind = kind, [npc.field] = npc.value }
-		-- Who found it first; sent with the find.
 		local class, race, level, skills = ns.toolkit.CharacterFacts()
 		-- A level the client has not answered yet is left out: a peer refuses a row whose level is 0.
 		observation.finderClass, observation.finderRace, observation.finderLevel = class, race, level > 0 and level or nil
@@ -156,7 +152,6 @@ local function Announce(count, name, ...)
 	end
 end
 
--- Waits here until its tooltip data loads and names its recipe.
 local function NotePendingItem(itemID)
 	if not ns.db.itemRecipe[itemID] and not ns.GetSeededRecipe(itemID) then
 		ns.db.pendingItems[itemID] = ns.db.pendingItems[itemID] or {}
@@ -175,13 +170,13 @@ local TRAINER_SERVICE_TYPES = { "available", "unavailable", "used" }
 -- Saved per account by NPC and service name: the name is only a key into what the tooltip said,
 -- and the recipe is matched by the spell's ID. A trainer is read once, on any character.
 local trainerMisses = {} -- "npcID:service name" = reads that gave no spell this session
-local trainerJob -- { npc, professionTrainer, index, services, skipped, ... }
+local trainerJob
 
 -- The first read of a trainer is a tooltip per service, so it runs in steps one frame apart.
 -- A step ends before a tooltip would pass the 5 ms frame bar, so the budget is the bar less one tooltip
 -- (docs/client-notes.md, "Trainers").
 local TRAINER_STEP_MS = 3
-local TRAINER_MAX_RESTARTS = 5 -- the list changed under a scan this many times (filters, a purchase): stop and let the next update ask again
+local TRAINER_MAX_RESTARTS = 5 -- the list changed under a scan this many times: stop, and the next update asks again
 local FinishScan
 local LearnedStep
 local QueueLearned
@@ -226,8 +221,7 @@ local function EndTrainerJob(job)
 	if trainerJob == job then trainerJob = nil end
 end
 
--- A scan that ends early still saved the recipes it read,
--- so the visit's count and the panel's sources follow.
+-- A scan that ends early still saved what it read, so the visit's count and sources follow.
 local function AbortTrainerJob(job, reason)
 	if trainerJob ~= job then return end
 	ns.toolkit:Trace(ns.module, "trainer scan stopped", "service", job.index, "of", job.services, "reason", reason, "kept_new", job.count)
@@ -239,7 +233,6 @@ local function Skip(job, reason)
 	job.skipped[reason] = (job.skipped[reason] or 0) + 1
 end
 
--- Skip counts as log pairs in a stable order: "skipped_<reason>", n.
 local function SkippedPairs(skipped)
 	local reasons, out = {}, {}
 	for reason in pairs(skipped) do reasons[#reasons + 1] = reason end
@@ -370,7 +363,6 @@ local function TrainerStep(job)
 					"tooltip_ms", job.tooltipMs or 0, "worst_step_ms", job.worstMs, "close_ms", job.closingMs, "finish_ms", ms,
 					"recipes", job.recipes, "new", job.count, "filters_off", HiddenTypes(), "restarts", job.restarts,
 					unpack(SkippedPairs(job.skipped)))
-				-- The learned read waits for the frame after this one.
 				QueueLearned(job.npc, job.recipes > 0, job.line)
 			end)
 		end)
@@ -422,7 +414,6 @@ local learnedJob
 
 local ownTimer, ownNpc
 
--- The split inside the filter calls and between passes is in the finish line; the total is here.
 local function EndOwnWindow(reason)
 	if not ownWindow then return end
 	if ownTimer then ownTimer:Cancel() end
@@ -551,8 +542,6 @@ local function LearnedPass(job)
 		pending = #rows
 		for _, row in ipairs(rows) do
 			local spellID = CachedSpell(npc.npcID, row.name)
-			-- The two filter calls cost far more than a tooltip, so a
-			-- pass reads as many rows as LEARNED_PASS_MS allows.
 			if processed > 0 and tipMs >= LEARNED_PASS_MS then
 				left = left + 1
 			else
@@ -586,7 +575,6 @@ local function LearnedPass(job)
 	local atomicMs = debugprofilestop() - started
 	if not ok then geterrorhandler()(failure) end
 	if not restored then geterrorhandler()(restoreFailure) end
-	-- Saving is outside the filter calls but inside the frame, so it counts in the pass's time.
 	for _, row in ipairs(resolved) do
 		if job.professionTrainer or C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID) then
 			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID))
@@ -802,7 +790,6 @@ local function FinishVisit()
 	frame:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 end
 
--- Whether the scan ran at once (a vendor) or in steps (a trainer).
 function FinishScan(count, npc, changed)
 	if next(missingItems) then
 		frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -901,7 +888,6 @@ local castTarget, castAt, lootRead
 -- casts run at most about five seconds, so an older cast was at something else.
 local OPEN_CAST_SECONDS = 6
 
--- The dungeon or raid when inside one, else the subzone at the spot.
 local function DropPlace(mapID, x, y)
 	local inInstance, instanceType = IsInInstance()
 	if inInstance and (instanceType == "party" or instanceType == "raid") then
@@ -949,7 +935,6 @@ local function ReadLoot()
 		return
 	end
 	lootRead = true
-	-- One sighting per recipe item and source, however many slots hold it.
 	local counted, newItems, names, changed, unnamed = {}, {}, {}, false, false
 	for slot = 1, GetNumLootItems() do
 		local link = GetLootSlotType(slot) == Enum.LootSlotType.Item and GetLootSlotLink(slot)
@@ -978,7 +963,6 @@ local function ReadLoot()
 			end
 		end
 	end
-	-- The line names the source only when every new recipe came from it; otherwise the zone.
 	local count, onlyName = 0, nil
 	for _ in pairs(newItems) do count = count + 1 end
 	for name in pairs(names) do onlyName = onlyName == nil and name or false end
@@ -998,7 +982,6 @@ local function ReadQuest(event)
 	if not questID or questID == 0 then
 		return
 	end
-	-- Saved only when the quest rewards a recipe.
 	local details, questNPC = {}, nil
 	local guid = UnitGUID("questnpc")
 	local unitType, id = GUID(guid)
@@ -1067,7 +1050,6 @@ local function ReadRoll(rollID)
 		return
 	end
 	NotePendingItem(itemID)
-	-- The roll names no creature.
 	local area, instance = DropPlace(mapID, x, y)
 	ns.toolkit:Trace(ns.module, "roll kept", "item", itemID, "map", mapID, "area", area, "instance", instance)
 	-- A roll saved without a place takes this one, so the same roll is not a second find.

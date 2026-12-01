@@ -2,7 +2,6 @@
 
 local _, ns = ...
 
--- Recipes come across without a known source: chat links, nearby loot, shown professions.
 -- Only the recipe and its level are kept, never who or which channel.
 local LEVEL = ns.LEVEL
 local Readable = ns.toolkit.Readable
@@ -16,8 +15,7 @@ local CHAT_EVENTS = {
 	"CHAT_MSG_WHISPER", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL",
 }
 
--- Windows that show the player many items at once; recipes first seen while one is open are
--- said when it closes. The bags have no one event, so they are asked of IsAnyBagOpen.
+-- Recipes first seen while one of these is open are said when it closes.
 local WINDOW_OPENED = {
 	AUCTION_HOUSE_SHOW = "auction", BANKFRAME_OPENED = "bank", GUILDBANKFRAME_OPENED = "guildbank", TRADE_SHOW = "trade", MAIL_SHOW = "mail",
 }
@@ -27,9 +25,8 @@ local WINDOW_CLOSED = {
 -- A sighting credits the most recently opened window that is not the bags and is still open,
 -- and the bags only when none is. Each window says its own count when it closes.
 local BAGS = "bags"
--- A recipe linked in chat, or listed in another player's profession, is
--- no window's: each kind keeps its own count, said at the player's next
--- transition (a window closing, a new zone, leaving a group).
+-- A recipe linked in chat, or listed in another player's profession, is no window's: each kind
+-- keeps its own count, said at the next transition (a window closing, a new zone, leaving a group).
 local HEARD = { "channel", "group", "guild", "whisper", "nearby", "linked" }
 local CHAT_KIND = {
 	CHAT_MSG_CHANNEL = "channel", CHAT_MSG_PARTY = "group", CHAT_MSG_PARTY_LEADER = "group", CHAT_MSG_RAID = "group",
@@ -100,7 +97,6 @@ local function EndClosing(window, token)
 	Say(window) -- the count as it stands; a recipe that answers later joins the list without a line
 end
 
--- Every count kept outside a window is said, one line for each kind.
 local function SayHeard()
 	for _, kind in ipairs(HEARD) do
 		if counts[kind] then Say(kind) end
@@ -117,7 +113,6 @@ local function OpenWindow(window)
 	end
 end
 
--- A closing window says its own line once the items it saw have answered, whatever else is still open.
 local function CloseWindow(window)
 	if not openWindows[window] then
 		ns.toolkit:Trace(ns.module, "window closed", "window", window, "was_open", "false")
@@ -194,7 +189,6 @@ local function SourceKnown(recipeID)
 	return false
 end
 
--- Counted toward the open window's closing line once: a repeat sighting is not counted again.
 local function Note(bucket, id, level, window, caps)
 	local met = ns.db.met[bucket]
 	local mine = level == LEVEL.SELF and not ns.IsMine(ns.db.metBy[bucket], id)
@@ -221,7 +215,7 @@ local function Note(bucket, id, level, window, caps)
 end
 
 -- A recipe any character on the account knows is met at Self Found: knowing it is seeing it.
--- One table write, no window count and no refresh; true when it is new.
+-- True when it is new.
 function ns.NoteKnown(recipeID)
 	local met = ns.db.met.recipes
 	ns.MarkMine(ns.db.metBy.recipes, recipeID)
@@ -419,7 +413,6 @@ local function ReadGuildBank()
 	ns.toolkit:Trace(ns.module, "guild bank read", "tab", tab, "items", items, "recipe_items", recipes)
 end
 
--- Every item a search lists counts as seen.
 local function ReadBrowseResults(results)
 	for _, result in ipairs(results or {}) do
 		local itemID = result.itemKey and result.itemKey.itemID
