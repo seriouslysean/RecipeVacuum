@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/github/v/tag/seriouslysean/RecipeVacuum?label=version&sort=semver)](https://github.com/seriouslysean/RecipeVacuum/releases)
 [![GitHub stars](https://img.shields.io/github/stars/seriouslysean/RecipeVacuum?style=social)](https://github.com/seriouslysean/RecipeVacuum)
 
-A WoW Forever addon for tracking the recipes you don't know yet and where they come from.
+Remembers every recipe you find and where it comes from.
 
 Part of [Jig Boltgrip's Toolkit](https://github.com/seriouslysean/JigBoltgripToolkit), the main repository: the shared library, the standards and the list of addons. What it does and how to use it: [docs/using.md](docs/using.md).
 

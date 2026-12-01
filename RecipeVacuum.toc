@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Recipe Vacuum
-## Notes: Tracks the recipes you don't know yet, and where they come from.
+## Notes: Remembers every recipe you find and where it comes from.
 ## Category: Jig Boltgrip's Toolkit
 ## Author: Jig Boltgrip
 ## Version: @project-version@
