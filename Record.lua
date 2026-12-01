@@ -932,6 +932,13 @@ end
 -- By time, so a roll on the same item adds nothing.
 local lootedAt = {}
 
+-- The character's level and skills for a find's log line, read only while a log is kept.
+local function FinderPairs()
+	if ns.toolkit:IsLogging(ns.module) then
+		return "level", UnitLevel("player"), "skills", (select(4, ns.toolkit.CharacterFacts()))
+	end
+end
+
 local function ReadLoot()
 	if lootRead or not ns.db or not ns.options.selfFound then
 		return
@@ -953,8 +960,7 @@ local function ReadLoot()
 					lootedAt[itemID] = GetTime()
 					local isNew, updated = Save("items", itemID, "drop", source, details)
 					ns.toolkit:Trace(ns.module, "drop kept", "item", itemID, "from", source.field, "id", source.value, "named", name ~= nil,
-						"map", details.map, "area", details.area, "instance", details.instance, "new", isNew,
-						"level", UnitLevel("player"), "skills", (select(4, ns.toolkit.CharacterFacts())))
+						"map", details.map, "area", details.area, "instance", details.instance, "new", isNew, FinderPairs())
 					changed = changed or updated
 					if isNew then
 						newItems[itemID] = true
@@ -1039,7 +1045,7 @@ local function SaveInstanceDrop(itemID, instance)
 	end
 end
 
-local function ReadRoll(rollID, link)
+local function ReadRoll(rollID, link, itemID)
 	if not (ns.db and ns.options.selfFound) then
 		return
 	end
@@ -1047,17 +1053,12 @@ local function ReadRoll(rollID, link)
 	-- An error in the log line must not lose the roll.
 	if ns.DevRoll then pcall(ns.DevRoll, rollID, link) end
 	--@end-debug@
-	local itemID = ns.IsRecipeItem(link)
-	if not itemID then
-		return
-	end
 	local mapID, x, y = GetPlayerLocation()
 	local area, instance = DropPlace(mapID, x, y)
 	local looted = lootedAt[itemID]
 	local skipped = looted and GetTime() - looted < ROLL_AFTER_LOOT and "looted" or not (mapID or instance) and "no_place" or nil
 	ns.toolkit:Trace(ns.module, "roll read", "item", itemID, "instance", instance or false, "recorded", skipped == nil,
-		"reason", skipped or (instance and "instance" or "zone"), "map", mapID or false, "area", area or false,
-		"level", UnitLevel("player"), "skills", (select(4, ns.toolkit.CharacterFacts())))
+		"reason", skipped or (instance and "instance" or "zone"), "map", mapID or false, "area", area or false, FinderPairs())
 	if skipped then
 		return
 	end
@@ -1081,8 +1082,9 @@ ns.toolkit:EventFrame(ns.module, {
 	START_LOOT_ROLL = function(rollID)
 		-- Read now: a roll everyone answers at once is gone, and its link with it, before the wait ends.
 		local link = GetLootRollItemLink(rollID)
-		if Readable(link) and ns.IsRecipeItem(link) then
-			C_Timer.After(ROLL_SETTLE, function() ReadRoll(rollID, link) end)
+		local itemID = Readable(link) and ns.IsRecipeItem(link)
+		if itemID then
+			C_Timer.After(ROLL_SETTLE, function() ReadRoll(rollID, link, itemID) end)
 		end
 	end,
 	UNIT_SPELLCAST_SENT = function(unit, target)
