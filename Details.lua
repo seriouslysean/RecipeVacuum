@@ -6,10 +6,9 @@ local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, DETAIL_WIDTH = ns.layout.
 
 -- The sliced border of the pane (Blizzard_ProfessionsRecipeSchematicForm.xml:8), which Camelot hides (docs/client-notes.md, "Panel").
 local FORM_BORDER_ATLAS, FORM_SLICE = "common-insideframe", 53
--- The profession's recipe art is 360 x 484 and our pane is shorter, so the art's top (its dark fade, to about row 24) and its bottom
--- shadow keep natural size and the middle, which holds the emblem, collapses (docs/client-notes.md, "Panel", has the measures).
--- Measured from a screenshot, build 71139:
-local BACKGROUND_EDGE = 24 -- the inset shadow at the left, right and bottom (16 to 20 deep at the sides, from row 460 down at the bottom)
+-- The profession's recipe art is 360 x 484 and our pane is shorter: two plain textures show its top rows and its bottom shadow at
+-- natural size, and the rows between, which hold the emblem, are not drawn (docs/client-notes.md, "Panel", has the measures).
+local BACKGROUND_EDGE = 24 -- the bottom shadow's depth, the art's last rows
 
 -- The details' icon hangs off its pane where the window's portrait ring hangs off the window: the frame places that ring's corner art at
 -- -13, 16 (NineSliceLayouts.lua:20), the ring spanning 5 to 71 of the 95 px art.
@@ -373,7 +372,7 @@ function ns.DetailsMixin:Init(parent)
 	self.panel = parent
 	self.signature = false -- what the details show, so an unchanged draw writes nothing; false when nothing is
 	self.recipeID, self.itemID = false, false
-	self.backgroundHeight = false -- the art's height, or false while the empty state's art is shown
+	self.backgroundInfo = false -- the art's atlas info, or false while the empty state's art is shown
 	self.OnFit = function() self:FitBackground() end
 	self:HookScript("OnSizeChanged", self.OnFit)
 	self.reagentRows = {}
@@ -392,7 +391,7 @@ function ns.DetailsMixin:Init(parent)
 	end, nil, "details ahead")
 
 	self.Background = self:CreateTexture(nil, "BACKGROUND")
-	self.Background:SetAllPoints()
+	self.BackgroundBottom = self:CreateTexture(nil, "BACKGROUND")
 	-- The frame line is drawn over the list's rows, which run down to it and are clipped there (DETAIL_GAP), and under the panel's
 	-- gold border; a frame of its own at LINE_LEVEL does both, and takes no mouse.
 	local line = CreateFrame("Frame", nil, self)
@@ -563,26 +562,43 @@ end
 -- What the box shows with no recipe, and between recipes: the schematic background of the profession, as the window's pane has it
 -- before a pick.
 
--- The top margin is what is left of the pane's height above the bottom's, so the whole of the art's top shows and the emblem's middle
--- has no height; it follows the pane's size. Margins of 0 draw the empty state's art whole, as the list's background is
--- (Blizzard_ProfessionsRecipeList.xml:10).
+-- Two textures cut by tex coords: the art's top rows, and its last rows as the bottom shadow, both at natural size from the art's
+-- right edge; slice margins did not collapse the middle (docs/client-notes.md, "Panel"). The empty state's art draws whole.
 function ns.DetailsMixin:FitBackground()
-	local height = self.backgroundHeight
-	local side, top, bottom = 0, 0, 0
-	if height then
-		side, bottom = BACKGROUND_EDGE, BACKGROUND_EDGE
-		top = math.min(math.max(self:GetHeight() - bottom, side), height - bottom)
+	local info, top, bottom = self.backgroundInfo, self.Background, self.BackgroundBottom
+	top:ClearAllPoints()
+	if not info then
+		top:SetAllPoints()
+		bottom:Hide()
+		return
 	end
-	self.Background:SetTextureSliceMargins(side, top, side, bottom)
-	self.Background:SetTextureSliceMode(Enum.UITextureSliceMode.Stretched)
+	local width, height = self:GetWidth(), self:GetHeight()
+	if width <= 0 or height <= 0 then return end
+	top:SetPoint("TOPLEFT")
+	top:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", 0, BACKGROUND_EDGE)
+	bottom:ClearAllPoints()
+	bottom:SetPoint("BOTTOMLEFT")
+	bottom:SetPoint("BOTTOMRIGHT")
+	bottom:SetHeight(BACKGROUND_EDGE)
+	bottom:Show()
+	local du, dv = info.rightTexCoord - info.leftTexCoord, info.bottomTexCoord - info.topTexCoord
+	local left = info.rightTexCoord - du * math.min(width / info.width, 1)
+	self.topRows = math.min(math.max(height - BACKGROUND_EDGE, 0), info.height - BACKGROUND_EDGE)
+	top:SetTexCoord(left, info.rightTexCoord, info.topTexCoord, info.topTexCoord + dv * self.topRows / info.height)
+	bottom:SetTexCoord(left, info.rightTexCoord, info.bottomTexCoord - dv * BACKGROUND_EDGE / info.height, info.bottomTexCoord)
 end
 
 function ns.DetailsMixin:SetBackground(profession)
 	-- The profession's own art, as the window's pane draws it (Blizzard_ProfessionsCrafting.lua:1032).
 	local atlas = profession and Professions.GetProfessionBackgroundAtlas(profession)
 	local info = atlas and C_Texture.GetAtlasInfo(atlas)
-	self.Background:SetAtlas(info and atlas or "Professions-background-summarylist", TextureKitConstants.IgnoreAtlasSize)
-	self.backgroundHeight = info and info.height or false
+	self.backgroundInfo = info or false
+	if info then
+		self.Background:SetTexture(info.file)
+		self.BackgroundBottom:SetTexture(info.file)
+	else
+		self.Background:SetAtlas("Professions-background-summarylist", TextureKitConstants.IgnoreAtlasSize)
+	end
 	self:FitBackground()
 	--@debug@
 	-- Once a session: what decides the border's and the art's look (docs/client-notes.md, "Panel"), read when the pane first has a size.
@@ -591,10 +607,9 @@ function ns.DetailsMixin:SetBackground(profession)
 	if not self.artTraced and self:GetWidth() > 0 and pane then
 		self.artTraced = true
 		local border = C_Texture.GetAtlasInfo(FORM_BORDER_ATLAS) or {}
-		local left, top, right, bottom = self.Background:GetTextureSliceMargins()
 		ns.toolkit:Trace(ns.module, "details frame art", "border_w", border.width, "border_h", border.height, "slice", FORM_SLICE,
-			"back_h", self.backgroundHeight, "back_slice", ("%d,%d,%d,%d"):format(left or 0, top or 0, right or 0, bottom or 0), "pane_w", self:GetWidth(), "pane_h", self:GetHeight(),
-			"form_w", pane:GetWidth(), "form_h", (pane:GetHeight()))
+			"back_h", info and info.height, "top_rows", self.topRows, "bottom_from", info and info.height - BACKGROUND_EDGE,
+			"pane_w", self:GetWidth(), "pane_h", (self:GetHeight()), "form_w", pane:GetWidth(), "form_h", (pane:GetHeight()))
 	end
 	--@end-debug@
 end
