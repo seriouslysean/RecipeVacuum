@@ -6,15 +6,6 @@ local _, ns = ...
 local LEVEL = ns.LEVEL
 local Readable = ns.toolkit.Readable
 
--- A link in any chat is something the player saw, so every channel counts at Self Found.
--- Loot lines include the player's own loot, which the recorder already saves with its source.
-local CHAT_EVENTS = {
-	"CHAT_MSG_LOOT",
-	"CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
-	"CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER",
-	"CHAT_MSG_WHISPER", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL",
-}
-
 -- Recipes first seen while one of these is open are said when it closes.
 local WINDOW_OPENED = {
 	AUCTION_HOUSE_SHOW = "auction", BANKFRAME_OPENED = "bank", GUILDBANKFRAME_OPENED = "guildbank", TRADE_SHOW = "trade", MAIL_SHOW = "mail",
@@ -485,9 +476,12 @@ local handlers = {
 	TRADE_SKILL_DATA_SOURCE_CHANGED = ShownProfessionOpened,
 	TRADE_SKILL_LIST_UPDATE = ReadShownProfession,
 }
-for _, event in ipairs(CHAT_EVENTS) do
-	handlers[event] = function(message) OnChat(message, CHAT_KIND[event]) end
+-- A link in any chat is something the player saw, so every channel counts at Self Found.
+-- Loot lines include the player's own loot, which the recorder already saves with its source.
+for event, kind in pairs(CHAT_KIND) do
+	handlers[event] = function(message) OnChat(message, kind) end
 end
+handlers.CHAT_MSG_LOOT = function(message) OnChat(message) end
 -- A group can last for hours, so its own changes are transitions too.
 for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "GROUP_JOINED", "GROUP_ROSTER_UPDATE", "GROUP_LEFT", "TRADE_SKILL_CLOSE" }) do
 	handlers[event] = SayHeard
