@@ -240,6 +240,18 @@ describe("simulation", function()
 		local last = messages[#messages]
 		assert(last and last:find("1 source siphoned from Murloc Raider! 1 entry traced!", 1, true), "said " .. tostring(last))
 	end)
+	-- Fails if the object-name measurement reads a hidden soft-interact name as text, which errors and costs the loot it rides on.
+	it("an object looted with a hidden soft-interact name still saves its drop, unnamed", function()
+		local function refuse() error("a hidden value was read as text") end
+		local secret, readable = setmetatable({}, { __tostring = refuse, __concat = refuse }), issecretvalue
+		issecretvalue = function(value) return value == secret end
+		target.softinteract, target.softinteractname = "GameObject-0-1-0-1-106320-EEEE", secret
+		loot = { { type = 1, link = "item:1001", sources = { "GameObject-0-1-0-1-106320-EEEE", 1 } } }
+		local ok, problem = pcall(fire, "LOOT_READY")
+		fire("LOOT_CLOSED")
+		issecretvalue, target.softinteract, target.softinteractname = readable, nil, nil
+		assert(ok and db.found.items[1001] and db.objects[106320] and db.objects[106320].name == nil, tostring(problem))
+	end)
 	it("container drop saved", function()
 		table.remove(db.found.items[1000]) -- keep the sightings the checks below count
 		loot = { { type = 1, link = "item:1000", sources = { "Item-1-0-ABC", 1 } } }

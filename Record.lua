@@ -1145,6 +1145,28 @@ function ns.QueueNameLookup(id)
 	QueuePass()
 end
 
+--@debug@
+-- Whether the soft-interact unit names an object while it is looted; the loot path names one only by its opening cast's
+-- target. Nothing here is saved or shown (Troubleshooting.lua, question "object name").
+local OBJECT_NAMES_LOGGED = 30 -- lines a session
+local objectNames, castHiddenAt = 0, nil
+local function NameState(value)
+	if Readable(value) then return value ~= "" and "readable" or "empty" end
+	return ns.toolkit.Describe(value) == "<secret>" and "hidden" or "empty"
+end
+local function TraceObjectName(id, guid, lootName)
+	if objectNames >= OBJECT_NAMES_LOGGED then return end
+	objectNames = objectNames + 1
+	local softGUID, softName = UnitGUID("softinteract"), (UnitName("softinteract"))
+	local loot = lootName and "readable" or castHiddenAt and GetTime() - castHiddenAt <= OPEN_CAST_SECONDS and "hidden" or "empty"
+	local soft = Readable(softGUID) and (softGUID == guid and "match" or "other") or NameState(softGUID) == "hidden" and "hidden" or "none"
+	local softState, same = NameState(softName), "-"
+	if loot == "readable" and softState == "readable" then same = lootName == softName end
+	ns.toolkit:Trace(ns.module, "object name", "id", id, "loot_name", loot, "soft_guid", soft, "soft_name", softState, "same", same,
+		"instance", (InDungeon()))
+end
+--@end-debug@
+
 local function LootSource(guid)
 	if not Readable(guid) then
 		return nil
@@ -1166,6 +1188,9 @@ local function LootSource(guid)
 		return Source("npc", id), { map = mapID, x = x, y = y, area = area, instance = instance }, ns.NPCName(id)
 	elseif unitType == "GameObject" and id then
 		local name = castAt and GetTime() - castAt <= OPEN_CAST_SECONDS and castTarget or nil
+		--@debug@
+		TraceObjectName(id, guid, name)
+		--@end-debug@
 		ns.NoteNPC(ns.db.objects, id, name, mapID, x, y, GetServerTime())
 		local area, instance = DropPlace(mapID, x, y)
 		return Source("object", id), { map = mapID, x = x, y = y, area = area, instance = instance },
@@ -1340,6 +1365,10 @@ lookupFrame = ns.toolkit:EventFrame(ns.module, {
 	UNIT_SPELLCAST_SENT = function(unit, target)
 		if unit == "player" and ns.toolkit.Readable(target) then
 			castTarget, castAt = target ~= "" and target or nil, GetTime()
+		--@debug@
+		elseif unit == "player" then
+			castHiddenAt = GetTime()
+		--@end-debug@
 		end
 	end,
 	LOOT_READY = ReadLoot,
