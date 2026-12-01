@@ -886,12 +886,11 @@ local bossNames = {} -- [creatureID] = name, for the session: a wipe's run back 
 
 local function NoteBosses(units)
 	local named, listed = 0, 0
-	for _, entry in ipairs(Readable(units) and type(units) == "table" and units or {}) do
+	for _, entry in ipairs(Readable(units) and units or {}) do
 		listed = listed + 1
 		local unit = Visible(entry)
-		local id = type(unit) == "table" and Visible(unit.creatureID)
-		local name = type(unit) == "table" and Visible(unit.creatureName)
-		if type(id) == "number" and type(name) == "string" and name ~= "" then
+		local id, name = unit and Visible(unit.creatureID), unit and Visible(unit.creatureName)
+		if id and name and name ~= "" then
 			bossNames[id], named = name, named + 1
 		end
 	end
