@@ -714,13 +714,23 @@ describe("simulation", function()
 			row.nl = case.nl
 			batch[#batch + 1] = row
 		end
+		local asked, answer = 0, C_TooltipInfo.GetHyperlink
+		C_TooltipInfo.GetHyperlink = function(link) asked = asked + 1; return answer(link) end
 		c.share:Merge(batch, #batch)
-		C_TooltipInfo.GetHyperlink = function() end
-		for _, case in ipairs(cases) do
+		-- Nothing is asked for at the merge: a friend's whole collection would be hundreds of asks. A source is asked
+		-- for when a player is shown it, so each is shown once, then read.
+		local function Shown(case)
 			local template, shown, found = templates[case.object and "object" or "npc"], nil, false
 			for _, observation in ipairs(c.db.shared.items[template.i]) do
 				if (case.object and observation.object or observation.npc) == case.id then shown, found = c.SourceInfo(observation), true end
 			end
+			return shown, found
+		end
+		assert(asked == 0, "the merge asked for " .. asked .. " names")
+		for _, case in ipairs(cases) do Shown(case) end
+		C_TooltipInfo.GetHyperlink = function() end
+		for _, case in ipairs(cases) do
+			local shown, found = Shown(case)
 			assert(found and shown == case.shown, case.case .. ": shown " .. tostring(shown))
 		end
 	end)

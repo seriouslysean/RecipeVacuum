@@ -178,7 +178,6 @@ local function MergeFinds(rows)
 				ns.NoteNPC(db.npcs, row.n, nil, not row.o and row.m, row.x, row.y, row.s, true)
 				-- A peer only fills in a faction we have not seen ourselves.
 				if not db.npcs[row.n].faction then ns.NoteNPCFaction(row.n, row.nf) end
-				ns.QueueNameLookup(row.n) -- a peer's name is in the peer's language
 			end
 			if row.o then ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) end
 			-- Asked before the source joins the shared layer, which the first-source test reads.

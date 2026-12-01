@@ -386,9 +386,14 @@ end
 handlers.BOSS_KILL = function(encounterID, encounterName)
 	toolkit:Trace(ns.module, "boss kill", "encounter", Describe(encounterID), "name", Describe(encounterName), Where())
 end
-handlers.ENCOUNTER_LOOT_RECEIVED = function(encounterID, itemID)
+-- looter: whether the event's looter reads as the player, which the pairing in Record.lua depends on; never the name.
+handlers.ENCOUNTER_LOOT_RECEIVED = function(encounterID, itemID, _, _, looter)
+	local own = UnitName("player")
+	local whose = not (Readable(looter) and Readable(own)) and "hidden"
+		or (looter == own or tostring(looter):match("^[^-]+") == own) and "mine" or "other"
 	toolkit:Trace(ns.module, "boss loot", "encounter", Describe(encounterID), "item", Describe(itemID),
-		"recipe", Readable(itemID) and IsRecipeItem(itemID) and true or false, Where())
+		"recipe", Readable(itemID) and IsRecipeItem(itemID) and true or false, "looter", whose,
+		"looter_form", Readable(looter) and (tostring(looter):find("-", 1, true) and "with_realm" or tostring(looter):find(" ", 1, true) and "with_space" or "plain") or "-", Where())
 end
 handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 	local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListKey)

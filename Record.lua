@@ -1180,7 +1180,7 @@ function ns.SayDungeonNames()
 	end
 end
 
--- A creature a player is shown, or a peer just sent, whose name this client did not read in its own language. After
+-- A creature a player is shown whose name this client did not read in its own language. After
 -- its window it is asked once more at most every SHOWN_ASK_SECONDS, so a row the player looks at can still fill in.
 function ns.QueueNameLookup(id)
 	if ns.NameStanding(ns.GetNPC(id)) == "own" then return end

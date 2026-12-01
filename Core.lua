@@ -108,7 +108,6 @@ function ns.NameShown(entry)
 	return standing == "own" or standing == "fallback"
 end
 
--- peerLocale: the language a peer says its name is in, if it says.
 function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	local npc = npcs[npcID]
 	if not npc then
