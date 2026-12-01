@@ -148,8 +148,8 @@ local INNER_REGIONS = {
 	{ "list bar track", "blizzard list bar track", "ours list bar track" },
 }
 if blizzardFrame and oursFrame then
-	local blizzardInner = Inner("blizzard window nine slice", blizzardFrame, record.windowScale)
-	local oursInner = Inner("ours panel nine slice", oursFrame, record.panelScale)
+	local blizzardInner = Inner("blizzard window", blizzardFrame, record.windowScale)
+	local oursInner = Inner("ours panel", oursFrame, record.panelScale)
 	for _, side in ipairs({ "top", "bottom", "left", "right" }) do
 		local one, two = blizzardInner[side], oursInner[side]
 		if one or two then
