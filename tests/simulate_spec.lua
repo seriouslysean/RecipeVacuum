@@ -1221,7 +1221,7 @@ describe("simulation", function()
 		end
 		local realCreateFrame
 		-- The panel's files, in the order the TOC loads them: the loader fails if the TOC puts them in another.
-		local PANEL_FILES = { "Navigation.lua", "Panel.lua" }
+		local PANEL_FILES = { "Navigation.lua", "List.lua", "Panel.lua" }
 		local function LoadPanelFiles(ns)
 			local order = {}
 			for line in io.lines(repo .. "/RecipeVacuum.toc") do

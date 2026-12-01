@@ -34,6 +34,7 @@ RecipePanel.lua
 Choice.lua
 Ranks.lua
 Navigation.lua
+List.lua
 Panel.lua
 
 Troubleshooting.lua
