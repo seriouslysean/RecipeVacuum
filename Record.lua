@@ -873,9 +873,13 @@ local castTarget, castAt, lootRead
 -- casts run at most about five seconds, so an older cast was at something else.
 local OPEN_CAST_SECONDS = 6
 
-local function DropPlace(mapID, x, y)
+local function InDungeon()
 	local inInstance, instanceType = IsInInstance()
-	if inInstance and (instanceType == "party" or instanceType == "raid") then
+	return inInstance and (instanceType == "party" or instanceType == "raid") or false
+end
+
+local function DropPlace(mapID, x, y)
+	if InDungeon() then
 		return nil, select(8, GetInstanceInfo())
 	end
 	local areas = mapID and x and C_MapExplorationInfo.GetExploredAreaIDsAtPosition(mapID, CreateVector2D(x, y))
@@ -896,6 +900,125 @@ local function NoteBosses(units)
 		end
 	end
 	ns.toolkit:Trace(ns.module, "encounter names", "readable", named > 0, "count", named, "units", listed)
+end
+
+-- When ENCOUNTER_END lists no readable bosses, the fight's own name still is (Deadmines, build 71139): a recipe
+-- the encounter's loot event names takes it. The two events came in the same second, in either order.
+local ENCOUNTER_LOOT_SECONDS = 5
+local encounterNames = {} -- [encounterID] = name of a won encounter, for the session
+local unnamedDrops = {} -- [itemID] = { id = creatureID, at = GetTime() }, the last unnamed dungeon creature it dropped from
+local encounterLoot = {} -- [itemID] = { encounter = encounterID, at = GetTime() }, a loot event before its drop
+-- Dungeon creatures this session saved with no name: [creatureID] = lookups asked so far.
+local unnamedCreatures = {}
+
+local function NameTrace(id, route, result, attempt)
+	ns.toolkit:Trace(ns.module, "creature name", "id", id, "route", route, "result", result, "attempt", attempt, "instance", (InDungeon()))
+end
+
+-- Returns the name given, or nil. A name already saved is never replaced.
+local function NameFromEncounter(id, encounterID)
+	local npc, name = ns.db.npcs[id], encounterNames[encounterID]
+	local result = npc and npc.name and "kept" or name and "named" or "hidden"
+	if result == "named" then
+		ns.NoteNPC(ns.db.npcs, id, name)
+		unnamedCreatures[id] = nil
+	end
+	NameTrace(id, "encounter", result, 1)
+	return result == "named" and name or nil
+end
+
+local function NoteUnnamedDrop(itemID, id)
+	unnamedCreatures[id] = unnamedCreatures[id] or 0
+	local loot = encounterLoot[itemID]
+	if loot and GetTime() - loot.at <= ENCOUNTER_LOOT_SECONDS then
+		encounterLoot[itemID] = nil
+		return NameFromEncounter(id, loot.encounter)
+	end
+	unnamedDrops[itemID] = { id = id, at = GetTime() }
+end
+
+-- Encounter 0 came for an ordinary creature's rare item (docs/client-notes.md, "Loot, quests and vendors").
+local function OnEncounterLoot(encounterID, itemID)
+	encounterID, itemID = Visible(encounterID), Visible(itemID)
+	if not (ns.db and encounterID and encounterID ~= 0 and IsRecipeItem(itemID)) then return end
+	local drop = unnamedDrops[itemID]
+	if drop and GetTime() - drop.at <= ENCOUNTER_LOOT_SECONDS then
+		unnamedDrops[itemID] = nil
+		if NameFromEncounter(drop.id, encounterID) then ns.SourcesChanged() end
+	else
+		encounterLoot[itemID] = { encounter = encounterID, at = GetTime() }
+	end
+end
+
+local function OnEncounterEnd(encounterID, encounterName, _, _, success, units)
+	encounterID, encounterName = Visible(encounterID), Visible(encounterName)
+	if Visible(success) == 1 and encounterID and encounterName and encounterName ~= "" then
+		encounterNames[encounterID] = encounterName
+	end
+	NoteBosses(units)
+end
+
+-- Outside a dungeon a creature is asked for by ID: the client fills the name in its own language. A first ask can
+-- come back empty while the creature loads, so each is asked twice, a second apart, then left for the session.
+local CREATURE_LINK = "unit:Creature-0-0-0-0-%d-0000000000"
+local LOOKUP_ASKS = 2
+local LOOKUP_RETRY_SECONDS = 1
+local LOOKUPS_PER_FRAME = 2 -- a tooltip read each; a few keep a frame well under the 4 ms budget (List.lua)
+local lookingUp, StartLookups
+
+local function LookUp(id)
+	local asks = unnamedCreatures[id] + 1
+	unnamedCreatures[id] = asks
+	local npc, result = ns.db.npcs[id]
+	if npc and npc.name then
+		result, unnamedCreatures[id] = "kept", LOOKUP_ASKS
+	else
+		local data = Visible(C_TooltipInfo.GetHyperlink(CREATURE_LINK:format(id)))
+		local lines = data and Visible(data.lines)
+		local line = lines and Visible(lines[1])
+		local text = line and line.leftText
+		result = text == nil and "empty" or not Readable(text) and "hidden" or text == "" and "empty"
+			or text == UNKNOWNOBJECT and "unknown" or "named"
+		if result == "named" then
+			ns.NoteNPC(ns.db.npcs, id, text)
+			unnamedCreatures[id] = LOOKUP_ASKS
+		end
+	end
+	NameTrace(id, "lookup", result, asks)
+	return result == "named"
+end
+
+local function LookupPass(ids, at)
+	if InDungeon() then lookingUp = nil return end -- the next time out asks again
+	if InCombatLockdown() then
+		C_Timer.After(LOOKUP_RETRY_SECONDS, function() LookupPass(ids, at) end)
+		return
+	end
+	local last, named = math.min(at + LOOKUPS_PER_FRAME - 1, #ids), false
+	for index = at, last do named = LookUp(ids[index]) or named end
+	if named then ns.SourcesChanged() end
+	if last < #ids then
+		RunNextFrame(function() LookupPass(ids, last + 1) end)
+		return
+	end
+	lookingUp = nil
+	for _, asks in pairs(unnamedCreatures) do
+		if asks < LOOKUP_ASKS then
+			C_Timer.After(LOOKUP_RETRY_SECONDS, StartLookups)
+			return
+		end
+	end
+end
+
+function StartLookups()
+	if lookingUp or not ns.db then return end
+	local ids = {}
+	for id, asks in pairs(unnamedCreatures) do
+		if asks < LOOKUP_ASKS then ids[#ids + 1] = id end
+	end
+	if #ids == 0 then return end
+	lookingUp = true
+	LookupPass(ids, 1)
 end
 
 local function LootSource(guid)
@@ -952,6 +1075,10 @@ local function ReadLoot()
 			local sources = { GetLootSourceInfo(slot) }
 			for index = 1, #sources, 2 do
 				local source, details, name = LootSource(sources[index])
+				if source and source.field == "npc" and details.instance and not name then
+					name = NoteUnnamedDrop(itemID, source.value)
+					changed = changed or name ~= nil
+				end
 				local key = source and ("%d %s %s"):format(itemID, source.field, tostring(source.value))
 				if not key then ns.toolkit:Trace(ns.module, "drop skipped", "item", itemID, "reason", "no_source") end
 				if key and not counted[key] then
@@ -1099,5 +1226,7 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 	QUEST_DETAIL = function() ReadQuest("QUEST_DETAIL") end,
 	QUEST_COMPLETE = function() ReadQuest("QUEST_COMPLETE") end,
-	ENCOUNTER_END = function(_, _, _, _, _, units) NoteBosses(units) end,
+	ENCOUNTER_END = OnEncounterEnd,
+	ENCOUNTER_LOOT_RECEIVED = OnEncounterLoot,
+	PLAYER_ENTERING_WORLD = function() StartLookups() end,
 })

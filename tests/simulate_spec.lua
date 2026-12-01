@@ -712,6 +712,64 @@ describe("simulation", function()
 			assert(npcs[903].name == "The Boss" and npcs[904] and npcs[904].name == nil and npcs[905] and npcs[905].name == nil
 				and #d.db.found.items[2100] == 3, "a boss looted in a dungeon takes the encounter's name for it")
 		end)
+		-- Deadmines, build 71139: the corpse's name and the encounter's bosses were hidden, the fight's own name readable.
+		it("a recipe looted from a boss whose name is hidden takes the encounter's name, in either event order", function()
+			local secret, readable = {}, issecretvalue
+			issecretvalue = function(value) return value == secret end
+			local bosses = { { order = "drop first", creature = 910, item = 2110, encounter = 20 },
+				{ order = "loot event first", creature = 911, item = 2111, encounter = 21 } }
+			for _, row in ipairs(bosses) do
+				lf.script(lf, "ENCOUNTER_END", row.encounter, "Boss " .. row.creature, 1, 5, 1, secret)
+				target.target, place.instance = secret, 36
+				loot = { { type = 1, link = "item:" .. row.item, sources = { "Creature-0-1-0-1-" .. row.creature .. "-E", 1 } } }
+				if row.order == "loot event first" then lf.script(lf, "ENCOUNTER_LOOT_RECEIVED", row.encounter, row.item) end
+				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
+				if row.order == "drop first" then lf.script(lf, "ENCOUNTER_LOOT_RECEIVED", row.encounter, row.item) end
+			end
+			issecretvalue, target.target, place.instance = readable, nil, nil
+			for _, row in ipairs(bosses) do
+				assert(d.db.npcs[row.creature].name == "Boss " .. row.creature, row.order)
+			end
+		end)
+		-- A trash creature has no encounter: its name is asked for by ID once the player is out of the dungeon.
+		it("an unnamed dungeon creature is named by ID once outside, and stays unnamed when the lookup is hidden or empty twice", function()
+			local secret, readable = {}, issecretvalue
+			issecretvalue = function(value) return value == secret end
+			local creatures = {
+				{ case = "readable", creature = 920, answers = { "Defias Lookout" }, name = "Defias Lookout" },
+				{ case = "empty, then readable", creature = 921, answers = { "", "Defias Miner" }, name = "Defias Miner" },
+				{ case = "no data, then readable", creature = 922, answers = { false, "Goblin Engineer" }, name = "Goblin Engineer" },
+				{ case = "hidden twice", creature = 923, answers = { secret, secret } },
+				{ case = "empty twice", creature = 924, answers = { "", "" } },
+				{ case = "unknown twice", creature = 925, answers = { "Unknown", "Unknown" } },
+			}
+			local byCreature, asked = {}, {}
+			for _, row in ipairs(creatures) do byCreature[row.creature] = row end
+			UNKNOWNOBJECT, RunNextFrame = "Unknown", function(fn) fn() end
+			InCombatLockdown = function() return false end
+			C_TooltipInfo = C_TooltipInfo or {}
+			C_TooltipInfo.GetHyperlink = function(link)
+				local id = tonumber(link:match("^unit:Creature%-0%-0%-0%-0%-(%d+)%-"))
+				asked[id] = (asked[id] or 0) + 1
+				local answer = byCreature[id] and byCreature[id].answers[asked[id]]
+				if not answer then return nil end
+				return { lines = { { leftText = answer } } }
+			end
+			target.target, place.instance = secret, 36
+			for _, row in ipairs(creatures) do
+				loot = { { type = 1, link = "item:2120", sources = { "Creature-0-1-0-1-" .. row.creature .. "-F", 1 } } }
+				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
+			end
+			lf.script(lf, "PLAYER_ENTERING_WORLD")
+			assert(next(asked) == nil, "nothing is asked inside the dungeon")
+			target.target, place.instance = nil, nil
+			lf.script(lf, "PLAYER_ENTERING_WORLD")
+			lf.script(lf, "PLAYER_ENTERING_WORLD")
+			issecretvalue = readable
+			for _, row in ipairs(creatures) do
+				assert(d.db.npcs[row.creature].name == row.name and asked[row.creature] <= 2, row.case)
+			end
+		end)
 		it("three zones is a world drop", function()
 			local world = d.DropScope({ { kind = "drop", npc = 1, map = 1 }, { kind = "drop", npc = 2, map = 2 }, { kind = "drop", npc = 3, map = 3 } })
 			assert(world.scope == "world" and world.places == 3, "three zones is a world drop")

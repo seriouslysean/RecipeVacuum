@@ -34,7 +34,7 @@ An observation is `{ kind, one identifying field, faction, seen, build, rev, det
 
 `faction` is the faction of the character who saw it, `seen` is server time, `rev` is the account's revision counter (Found only). A later sighting updates details and never deletes.
 
-NPCs and objects are stored once: `npcs[npcID]` and `objects[objectID]` hold `name`, `positions[mapID] = { x, y, seen }`, and for an NPC its own `faction`. An NPC is saved only when a source names it. Inside a dungeon a corpse's name is hidden; a boss's comes from the encounter's end (docs/client-notes.md, "Loot, quests and vendors").
+NPCs and objects are stored once: `npcs[npcID]` and `objects[objectID]` hold `name`, `positions[mapID] = { x, y, seen }`, and for an NPC its own `faction`. An NPC is saved only when a source names it. Inside a dungeon a corpse's name is hidden; a boss's comes from the encounter's end or its loot event, and any other's from a lookup by ID once outside (docs/client-notes.md, "Loot, quests and vendors").
 
 ## Recipe items
 
