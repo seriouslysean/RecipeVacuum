@@ -34,7 +34,6 @@ local WAIT_SECONDS = 1 -- at most: the client may still be loading names and fac
 local PAGE_ATLAS, PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_RIGHT_GAP = "Profession-Background-Template2", 3, 21, 665, 5
 local PAGE_BOTTOM_GAP = 3 -- the page's 570 height in the window's 594
 local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Camelot/Blizzard_ProfessionsFrame.lua:137
-local LIST_BACKGROUND_ATLAS = "Professions-background-summarylist" -- Blizzard_ProfessionsRecipeList.xml:10
 
 local panel -- made on the window's first page; everything before then reaches it through a guard
 
@@ -367,7 +366,7 @@ function ns.PanelMixin:Init()
 	listArea.BackgroundFrame:SetPoint("TOPRIGHT")
 	listArea.BackgroundFrame:SetHeight(1)
 	listArea.Background = listArea.BackgroundFrame:CreateTexture(nil, "BACKGROUND")
-	listArea.Background:SetAtlas(LIST_BACKGROUND_ATLAS)
+	listArea.Background:SetAtlas(ns.LIST_BACKGROUND_ATLAS)
 	listArea.Background:SetAllPoints()
 	listArea:SetPoint("TOPLEFT", self, "TOPLEFT", FRAME_INSET, -LIST_TOP_DEFAULT)
 	listArea:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -FRAME_INSET, FRAME_INSET)
@@ -380,8 +379,8 @@ function ns.PanelMixin:Init()
 	self.DiscoveryBar = rankBar
 	rankBar.panel, rankBar.shownKey = self, false -- the key of what the bar last showed
 	rankBar:SetSize(BAR_WIDTH, RANK_BAR_HEIGHT)
-	-- Each art is three pieces cut from its atlas by texture coordinates: both ends at their own size, the even middle stretched.
-	-- The engine's slice margins clipped the ends here, so the cut is ours and in the atlas's own pixels.
+	-- Each art is three pieces cut from its atlas by texture coordinates, in the atlas's own pixels: both ends at their own size, the even
+	-- middle stretched. Not the engine's slice margins, which clipped the ends here.
 	for key, atlas in pairs({ Background = "Professions-skillbar-bg", Border = "Professions-skillbar-frame" }) do
 		local info = C_Texture.GetAtlasInfo(atlas)
 		local holder = CreateFrame("Frame", nil, rankBar)

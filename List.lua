@@ -26,8 +26,17 @@ local CONTENT_TOP = 40
 -- The recipe pane's right edge stands this far inside its frame, as the window's does (673 - 671, and its bg's 2: measured, build
 -- 71139, layout record; ours was FRAME_INSET, 3 more under the gold border). The list stays FRAME_INSET in, as the window's list does.
 local DETAIL_RIGHT_INSET = 2
--- The measures that the list, the details and the panel all lay out from. Details.lua adds its own when its file loads, so read
--- them at call time, never aliased at load.
+-- The list's own background, drawn whole by the list's area and by the details' box (Blizzard_ProfessionsRecipeList.xml:10); the
+-- profession's recipe art does not fit a box this short (docs/client-notes.md, "Panel"). One constant, since both draw it.
+ns.LIST_BACKGROUND_ATLAS = "Professions-background-summarylist"
+-- The list's rows end at the details' frame line, as the window's rows end where its list's border band starts (the clip LIST_BOTTOM_INSET
+-- above the list's end, Blizzard_ProfessionsRecipeList.xml:76-79): the clip edge is the box's top.
+local DETAIL_GAP = -LIST_BOTTOM_INSET
+-- Show Map sits in the strip under the box as the window's Create button does: the strip is 38 px above the window's bottom, as the
+-- pane's 594 less its 72 top and 484 height (Blizzard_ProfessionsCrafting.xml:157, Blizzard_ProfessionsRecipeSchematicForm.xml:5).
+local STRIP_HEIGHT = 38
+-- The measures that the list, the details and the panel all lay out from. Details.lua adds DETAIL_FIT_HEIGHT, derived from its own
+-- constants, when its file loads, so read it at call time, never aliased at load.
 ns.layout = { FRAME_INSET = FRAME_INSET, SCROLLBAR_WIDTH = SCROLLBAR_WIDTH, LIST_BOTTOM_INSET = LIST_BOTTOM_INSET, CONTENT_TOP = CONTENT_TOP,
 	PANEL_WIDTH = PANEL_WIDTH, DETAIL_RIGHT_INSET = DETAIL_RIGHT_INSET,
 	DETAIL_WIDTH = PANEL_WIDTH - FRAME_INSET - DETAIL_RIGHT_INSET }
@@ -820,7 +829,8 @@ function ns.ListMixin:Refresh()
 	end
 end
 
--- Keeps an item inside the view by scrolling the frame, for an item that may have no frame: the same move ScrollIntoView makes from a frame.
+-- Keeps an item inside the view by scrolling the frame, for an item that may have no frame. It reads the item's offsets in the list's content, where ScrollIntoView reads a frame's
+-- screen edges (signs differ), so the two share only the clamp, which is one line.
 function ns.ListMixin:ScrollTo(index)
 	local item, scroll = self.items[index], self.scroll
 	local view = scroll:GetHeight()
@@ -942,15 +952,15 @@ function ns.ListMixin:PlaceList()
 	local key = ("%s:%s:%s"):format(top, bottom, tostring(open))
 	if key == self.placedKey then return end
 	self.placedKey = key
-	local boxBottom = bottom + ns.layout.STRIP_HEIGHT - FRAME_INSET
-	local room = panelTop - panelBottom - top - boxBottom - ns.layout.DETAIL_GAP
+	local boxBottom = bottom + STRIP_HEIGHT - FRAME_INSET
+	local room = panelTop - panelBottom - top - boxBottom - DETAIL_GAP
 	self:SetPoint("TOPLEFT", host, "TOPLEFT", FRAME_INSET, -top)
 	details:SetHeight(math.max(math.floor(room / 2), ns.layout.DETAIL_FIT_HEIGHT))
 	details:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", FRAME_INSET, boxBottom)
 	details:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -ns.layout.DETAIL_RIGHT_INSET, boxBottom)
 	details:SetShown(open)
 	if open then
-		self:SetPoint("BOTTOMRIGHT", details, "TOPRIGHT", ns.layout.DETAIL_RIGHT_INSET - FRAME_INSET, ns.layout.DETAIL_GAP)
+		self:SetPoint("BOTTOMRIGHT", details, "TOPRIGHT", ns.layout.DETAIL_RIGHT_INSET - FRAME_INSET, DETAIL_GAP)
 	else
 		self:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -FRAME_INSET, bottom)
 	end

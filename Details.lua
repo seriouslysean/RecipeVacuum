@@ -6,9 +6,6 @@ local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, DETAIL_WIDTH = ns.layout.
 
 -- The sliced border of the pane (Blizzard_ProfessionsRecipeSchematicForm.xml:8), which Camelot hides (docs/client-notes.md, "Panel").
 local FORM_BORDER_ATLAS, FORM_SLICE = "common-insideframe", 53
--- The list's own background, drawn whole as the window's list draws it (Blizzard_ProfessionsRecipeList.xml:10); the profession's
--- recipe art does not fit a pane this short (docs/client-notes.md, "Panel").
-local LIST_BACKGROUND_ATLAS = "Professions-background-summarylist"
 
 -- The details' icon hangs off its pane where the window's portrait ring hangs off the window: the frame places that ring's corner art at
 -- -13, 16 (NineSliceLayouts.lua:20), the ring spanning 5 to 71 of the 95 px art.
@@ -36,9 +33,6 @@ local OUTPUT_SUB_GAP = 5
 -- The name and requirement wrap at the pane's own limit (Camelot/Blizzard_ProfessionsRecipeSchematicFormOverride.lua:19-21,
 -- GetOutputItemMaxWidth), and never under the details' scroll bar.
 local OUTPUT_TEXT_MAX = 225
--- The list's rows end at the box's frame line, as the window's rows end where its list's border band starts (the clip 5 above the
--- list's end, Blizzard_ProfessionsRecipeList.xml:76-79): the clip edge, LIST_BOTTOM_INSET above the list's end, is the box's top.
-ns.layout.DETAIL_GAP = -LIST_BOTTOM_INSET
 local DETAIL_BOTTOM = 20 -- content ends this far above the pane's bottom (:62), clear of the border's corner art
 -- Our icon hangs above the box, so our header ends at its requirement line (one line of name, 14, then 5 and 12): the label sits the
 -- window's 33 below that, at the same place in the scrolled content for every recipe.
@@ -51,7 +45,7 @@ local REAGENT_SIZE = 39 -- ProfessionsButtonTemplate (Blizzard_ProfessionsTempla
 local REAGENT_TEXT_GAP = 46 - REAGENT_SIZE
 local REAGENT_NAME_WIDTH, REAGENT_NAME_HEIGHT = 108, 36 -- Blizzard_ProfessionsRecipeReagentSlotBase.xml:20
 -- Show Map sits in the strip under the box as the window's Create button does: 7 above the bottom, the pane ending 38 above it
--- (Blizzard_ProfessionsCrafting.lua:1036; 594 less the pane's 72 top and 484 height).
+-- (Blizzard_ProfessionsCrafting.lua:1036; the strip's height is List.lua's STRIP_HEIGHT).
 local BUTTON_BOTTOM = 7
 -- The window's Create button: SharedButtonSmallTemplate, 28 tall (Camelot/Blizzard_ProfessionsCrafting.lua:30). Its row spans the pane's
 -- decoration: from the pane's left to 7 inside its right, where the flourishes end (docs/client-notes.md, "Map Pin row"); ours does too.
@@ -60,7 +54,6 @@ local BUTTON_SIDE = FRAME_INSET
 local DECORATION_RIGHT = 7
 local BUTTON_TEMPLATE = "SharedButtonSmallTemplate"
 local BUTTON_WIDTH = DETAIL_WIDTH - DECORATION_RIGHT -- from the box's left, BUTTON_SIDE
-ns.layout.STRIP_HEIGHT = 38
 local REAGENTS_VIEW_TOP = REAGENTS_TOP + REAGENT_ICON_BELOW_LABEL -- the first reagent icon, from the box's top
 -- Everything under the hanging icon scrolls as one, the header with the reagents, as the quest log's details scroll their title
 -- (QuestMapFrame.xml:801, QuestMapDetailsScrollFrame); the view starts at the box's frame line (docs/client-notes.md, "Panel").
@@ -389,7 +382,8 @@ function ns.DetailsMixin:Init(parent)
 
 	self.Background = self:CreateTexture(nil, "BACKGROUND")
 	self.Background:SetAllPoints()
-	-- The frame line is drawn over the list's rows, which run down to it and are clipped there (DETAIL_GAP), and under the panel's
+	self.Background:SetAtlas(ns.LIST_BACKGROUND_ATLAS, TextureKitConstants.IgnoreAtlasSize) -- with and without a recipe, whole
+	-- The frame line is drawn over the list's rows, which run down to it and are clipped there (List.lua's DETAIL_GAP), and under the panel's
 	-- gold border; a frame of its own at LINE_LEVEL does both, and takes no mouse.
 	local line = CreateFrame("Frame", nil, self)
 	line:SetAllPoints()
@@ -556,22 +550,6 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	return data, table.concat(parts, ",")
 end
 
--- What the box shows with no recipe and with one: the list's background, whole.
-function ns.DetailsMixin:SetBackground()
-	self.Background:SetAtlas(LIST_BACKGROUND_ATLAS, TextureKitConstants.IgnoreAtlasSize)
-	--@debug@
-	-- Once a session: what decides the border's and the art's look (docs/client-notes.md, "Panel"), read when the pane first has a size.
-	local pane = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
-	pane = type(pane) == "table" and pane.GetWidth and pane
-	if not self.artTraced and self:GetWidth() > 0 and pane then
-		self.artTraced = true
-		local border = C_Texture.GetAtlasInfo(FORM_BORDER_ATLAS) or {}
-		ns.toolkit:Trace(ns.module, "details frame art", "border_w", border.width, "border_h", border.height, "slice", FORM_SLICE,
-			"pane_w", self:GetWidth(), "pane_h", (self:GetHeight()), "form_w", pane:GetWidth(), "form_h", (pane:GetHeight()))
-	end
-	--@end-debug@
-end
-
 function ns.DetailsMixin:ShowEmpty()
 	self.recipeID, self.itemID = false, false
 	for _, part in ipairs({ self.Output, self.Name, self.Sub, self.ReagentsLabel, self.scroll }) do part:Hide() end
@@ -583,7 +561,6 @@ function ns.DetailsMixin:ShowEmpty()
 	local pins = self.Pins
 	if pins.mapButton then pins.mapButton:Hide() end
 	if pins.mapMore then pins.mapMore:Hide() end
-	self:SetBackground()
 	pins:Close()
 	self.panel.Nav:Sync()
 end
@@ -626,7 +603,6 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	end
 	self.Output:Show()
 	self.Name:Show()
-	self:SetBackground()
 
 	self.ReagentsLabel:SetShown(#data.reagents > 0)
 	self.scroll:Show()
