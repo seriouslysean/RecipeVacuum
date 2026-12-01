@@ -8,7 +8,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 116
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 117
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -96,9 +96,20 @@ local ALIGN = "|TInterface\\Common\\spacer:0|t "
 -- The family's own line color: a teal that matches none of the game's chat colors.
 lib.LINE_COLOR = { r = 0x5B / 255, g = 0xD9 / 255, b = 0xDE / 255 }
 
+-- A line goes to every chat window that shows System messages, so the game's own chat settings place it. With no
+-- such window it goes to the default one, where Blizzard prints its own system lines
+-- (Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua, AddSystemMessage), so a line is never lost.
 local function AddLine(text, color)
 	color = color or lib.LINE_COLOR
-	DEFAULT_CHAT_FRAME:AddMessage(text, color.r, color.g, color.b)
+	local placed = false
+	for _, name in pairs(CHAT_FRAMES or {}) do
+		local window = _G[name]
+		if window and window.ContainsMessageGroup and window:ContainsMessageGroup("SYSTEM") then
+			window:AddMessage(text, color.r, color.g, color.b)
+			placed = true
+		end
+	end
+	if not placed then DEFAULT_CHAT_FRAME:AddMessage(text, color.r, color.g, color.b) end
 end
 
 -- Blizzard's light grey sets a plain line apart from the device's voice and from the working build's darker

@@ -10,6 +10,7 @@
 ### Changed
 
 - Read creature names from your own game, in your own language
+- Show chat alerts in every chat tab that shows System messages
 
 ### Fixed
 
