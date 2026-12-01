@@ -1,13 +1,12 @@
 # Design
 
-This addon's rules and choices, each with the test or measurement behind it.
+Rules and choices, each with its test or measurement.
 
 - What the game does: the kit's [game.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/game.md).
-- Layout numbers: see `ns.layout` in `List.lua`.
 
 ## Departs from Blizzard
 
-Build on a departure only once approved; until then it is pending.
+Build on a departure only once approved.
 
 | Blizzard's form | Ours | Evidence | Returns if | Approval |
 |---|---|---|---|---|
@@ -20,32 +19,31 @@ Build on a departure only once approved; until then it is pending.
 ## Gamepad
 
 - Write nothing into Blizzard's frames, lists, menus or panels: its secure code refuses what an addon wrote (kit `docs/game.md`, "Gamepad").
-- Never add rows or marks to its recipe list, lines to its recipe pane, a filter-menu section, a help tip, or a call refreshing its list.
-- Never use a menu or dropdown: `MenuUtil.CreateContextMenu` and `Menu.ModifyMenu` entries taint; `DropdownButton` sets one up.
-- Taint seen from inserted rows (Deck): the d-pad stopped (`Navigate`, `SelectButton`, `EnsureIsSecure`); `ADDON_ACTION_FORBIDDEN` for `SetPreferredGamepadInteractTarget`; the radial's character window failed on a tainted "secret number".
-- Open the map only by Map Pin: from addon code it taints, as do moving an open map and `/run` in a secure macro (kit decision 0068, Deck, 2026-11-27).
-- Map Pin runs the game's `/mappin` from a secure button: clean (Deck, 91a2101).
+- Never add rows or marks to its recipe list, lines to its recipe pane, a filter-menu section, a help tip or a list refresh.
+- Never use a menu or dropdown: `MenuUtil.CreateContextMenu` and `Menu.ModifyMenu` entries taint, and `DropdownButton` sets one up.
+- Rows we inserted stopped the d-pad (`Navigate`, `SelectButton`, `EnsureIsSecure`), forbade `SetPreferredGamepadInteractTarget` and broke the radial's character window on a tainted "secret number" (Deck).
+- Open the map only by Map Pin, the game's `/mappin` on a secure button, clean (Deck, 91a2101): from addon code the map taints, as do moving it open and `/run` in a secure macro (kit decision 0068, Deck, 2026-11-27).
 - Raise the secure button to `FULLSCREEN_DIALOG` under the mouse: the window's raised level covered it (Deck, 3300b40).
 - Hide the secure buttons on `PLAYER_REGEN_DISABLED`, place them on `PLAYER_REGEN_ENABLED`: protected frames cannot move in combat.
 - Step the panel aside while the profession window leaves the left slot: the map pushed it off screen (kit decision 0077).
 - Move a position saved on a continent to its zone, also at `PLAYER_LOGIN`: Odd Child was saved on map 1415, 1 of 83.
-- Set jump overrides only out of combat; clear them on `PLAYER_REGEN_DISABLED`: a stale one shows the blocked-action message in combat.
+- Set jump overrides only out of combat and clear them on `PLAYER_REGEN_DISABLED`: a stale one shows the blocked-action message in combat.
 - Mark, clear or refresh nothing in combat: `SecureHelper.lua:25-27` refuses overrides and `RefreshButtonGroups`.
-- Seen clean (Deck, 71139, 2026-11-30): 43 presses down 64 rows; over a hundred moves; 25 entries; 35 round trips.
+- Seen clean (Deck, 71139, 2026-11-30): 43 presses down 64 rows, over a hundred moves, 25 entries, 35 round trips.
 
 ### Window of frames
 
-- Keep the scroll child at full height; make Buttons only in view plus `WINDOW_BUFFER`: SmartNavigation scrolls a plain ScrollFrame by engine calls only.
-- Never reassign a frame in range or release the cursor's: the cursor's recipe must not change as the list scrolls.
+- Keep the scroll child at full height and make Buttons only in view plus `WINDOW_BUFFER`: SmartNavigation scrolls a plain ScrollFrame by engine calls only.
+- Never reassign a frame in range or release the cursor's: its recipe must not change as the list scrolls.
 - Walk up and down by jump overrides in item order: left alone, down leaves the list for the nearer details.
-- Make frames under a hidden holder: in the shown list a pass cost 15.6 to 19.5 ms, under the holder 0.16 ms a frame (Deck, 71139, 2026-11-30).
-- Current (Deck, d624277): window fill 1.1 ms average, worst 2.3; navigation sync 0.5, worst 3.2; first fill 16 ms over 3 passes.
+- Make frames under a hidden holder: in the shown list a pass cost 15.6 to 19.5 ms, under it 0.16 ms a frame (Deck, 71139, 2026-11-30).
+- Measured (Deck, d624277): window fill 1.1 ms average, worst 2.3, navigation sync 0.5, worst 3.2, first fill 16 ms over 3 passes.
 
 ### Entering the panel
 
 - Anchor the cursor at a row's left edge (`Nav:Prepare`), as `Blizzard_CategoryList.lua` does: small controls beat a wide row's centre (Deck, 71139, 2026-11-30).
-- While outside, mark ignored every list frame but the return row: each round trip landed four rows lower (Deck, 16929c4).
-- Open headings to entry only when no row shows: with every band closed, right stayed on the made item (Deck, 89cf20e).
+- While the cursor is outside, mark ignored every list frame but the return row: each round trip landed four rows lower (Deck, 16929c4).
+- Allow entry on a heading only when no row shows: with every band closed, right stayed on the made item (Deck, 89cf20e).
 - Set no direction cone: a 10 degree cone sent every row to the output icon (24 of 24).
 
 ### Focus scroll
@@ -61,7 +59,7 @@ Build on a departure only once approved; until then it is pending.
 ## Panel
 
 - Make the panel a `PortraitFrameTemplate` child of `ProfessionsFrame`: the Gamepad UI treats it as part of the window.
-- Use the window's sizes: list column 304 px, its own (`Camelot/Blizzard_ProfessionsCrafting.lua`, `RecipeList:SetWidth(304)`).
+- Use the window's sizes, such as its 304 px list column (`Camelot/Blizzard_ProfessionsCrafting.lua`, `RecipeList:SetWidth(304)`).
 - Show it only with the crafting page, on its `Init` and `OnShow`: it showed beside the overview, then went missing after tab switches (Deck, 2026-11-29).
 - Always show a ready list, saying why when empty: hiding it left the cursor on nothing (Deck, beta build).
 
@@ -70,9 +68,9 @@ Build on a departure only once approved; until then it is pending.
 - List a recipe only once found within the chosen level: the client holds 518 Blacksmithing recipes of later expansions.
 - Read unlearned recipes from `GetAllRecipeIDs()`: `GetFilteredRecipeIDs()` omits them even with Show Unlearned on.
 - Order by required skill, else `maxTrivialLevel`: the client has no learn-at skill.
-- Show the skill-up arrow from `relativeDifficulty` and `canSkillUp`: both are real for unlearned recipes (Alchemy 206; Deck, 2026-11-27).
+- Show the skill-up arrow from `relativeDifficulty` and `canSkillUp`: both are real for unlearned recipes (Alchemy 206, Deck, 2026-11-27).
 - Ignore Have Materials and Show Unlearned: the latter emptied the panel (Deck, 2026-11-26).
-- Read in slices of 2 ms, then 3 ms: at 2 ms Enchanting took 78 frames; at 4 ms slices reached 6.1 ms (Deck, beta build).
+- Read in slices: at 2 ms Enchanting took 78 frames, and at 4 ms slices reached 6.1 ms (Deck, beta build).
 - Refresh rows in place on an equal layout signature: otherwise 22 rows rebuilt every 2 to 30 s with no input (Deck).
 - Never blank a shown list for its own profession: each craft blanked it 0.25 s (Deck, 2026-11-27).
 - Place rows in 4 ms turns behind a transparent list: the prototype froze the window 6 s on 518 rows.
@@ -83,7 +81,7 @@ Build on a departure only once approved; until then it is pending.
 
 ### Details
 
-- Fix the split from the window's geometry: a box of varying size covered the cursor.
+- Split list and details by the window's geometry: a box of varying size covered the cursor.
 - Draw the box as `common-insideframe` sliced at 53 over the list's background: the profession art showed a seam or lost its fade at 266 px (Deck, 71139).
 - Draw the box's line at level 499, under the gold's 500: at 599 the flourish drew over the gold (Deck, 71139).
 - Put a dark disc behind the hanging icon: the list showed through the ring (Mac, 2026-11-27).
@@ -103,26 +101,27 @@ Build on a departure only once approved; until then it is pending.
 
 ## Addon menu
 
-- Open only our own page: the menu runs our function tainted by design (`forceinsecure()`); under the Gamepad UI say where the page is (kit `docs/game.md` D14).
+- Open only our own page: the menu runs our function tainted by design (`forceinsecure()`).
+- Under the Gamepad UI, say where the page is (kit `docs/game.md`, trap D14).
 
 ## Requirements
 
 - Read the other faction's version from the tooltip's `Faction` requirement line.
 - Treat a specialization as picked once any made item meets one: the line carries no ID.
-- Test unmet as the tooltip's red `ffff2020`, not `RED_FONT_COLOR`.
+- Test unmet against the tooltip's red, `ffff2020`, not `RED_FONT_COLOR`.
 - Cache tooltip facts per game build: without it a cold build took 29.7 ms against 8.9 (71091, 2026-11-25).
 
 ## First choice
 
-- Draw two preset cards, Friends first and starred; leave Solo Self Found off: a third control read as three choices.
-- Dropped on the Deck (2026-11-29): glow at part or full strength, the rectangular focus glow, a halo on Friends, side-by-side cards.
+- Draw two preset cards, Friends first and starred, Solo Self Found left off: a third control read as three choices.
+- Draw no glow at part or full strength, no rectangular focus glow, no halo on Friends and no side-by-side cards (Deck, 2026-11-29).
 - After a pick, set the cursor on the list, then clear the target: the game left it drawn where the card was (Deck, 2026-11-29).
 
 ## Trainers
 
 - Never hold a filter change across frames: `TRAINER_UPDATE` rebuilds the list, and it flickered (Deck, 2026-11-27).
-- Read learned services in one-frame passes, "used" on and off in the same frame, once a visit.
-- Size a pass by tooltip time (`LEARNED_PASS_MS`): by whole-pass time, 18 services took 18 passes; now two (Deck, 0697d24).
+- Read learned services once a visit, in one-frame passes, "used" on and off in the same frame.
+- Size a pass by tooltip time (`LEARNED_PASS_MS`): by whole-pass time, 18 services took 18 passes, now two (Deck, 0697d24).
 - Accept a pass over the 5 ms bar: its two filter calls take 19 to 24 ms (Deck, 2026-11-29).
 - Read again on an empty list: otherwise no learned recipe got its trainer (Deck, 2026-11-29).
 - Also read where the scan saved a recipe: `IsTradeskillTrainer()` is false for some teachers (Odd Child).
@@ -131,24 +130,25 @@ Build on a departure only once approved; until then it is pending.
 
 - Read `LOOT_READY` and `LOOT_OPENED`, each window once: `LOOT_OPENED` alone missed auto loot.
 - Name an object by the opening cast's target within 6 s: no call names an object by ID.
-- Keep a group roll by zone, or by instance inside; a roll of an item looted in the last 120 s is that loot.
+- Keep a group roll by zone, or by instance inside, and treat a roll of an item looted in the last 120 s as that loot.
 - Treat another player's loot line as a sighting: it names no source.
-- Name an unnamed dungeon creature by ID once outside; else hold a won encounter's name whose loot event names the item within 5 s.
+- Name an unnamed dungeon creature by ID once outside, else by a won encounter whose loot event names the item within 5 s.
 - Ignore encounter 0: it came for an ordinary creature's rare item (Stockade, Deck, 2026-11-29).
-- Ask a lookup eight times over 127 s, never inside an instance or in combat; then every 30 s while shown.
-- Remove each measurement log in `Troubleshooting.lua` once a log answers it.
+- Ask a name lookup 8 times over 127 s, never inside an instance or in combat, then every 30 s while shown.
+- Remove each measurement log in `Troubleshooting.lua` once answered.
 
 ## Chat alerts
 
-- Switch every voiced line with Show Chat Alerts; set how much with Alert Me About: Sources, Sightings, Everything.
+- Switch every voiced line with Show Chat Alerts, and how much with Alert Me About: Sources, Sightings, Everything.
 - Hold counts to the next transition: a window closing, a new zone, a loading screen, a group change.
-- Credit a sighting to the latest open window, else the bags; count only the character's professions.
+- Credit a sighting to the latest open window, else the bags, and count only the character's professions.
 - Skip a recipe whose source was just recorded: a bought recipe landed in the bags right after (2026-11-28).
 
 ## Sources
 
-- Offer Self Found and Friends; Public once shipped finds exist; keep Solo Self Found's marks, not the choice.
-- Whisper only an online friend; for Battle.net, one in this game, realm and faction.
+- Offer Self Found and Friends, and Public once shipped finds exist.
+- Keep Solo Self Found's marks, not the choice.
+- Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
 ### Drops
 
@@ -159,10 +159,10 @@ Build on a departure only once approved; until then it is pending.
 
 Gap; who reaches it; what makes it real.
 
-- The made item's ring overlaps rows by 6 px; every player; the owner's choice of fix.
+- The made item's ring overlaps rows by 6 px; every player; a fix picked.
 - Trainer learned read: cursor one row off, a collapsed category opened, two list rebuilds a pass; players at a trainer; a report or trace.
 - Taint if `TRAINER_UPDATE` runs inside our calls and combat starts between them; a player fighting at a trainer; a taint log.
-- Trainer cache: one name is one spell, a changed spell keeps its old ID, it grows with trainers; every player; one seen.
+- The trainer cache maps one service name to one spell, keeps an old ID after a spell change, grows with trainers; every player; one seen.
 - A specialization lock can be stale until a skill change or reload; specialized crafters; a report.
 - A roll's source cannot be read; every group; an API.
 - Boss loot cannot be read: the dungeon journal does not load (71091); every player; it loading.
@@ -180,35 +180,35 @@ Gap; who reaches it; what makes it real.
 
 ## Not seen or measured
 
-- Each read in one pass; the read at 3 ms; a 54.46 ms peak's cause.
-- A search's item load time; an event ending each fixed wait.
-- The addon menu: its entry, the Gamepad UI, a press without a blocked line; the icon after a restart.
-- The box line's offset; the portrait corner's overlap; the flourish ends.
-- Either crafting-page show fix; Professions in the center slot.
-- `professionID` as the child line; `skillLevel` and `maxSkillLevel` as skill and cap.
-- `GetLeft` after anchoring costing the square of the list (read from code).
-- A fill pass per profession; 30 frames in a first fill; the first window with frames made ahead; a first open against 5 ms.
-- Post-call sources on an uncached item; beside another addon's tooltip hook.
+- The read at 3 ms, a 54.46 ms peak's cause.
+- A search's item load time.
+- The addon menu: its entry, the Gamepad UI, a press without a blocked line, the icon after a restart.
+- The box line's offset, the portrait corner's overlap, the flourish ends.
+- Both fixes tying the panel to the crafting page, Professions in the center slot.
+- `professionID` as the child skill line, `skillLevel` and `maxSkillLevel` as the character's skill and cap.
+- `GetLeft` after anchoring costing a build the square of the list (read from code).
+- A fill pass a profession, 30 frames in a first fill, the first window with frames made ahead, a first open against 5 ms.
+- Post-call tooltip sources on an uncached item and beside another addon's hook.
 - The discovery count after learning.
-- The heading entry fix; down from the made item; A on a heading; the right-stick hints.
-- The 266 px floor; many reagents; the ring over the box; reagent text at 28 inset; the page atlas' left share.
-- Frame levels as reported; the glow over the box's line.
-- The Map Pin row's right end, baselines and step from Create under the Gamepad UI.
-- The place list's look, drop and flip; B reaching its Escape.
-- The wheel after 33c24e0; empty-list and first-choice views after the window of frames; the d-pad through the cards.
-- Combat with the window open; an update over a beta.2 save; sharing between two players.
-- A specialized character's lines met; the event on picking one (71037).
-- The 14 px marks.
-- The trainer flicker's cause; a trainer window updating before its list.
-- `softinteract` GUID and name at a loot window.
-- A group roll; the 1 s roll wait; loot methods.
-- Group loot formats; `UNIT_DIED` in a dungeon; a container in either line.
+- The heading entry fix, down from the made item, A on a heading, the right-stick hints.
+- The details' 266 px floor, many reagents, the ring over the box, reagent text at 28 inset, the page atlas' left share.
+- Frame levels as reported, the glow drawing over the box's line.
+- The Map Pin row's right end, baselines and d-pad step from Create under the Gamepad UI.
+- The place list's look, drop from its button and flip, B reaching its Escape.
+- The mouse wheel after 33c24e0, empty-list and first-choice views after the window of frames, the d-pad through the cards.
+- Combat with the window open, an update over a beta.2 save, sharing between two players.
+- A specialized character's own requirement lines met, the event on picking one (71037).
+- The marks at 14 px: book, coins, dice, padlock.
+- The trainer flicker's cause, a trainer window updating before its list.
+- `softinteract` GUID and name at an open loot window.
+- A group roll, the 1 s roll wait, loot methods.
+- Group loot formats, `UNIT_DIED` in a dungeon, a container in either loot line.
 - In a dungeon: a roll, others' loot, a boss, a chest.
-- The 127 s window; the lookup outside a dungeon, its language; `TOOLTIP_DATA_UPDATE` for a made-up link.
+- The 127 s window, the lookup outside a dungeon and its language, `TOOLTIP_DATA_UPDATE` for a made-up link.
 - `UnitFactionGroup("npc")` for neutral NPCs.
-- The rank-book guide claims; the 5 s rank window; an outgrown trainer; a quest rank.
-- The three group events; `GUILDBANKBAGSLOTS_CHANGED`; the six window events.
-- The 3 s close wait; `IsAnyBagOpen()` after `OnHide`; the bag frame names.
-- The Alert Me About child slider; our line's map link, clickable and clean.
-- Drops limited to characters with the profession.
-- The profession link format; `recipeInfo.learned` in a linked view (71037).
+- The rank-book guide claims, the 5 s rank window, an outgrown trainer, a quest rank.
+- The three group events, `GUILDBANKBAGSLOTS_CHANGED`, the six window events.
+- The 3 s close wait, `IsAnyBagOpen()` after `OnHide`, the bag frame names.
+- The Alert Me About child slider, our line's map link clickable and clean.
+- Drops coming only to characters with the profession.
+- The profession link format, `recipeInfo.learned` in a linked view (71037).

@@ -4,7 +4,7 @@ Voiced lines show the Vacuum at work. Each opens "Boltgrip's Recipe Vacuum whirs
 
 ## Lines
 
-Every line lives in `Voice.lua`; its alert level is in brackets.
+Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 
 - "Extraction complete! 8 sources siphoned from Stephen Ryback!": a vendor, trainer, quest, loot window or roll recorded new sources (Sources).
 - "... siphoned in The Deadmines!": the same with no giver to show (Sources).
@@ -22,11 +22,11 @@ Every line lives in `Voice.lua`; its alert level is in brackets.
 - Count a shared source only when new to the shared layer, absent from the own layer, and for a recipe already known.
 - Count a dungeon drop with or without its creature as one source.
 - Count nothing for a refreshed shared source or a drop everyone saw.
-- Say one "Analysis complete!" a dungeon, by instance ID; none when nothing was named.
+- Say one "Analysis complete!" a dungeon, by instance ID, and none when nothing was named.
 
 ## When lines are said
 
-- Hold next-transition counts in memory only: alerts off drops them; a reload loses them.
+- Hold next-transition counts in memory only: alerts off drops them, and a reload loses them.
 - Order at a transition: heard and linked lines, then each dungeon's "Analysis complete!", then "Signal received!" (`SayHeard`, `Heard.lua`).
 - Never say "Unknown": say a nameless source by its place.
 
@@ -37,7 +37,7 @@ Say "from" a giver and "in" a place, as Blizzard's strings do: `TALENT_GRANTED_B
 - Giver: creature, NPC, object, container, quest, fishing, friends.
 - Place: zone, subzone, dungeon.
 - Choose the line by the kind of value in the slot, never by its text (`Announce`, `Record.lua`).
-- "Signal received!" never names a place; "Analysis complete!" never a giver.
+- "Signal received!" never names a place, and "Analysis complete!" never a giver.
 
 ## Rules
 
@@ -47,11 +47,11 @@ Say "from" a giver and "in" a place, as Blizzard's strings do: `TALENT_GRANTED_B
 
 - Follow Blizzard's wording in settings labels and tooltips.
 - When standing out and matching the game pull apart, match the game.
-- In the level choices use short everyday sentences, one gnomish touch at most; the verb is "tracks".
+- In the level choices use short everyday sentences, one gnomish touch at most, with the verb "tracks".
 
 ## Where the voice comes from
 
-Read real gnome text before writing a line; model on it, never copy it:
+Read real gnome text before writing a line. Model on it, never copy it:
 
 - Homing Robot OOX-17/TN ([Rescue OOX-17/TN!](https://warcraft.wiki.gg/wiki/Rescue_OOX-17/TN!)): "Threat analyzed! Activating combat plan beta! CLUCK!"
 - Mobile Alert System ([wiki](https://warcraft.wiki.gg/wiki/Mobile_Alert_System)): "Internalizing subward transport! Defense units inbound!"

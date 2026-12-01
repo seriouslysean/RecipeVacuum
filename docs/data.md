@@ -4,13 +4,13 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Layers
 
-- Seed: `Data/Seed.lua` (`ns.seed`), shipped; generated from the game client by `tools/seed.lua` for each game build.
+- Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
 - Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `announceNewFinds`, `alertLevel`, `openMap`, `levelPicked`.
 - Found: `RecipeVacuumDB.found`: what this account saw in play.
 - Shared: `RecipeVacuumDB.shared`: finds from friends, guild and group.
-- Links: `RecipeVacuumDB.itemRecipe`, `recipeItems`: recipe item links the seed lacks; dropped at load once the seed covers them.
+- Links: `RecipeVacuumDB.itemRecipe`, `recipeItems`: recipe item links the seed lacks, dropped at load once the seed covers them.
 - Facts: `RecipeVacuumDB.recipeFacts`: a tooltip cache, rebuilt on a new game build.
-- Scan: `RecipeVacuumDB.devScan`: written by `/recipevacuum scan`; a layer over the seed for the session.
+- Scan: `RecipeVacuumDB.devScan`: written by `/recipevacuum scan` and laid over the seed for the session.
 - Share My Finds (`RecipeVacuumDB.shareFinds`) is the one account option (kit decision 0103).
 - Every other `RecipeVacuumDB` key is the account's.
 - A character with no saved options starts from `RecipeVacuumDB.newCharacter`, then from the defaults.
@@ -20,91 +20,98 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 - Found and Shared share one layout: `recipes[recipeID]` and `items[recipe itemID]`, each a list of observations.
 - An observation is `{ kind, one identifying field, faction, seen, build, rev, details }`.
-- `trainer`: by `npc`; details `skill`, `cost`.
-- `vendor`: by `npc`; details `price`, `limited`, `spellID`.
-- `quest`: by `quest`; details `npc` (giver), `finisher`, `giverItem`, `choice`, `map`.
-- `drop`: by one of `npc`, `object`, `container` (item ID), `fishing` (map ID), `zone` (map ID, a group roll), `instance` (instance ID, a group roll inside); details `map`, `x`, `y`, `area`, `count`.
-- `faction`: the faction of the character who saw it; `seen`: server time; `rev`: the account's revision counter (Found only).
+- `trainer`: by `npc`, with details `skill` and `cost`.
+- `vendor`: by `npc`, with details `price`, `limited` and `spellID`.
+- `quest`: by `quest`, with details `npc` (giver), `finisher`, `giverItem`, `choice` and `map`.
+- `drop`: by one of `npc`, `object`, `container` (item ID), `fishing` (map ID), `zone` (map ID, a group roll), `instance` (instance ID, a group roll inside), with details `map`, `x`, `y`, `area` and `count`.
+- `faction`: the faction of the character who saw it.
+- `seen`: server time.
+- `rev`: the account's revision counter, in Found only.
 - A later sighting updates details and never deletes.
-- A shared observation keeps the time each field was learned (`at`, by field name), so reports merge alike in any order; a tie keeps the value that sorts higher; `at` is never sent.
+- A shared observation keeps the time each field was learned (`at`, by field name), so reports merge alike in any order.
+- A tie keeps the value that sorts higher. `at` is never sent.
 
 ### NPCs and objects
 
-- Store each once: `npcs[npcID]` and `objects[objectID]` hold `name` and `positions[mapID] = { x, y, seen }`; an NPC also its `faction`.
+- Store each once: `npcs[npcID]` and `objects[objectID]` hold `name` and `positions[mapID] = { x, y, seen }`, and an NPC also its `faction`.
 - Save an NPC only when a source names it.
-- A name is this client's own reading, with the `locale` it was read in; it never crosses between players. No `locale` counts as read here.
+- A name is this client's own reading, saved with the `locale` it was read in, and never crosses between players.
+- A name with no `locale` counts as read here.
 - `fight`: `"held"` for an encounter's name saved but not shown, `"shown"` once the creature's lookups end with no name.
-- `ns.NameStanding`: `own`, `held`, `fallback`, `other_locale` or `none`; show a name only when `own` or `fallback` (`ns.NameShown`).
-- A name read here replaces a fallback and clears `fight`; a fallback never replaces a name read here.
+- `ns.NameStanding` gives `own`, `held`, `fallback`, `other_locale` or `none`.
+- Show a name only when it is `own` or `fallback` (`ns.NameShown`).
+- A name read here replaces a fallback and clears `fight`. A fallback never replaces a name read here.
 
 ## Recipe items
 
-- A recipe item links to its recipe by ID, from the seed (`ns.seed.taught[itemID]`), a scan this session (`ns.scanned`), or the item's tooltip; only the last is saved.
+- A recipe item links to its recipe by ID, from the seed (`ns.seed.taught[itemID]`), a scan this session (`ns.scanned`), or the item's tooltip, and only the tooltip's link is saved.
 - `pendingItems[itemID]` holds a recipe item whose data has not loaded.
 
 ## Facts
 
 - `recipeFacts` keeps what tooltips say for one game build, stamped with the build.
 - `faction[recipeID]`: `"Alliance"`, `"Horde"` or `false`.
-- `spec[recipeID]`: `true` when the made item needs a specialization; such recipes are read again each session.
+- `spec[recipeID]`: `true` when the made item needs a specialization, and such recipes are read again each session.
 
 ## Come across
 
 - `RecipeVacuumDB.met.recipes[recipeID]` and `met.items[recipe itemID]` hold a level for each recipe seen without its source.
 - Keep nothing else: not who, not which channel, not when.
-- A nearer level replaces a farther one.
+- A nearer level, the lower number, replaces a farther one.
 - `met` is local: never sent.
 
 ## Characters
 
 - `observation.by[number]` and `RecipeVacuumDB.metBy.recipes`, `.items` keep which characters a find or sighting came to.
-- The number is the kit's `Character`, kept in `RecipeVacuumCharDB.character`; the account keeps only the count (`characters`).
-- `RecipeVacuum.lua`, the file a player sends, holds no character GUID; a spec fails if one is saved.
-- `0` (`ns.BEFORE_MARKS`) marks finds from before marks; it counts for a character that existed then (`RecipeVacuumCharDB.fromBefore`).
+- The number is the kit's `Character`, kept in `RecipeVacuumCharDB.character`, and the account keeps only the count (`characters`).
+- `RecipeVacuum.lua`, the file a player sends, holds no character GUID, and a spec fails if one is saved.
+- `0` (`ns.BEFORE_MARKS`) marks finds from before marks, and counts for a character that existed then (`RecipeVacuumCharDB.fromBefore`).
 - Marks are never sent or exported: a shared row and an export carry only `WireRow`'s fields (`Finds.lua`).
 
 ## Finder
 
 - A find records who found it first as what they were, never who: class and race IDs, level, and each profession's skill line and rank (the kit's `CharacterFacts`).
-- Saved `finderClass`, `finderRace`, `finderLevel`, `finderSkills` (`164:210,185:75`); sent as `wc`, `wr`, `wl`, `wp`.
-- Set when the source is first recorded; merged whole: a newer peer sighting replaces all four.
+- Saved as `finderClass`, `finderRace`, `finderLevel` and `finderSkills` (`164:210,185:75`), and sent as `wc`, `wr`, `wl` and `wp`.
+- Set when the source is first recorded, and merged whole: a newer peer sighting replaces all four.
 
 ## Ranks
 
 - `ranks[skill line][cap]`: a rank and its sources (trainer, book or quest), the cap it raises from.
-- Kept per account; never sent.
+- Kept per account and never sent.
 
 ## Trainer spells
 
 - `RecipeVacuumDB.trainerSpells[npcID][service name] = spellID`: the spell a service teaches, from its tooltip.
-- Account-wide; a cache, not a source; nothing clears it.
+- Kept account-wide as a cache, not a source. Nothing clears it.
 - The name is only the key, in the client's language.
 
 ## Learned reads
 
 - `RecipeVacuumDB.learnedReads[npcID] = { line = skill line, revs = { [character number] = n } }`: a trainer whose learned services were read to the end.
 - `RecipeVacuumDB.unsourcedKnown[character number][skill line] = { rev = n, ids = { [recipeID] = true } }`: known recipes with no trainer source.
-- Read a done trainer again on a character only when its `rev` is above the one in `revs`.
+- Read a finished trainer again for a character only when that character's `rev` for the skill line is above its entry in `revs`.
 - Both are local, never sent.
 
 ## Sharing
 
 - Send hidden addon messages only.
-- The transport is the toolkit's share ([docs/sharing.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/sharing.md)); this addon supplies the row shape in `Finds.lua`.
+- The transport is the toolkit's share ([docs/sharing.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/sharing.md)).
+- This addon supplies the row shape in `Finds.lua`.
 - Prefixes `RecipeVacuum2` and `RecipeVacuum2D`: protocol 2.
 - Saved: `exchange.id`, `revision`, `received`.
 
 1. A probe (collection ID, revision) goes out on joining a guild or group, reconnecting, and a friend coming online. With Share My Finds off it carries `0-0`, revision 0.
 2. A peer that is behind whispers a request for everything after its revision.
-3. The owner replies with one batch of about 4 kB; the receiver asks again up to 64 replies; the rest follows at the next probe (toolkit decision 0087).
+3. The owner replies with one batch of about 4 kB, and the receiver asks again, up to 64 replies.
+4. The rest follows at the next probe (toolkit decision 0087).
 
 ### Received rows
 
-- Parse and check field by field; never run as code: `loadstring` would let any sender run code in the receiver's game.
-- Drop a row that fails alone; skip a batch that cannot be read; move the cursor past either.
+- Parse and check field by field, and never run a row as code: `loadstring` would let any sender run code in the receiver's game.
+- Drop a row that fails alone, skip a batch that cannot be read, and move the cursor past either.
 - A field that must be absent is absent only as nil: `false` is refused.
-- Rows carry IDs, no names; each client reads names itself.
-- Builds 0.1.0-beta.1 to beta.3 send `nm` and `on` (names): checked, then unused.
+- Rows carry IDs, no names: each client reads names itself.
+- Builds 0.1.0-beta.1 to beta.3 send `nm` and `on` (names), which are checked, then unused.
 - A drop row whose only source is `di` is refused by 0.1.0-beta.3 and earlier, which keep the rest of the batch.
 
 ### Wire keys
@@ -124,8 +131,8 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ### Limits and privacy
 
-- A recipe keeps at most 64 shared sources (`MAX_SHARED_SOURCES`); a new one past that is dropped and logged (`sources capped`).
-- Why: a peer's rows cannot be checked against the game (toolkit decision 0087); the most on one recipe in own finds was 8 (Mac save, 2026-11-27).
+- A recipe keeps at most 64 shared sources (`MAX_SHARED_SOURCES`), and a new one past that is dropped and logged (`sources capped`).
+- Why: a peer's rows cannot be checked against the game (toolkit decision 0087), and the most on one recipe in own finds was 8 (Mac save, 2026-11-27).
 - Shared beyond what the game shows: one collection ID per account, so peers running the addon can tell two characters are one player.
 - A drop or fishing find carries where the player stood and when.
 - Share My Finds off stops both.
@@ -133,7 +140,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Schema
 
-- `RecipeVacuumDB.schema` is the saved layout's version; `RecipeVacuumCharDB.schema` follows it.
+- `RecipeVacuumDB.schema` is the saved layout's version, and `RecipeVacuumCharDB.schema` follows it.
 - `Core.lua` runs the migrations in order.
 
 | Schema | Change |

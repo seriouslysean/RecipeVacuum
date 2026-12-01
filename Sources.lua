@@ -87,7 +87,7 @@ function ns.SourceInfo(observation)
 	return ns.NPCName(observation.npc), positions, observation.map
 end
 
--- Drop scope from sightings; docs/design.md, "Drops", has why these thresholds.
+-- Drop scope from sightings, by thresholds of our own (docs/design.md, "Drops").
 local ZONE_DROP_CREATURES = 2 -- creature types in one zone or dungeon for a zone drop
 local WORLD_DROP_ZONES = 3    -- zones or dungeons for a world drop
 local DROP_SCOPE_LABELS = {
