@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.0-beta.5 (2026-12-01)
+
+### Fixed
+
+- Ask again for shared finds that arrive incomplete
+- Send shared finds one message at a time
+- Keep a long sync going past 64 replies
+
 ## v0.1.0-beta.4 (2026-12-01)
 
 ### Added
