@@ -1215,6 +1215,13 @@ local SHARE_EVENTS = {
 local ONE_MESSAGE = 255
 local CHUNK_BYTES = ONE_MESSAGE - 1
 local CHUNK_FIRST, CHUNK_NEXT, CHUNK_LAST = "\001", "\002", "\003"
+-- Group delivery, beside whisper delivery so the two can be compared in play (docs/sharing.md, "Group delivery"). Only new
+-- first letters: every released kit refuses each on the path it can reach it by (tests/wire_spec.lua).
+local GROUP_KIND = { WAY = "W", FOLLOW = "F", GET = "Q", DATA = "B" }
+local GROUP_VERSION = 1
+local WAY_WHISPER, WAY_GROUP = "whisper", "group"
+-- A peer that follows on several channels is sent to on the first it shares: the smallest audience first.
+local GROUP_CHANNELS = { "PARTY", "RAID", "INSTANCE_CHAT", "GUILD" }
 
 work.shares = {} -- by addon name
 local Share = {}
@@ -1348,9 +1355,10 @@ function work:NewShare(module, spec)
 		module = module, spec = spec, prefix = prefix, dataPrefix = prefix .. "D", testPrefix = prefix .. "T",
 		revisions = {}, friends = {}, waiting = {}, replied = {}, cachedReplies = {}, whispered = {}, unreachable = {},
 		replyTimers = {}, replying = {}, bnetPresence = {}, changedFriends = {}, inWorld = IsLoggedIn() == true, peersSeen = {},
-		chains = {}, chunks = {},
+		chains = {}, chunks = {}, follows = {}, groupPeers = {}, offeredBy = {}, groupSends = {}, flights = {},
 		counts = { hellos_sent = 0, hellos_heard = 0, offers_sent = 0, offers_heard = 0, requests_answered = 0,
-			batches_received = 0, batches_changed = 0, rows_received = 0, rows_rejected = 0, gave_up = 0, dropped = 0 },
+			batches_received = 0, batches_changed = 0, rows_received = 0, rows_rejected = 0, gave_up = 0, dropped = 0,
+			group_sent = 0, group_joined = 0, passive_received = 0, group_ignored = 0 },
 	}, { __index = Share })
 	self.shares[module.addon] = share
 	-- The connection events are registered while the share is connected (Share:UpdateEvents).
@@ -1551,29 +1559,76 @@ function Share:Send(text, channel, target)
 	end
 end
 
--- A reply is in flight for its sender until its last chunk has gone out (AceComm's callback: bytes sent, bytes in all).
--- sentAll runs once every chunk was sent.
+-- One message on the data prefix, by whisper (target) or to a channel (no target). Its queued line and its sent line, once
+-- the last chunk has gone (AceComm's callback: bytes sent, bytes in all), give each way's rate and loss from the two logs.
+-- done(allSent) runs then.
+function Share:Transmit(text, channel, target, done)
+	local started, watch = GetTime(), self:SendWatch(text, channel, target)
+	local way = channel == "WHISPER" and WAY_WHISPER or WAY_GROUP
+	local logging = work:IsLogging(self.module)
+	local id, after, through
+	if logging then
+		id, after, through = text:match("^%u (%S+) (%d+) ?(%d*)")
+		Trace(self, "data queued", "kind", text:sub(1, 1), "way", way, "channel", channel, "name", target, "collection", id,
+			"from", tonumber(after), "to", tonumber(through), "bytes", #text)
+	end
+	self.comm:SendCommMessage(self.dataPrefix, text, channel, target, "BULK", function(name, sent, total, didSend)
+		if target then self:WhisperSent(name) end
+		local last, allSent, chunks = watch(sent, total, didSend)
+		if not last then return end
+		if logging then
+			Trace(self, "data sent", "kind", text:sub(1, 1), "way", way, "channel", channel, "name", target, "collection", id,
+				"from", tonumber(after), "to", tonumber(through), "bytes", total, "chunks", chunks, "all_sent", allSent,
+				"wait_ms", (GetTime() - started) * 1000)
+		end
+		done(allSent)
+	end, target)
+end
+
+-- A reply is in flight for its sender until its last chunk has gone out. sentAll runs once every chunk was sent.
 function Share:SendData(text, target, isReply, sentAll)
 	if self.unreachable[target] then
 		Trace(self, "not sent", "target", target, "reason", "unreachable")
 		return
 	end
-	local started = GetTime()
-	if isReply then self.replying[target] = started end
-	local watch = self:SendWatch(text, "WHISPER", target)
-	self.comm:SendCommMessage(self.dataPrefix, text, "WHISPER", target, "BULK", function(name, sent, total, didSend)
-		self:WhisperSent(name)
-		local last, allSent, chunks = watch(sent, total, didSend)
-		if not last then return end
+	local flight = {}
+	if isReply then self.replying[target], self.flights[target] = GetTime(), flight end
+	self:Transmit(text, "WHISPER", target, function(allSent)
 		-- Only its own send: a reply that outlasts REQUEST_TIMEOUT finishes after a newer one has started.
-		if isReply and self.replying[name] == started then self.replying[name] = nil end
-		if work:IsLogging(self.module) then
-			local after, through = text:match("^%u %S+ (%d+) ?(%d*)")
-			Trace(self, "data sent", "kind", text:sub(1, 1), "name", name, "from", tonumber(after), "to", tonumber(through),
-				"bytes", total, "chunks", chunks, "all_sent", allSent)
-		end
+		if isReply then self:Land(target, flight) end
 		if allSent and sentAll then sentAll() end
-	end, target)
+	end)
+end
+
+function Share:Land(name, flight)
+	if self.flights[name] == flight then self.replying[name], self.flights[name] = nil, nil end
+end
+
+-- A group-eligible request answered on a channel: one send for each channel and range while it waits in the send queue,
+-- which every request for that range joins. Each requester is in flight until it has gone, then gets its chain offer.
+function Share:SendGroup(reply, channel, requester, after, chain)
+	local key = ("%s %s %d"):format(channel, self.exchange.id, after)
+	local flight = self.groupSends[key]
+	self.replying[requester] = GetTime()
+	if flight then
+		flight.requesters[requester] = chain or false
+		self.flights[requester] = flight
+		flight.count = flight.count + 1
+		Count(self, "group_joined")
+		Trace(self, "group joined", "name", requester, "channel", channel, "from", after, "requesters", flight.count)
+		return
+	end
+	flight = { requesters = { [requester] = chain or false }, count = 1 }
+	self.groupSends[key], self.flights[requester] = flight, flight
+	Count(self, "group_sent")
+	self:Transmit(GROUP_KIND.DATA .. reply:sub(2), channel, nil, function(allSent)
+		if self.groupSends[key] == flight then self.groupSends[key] = nil end
+		for name, offer in pairs(flight.requesters) do
+			self:Land(name, flight)
+			if allSent and offer then offer() end
+		end
+		Trace(self, "group served", "channel", channel, "from", after, "requesters", flight.count, "all_sent", allSent)
+	end)
 end
 
 function Share:OnSystem(message)
@@ -1627,6 +1682,110 @@ function Share:ScheduleOffer()
 		self.offerTimer = nil
 		if self:Ready() then self:Broadcast(KIND.OFFER) end
 	end)
+end
+
+-- The way this player sends: group only where a working build switched it (SetWay), never in a tagged build.
+function Share:Way()
+	if self.exchange and self.exchange.delivery == WAY_GROUP and not work.IsTester(self.module) then return WAY_GROUP end
+	return WAY_WHISPER
+end
+
+-- Switches the way this player sends, for the account, and tells every channel joined. Call it from the module's
+-- debug-only command. Returns the way now used.
+function Share:SetWay(way)
+	assert(way == WAY_WHISPER or way == WAY_GROUP, "SetWay: the way is \"whisper\" or \"group\"")
+	if work.IsTester(self.module) then
+		Trace(self, "way kept", "way", WAY_WHISPER, "reason", "tagged_build")
+		return WAY_WHISPER
+	end
+	self.exchange.delivery = way == WAY_GROUP and WAY_GROUP or nil
+	Trace(self, "way set", "way", way)
+	if self:Ready() then
+		for _, channel in ipairs(GROUP_CHANNELS) do
+			if self:Joined(channel) then self:Announce(channel, way) end
+		end
+	end
+	return way
+end
+
+function Share:Announce(channel, way)
+	if not self.spec.sending() then return end
+	self:Send(("%s %s %d %s"):format(GROUP_KIND.WAY, self.exchange.id, GROUP_VERSION, way), channel)
+end
+
+function Share:Joined(channel)
+	if channel == "GUILD" then return self.guild and true or false end
+	if channel == "INSTANCE_CHAT" then return self.instance and true or false end
+	return channel == self.home
+end
+
+-- This player and name are both on the channel now.
+function Share:Shares(channel, name)
+	if not self:Joined(channel) then return false end
+	if channel == "GUILD" then return IsGuildMemberByName(name) and true or false end
+	return IsGroupMember(name)
+end
+
+-- What was agreed on a channel ends when this player leaves it.
+function Share:Prune()
+	for _, agreed in ipairs({ self.follows, self.groupPeers }) do
+		for name, channels in pairs(agreed) do
+			for channel in pairs(channels) do
+				if not self:Joined(channel) then channels[channel] = nil end
+			end
+			if not next(channels) then agreed[name] = nil end
+		end
+	end
+end
+
+-- Whether this player follows sender's group sends on a channel they share now.
+function Share:FollowsGroup(sender)
+	local channels = self.follows[sender]
+	if not channels then return false end
+	for channel in pairs(channels) do
+		if self:Shares(channel, sender) then return true end
+	end
+	return false
+end
+
+-- The channel a group send for name goes on: one it answered the announce on with group, and still shares.
+function Share:GroupChannel(name)
+	local channels = self:Way() == WAY_GROUP and self.groupPeers[name]
+	if not channels then return nil end
+	for _, channel in ipairs(GROUP_CHANNELS) do
+		if channels[channel] and self:Shares(channel, name) then return channel end
+	end
+end
+
+local function Agree(agreed, name, channel, value)
+	agreed[name] = agreed[name] or {}
+	agreed[name][channel] = value or nil
+	if not next(agreed[name]) then agreed[name] = nil end
+end
+
+-- A sender's way on a channel (W), and a peer's whispered answer naming the way and version it follows there (F).
+function Share:OnWay(kind, id, version, rest, channel, sender)
+	local way, on = rest:match("^ (%l+) ?([%u_]*)$")
+	if kind == GROUP_KIND.WAY then
+		if channel == "WHISPER" or not way or on ~= "" then
+			Trace(self, "probe ignored", "name", sender, "reason", "bad_header")
+			return
+		end
+		if id == self.exchange.id or sender == UnitName("player") then return end
+		local follows = way == WAY_GROUP and version == GROUP_VERSION and self.spec.receiving() and true or false
+		Agree(self.follows, sender, channel, follows)
+		local answer = follows and WAY_GROUP or WAY_WHISPER
+		Trace(self, "way heard", "name", sender, "channel", channel, "way", way, "version", version, "follows", answer)
+		self:Send(("%s %s %d %s %s"):format(GROUP_KIND.FOLLOW, id, GROUP_VERSION, answer, channel), "WHISPER", sender)
+		return
+	end
+	if channel ~= "WHISPER" or not way or not DISCOVERY_CHANNELS[on] then
+		Trace(self, "probe ignored", "name", sender, "reason", "bad_header")
+		return
+	end
+	local refused = id ~= self.exchange.id and "other_collection" or not self:Shares(on, sender) and "channel_not_shared"
+	Trace(self, "way answer", "name", sender, "channel", on, "way", way, "version", version, "refused", refused or nil)
+	if not refused then Agree(self.groupPeers, sender, on, way == WAY_GROUP and version == GROUP_VERSION) end
 end
 
 -- Builds the reply for one request: the most rows whose message fits ONE_MESSAGE, found by doubling the count from
@@ -1690,10 +1849,13 @@ function Share:FinishRequest()
 end
 
 function Share:Ask(peer)
-	Trace(self, "asked", "name", peer.sender, "collection", peer.id, "from", peer.after, "to", peer.tip, "tries_left", peer.retries)
+	-- Group delivery is asked for on a range's first try only: a retry, a timeout or an unreadable reply asks by whisper.
+	local group = peer.retries == REQUEST_RETRIES and self:FollowsGroup(peer.sender)
+	Trace(self, "asked", "name", peer.sender, "collection", peer.id, "from", peer.after, "to", peer.tip, "tries_left", peer.retries,
+		"way", group and WAY_GROUP or WAY_WHISPER)
 	self:WatchChunks(true)
 	if peer.timer then peer.timer:Cancel() end
-	self:SendData(("%s %s %d"):format(KIND.GET, peer.id, peer.after), peer.sender)
+	self:SendData(("%s %s %d"):format(group and GROUP_KIND.GET or KIND.GET, peer.id, peer.after), peer.sender)
 	peer.timer = C_Timer.NewTimer(REQUEST_TIMEOUT, function()
 		if self.active ~= peer then return end
 		Trace(self, "no answer", "name", peer.sender)
@@ -1731,6 +1893,7 @@ end
 function Share:QueuePeer(sender, id, tip)
 	-- Revision 0 is a peer that does not share (Offer); it says nothing about our cursor for it.
 	if tip == 0 then return end
+	self.offeredBy[id] = sender
 	local received = self.exchange.received
 	-- Tip below what we saved: that collection was reset, restart from zero.
 	if received[id] and tip < received[id] then
@@ -1759,6 +1922,8 @@ function Share:ScheduleChannelReply(channel)
 		self.replyTimers[channel] = nil
 		if self:Ready() then
 			self:Send(self:Offer(KIND.ANSWER), channel)
+			-- A player who joined since the channel's announce learns the way with the answer to its hello.
+			if self:Way() == WAY_GROUP then self:Announce(channel, WAY_GROUP) end
 		end
 	end)
 end
@@ -1780,6 +1945,7 @@ function Share:OnProbe(message, channel, sender)
 		return
 	end
 	local kind, id, revision, rest = ParseHeader(message)
+	if kind == GROUP_KIND.WAY or kind == GROUP_KIND.FOLLOW then return self:OnWay(kind, id, revision, rest, channel, sender) end
 	if not kind or rest ~= "" then
 		Trace(self, "probe ignored", "name", sender, "reason", "bad_header")
 		return
@@ -1825,6 +1991,9 @@ end
 
 function Share:HandleData(message, channel, sender)
 	if channel ~= "WHISPER" then
+		if message:sub(1, 1) == GROUP_KIND.DATA and DISCOVERY_CHANNELS[channel] then
+			return self:HandleGroupData(message, channel, sender)
+		end
 		Trace(self, "data ignored", "name", sender, "reason", "not_whisper", "channel", channel)
 		return
 	end
@@ -1834,7 +2003,7 @@ function Share:HandleData(message, channel, sender)
 	end
 	local kind, id, after, rest = ParseHeader(message)
 	local exchange = self.exchange
-	if kind == KIND.GET then
+	if kind == KIND.GET or kind == GROUP_KIND.GET then
 		local refused = not self.spec.sending() and "sending_off" or rest ~= "" and "malformed"
 			or id ~= exchange.id and "other_collection" or after >= exchange.revision and "nothing_newer"
 		if refused then
@@ -1850,10 +2019,18 @@ function Share:HandleData(message, channel, sender)
 		end
 		local reply = self:Reply(after)
 		local through = reply and tonumber(reply:match("^%u %S+ %d+ (%d+)"))
-		Trace(self, "request", "name", sender, "collection", id, "after", after, "to", through, "reply_bytes", reply and #reply or 0)
+		-- A plain request is always answered by whisper; a group-eligible one only from a peer that answered the announce.
+		local channelTo = kind == GROUP_KIND.GET and self:GroupChannel(sender) or nil
+		Trace(self, "request", "name", sender, "collection", id, "after", after, "to", through, "reply_bytes", reply and #reply or 0,
+			"asked", kind == GROUP_KIND.GET and WAY_GROUP or WAY_WHISPER, "way", channelTo and WAY_GROUP or WAY_WHISPER)
 		if reply then
 			Count(self, "requests_answered")
-			self:SendData(reply, sender, true, self:ChainOffer(sender, after, through))
+			local chain = self:ChainOffer(sender, after, through)
+			if channelTo then
+				self:SendGroup(reply, channelTo, sender, after, chain)
+			else
+				self:SendData(reply, sender, true, chain)
+			end
 		end
 	elseif kind == KIND.DATA and self.spec.receiving() then
 		-- Accept only the reply to our own request.
@@ -1862,55 +2039,124 @@ function Share:HandleData(message, channel, sender)
 			Trace(self, "data ignored", "name", sender, "reason", "not_our_request")
 			return
 		end
-		local through, encoded = rest:match("^ (%d+) (%S+)$")
-		through = tonumber(through)
-		if not through or through <= after or through >= MAX_WIRE_NUMBER then
-			Trace(self, "data ignored", "name", sender, "reason", "bad_header")
-			return
-		end
-		local ok, rows = pcall(Decode, encoded)
-		local step = not (ok and type(rows) == "table") and FailedStep(encoded) or nil
-		local count = not step and #rows or nil
-		local changed, skipped
-		-- A row is one revision, so a reply never holds more rows than the revisions it covers; one that does is refused.
-		if count and count > through - after then
-			Trace(self, "batch rejected", "rows", count, "revisions", through - after)
-		elseif not step then
-			changed, skipped = self:Merge(rows)
-		end
-		Trace(self, "received", "bytes", #encoded, "name", sender, "collection", id, "from", after, "to", through,
-			"result", step and "unreadable" or changed == nil and "rejected" or changed and "merged" or "nothing_new",
-			"rows", count, "skipped", skipped, "step", step)
-		Count(self, "batches_received")
-		Count(self, "rows_received", count or 0)
-		Count(self, "rows_rejected", skipped or 0)
-		if changed then Count(self, "batches_changed") end
-		if step then
-			-- The cause is unknown on this side and may be the transport, so it is asked for again and never skipped.
-			self:Retry(peer)
-			return
-		end
-		if changed == nil then
-			-- A peer's malformed batch: asked for again it would fail the same way, so the cursor moves past it.
-			exchange.received[id] = through
-			self:FinishRequest()
-			return
-		end
-		-- The sender may have found more since its probe.
-		peer.tip = math.max(peer.tip, through)
-		self.changedDirty = self.changedDirty or changed
-		exchange.received[id] = through
-		peer.replies = (peer.replies or 0) + 1
-		if through < peer.tip and peer.replies < MAX_CHAIN_REPLIES then
-			peer.after, peer.retries = through, REQUEST_RETRIES
-			self:Ask(peer)
-		else
-			-- The tip is the peer's own claim, so it cannot be what ends a request.
-			if through < peer.tip then Trace(self, "request capped", "name", sender, "replies", peer.replies, "at", through) end
-			self:FinishRequest()
-		end
+		self:TakeReply(peer, sender, WAY_WHISPER, channel, id, after, rest)
 	else
 		Trace(self, "data ignored", "name", sender, "kind", kind, "receiving", self.spec.receiving() and true or false)
+	end
+end
+
+-- Group data is taken only from the sender that offered the collection, on a channel this player follows it on, at this
+-- player's position. Any other is logged and left: the normal timers ask by plain request, so a lost message cannot set
+-- off a burst of whispers across a guild.
+function Share:HandleGroupData(message, channel, sender)
+	local kind, id, after, rest = ParseHeader(message)
+	-- Our own group send comes back on the channel.
+	if sender == UnitName("player") or (kind and id == self.exchange.id) then return end
+	local peer = self.active
+	local own = kind and peer and peer.sender == sender and peer.id == id
+	local position = own and peer.after or kind and self.exchange.received[id] or 0
+	local refused = not kind and "bad_header" or not self.spec.receiving() and "receiving_off"
+		or self.offeredBy[id] ~= sender and "not_offering_sender"
+		or not (self.follows[sender] and self.follows[sender][channel]) and "not_followed"
+		or not self:IsTrusted(sender) and "not_friend_guild_or_group"
+		or after ~= position and "other_position"
+	if refused then
+		Count(self, "group_ignored")
+		Trace(self, "data ignored", "way", WAY_GROUP, "channel", channel, "name", sender, "reason", refused,
+			"collection", id, "from", after, "have", kind and position or nil)
+		return
+	end
+	if own then return self:TakeReply(peer, sender, WAY_GROUP, channel, id, after, rest) end
+	self:TakePassive(sender, channel, id, after, rest)
+end
+
+-- Reads one batch as every receiver does: the header, the size limits, the decode, rows against revisions, then the
+-- module's checks and merge. Returns through, the step that failed to decode, and whether anything changed (nil: refused,
+-- moved past); nothing for a bad header.
+function Share:ReadBatch(sender, way, channel, id, after, rest, passive)
+	local through, encoded = rest:match("^ (%d+) (%S+)$")
+	through = tonumber(through)
+	if not through or through <= after or through >= MAX_WIRE_NUMBER then
+		Trace(self, "data ignored", "name", sender, "reason", "bad_header", "way", way, "channel", channel)
+		return nil
+	end
+	local ok, rows = pcall(Decode, encoded)
+	local step = not (ok and type(rows) == "table") and FailedStep(encoded) or nil
+	local count = not step and #rows or nil
+	local changed, skipped
+	-- A row is one revision, so a reply never holds more rows than the revisions it covers; one that does is refused.
+	if count and count > through - after then
+		Trace(self, "batch rejected", "rows", count, "revisions", through - after)
+	elseif not step then
+		changed, skipped = self:Merge(rows)
+	end
+	Trace(self, "received", "bytes", #encoded, "name", sender, "collection", id, "from", after, "to", through,
+		"result", step and "unreadable" or changed == nil and "rejected" or changed and "merged" or "nothing_new",
+		"rows", count, "skipped", skipped, "step", step, "way", way, "channel", channel, "passive", passive)
+	Count(self, "batches_received")
+	Count(self, "rows_received", count or 0)
+	Count(self, "rows_rejected", skipped or 0)
+	if changed then Count(self, "batches_changed") end
+	return through, step, changed
+end
+
+-- The answer to this player's own request, by whisper or on a followed channel.
+function Share:TakeReply(peer, sender, way, channel, id, after, rest)
+	local through, step, changed = self:ReadBatch(sender, way, channel, id, after, rest, false)
+	if not through then return end
+	local exchange = self.exchange
+	if step then
+		-- The cause is unknown on this side and may be the transport, so it is asked for again and never skipped.
+		self:Retry(peer)
+		return
+	end
+	if changed == nil then
+		-- A peer's malformed batch: asked for again it would fail the same way, so the cursor moves past it.
+		exchange.received[id] = through
+		self:FinishRequest()
+		return
+	end
+	-- The sender may have found more since its probe.
+	peer.tip = math.max(peer.tip, through)
+	self.changedDirty = self.changedDirty or changed
+	exchange.received[id] = through
+	peer.replies = (peer.replies or 0) + 1
+	if through < peer.tip and peer.replies < MAX_CHAIN_REPLIES then
+		peer.after, peer.retries = through, REQUEST_RETRIES
+		self:Ask(peer)
+	else
+		-- The tip is the peer's own claim, so it cannot be what ends a request.
+		if through < peer.tip then
+			Trace(self, "request capped", "name", sender, "replies", peer.replies, "at", through)
+			-- The sender's chain offer counts requests, which miss the batches a follower took from others' requests, so a
+			-- follower asks for a fresh offer: the sender answers a whispered hello with one.
+			if self:FollowsGroup(sender) then self:Send(self:Offer(KIND.HELLO), "WHISPER", sender) end
+		end
+		self:FinishRequest()
+	end
+end
+
+-- Group data this player did not ask for: the collection's position moves, and only this player's own pending request
+-- for it is touched, never a request active with another sender. An unreadable one leaves the position for the timers.
+function Share:TakePassive(sender, channel, id, after, rest)
+	local through, step, changed = self:ReadBatch(sender, WAY_GROUP, channel, id, after, rest, true)
+	if not through or step then return end
+	Count(self, "passive_received")
+	self.exchange.received[id] = through
+	if changed then
+		if self.active then
+			self.changedDirty = true
+		elseif self.spec.changed then
+			self.spec.changed()
+		end
+	end
+	local waiting = self.waiting[sender]
+	if waiting and waiting.id == id then
+		waiting.tip = math.max(waiting.tip, through)
+		if through >= waiting.tip then
+			self.waiting[sender] = nil
+			Trace(self, "wait dropped", "name", sender, "reason", "caught_up")
+		end
 	end
 end
 
@@ -1979,11 +2225,17 @@ function Share:RefreshChannels(force)
 	else
 		self.rosterRequested = nil
 	end
-	local probe = self:Offer(KIND.HELLO)
-	if guildReady and (not self.guild or force) then self:Send(probe, "GUILD") end
-	if group and (group ~= self.home or force) then self:Send(probe, group) end
-	if instanced and (not self.instance or force) then self:Send(probe, "INSTANCE_CHAT") end
+	local probe, announce = self:Offer(KIND.HELLO), self:Way() == WAY_GROUP
+	local joined = {}
+	if guildReady and (not self.guild or force) then joined[#joined + 1] = "GUILD" end
+	if group and (group ~= self.home or force) then joined[#joined + 1] = group end
+	if instanced and (not self.instance or force) then joined[#joined + 1] = "INSTANCE_CHAT" end
+	for _, channel in ipairs(joined) do
+		self:Send(probe, channel)
+		if announce then self:Announce(channel, WAY_GROUP) end
+	end
 	self.home, self.instance, self.guild = group, instanced, guildReady
+	self:Prune()
 end
 
 -- BN_FRIEND_INFO_CHANGED also fires for zone or status changes, so reachable character names are compared before the roster is rebuilt.
@@ -2067,6 +2319,7 @@ function Share:OnEvent(event, index)
 		return self:Hello()
 	elseif event == "GROUP_JOINED" then
 		self.home, self.instance = nil, nil
+		self:Prune()
 		self.channelDirty = true
 	elseif event == "GROUP_ROSTER_UPDATE" or event == "GUILD_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE" then
 		self.channelDirty = true
@@ -2123,7 +2376,8 @@ function Share:LogSession()
 		"offers_sent", counts.offers_sent, "offers_heard", counts.offers_heard, "requests_answered", counts.requests_answered,
 		"batches_received", counts.batches_received, "batches_changed", counts.batches_changed,
 		"rows_received", counts.rows_received, "rows_rejected", counts.rows_rejected, "peers", peers,
-		"gave_up", counts.gave_up, "dropped", counts.dropped)
+		"gave_up", counts.gave_up, "dropped", counts.dropped, "way", self:Way(), "group_sent", counts.group_sent,
+		"group_joined", counts.group_joined, "passive_received", counts.passive_received, "group_ignored", counts.group_ignored)
 end
 
 function Share:Connect(value)
@@ -2159,6 +2413,11 @@ function Share:Connect(value)
 		wipe(self.changedFriends)
 		wipe(self.cachedReplies)
 		wipe(self.replying)
+		wipe(self.follows)
+		wipe(self.groupPeers)
+		wipe(self.offeredBy)
+		wipe(self.groupSends)
+		wipe(self.flights)
 		self.home, self.instance, self.guild, self.deferred, self.rosterRequested, self.changedDirty = nil, nil, nil, nil, nil, nil
 	end
 end
