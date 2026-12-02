@@ -935,20 +935,13 @@ end
 Tracked("docs and comments carry no attributions", PROSE_FILES, VoiceProblems)
 Tracked("docs and comments name no other addon as a source", PROSE_FILES .. ' ".luacheckrc"', SourceProblems)
 local devDoc = Read(addonDir .. "/docs/dev.md") or ""
--- A tool is named by its whole path: tools/a.lua.old does not document tools/a.lua.
-local PATH_CHAR = "[%w_/%.%-]"
-Tracked("every tool has a line in docs/dev.md", '"tools/*"', function(path)
-	local at = 1
-	while true do
-		local first, last = devDoc:find(path, at, true)
-		if not first then return { path } end
-		local after = devDoc:sub(last + 1, last + 2)
-		if not devDoc:sub(first - 1, first - 1):find(PATH_CHAR) and not after:find("^[%w_/%-]") and not after:find("^%.[%w_]") then
-			return {}
-		end
-		at = last + 1
-	end
-end)
+-- A tool is named by its whole path, in code or as a link: tools/a.lua.old does not document tools/a.lua.
+local documented = {}
+for path in devDoc:gmatch("`([^`]+)`") do documented[path] = true end
+for path in devDoc:gmatch("%]%(([^)%s]+)%)") do
+	documented[(path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end):gsub("^%.%./", ""))] = true
+end
+Tracked("every tool has a line in docs/dev.md", '"tools/*"', function(path) return documented[path] and {} or { path } end)
 Tracked("no tracked file holds another addon's name", PROSE_FILES .. ' ".luacheckrc" "*.toc" "*.xml" "*.yml" "*.py" ".pkgmeta"', NameProblems)
 
 -- The repository: the same root files, license text and TOC fields in every module, so none drifts
