@@ -1185,13 +1185,14 @@ end
 -- Sharing between players who run the same module (docs/sharing.md). The library owns the transport, the
 -- batch checks and the log lines; a module supplies its row shape. Each share has its own frame and its own AceComm object.
 local MAX_WIRE_NUMBER = 2 ^ 32 -- IDs, revisions and times on the wire are unsigned 32 bit
-local SEND_LIMIT = 4000 -- encoded bytes per reply, about 16 AceComm chunks
+-- Unused: a reply fits ONE_MESSAGE. tests/wire_spec.lua compares this block with each released kit's, which sent up to 4000.
+local SEND_LIMIT = 4000 -- luacheck: ignore 211
 local RECEIVE_LIMIT = 6000 -- larger replies are rejected before decoding
 local EXPANDED_LIMIT = 65536 -- decompressed bytes accepted before CBOR decoding
 local MAX_ROWS = 64
 local REQUEST_TIMEOUT = 30
 local REQUEST_RETRIES = 2 -- re-asks after a timeout
-local MAX_CHAIN_REPLIES = 64 -- replies taken for one request; a peer with more waits for its next probe
+local MAX_CHAIN_REPLIES = 64 -- replies taken for one request, by every released kit; then it waits for a probe
 local NO_COLLECTION_ID = "0-0" -- what a player who does not share sends in place of their collection's ID
 local MAX_COLLECTION_ID_LENGTH = 32
 local COLLECTION_ID_RANGE = 1000000000 -- a collection ID is its creation time and a random number below this
@@ -1208,6 +1209,12 @@ local SHARE_EVENTS = {
 	"FRIENDLIST_UPDATE", "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_INFO_CHANGED",
 	"BN_CONNECTED", "BN_DISCONNECTED", "CHAT_SERVER_RECONNECTED", "PLAYER_REGEN_ENABLED", "CHAT_MSG_SYSTEM",
 }
+-- AceComm-3.0 (MINOR 14, SendCommMessage) sends a text of up to 255 bytes as one message and splits a longer one into
+-- chunks of 254 bytes after a control byte: first, next or last, with no number. A lost middle chunk leaves a shorter
+-- message glued around the gap, so a reply is sized to one message.
+local ONE_MESSAGE = 255
+local CHUNK_BYTES = ONE_MESSAGE - 1
+local CHUNK_FIRST, CHUNK_NEXT, CHUNK_LAST = "\001", "\002", "\003"
 
 work.shares = {} -- by addon name
 local Share = {}
@@ -1253,6 +1260,11 @@ end
 -- Counts for the one share session line at logout.
 local function Count(share, key, amount)
 	share.counts[key] = share.counts[key] + (amount or 1)
+end
+
+-- The messages AceComm makes of a text (SendCommMessage).
+local function Chunks(bytes)
+	return bytes <= ONE_MESSAGE and 1 or math.ceil(bytes / CHUNK_BYTES)
 end
 
 local function NewCollectionID()
@@ -1336,6 +1348,7 @@ function work:NewShare(module, spec)
 		module = module, spec = spec, prefix = prefix, dataPrefix = prefix .. "D", testPrefix = prefix .. "T",
 		revisions = {}, friends = {}, waiting = {}, replied = {}, cachedReplies = {}, whispered = {}, unreachable = {},
 		replyTimers = {}, replying = {}, bnetPresence = {}, changedFriends = {}, inWorld = IsLoggedIn() == true, peersSeen = {},
+		chains = {}, chunks = {},
 		counts = { hellos_sent = 0, hellos_heard = 0, offers_sent = 0, offers_heard = 0, requests_answered = 0,
 			batches_received = 0, batches_changed = 0, rows_received = 0, rows_rejected = 0, gave_up = 0, dropped = 0 },
 	}, { __index = Share })
@@ -1344,7 +1357,8 @@ function work:NewShare(module, spec)
 	local handlers, later = {
 		PLAYER_ENTERING_WORLD = function(...) share:OnEvent("PLAYER_ENTERING_WORLD", ...) end,
 		PLAYER_LOGOUT = function() share:LogSession() end,
-	}, {}
+		CHAT_MSG_ADDON = function(...) share:OnChunk(...) end,
+	}, { CHAT_MSG_ADDON = true }
 	for _, event in ipairs(SHARE_EVENTS) do
 		handlers[event] = function(...) share:OnEvent(event, ...) end
 		later[event] = true
@@ -1373,17 +1387,26 @@ function Share:Load(db, each)
 		exchange.received, exchange.reread = {}, 1
 	end
 	wipe(self.revisions)
-	local unrevised = {}
+	local unrevised, added, held, shared = {}, {}, {}, 0
 	each(function(entry, context)
+		if added[entry] then return end
+		added[entry] = true
+		-- A row is one revision: a reply with more rows than revisions is refused by every receiver, which moves past it.
+		-- Two saves merged by hand, each numbered from 1, hold one revision twice; the later entry is numbered again.
+		if entry.rev and held[entry.rev] then
+			entry.rev, shared = nil, shared + 1
+		end
+		if entry.rev then held[entry.rev] = true end
 		local row = { rev = entry.rev, entry = entry, context = context }
 		table.insert(entry.rev and self.revisions or unrevised, row)
 	end)
 	table.sort(self.revisions, function(a, b) return a.rev < b.rev end)
 	local highest = self.revisions[#self.revisions] and self.revisions[#self.revisions].rev or 0
-	if highest > exchange.revision then
-		-- A counter behind its revisions was reset: renumber under a new ID so peers resync.
-		exchange.id, exchange.revision = NewCollectionID(), highest
-		Trace(self, "counter reset", "collection", exchange.id, "revision", highest, "reason", "behind_revisions")
+	-- Renumbered under a new ID, so every peer asks again from 0: a peer's cursor may sit past replies it refused.
+	if highest > exchange.revision or shared > 0 then
+		exchange.id, exchange.revision = NewCollectionID(), math.max(highest, exchange.revision)
+		Trace(self, "counter reset", "collection", exchange.id, "revision", exchange.revision,
+			"reason", shared > 0 and "shared_revisions" or "behind_revisions", "renumbered", shared)
 	end
 	for _, row in ipairs(unrevised) do
 		exchange.revision = exchange.revision + 1
@@ -1491,15 +1514,20 @@ function Share:WhisperSent(target)
 end
 
 -- A watcher for one message's chunks: AceComm (MINOR 14) hands on ChatThrottleLib's didSend as a boolean and drops
--- the client's SendAddonMessageResult, so a failed chunk is known but not why. One line per failed message.
+-- the client's SendAddonMessageResult, so a chunk not sent is known but not why. One line per chunk not sent, found by
+-- the bytes sent so far; returns whether this was the last chunk, whether every chunk was sent and how many there are.
 function Share:SendWatch(text, channel, target)
-	local failed
+	local chunks, notSent, failedChunk = Chunks(#text), 0, nil
 	return function(sent, total, didSend)
-		if didSend ~= false or failed then return false end
-		failed = true
-		Trace(self, "send failed", "kind", text:sub(1, 1), "channel", channel, "target", target, "sent_bytes", sent,
-			"total_bytes", total)
-		return true
+		if didSend == false then
+			local chunk = chunks == 1 and 1 or math.ceil(sent / CHUNK_BYTES)
+			if chunk ~= failedChunk then
+				failedChunk, notSent = chunk, notSent + 1
+				Trace(self, "send failed", "kind", text:sub(1, 1), "channel", channel, "target", target, "chunk", chunk,
+					"chunks", chunks, "sent_bytes", sent, "total_bytes", total)
+			end
+		end
+		return sent >= total, notSent == 0, chunks
 	end
 end
 
@@ -1524,23 +1552,27 @@ function Share:Send(text, channel, target)
 end
 
 -- A reply is in flight for its sender until its last chunk has gone out (AceComm's callback: bytes sent, bytes in all).
-function Share:SendData(text, target, isReply)
+-- sentAll runs once every chunk was sent.
+function Share:SendData(text, target, isReply, sentAll)
 	if self.unreachable[target] then
 		Trace(self, "not sent", "target", target, "reason", "unreachable")
 		return
 	end
 	local started = GetTime()
 	if isReply then self.replying[target] = started end
-	local watch, failed = self:SendWatch(text, "WHISPER", target), false
+	local watch = self:SendWatch(text, "WHISPER", target)
 	self.comm:SendCommMessage(self.dataPrefix, text, "WHISPER", target, "BULK", function(name, sent, total, didSend)
 		self:WhisperSent(name)
-		failed = watch(sent, total, didSend) or failed
+		local last, allSent, chunks = watch(sent, total, didSend)
+		if not last then return end
 		-- Only its own send: a reply that outlasts REQUEST_TIMEOUT finishes after a newer one has started.
-		if isReply and sent >= total and self.replying[name] == started then self.replying[name] = nil end
-		if isReply and sent >= total and not failed then
-			local after, through = text:match("^%u %S+ (%d+) (%d+)")
-			Trace(self, "reply sent", "name", name, "from", tonumber(after), "to", tonumber(through), "bytes", total)
+		if isReply and self.replying[name] == started then self.replying[name] = nil end
+		if work:IsLogging(self.module) then
+			local after, through = text:match("^%u %S+ (%d+) ?(%d*)")
+			Trace(self, "data sent", "kind", text:sub(1, 1), "name", name, "from", tonumber(after), "to", tonumber(through),
+				"bytes", total, "chunks", chunks, "all_sent", allSent)
 		end
+		if allSent and sentAll then sentAll() end
 	end, target)
 end
 
@@ -1597,29 +1629,54 @@ function Share:ScheduleOffer()
 	end)
 end
 
--- Builds the reply for one request, halving the row count until it fits SEND_LIMIT; cached per starting
+-- Builds the reply for one request: the most rows whose message fits ONE_MESSAGE, found by doubling the count from
+-- one row, then halving the gap. A row too large for one message goes alone, split by AceComm. Cached per starting
 -- revision, so a new entry clears it.
 function Share:Reply(after)
 	local cached = self.cachedReplies[after]
 	if cached then return cached end
 	local started = debugprofilestop()
-	local limit = MAX_ROWS
-	while true do
-		local rows, through = self:Since(after, limit)
+	local message, through, fit, over, count = nil, nil, 0, MAX_ROWS + 1, 1
+	while count > fit and count < over do
+		local rows, covered = self:Since(after, count)
 		local encoded = Encode(rows)
 		if not encoded then return nil end
-		if #encoded <= SEND_LIMIT or limit <= 1 then
-			local message = ("%s %s %d %d %s"):format(KIND.DATA, self.exchange.id, after, through, encoded)
-			-- A peer asking from every revision cannot grow the cache past a few replies.
-			local held = 0
-			for _ in pairs(self.cachedReplies) do held = held + 1 end
-			if held >= MAX_CACHED_REPLIES then wipe(self.cachedReplies) end
-			self.cachedReplies[after] = message
-			work:Time(self.module, "share reply", started)
-			return message
+		local text = ("%s %s %d %d %s"):format(KIND.DATA, self.exchange.id, after, covered, encoded)
+		if #text <= ONE_MESSAGE or count == 1 then
+			message, through, fit = text, covered, count
+			-- Every row left is in, or one row alone is over: no larger count fits.
+			if #rows < count or #text > ONE_MESSAGE then break end
+		else
+			over = count
 		end
-		limit = math.floor(limit / 2)
+		count = over > MAX_ROWS and math.min(count * 2, MAX_ROWS) or math.floor((fit + over) / 2)
 	end
+	if #message > ONE_MESSAGE then
+		Trace(self, "reply split", "from", after, "to", through, "bytes", #message, "chunks", Chunks(#message))
+	end
+	-- A peer asking from every revision cannot grow the cache past a few replies.
+	local held = 0
+	for _ in pairs(self.cachedReplies) do held = held + 1 end
+	if held >= MAX_CACHED_REPLIES then wipe(self.cachedReplies) end
+	self.cachedReplies[after] = message
+	work:Time(self.module, "share reply", started)
+	return message
+end
+
+-- A receiver takes MAX_CHAIN_REPLIES replies for one request, then waits for a probe. One-message replies make a first
+-- sync longer than that, so each requester's chain is counted and an offer whispered once the reply that ends one has
+-- gone. A request from the same revision again is a retry and keeps the count.
+function Share:ChainOffer(sender, after, through)
+	local chain = self.chains[sender]
+	if chain and after == chain.through then
+		chain.count = chain.count + 1
+	elseif not (chain and after == chain.after) then
+		chain = { count = 1 }
+		self.chains[sender] = chain
+	end
+	chain.after, chain.through = after, through
+	if chain.count % MAX_CHAIN_REPLIES ~= 0 or through >= self.exchange.revision then return nil end
+	return function() self:Send(self:Offer(KIND.OFFER), "WHISPER", sender) end
 end
 
 function Share:FinishRequest()
@@ -1634,6 +1691,7 @@ end
 
 function Share:Ask(peer)
 	Trace(self, "asked", "name", peer.sender, "collection", peer.id, "from", peer.after, "to", peer.tip, "tries_left", peer.retries)
+	self:WatchChunks(true)
 	if peer.timer then peer.timer:Cancel() end
 	self:SendData(("%s %s %d"):format(KIND.GET, peer.id, peer.after), peer.sender)
 	peer.timer = C_Timer.NewTimer(REQUEST_TIMEOUT, function()
@@ -1783,7 +1841,7 @@ function Share:HandleData(message, channel, sender)
 			Trace(self, "request ignored", "name", sender, "after", after or -1, "reason", refused)
 			return
 		end
-		-- One reply in flight per sender: each costs an encode and up to SEND_LIMIT bytes of the send queue, so a peer that
+		-- One reply in flight per sender: each costs a few encodes and a place in the send queue, so a peer that
 		-- asks faster than replies leave is not answered. A reply that never reports back stops counting after REQUEST_TIMEOUT.
 		local inFlight = self.replying[sender]
 		if inFlight and GetTime() - inFlight < REQUEST_TIMEOUT then
@@ -1791,11 +1849,11 @@ function Share:HandleData(message, channel, sender)
 			return
 		end
 		local reply = self:Reply(after)
-		Trace(self, "request", "name", sender, "collection", id, "after", after,
-			"to", reply and tonumber(reply:match("^%u %S+ %d+ (%d+)")), "reply_bytes", reply and #reply or 0)
+		local through = reply and tonumber(reply:match("^%u %S+ %d+ (%d+)"))
+		Trace(self, "request", "name", sender, "collection", id, "after", after, "to", through, "reply_bytes", reply and #reply or 0)
 		if reply then
 			Count(self, "requests_answered")
-			self:SendData(reply, sender, true)
+			self:SendData(reply, sender, true, self:ChainOffer(sender, after, through))
 		end
 	elseif kind == KIND.DATA and self.spec.receiving() then
 		-- Accept only the reply to our own request.
@@ -1853,6 +1911,56 @@ function Share:HandleData(message, channel, sender)
 		end
 	else
 		Trace(self, "data ignored", "name", sender, "kind", kind, "receiving", self.spec.receiving() and true or false)
+	end
+end
+
+-- While a request is out and the log is on, the data prefix's chunks are read as they arrive, beside AceComm on the same
+-- event, so the log can say how many came. The first event after the request ends stops it: the reply's last chunk may
+-- reach AceComm first and end the request. Nothing is read between requests or in a release.
+function Share:OnChunk(prefix, message, channel, sender)
+	self:ReadChunk(prefix, message, channel, sender)
+	if not self.active then self:WatchChunks(false) end
+end
+
+function Share:WatchChunks(on)
+	if on and work:IsLogging(self.module) then
+		self.frame:RegisterEvent("CHAT_MSG_ADDON")
+	else
+		self.frame:UnregisterEvent("CHAT_MSG_ADDON")
+		wipe(self.chunks)
+	end
+end
+
+-- One line per split message put together, one per message AceComm drops: a next or last chunk with no first, or a
+-- first chunk that replaces an unfinished message. AceComm numbers no chunk, so a lost middle chunk shows only as
+-- fewer chunks than the sender's line says. A single-chunk message is logged where it is read.
+function Share:ReadChunk(prefix, message, channel, sender)
+	if prefix ~= self.dataPrefix or issecretvalue(message) or issecretvalue(sender) then return end
+	local control = message:sub(1, 1)
+	if control ~= CHUNK_FIRST and control ~= CHUNK_NEXT and control ~= CHUNK_LAST then return end
+	sender = Ambiguate(sender, "none")
+	local key = channel .. "\t" .. sender
+	local open = self.chunks[key]
+	if control == CHUNK_FIRST then
+		if open and self:IsTrusted(sender) then
+			Trace(self, "chunks dropped", "name", sender, "reason", open.noFirst and "no_first" or "first_again",
+				"chunks_seen", open.seen, "bytes", open.bytes)
+		end
+		self.chunks[key] = { seen = 1, bytes = #message - 1 }
+		return
+	end
+	if not open then
+		open = { seen = 0, bytes = 0, noFirst = true }
+		self.chunks[key] = open
+	end
+	open.seen, open.bytes = open.seen + 1, open.bytes + #message - 1
+	if control ~= CHUNK_LAST then return end
+	self.chunks[key] = nil
+	if not self:IsTrusted(sender) then return end
+	if open.noFirst then
+		Trace(self, "chunks dropped", "name", sender, "reason", "no_first", "chunks_seen", open.seen, "bytes", open.bytes)
+	else
+		Trace(self, "chunks heard", "name", sender, "chunks_seen", open.seen, "bytes", open.bytes)
 	end
 end
 
@@ -1991,6 +2099,7 @@ function Share:Update()
 	else
 		if self.active and self.active.timer then self.active.timer:Cancel() end
 		self.active = nil
+		self:WatchChunks(false)
 		wipe(self.waiting)
 	end
 	self:ScheduleOffer()
@@ -2036,7 +2145,9 @@ function Share:Connect(value)
 		self.comm:UnregisterComm(self.dataPrefix)
 		if self.active and self.active.timer then self.active.timer:Cancel() end
 		self.active = nil
+		self:WatchChunks(false)
 		wipe(self.waiting)
+		wipe(self.chains)
 		for channel, timer in pairs(self.replyTimers) do
 			timer:Cancel()
 			self.replyTimers[channel] = nil
@@ -2070,8 +2181,9 @@ function Share:SelfTest(report, merge, summary)
 		if kind ~= KIND.DATA or id ~= exchange.id or replyAfter ~= after or not through or through <= after then
 			return report("FAIL: the reply after revision " .. after .. " has a header the receiver would reject")
 		end
-		if #encoded > SEND_LIMIT then
-			report(("WARN: a reply is %d bytes, over the %d send limit (one row too large to split)"):format(#encoded, SEND_LIMIT))
+		if #message > ONE_MESSAGE then
+			report(("WARN: a reply is %d bytes, over the %d of one message (one row too large; it goes in %d chunks)"):format(
+				#message, ONE_MESSAGE, Chunks(#message)))
 		end
 		local ok, rows = pcall(Decode, encoded)
 		if not (ok and rows) then return report("FAIL: the reply after revision " .. after .. " does not decode") end
