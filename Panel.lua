@@ -29,8 +29,22 @@ local WAIT_SECONDS = 1 -- names and factions may still be loading when the windo
 local PAGE_ATLAS, PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_RIGHT_GAP = "Profession-Background-Template2", 3, 21, 665, 5
 local PAGE_BOTTOM_GAP = 3 -- the page's 570 height in the window's 594
 local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_ProfessionsFrame.lua
+-- The toggle's art is the world map's side panel toggle, "-Up" and "-Down" of each
+-- (Blizzard_WorldMapTemplates.xml, WorldMapSidePanelToggleTemplate).
+local TOGGLE_ATLAS = { open = "QuestCollapse-Hide", closed = "QuestCollapse-Show" }
+local TOGGLE_HIGHLIGHT = "Interface\\Buttons\\UI-Common-MouseHilight"
+-- The link button's size, and its offsets on the rank bar, where the toggle sits when the Gamepad UI
+-- hides it (Blizzard_ProfessionsCrafting.xml, Blizzard_ProfessionsFrame.lua).
+local TOGGLE_SIZE, LINK_X, LINK_Y = 23, -2, -4
+local TOGGLE_GAP = 4 -- space after the link button
 
 local panel -- made on the window's first page
+local toggle -- made with the window, shown with the panel's page
+
+-- Closed stays closed for this character until the player opens it again (docs/data.md, "Layers").
+local function Closed()
+	return ns.options ~= nil and ns.options.panelClosed == true
+end
 
 -- ANCHOR_RIGHT would clamp the tooltip over the panel at the screen's edge,
 -- so with no room on the right it goes left of the panel, level with the hovered frame.
@@ -142,7 +156,7 @@ end
 function ns.PanelMixin:Update()
 	local frameStart = debugprofilestop()
 	-- Runs while the panel is hidden too: a find, a learned recipe or a search can bring it back.
-	if not (self.wanted and self.profession) then return end
+	if not (self.wanted and self.profession) or Closed() then return end
 	local choosing = ns.ChoiceWaits and ns.ChoiceWaits() or false
 	self:ShowChoice(choosing)
 	if choosing then
@@ -242,7 +256,32 @@ end
 function ns.PanelMixin:UpdateVisibility()
 	local left, center = GetUIPanel("left"), GetUIPanel("center")
 	local covered = (center and center ~= ProfessionsFrame) or (left and left ~= ProfessionsFrame)
-	self:SetShown(self.wanted and not covered and (not self.bare or (ns.ChoiceWaits ~= nil and ns.ChoiceWaits())))
+	self:SetShown(self.wanted and not Closed() and not covered and (not self.bare or (ns.ChoiceWaits ~= nil and ns.ChoiceWaits())))
+	self:UpdateToggle()
+end
+
+-- Our Button, only anchored to the window's (as the rank mark is, Ranks.lua): after the link
+-- button, or where it sits when hidden. Shown with the page, so it reopens a closed panel.
+function ns.PanelMixin:UpdateToggle()
+	local page = ProfessionsFrame.CraftingPage
+	toggle:ClearAllPoints()
+	if page.LinkButton:IsShown() then
+		toggle:SetPoint("LEFT", page.LinkButton, "RIGHT", TOGGLE_GAP, 0)
+	else
+		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", LINK_X, LINK_Y)
+	end
+	local atlas = Closed() and TOGGLE_ATLAS.closed or TOGGLE_ATLAS.open
+	toggle:SetNormalAtlas(atlas .. "-Up")
+	toggle:SetPushedAtlas(atlas .. "-Down")
+	toggle:SetShown(self.wanted)
+end
+
+-- A closed panel does no list work; opening it reads the list afresh.
+function ns.PanelMixin:SetOpen(open)
+	ns.options.panelClosed = not open or nil
+	ns.toolkit:Trace(ns.module, "panel toggled", "open", open)
+	self:UpdateVisibility()
+	if open then self.Request() end
 end
 
 function ns.PanelMixin:Hidden()
@@ -296,8 +335,15 @@ function ns.PanelMixin:Init()
 	self:SetWidth(PANEL_WIDTH)
 	self:SetPoint("TOPLEFT", window.ProfessionsOverviewTab, "TOPRIGHT", PANEL_GAP, TAB_TOP_OFFSET)
 	self:Hide()
-	self.CloseButton:Hide()
-	self:SetTitleOffsets(nil, -FRAME_INSET)
+	-- The template's button calls this and, on false, hides nothing itself, so HideUIPanel never runs:
+	-- the profession window's own side panel closes this way (ScrollingFlatPanel.lua, CraftingOutputLog).
+	self.onCloseCallback = function()
+		PlaySound(SOUNDKIT.UI_PROFESSION_CRAFTING_RESULT_EXIT)
+		self:SetOpen(false)
+		return false
+	end
+	Mixin(self.CloseButton, ns.NavStopMixin)
+	self.CloseButton.navKind = "close"
 	-- The template's title is one string, so the version is a color escape in it.
 	local version = C_AddOns.GetAddOnMetadata(addonName, "Version")
 	-- A Deck copy's version is "<short>[+]@SS <full> <UTC>", and the title shows the first word.
@@ -441,6 +487,30 @@ local function UpdateVisibility()
 	if panel then panel:UpdateVisibility() end
 end
 
+local function ToggleTooltip(button)
+	GameTooltip:SetOwner(button, "ANCHOR_RIGHT") -- over the window, as the rank mark's
+	GameTooltip_SetTitle(GameTooltip, ns.module.title)
+	GameTooltip_AddNormalLine(GameTooltip, Closed() and SHOW or HIDE)
+	GameTooltip:Show()
+end
+
+-- Never a child of Blizzard's page under the Gamepad UI, as the rank mark (docs/design.md, "Rank mark").
+local function MakeToggle()
+	toggle = CreateFrame("Button", nil, UIParent)
+	ns.panelToggle = toggle
+	toggle:Hide()
+	toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
+	toggle:SetFrameStrata("HIGH") -- drawn over the window it is positioned on, though it is ours
+	toggle:SetHighlightTexture(TOGGLE_HIGHLIGHT, "ADD")
+	toggle:SetScript("OnClick", function(button)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		panel:SetOpen(Closed())
+		if button:IsMouseOver() then ToggleTooltip(button) end
+	end)
+	toggle:SetScript("OnEnter", ToggleTooltip)
+	toggle:SetScript("OnLeave", GameTooltip_Hide)
+end
+
 -- Read-only post-hook. It runs once per rebuild of the page, and several times when the window opens,
 -- so it only asks for one rebuild of ours.
 local function OnInit(_, info)
@@ -516,6 +586,7 @@ hooksecurefunc("UpdateUIPanelPositions", UpdateVisibility)
 
 EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	local page = ProfessionsFrame.CraftingPage
+	MakeToggle()
 	hooksecurefunc(page, "Init", OnInit)
 	local glow = ProfessionsFrame.FrameGlow
 	if type(glow) == "table" then

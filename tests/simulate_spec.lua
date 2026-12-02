@@ -2028,6 +2028,9 @@ describe("simulation", function()
 			ProfessionsFrame.CraftingPage.Init = function() end
 			ProfessionsFrame.CraftingPage.RecipeList = Fake(ProfessionsFrame.CraftingPage)
 			ProfessionsFrame.CraftingPage.RecipeList.SearchBox = Fake()
+			-- The rank bar and link button the panel's toggle is placed by (Blizzard_ProfessionsCrafting.xml).
+			ProfessionsFrame.CraftingPage.RankBar = Fake(ProfessionsFrame.CraftingPage)
+			ProfessionsFrame.CraftingPage.LinkButton = Fake(ProfessionsFrame.CraftingPage)
 			Professions = { InLocalCraftingMode = function() return true end, GetFirstRecipe = function(r) return r end,
 				SetupOutputIconCommon = function() end, GetProfessionBackgroundAtlas = function() end }
 			TextureKitConstants = { IgnoreAtlasSize = 1 }
@@ -2332,6 +2335,34 @@ describe("simulation", function()
 			init(301)
 			Flush()
 			assert(not hidden and Builds() == builds + 2, "a content change keeps the shown list up while it rebuilds")
+		end)
+		-- Fails if the player's close does not hold: the panel comes back on the next page, its close button would hide it through
+		-- HideUIPanel (taint, kit game.md D4), a closed panel still reads and lays out its list, or nothing on the window reopens it.
+		it("a closed panel stays closed and builds nothing until the toggle opens it", function()
+			local panel, toggle = pns.panel, pns.panelToggle
+			local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+			init(301)
+			Flush()
+			assert(panel:IsShown() and pns.options.panelClosed == nil, "the panel starts open")
+			assert(panel.onCloseCallback(panel.CloseButton) == false, "the close button would hide the panel through HideUIPanel")
+			assert(not panel:IsShown() and pns.options.panelClosed == true, "the close button closes the panel and saves it closed")
+			local builds, listed, reads = Builds(), pns.GetListedRecipes, 0
+			pns.GetListedRecipes = function(...) reads = reads + 1 return listed(...) end
+			box.text = "zzz"
+			init(301)
+			Flush()
+			pns.GetListedRecipes = listed
+			assert(not panel:IsShown() and Builds() == builds and reads == 0, "a closed panel stays closed and reads no list: " .. reads)
+			assert(toggle:IsShown(), "the toggle stays on the window to open it")
+			toggle.scripts.OnClick(toggle)
+			Flush()
+			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the toggle opens it and its list is built")
+			toggle.scripts.OnClick(toggle)
+			assert(not panel:IsShown() and pns.options.panelClosed == true, "the toggle closes it again")
+			toggle.scripts.OnClick(toggle)
+			box.text = ""
+			init(301)
+			Flush()
 		end)
 		-- Fails if choosing a recipe resizes or moves the details or the list: the list scrolled and moved under the gamepad cursor when
 		-- the details sized to their reagents.

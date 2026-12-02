@@ -120,11 +120,15 @@ describe("options per character", function()
 		local account = oldAccount()
 		local first = login(account, nil)
 		first.options.sourceLevel = 1 -- the options page's choice, on the first character
+		first.options.panelClosed = true -- the panel's close button, on the first character
 		local firstSaved = ClientG.RecipeVacuumCharDB
 		local second = login(account, nil)
 		assert(second.options.sourceLevel == 2, "a new character starts from the account's value, not the first character's change")
+		assert(second.options.panelClosed == nil, "a new character's panel starts open")
 		second.options.announceNewFinds = true
-		assert(login(account, firstSaved).options.sourceLevel == 1, "the first character keeps its change")
+		local again = login(account, firstSaved)
+		assert(again.options.sourceLevel == 1, "the first character keeps its change")
+		assert(again.options.panelClosed == true, "the first character's panel stays closed after a reload")
 		assert(firstSaved.announceNewFinds == false, "the second character's change stays off the first")
 	end)
 end)

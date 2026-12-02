@@ -4,10 +4,9 @@ local _, ns = ...
 local L = ns.L
 
 -- Ranks come only from what the client shows, so no rank list ships.
--- The mark beside the window's link button is our frame, only anchored to the window's.
+-- The mark after the panel's toggle, beside the window's link button, is our frame, only anchored to ours.
 local MARK_SIZE = 20
-local MARK_GAP = 4 -- space after the link button
-local LINK_X, LINK_Y = -2, -4 -- the link button's offsets on the rank bar (Blizzard_ProfessionsCrafting.xml)
+local MARK_GAP = 4 -- space after the toggle
 
 -- A cap that rises this soon after a book use or quest turn-in is taken as
 -- caused by it: the client sends SKILL_LINES_CHANGED right after the rank
@@ -214,14 +213,9 @@ local function UpdateRankMark()
 		mark:SetScript("OnLeave", GameTooltip_Hide)
 		mark:SetScript("OnClick", OnClick)
 	end
-	-- Placed by reading the window's position only: after the
-	-- link button, or where it would sit when it is hidden.
+	-- The toggle (Panel.lua) is made when the window loads and shows whenever this can.
 	mark:ClearAllPoints()
-	if page.LinkButton:IsShown() then
-		mark:SetPoint("LEFT", page.LinkButton, "RIGHT", MARK_GAP, 0)
-	else
-		mark:SetPoint("LEFT", page.RankBar, "RIGHT", LINK_X, LINK_Y)
-	end
+	mark:SetPoint("LEFT", ns.panelToggle, "RIGHT", MARK_GAP, 0)
 	mark.rank = Professions.InLocalCraftingMode() and NextRank() or nil
 	mark:SetShown(mark.rank ~= nil and page:IsVisible())
 end

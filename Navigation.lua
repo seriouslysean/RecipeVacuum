@@ -287,10 +287,12 @@ end
 -- Returns the count of rows and of the controls that lead back.
 function ns.NavigationMixin:Collect()
 	local details = self.panel.Details
+	-- Up from the top leads to the close button above it, so the d-pad reaches it from the list or the choice.
+	local close = self.panel.CloseButton
 	if self.panel.choice and self.panel.choice:IsShown() then
 		local buttons = self.panel.choice.buttons
 		for index, button in ipairs(buttons) do
-			self:Set(button, SMART_NAV_INPUT_DIRECTION.UP, buttons[index - 1] or button)
+			self:Set(button, SMART_NAV_INPUT_DIRECTION.UP, buttons[index - 1] or close)
 			self:Set(button, SMART_NAV_INPUT_DIRECTION.DOWN, buttons[index + 1] or button)
 		end
 		return 0, 0
@@ -309,6 +311,8 @@ function ns.NavigationMixin:Collect()
 				self:Chain(previous, frame)
 			elseif index > 1 then
 				self:Set(frame, SMART_NAV_INPUT_DIRECTION.UP, frame)
+			else
+				self:Set(frame, SMART_NAV_INPUT_DIRECTION.UP, close)
 			end
 			previous, previousIndex = frame, index
 		end
