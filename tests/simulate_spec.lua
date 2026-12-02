@@ -520,6 +520,22 @@ describe("simulation", function()
 		noMap(nil, function() fire("START_LOOT_ROLL", 4) end)
 		assert(db.found.items[3200] == nil, "a roll with no map outside a dungeon records nothing")
 	end)
+	-- Fails if a roll on a drop the player looted there earlier says a new source the list hides behind the creature's.
+	it("a roll on a drop the player looted there earlier is saved and says nothing", function()
+		for _, case in ipairs({ { name = "outdoors", item = 3410, link = 6, field = "zone" },
+			{ name = "dungeon", item = 3420, link = 7, field = "instance", instance = 36 } }) do
+			local function inPlace(fn) if case.instance then noMap(case.instance, fn) else fn() end end
+			loot = { { type = 1, link = "item:" .. case.item, sources = { "Creature-0-1-0-1-3401-G", 1 } } }
+			inPlace(function() fire("LOOT_READY"); fire("LOOT_CLOSED") end)
+			clock = clock + 121
+			local heard = #messages
+			rollLinks[case.link] = "item:" .. case.item
+			inPlace(function() fire("START_LOOT_ROLL", case.link) end)
+			local saved = db.found.items[case.item]
+			assert(saved and #saved == 2 and saved[2][case.field] ~= nil and saved[2].npc == nil, case.name .. ": the roll is saved")
+			assert(#messages == heard, case.name .. ": said " .. tostring(messages[#messages]))
+		end
+	end)
 
 	-- 4. SourceInfo names each kind
 	local function info(o) local n, p, m = a.SourceInfo(o); return n, p and next(p), m end
@@ -1505,7 +1521,8 @@ describe("simulation", function()
 			for _, layers in ipairs({ { { zone }, { creature } }, { { creature }, { zone } }, { { zone, creature } }, { { creature, zone } } }) do
 				local found, shared = layers[1], layers[2]
 				local sources = listed(found, shared)
-				assert(#sources == 1 and sources[1] == creature, case.name .. ": both present show the creature's drop")
+				assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1,
+					case.name .. ": both present show the creature's drop")
 				assert(#found + (shared and #shared or 0) == 2 and m.db.found.items[3400] == found, case.name .. ": the saved tables are unchanged")
 			end
 		end
@@ -1798,6 +1815,41 @@ describe("simulation", function()
 					{ k = "drop", i = 2314, z = 1429, m = 1429, a = 40 }, { k = "drop", i = 2315, n = 9315, m = 1429, a = 40 } }, 6)
 				Transition()
 				assert(#said == 0, "nothing new to the player says nothing, said " .. tostring(said[1]))
+			end)
+			-- Fails if a player who was not there hears two sources for one listed drop: a friend's creature and another's
+			-- roll arriving by sharing, in either order, in one batch or two; or if a roll in another area is not counted.
+			it("a shared drop and its shared twin count as one source", function()
+				local twins = {
+					{ name = "dungeon", named = { k = "drop", n = 9330, di = 36 }, place = { k = "drop", di = 36 }, count = 1 },
+					{ name = "zone", named = { k = "drop", n = 9331, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 40 }, count = 1 },
+					{ name = "zone, no area", named = { k = "drop", n = 9332, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429 }, count = 1 },
+					{ name = "another area", named = { k = "drop", n = 9333, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 41 }, count = 2 },
+				}
+				local item, level = 2330, h.options.sourceLevel
+				for _, case in ipairs(twins) do
+					for _, order in ipairs({ { case.named, case.place }, { case.place, case.named } }) do
+						for _, batches in ipairs({ 1, 2 }) do
+							Begin()
+							item = item + 1
+							Teach(item, item + 5000)
+							h.ResetRecipeItems()
+							h.db.met.recipes[item + 5000] = h.LEVEL.SELF
+							h.options.sourceLevel = h.LEVEL.FRIENDS -- a merge arrives only when friends' finds are taken
+							local batch = {}
+							for index, row in ipairs(order) do batch[index] = CopyTable(row); batch[index].i = item end
+							if batches == 1 then
+								h.share:Merge(batch, 2)
+							else
+								h.share:Merge({ batch[1] }, 1); h.share:Merge({ batch[2] }, 1)
+							end
+							Transition()
+							local want = ("Signal received! %d %s siphoned from friends! 1 entry traced!"):format(case.count,
+								case.count == 1 and "source" or "sources")
+							assert(#said == 1 and said[1] == want, ("%s, %d batches: said %s"):format(case.name, batches, tostring(said[1])))
+						end
+					end
+				end
+				h.options.sourceLevel = level
 			end)
 			-- Fails if a line is said with Show Chat Alerts off, or its count is kept to be said once they are turned on.
 			it("with chat alerts off nothing is said, and nothing is kept for later", function()

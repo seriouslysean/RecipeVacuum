@@ -1367,10 +1367,12 @@ local ROLL_SETTLE = 1 -- seconds
 local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is that drop
 
 -- Inside a dungeon the dungeon is the whole place: what dropped it is unknown.
+-- A roll on a drop the player already holds with its creature is saved, but is no news: the list shows the creature's.
 local function SaveInstanceDrop(itemID, instance)
 	NotePendingItem(itemID)
+	local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", instance = instance })
 	local isNew, updated = Save("items", itemID, "drop", Source("instance", instance), { instance = instance })
-	Announce(isNew and 1 or 0, nil, GetRealZoneText(instance), "drop")
+	Announce(isNew and not held and 1 or 0, nil, GetRealZoneText(instance), "drop")
 	if updated then
 		ns.SourcesChanged()
 	end
@@ -1397,9 +1399,10 @@ local function ReadRoll(itemID)
 	for _, saved in ipairs(ns.db.found.items[itemID] or {}) do
 		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area = area end
 	end
+	local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", zone = mapID, map = mapID, area = area })
 	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area })
 	local mapInfo = C_Map.GetMapInfo(mapID)
-	Announce(isNew and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
+	Announce(isNew and not held and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
 	if updated then
 		ns.SourcesChanged()
 	end

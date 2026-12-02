@@ -247,13 +247,10 @@ local function DropPlaceOnly(list)
 	return list
 end
 
--- Whether a list already holds this source, a drop said with or without its creature counting as one,
--- as DropPlaceOnly lists them.
-function ns.HoldsSource(list, observation)
-	if not list then return false end
-	if ns.FindSource(list, observation) then return true end
+-- Whether a list holds the same drop said with or without its creature, which DropPlaceOnly lists once.
+function ns.HoldsTwin(list, observation)
 	local named, placeOnly = NamedDrop(observation), PlaceOnlyDrop(observation)
-	if not (named or placeOnly) then return false end
+	if not (list and (named or placeOnly)) then return false end
 	for _, held in ipairs(list) do
 		if named and PlaceOnlyDrop(held) and SameDrop(held, observation)
 			or placeOnly and NamedDrop(held) and SameDrop(observation, held) then
@@ -261,6 +258,11 @@ function ns.HoldsSource(list, observation)
 		end
 	end
 	return false
+end
+
+-- Whether a list already holds this source, its twin counting as one.
+function ns.HoldsSource(list, observation)
+	return list ~= nil and (ns.FindSource(list, observation) ~= nil or ns.HoldsTwin(list, observation))
 end
 
 local function HasSource(layer, bucket, id)

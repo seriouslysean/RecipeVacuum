@@ -20,7 +20,7 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 ## Counting
 
 - Count a shared source only when new to the shared layer, absent from the own layer, and for a recipe already known.
-- Count a dungeon drop with or without its creature as one source.
+- Count a drop with or without its creature, in a dungeon or a zone, as one source, in either layer and in a roll.
 - Count nothing for a refreshed shared source or a drop everyone saw.
 - Say one "Analysis complete!" a dungeon, by instance ID, and none when nothing was named.
 

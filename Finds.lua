@@ -249,8 +249,10 @@ local function MergeFinds(rows)
 			if seen > (observation.seen or 0) then
 				observation.seen, observation.build = seen, row.b or observation.build
 			end
-			-- Compared once the row's place and giver are on it; another faction's NPC is no source the player sees.
-			if candidate and not ns.IsOtherFactionNPC(observation) and not ns.HoldsSource(own, observation) then
+			-- Compared once the row's place and giver are on it; another faction's NPC is no source the player sees, and
+			-- a drop whose twin is already shared is listed as one.
+			if candidate and not ns.IsOtherFactionNPC(observation) and not ns.HoldsSource(own, observation)
+				and not ns.HoldsTwin(bucket[id], observation) then
 				sources = sources + 1
 				if first then traced = traced + 1 end
 			end
