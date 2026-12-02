@@ -1273,6 +1273,21 @@ local function Decode(text)
 	return C_EncodingUtil.DeserializeCBOR(bytes)
 end
 
+-- The step a reply that did not decode to a table failed at, for the log. Apart from Decode, which must read as the
+-- released kit's (tests/wire_spec.lua); each client call is guarded, as a peer's bytes can make one raise.
+local function FailedStep(text)
+	if #text > RECEIVE_LIMIT then return "too_big" end
+	local ok, compressed = pcall(C_EncodingUtil.DecodeBase64, text)
+	if not (ok and compressed) then return "base64" end
+	local bytes
+	ok, bytes = pcall(C_EncodingUtil.DecompressString, compressed, Enum.CompressionMethod.Deflate)
+	if not (ok and bytes) then return "inflate" end
+	if #bytes > EXPANDED_LIMIT then return "too_big" end
+	local value
+	ok, value = pcall(C_EncodingUtil.DeserializeCBOR, bytes)
+	return (not ok or value == nil) and "cbor" or "not_table"
+end
+
 local function ParseHeader(message)
 	local kind, id, number, rest = message:match("^(%u) (%d+%-%d+) (%d+)(.*)$")
 	local revision = tonumber(number)
@@ -1353,6 +1368,10 @@ function Share:Load(db, each)
 	end
 	local exchange = db.exchange
 	self.exchange = exchange
+	-- A cursor saved without `reread` may sit past an unreadable reply that was never read; rows already held merge to nothing.
+	if exchange.reread ~= 1 then
+		exchange.received, exchange.reread = {}, 1
+	end
 	wipe(self.revisions)
 	local unrevised = {}
 	each(function(entry, context)
@@ -1620,15 +1639,20 @@ function Share:Ask(peer)
 	peer.timer = C_Timer.NewTimer(REQUEST_TIMEOUT, function()
 		if self.active ~= peer then return end
 		Trace(self, "no answer", "name", peer.sender)
-		if peer.retries > 0 and self:Ready() and self:IsTrusted(peer.sender) then
-			peer.retries = peer.retries - 1
-			self:Ask(peer)
-		else
-			Trace(self, "gave up", "name", peer.sender)
-			Count(self, "gave_up")
-			self:FinishRequest()
-		end
+		self:Retry(peer)
 	end)
+end
+
+-- Asked again while tries remain; then given up, with the cursor where it was, until the peer's next probe.
+function Share:Retry(peer)
+	if peer.retries > 0 and self:Ready() and self:IsTrusted(peer.sender) then
+		peer.retries = peer.retries - 1
+		self:Ask(peer)
+	else
+		Trace(self, "gave up", "name", peer.sender)
+		Count(self, "gave_up")
+		self:FinishRequest()
+	end
 end
 
 -- One request at a time; the rest wait.
@@ -1787,23 +1811,29 @@ function Share:HandleData(message, channel, sender)
 			return
 		end
 		local ok, rows = pcall(Decode, encoded)
-		local count = ok and type(rows) == "table" and #rows or nil
+		local step = not (ok and type(rows) == "table") and FailedStep(encoded) or nil
+		local count = not step and #rows or nil
 		local changed, skipped
 		-- A row is one revision, so a reply never holds more rows than the revisions it covers; one that does is refused.
 		if count and count > through - after then
 			Trace(self, "batch rejected", "rows", count, "revisions", through - after)
-		elseif ok and rows then
+		elseif not step then
 			changed, skipped = self:Merge(rows)
 		end
 		Trace(self, "received", "bytes", #encoded, "name", sender, "collection", id, "from", after, "to", through,
-			"result", not (ok and rows) and "unreadable" or changed == nil and "rejected" or changed and "merged" or "nothing_new",
-			"rows", count, "skipped", skipped)
+			"result", step and "unreadable" or changed == nil and "rejected" or changed and "merged" or "nothing_new",
+			"rows", count, "skipped", skipped, "step", step)
 		Count(self, "batches_received")
 		Count(self, "rows_received", count or 0)
 		Count(self, "rows_rejected", skipped or 0)
 		if changed then Count(self, "batches_changed") end
+		if step then
+			-- The cause is unknown on this side and may be the transport, so it is asked for again and never skipped.
+			self:Retry(peer)
+			return
+		end
 		if changed == nil then
-			-- Asked for again it would fail the same way, so the cursor moves past it.
+			-- A peer's malformed batch: asked for again it would fail the same way, so the cursor moves past it.
 			exchange.received[id] = through
 			self:FinishRequest()
 			return
