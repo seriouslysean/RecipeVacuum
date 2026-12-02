@@ -1355,7 +1355,7 @@ function work:NewShare(module, spec)
 		module = module, spec = spec, prefix = prefix, dataPrefix = prefix .. "D", testPrefix = prefix .. "T",
 		revisions = {}, friends = {}, waiting = {}, replied = {}, cachedReplies = {}, whispered = {}, unreachable = {},
 		replyTimers = {}, replying = {}, bnetPresence = {}, changedFriends = {}, inWorld = IsLoggedIn() == true, peersSeen = {},
-		chains = {}, chunks = {}, follows = {}, groupPeers = {}, offeredBy = {}, groupSends = {}, flights = {},
+		chains = {}, chunks = {}, catchUp = {}, follows = {}, groupPeers = {}, offeredBy = {}, groupSends = {}, flights = {},
 		counts = { hellos_sent = 0, hellos_heard = 0, offers_sent = 0, offers_heard = 0, requests_answered = 0,
 			batches_received = 0, batches_changed = 0, rows_received = 0, rows_rejected = 0, gave_up = 0, dropped = 0,
 			group_sent = 0, group_joined = 0, passive_received = 0, group_ignored = 0 },
@@ -1704,6 +1704,9 @@ function Share:SetWay(way)
 		for _, channel in ipairs(GROUP_CHANNELS) do
 			if self:Joined(channel) then self:Announce(channel, way) end
 		end
+	else
+		-- Announced by the hello that follows lockdown or connecting, whichever way it is.
+		self.wayUnannounced = true
 	end
 	return way
 end
@@ -1850,7 +1853,7 @@ end
 
 function Share:Ask(peer)
 	-- Group delivery is asked for on a range's first try only: a retry, a timeout or an unreadable reply asks by whisper.
-	local group = peer.retries == REQUEST_RETRIES and self:FollowsGroup(peer.sender)
+	local group = peer.retries == REQUEST_RETRIES and not peer.repair and self:FollowsGroup(peer.sender)
 	Trace(self, "asked", "name", peer.sender, "collection", peer.id, "from", peer.after, "to", peer.tip, "tries_left", peer.retries,
 		"way", group and WAY_GROUP or WAY_WHISPER)
 	self:WatchChunks(true)
@@ -1890,10 +1893,13 @@ function Share:NextPeer()
 	end
 end
 
-function Share:QueuePeer(sender, id, tip)
+function Share:QueuePeer(sender, id, tip, repair)
 	-- Revision 0 is a peer that does not share (Offer); it says nothing about our cursor for it.
 	if tip == 0 then return end
-	self.offeredBy[id] = sender
+	-- Group data is taken only from the first player heard offering a collection, while that player is still a friend,
+	-- guild or group member: another member offering the same ID cannot take it over.
+	local bound = self.offeredBy[id]
+	if not bound or not self:IsTrusted(bound) then self.offeredBy[id] = sender end
 	local received = self.exchange.received
 	-- Tip below what we saved: that collection was reset, restart from zero.
 	if received[id] and tip < received[id] then
@@ -1905,7 +1911,7 @@ function Share:QueuePeer(sender, id, tip)
 	if peer and peer.id == id then
 		peer.tip = math.max(peer.tip, tip)
 	else
-		self.waiting[sender] = { sender = sender, id = id, tip = tip, retries = REQUEST_RETRIES }
+		self.waiting[sender] = { sender = sender, id = id, tip = tip, retries = REQUEST_RETRIES, repair = repair }
 		Trace(self, "peer queued", "name", sender, "collection", id, "tip", tip, "have", received[id] or 0,
 			"behind_request", self.active and true or false)
 	end
@@ -2064,6 +2070,7 @@ function Share:HandleGroupData(message, channel, sender)
 		Count(self, "group_ignored")
 		Trace(self, "data ignored", "way", WAY_GROUP, "channel", channel, "name", sender, "reason", refused,
 			"collection", id, "from", after, "have", kind and position or nil)
+		if refused == "other_position" and not own then self:CatchUp(sender, id, tonumber(rest:match("^ (%d+)")) or 0) end
 		return
 	end
 	if own then return self:TakeReply(peer, sender, WAY_GROUP, channel, id, after, rest) end
@@ -2122,7 +2129,7 @@ function Share:TakeReply(peer, sender, way, channel, id, after, rest)
 	exchange.received[id] = through
 	peer.replies = (peer.replies or 0) + 1
 	if through < peer.tip and peer.replies < MAX_CHAIN_REPLIES then
-		peer.after, peer.retries = through, REQUEST_RETRIES
+		peer.after, peer.retries, peer.repair = through, REQUEST_RETRIES, nil
 		self:Ask(peer)
 	else
 		-- The tip is the peer's own claim, so it cannot be what ends a request.
@@ -2130,16 +2137,35 @@ function Share:TakeReply(peer, sender, way, channel, id, after, rest)
 			Trace(self, "request capped", "name", sender, "replies", peer.replies, "at", through)
 			-- The sender's chain offer counts requests, which miss the batches a follower took from others' requests, so a
 			-- follower asks for a fresh offer: the sender answers a whispered hello with one.
-			if self:FollowsGroup(sender) then self:Send(self:Offer(KIND.HELLO), "WHISPER", sender) end
+			if self:FollowsGroup(sender) then
+				self:Send(self:Offer(KIND.HELLO), "WHISPER", sender)
+				self:FinishRequest()
+				self:CatchUp(sender, id, peer.tip)
+				return
+			end
 		end
 		self:FinishRequest()
 	end
+end
+
+-- A follower behind a sender with no request open to it asks again by plain request once a request would have timed
+-- out, so a lost group batch or an unanswered hello never leaves it waiting. One timer for each sender; it asks nothing
+-- when a request or a wait for that sender is already open, or the collection has caught up.
+function Share:CatchUp(sender, id, tip)
+	local active = self.active
+	if self.catchUp[sender] or self.waiting[sender] or (active and active.sender == sender) then return end
+	if (self.exchange.received[id] or 0) >= tip then return end
+	self.catchUp[sender] = C_Timer.NewTimer(REQUEST_TIMEOUT, function()
+		self.catchUp[sender] = nil
+		if self:Ready() and self.spec.receiving() then self:QueuePeer(sender, id, tip, true) end
+	end)
 end
 
 -- Group data this player did not ask for: the collection's position moves, and only this player's own pending request
 -- for it is touched, never a request active with another sender. An unreadable one leaves the position for the timers.
 function Share:TakePassive(sender, channel, id, after, rest)
 	local through, step, changed = self:ReadBatch(sender, WAY_GROUP, channel, id, after, rest, true)
+	if step then self:CatchUp(sender, id, through) end
 	if not through or step then return end
 	Count(self, "passive_received")
 	self.exchange.received[id] = through
@@ -2225,14 +2251,16 @@ function Share:RefreshChannels(force)
 	else
 		self.rosterRequested = nil
 	end
-	local probe, announce = self:Offer(KIND.HELLO), self:Way() == WAY_GROUP
+	local probe, way = self:Offer(KIND.HELLO), self:Way()
+	local announce = way == WAY_GROUP or (force and self.wayUnannounced)
+	if force then self.wayUnannounced = nil end
 	local joined = {}
 	if guildReady and (not self.guild or force) then joined[#joined + 1] = "GUILD" end
 	if group and (group ~= self.home or force) then joined[#joined + 1] = group end
 	if instanced and (not self.instance or force) then joined[#joined + 1] = "INSTANCE_CHAT" end
 	for _, channel in ipairs(joined) do
 		self:Send(probe, channel)
-		if announce then self:Announce(channel, WAY_GROUP) end
+		if announce then self:Announce(channel, way) end
 	end
 	self.home, self.instance, self.guild = group, instanced, guildReady
 	self:Prune()
@@ -2418,6 +2446,10 @@ function Share:Connect(value)
 		wipe(self.offeredBy)
 		wipe(self.groupSends)
 		wipe(self.flights)
+		for sender, timer in pairs(self.catchUp) do
+			timer:Cancel()
+			self.catchUp[sender] = nil
+		end
 		self.home, self.instance, self.guild, self.deferred, self.rosterRequested, self.changedDirty = nil, nil, nil, nil, nil, nil
 	end
 end
