@@ -12,6 +12,7 @@ Build on a departure only once approved.
 |---|---|---|---|---|
 | ScrollBox and data provider | `ScrollFrameTemplate` at full height, Buttons only near the view | An addon-made ScrollBox is refused at selection (Deck, 71139, 2026-11-30) | An own ScrollBox navigates with no taint | Approved 2026-12-01 |
 | Defer once, one pass | Slices: reads 2 then 3 ms, fills 4 ms (`BUILD_BUDGET_MS`) | The 5 ms frame bar; a frame made in a shown list cost up to 11.5 ms | Each read fits the bar in one pass | Pending the one-pass test on the Deck |
+| A side tab switches the window's page | Our side tab under the window's tabs shows or hides the panel, selected while it is open | A tab place to judge in game beside the small toggle | The small toggle wins on a screenshot | Pending |
 | Zero-delay deferral | Fixed waits (`LEARNED_SETTLE`, `SCAN_DELAY`, `ROLL_SETTLE`, `DEFERRED_WAIT`, `REFRESH_DELAY`, `WAIT_SECONDS`) | Each waits for data the client sends later | An event ends the wait | Review approved 2026-11-30: a measured reason or an event each; not done |
 
 - Not departures: frame pools, item waits (`ContinueOnItemLoad`, `ITEM_DATA_LOAD_RESULT`), the addon-menu entry.
@@ -100,11 +101,11 @@ Build on a departure only once approved.
 ### Rank mark
 
 - Make it our own Button under `UIParent`, never marked ignored: the d-pad reaches it (Deck, 2026-11-26).
-- Place it after the panel's toggle.
 
 ### Toggle
 
-- Make it as the rank mark, after the link button, with the world map's side panel toggle art (`WorldMapSidePanelToggleTemplate`).
+- Make it as the rank mark, a `LargeSideTabButtonTemplate` 2 px under the window's last shown tab, read on `RefreshRightTabs` by a post-hook.
+- Never add it to the window's tabs or the Gamepad UI's tab indicators: the shoulder buttons skip it.
 - Show it with the crafting page, so a closed panel can come back.
 - Lead up from the list's first frame and the choice's first card to the panel's close button.
 
@@ -198,8 +199,9 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
 - Click the map link in one of our chat lines, with the mouse and under the Gamepad UI: does the map open with navigation left clean?
-- With the mouse, click the panel's X, then the toggle beside the link button: does the panel close and come back, with the window left open?
-- Under the Gamepad UI, press A on the panel's X, then on the toggle: does each work with no blocked-action message?
+- With the mouse, click the panel's X, then our tab under the window's tabs: does the panel close and come back, with the window left open?
+- Under the Gamepad UI, press A on the panel's X, then on our tab: does each work with no blocked-action message?
+- Under the Gamepad UI, step through the window's tabs with the shoulder buttons: do they pass over our tab with no blocked-action message?
 - Close the panel and reload: does it stay closed until the toggle opens it?
 
 ### Professions and ranks

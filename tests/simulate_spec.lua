@@ -1947,6 +1947,7 @@ describe("simulation", function()
 				-- Blizzard_SharedXML SharedUIPanelTemplates.xml: the portrait frame's close button, background and top streaks.
 				PortraitFrameTemplate = { "CloseButton", "Bg", "TopTileStreaks" },
 				ProfessionsButtonTemplate = { "Icon", "IconBorder" }, -- Blizzard_ProfessionsTemplates.xml:42
+				LargeSideTabButtonTemplate = { "Icon" }, -- SharedUIPanelTemplates.xml
 			}
 			CreateFrame = function(kind, _, parent, template)
 				local f = Fake(parent)
@@ -2028,9 +2029,9 @@ describe("simulation", function()
 			ProfessionsFrame.CraftingPage.Init = function() end
 			ProfessionsFrame.CraftingPage.RecipeList = Fake(ProfessionsFrame.CraftingPage)
 			ProfessionsFrame.CraftingPage.RecipeList.SearchBox = Fake()
-			-- The rank bar and link button the panel's toggle is placed by (Blizzard_ProfessionsCrafting.xml).
-			ProfessionsFrame.CraftingPage.RankBar = Fake(ProfessionsFrame.CraftingPage)
-			ProfessionsFrame.CraftingPage.LinkButton = Fake(ProfessionsFrame.CraftingPage)
+			-- The window's side tabs the panel's toggle is placed under (Camelot/Blizzard_ProfessionsFrame.xml).
+			ProfessionsFrame.ProfessionsOverviewTab = Fake(ProfessionsFrame)
+			ProfessionsFrame.rightProfessionTabs = { Fake(ProfessionsFrame) }
 			Professions = { InLocalCraftingMode = function() return true end, GetFirstRecipe = function(r) return r end,
 				SetupOutputIconCommon = function() end, GetProfessionBackgroundAtlas = function() end }
 			TextureKitConstants = { IgnoreAtlasSize = 1 }
