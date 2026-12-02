@@ -938,9 +938,12 @@ local devDoc = Read(addonDir .. "/docs/dev.md") or ""
 -- A tool is named by its whole path, in code or as a link: tools/a.lua.old does not document tools/a.lua.
 local documented = {}
 for path in devDoc:gmatch("`([^`]+)`") do documented[path] = true end
-for path in devDoc:gmatch("%]%(([^)%s]+)%)") do
-	documented[(path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end):gsub("^%.%./", ""))] = true
+local function Destination(path)
+	documented[(path:gsub("^<(.*)>$", "%1"):gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end):gsub("^%.%./", ""))] = true
 end
+-- An inline link, with or without a title, and a reference link's definition.
+for path in devDoc:gmatch("%]%(%s*([^)%s]+)[^)]*%)") do Destination(path) end
+for path in ("\n" .. devDoc):gmatch("\n%s*%[[^%]\n]+%]:%s*(%S+)") do Destination(path) end
 Tracked("every tool has a line in docs/dev.md", '"tools/*"', function(path) return documented[path] and {} or { path } end)
 Tracked("no tracked file holds another addon's name", PROSE_FILES .. ' ".luacheckrc" "*.toc" "*.xml" "*.yml" "*.py" ".pkgmeta"', NameProblems)
 

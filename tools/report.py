@@ -163,19 +163,21 @@ def main(path, out, label):
                 found += [realm] + sorted(name for name in os.listdir(folder) if os.path.isdir(os.path.join(folder, name)))
     names = {}
     for name in found:
-        if not name or re.fullmatch(r"me(-\d+)?|peer-\d+|\?|-|<.*>|.*\d.*", name):
+        # Placeholders and bare numbers are not names; an account folder may hold digits and is one.
+        if not name or re.fullmatch(r"me(-\d+)?|peer-\d+|name-\d+|\?|-|<.*>|\d+", name):
             continue
-        label = names.setdefault(name, "name-%d" % (len(set(names.values())) + 1))
+        alias = names.setdefault(name.casefold(), "name-%d" % (len(set(names.values())) + 1))
         # Each part of a joined NAME-REALM or a multi-word name is replaced on its own too.
         for part in re.split(r"[\s-]+", name):
-            if len(part) > 1:
-                names.setdefault(part, label)
+            if len(part) > 1 and not part.isdigit():
+                names.setdefault(part.casefold(), alias)
     # Whole tokens only: anything but a letter or digit, "_" included, is a boundary, so "Ann" stays in "Annals".
     # A name of three letters or fewer is matched the same way: dropping it would leak it.
-    named = re.compile(r"(?<![^\W_])(%s)(?![^\W_])" % "|".join(map(re.escape, sorted(names, key=len, reverse=True)))) if names else None
+    # Any letter case: a log line may hold a name in capitals or lower case.
+    named = re.compile(r"(?<![^\W_])(%s)(?![^\W_])" % "|".join(map(re.escape, sorted(names, key=len, reverse=True))), re.IGNORECASE) if names else None
 
     def scrub(text):
-        return named.sub(lambda m: names[m[1]], text) if named and isinstance(text, str) else text
+        return named.sub(lambda m: names[m[1].casefold()], text) if named and isinstance(text, str) else text
 
     for number in numbers:
         line = scrub(re.sub(r"Player-[0-9]+-[0-9A-Fa-f]+", "player", log[number]))
