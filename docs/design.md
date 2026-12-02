@@ -157,58 +157,148 @@ Build on a departure only once approved.
 
 ## Known gaps
 
-Gap; who reaches it; what makes it real.
+Each gap: what is missing, who meets it, and what would make it matter.
 
-- The made item's ring overlaps rows by 6 px; every player; a fix picked.
-- Trainer learned read: cursor one row off, a collapsed category opened, two list rebuilds a pass; players at a trainer; a report or trace.
-- Taint if `TRAINER_UPDATE` runs inside our calls and combat starts between them; a player fighting at a trainer; a taint log.
-- The trainer cache maps one service name to one spell, keeps an old ID after a spell change, grows with trainers; every player; one seen.
-- A specialization lock can be stale until a skill change or reload; specialized crafters; a report.
-- A roll's source cannot be read; every group; an API.
-- Boss loot cannot be read: the dungeon journal does not load (71091); every player; it loading.
-- A shared object has no name until found; every player; an API.
-- A linked recipe item the seed lacks is recorded, not counted; any player; a report.
-- A character whose saved file alone is deleted loses its Solo marks; that player; Solo Self Found offered.
-- Alts' lists grow account-wide; multi-character players; a report.
-- Friends' drop counts do not add across layers; Friends level; a report.
-- The drop evidence line cannot be reordered; translators; a translation.
-- AceComm buffers a multipart message before our checks; anyone sending to our prefixes; a measured cost.
-- Options rows on Blizzard's pooled list may leave hidden buttons; switching kit pages; measured growth.
-- A blocked-action popup learning from the bags (`cairn:h57tf`); seen once; it recurring.
-- Ranks are not shared; everyone; a decision to share.
-- The Ace3 copies' revision is unrecorded; maintainers; the next update.
+- The made item's ring covers the rows below it by 6 px. Every player sees it. It waits on a choice: hang the ring from the line, or start rows right of it.
+- At a trainer, the learned read can leave the cursor one row off, open a collapsed category and rebuild the list twice a pass. Players at a trainer meet it. It matters on a report or a trace.
+- If `TRAINER_UPDATE` runs inside our calls and combat starts between them, it can taint. A player who fights at a trainer meets it. It matters once a taint log shows it.
+- The trainer cache maps one service name to one spell. It keeps an old spell ID after a trainer changes it, and grows with each trainer. Every player has it. It matters once one of these is seen.
+- A specialization lock can stay stale until the next skill change or reload. Specialized crafters meet it. It matters on a report.
+- A group roll's source cannot be read. Every group meets it. It matters if an API gives it.
+- Boss loot cannot be read: the dungeon journal does not load (71091). Every player meets it. It matters if the journal loads.
+- A shared object has no name until the player finds it. Every player meets it. It matters if an API names objects by ID.
+- A linked recipe item the seed lacks is recorded but not counted. Any player can meet it. It matters on a report.
+- A character whose own saved file alone is deleted loses its Solo marks. Only that player meets it. It matters once Solo Self Found is offered.
+- Alts' lists and counts grow account-wide. Players with several characters meet it. It matters on a report.
+- Friends' drop counts do not add up across layers: the first layer's count shows. Players at the Friends level meet it. It matters on a report.
+- Translators cannot reorder the drop evidence line's three counts. It matters once a translation needs it.
+- AceComm buffers a multipart message before our checks. Anyone who sends to our prefixes can reach it. It matters on a measured cost.
+- Options rows on Blizzard's pooled settings list may leave hidden buttons. Switching between toolkit pages many times reaches it. It matters on measured growth.
+- Learning a recipe from the bags showed a blocked-action popup once (`cairn:h57tf`). It matters if it comes back: the log then names the function.
+- Ranks are not shared. Everyone meets it. It matters on a decision to share them.
+- The Ace3 copies' revision is not recorded. Maintainers meet it. Record it at the next update.
 
 ## Not seen or measured
 
-- The read at 3 ms, a 54.46 ms peak's cause.
-- A search's item load time.
-- The addon menu: its entry, the Gamepad UI, a press without a blocked line, the icon after a restart.
-- The box line's offset, the portrait corner's overlap, the flourish ends.
-- Both fixes tying the panel to the crafting page, Professions in the center slot.
-- `professionID` as the child skill line, `skillLevel` and `maxSkillLevel` as the character's skill and cap.
-- `GetLeft` after anchoring costing a build the square of the list (read from code).
-- A fill pass a profession, 30 frames in a first fill, the first window with frames made ahead, a first open against 5 ms.
-- Post-call tooltip sources on an uncached item and beside another addon's hook.
-- The discovery count after learning.
-- The heading entry fix, down from the made item, A on a heading, the right-stick hints.
-- The details' 266 px floor, many reagents, the ring over the box, reagent text at 28 inset, the page atlas' left share.
-- Frame levels as reported, the glow drawing over the box's line.
-- The Map Pin row's right end, baselines and d-pad step from Create under the Gamepad UI.
-- The place list's look, drop from its button and flip, B reaching its Escape.
-- The mouse wheel after 33c24e0, empty-list and first-choice views after the window of frames, the d-pad through the cards.
-- Combat with the window open, an update over a beta.2 save, sharing between two players.
-- A specialized character's own requirement lines met, the event on picking one (71037).
-- The marks at 14 px: book, coins, dice, padlock.
-- The trainer flicker's cause, a trainer window updating before its list.
-- `softinteract` GUID and name at an open loot window.
-- A group roll, the 1 s roll wait, loot methods.
-- Group loot formats, `UNIT_DIED` in a dungeon, a container in either loot line.
-- In a dungeon: a roll, others' loot, a boss, a chest.
-- The 127 s window, the lookup outside a dungeon and its language, `TOOLTIP_DATA_UPDATE` for a made-up link.
-- `UnitFactionGroup("npc")` for neutral NPCs.
-- The rank-book guide claims, the 5 s rank window, an outgrown trainer, a quest rank.
-- The three group events, `GUILDBANKBAGSLOTS_CHANGED`, the six window events.
-- The 3 s close wait, `IsAnyBagOpen()` after `OnHide`, the bag frame names.
-- The Alert Me About child slider, our line's map link clickable and clean.
-- Drops coming only to characters with the profession.
-- The profession link format, `recipeInfo.learned` in a linked view (71037).
+### Panel
+
+- Open a profession. The panel shows beside it.
+- Switch to another tab. The panel hides.
+- Switch tabs quickly, then go back to the recipes. The panel shows again.
+- See whether Professions ever sits in the center slot. The code ignores that case.
+- Measure the box line's offset against the window's portrait (`LINE_IN_TOP`).
+- Measure the portrait corner's vertical overlap. The corner atlas size is not in the source.
+- Measure where the box's flourishes end, to the pixel.
+- Open the window at its usual 594 px. The details box sits at its 266 px floor.
+- Choose a recipe with many reagents. Look at the details' height.
+- Look at the made item's ring where it hangs over the box.
+- Check reagent text fits at the 28 px inset.
+- Look at the panel's dark page, the left share of `Profession-Background-Template2`.
+- Read the layout record's `levels`. The box's line is at 499 and the ring at 600.
+- Check the focus glow draws over the box's line.
+- Learn a listed recipe. The count on the bar goes down by one.
+- Look at the book, coin, dice and padlock marks at 14 px. They match the magnifier's height.
+
+### Map Pin
+
+- Under the Gamepad UI, measure where the Map Pin row's right end sits.
+- Measure the Create and Map Pin rows' baselines side by side.
+- Under the Gamepad UI, step the d-pad from Create to Map Pin. It moves level.
+- Open the place list. Look at it.
+- Check the place list drops from its button.
+- Open the place list near the screen's bottom. It flips above the button.
+- Press B in the place list. It closes, as Escape does.
+
+### Gamepad
+
+- Close every band, then press right from the window's pane. The cursor lands on a heading.
+- Press down on the made item. The cursor goes to the first reagent, or to Map Pin when none shows.
+- Press A on a heading. See what happens.
+- Look at the right-stick hints. They show on the scroll frame the stick points at.
+- Turn the mouse wheel over the list, on a build from 33c24e0 on. See how it scrolls.
+- Open a profession with nothing to list. The panel says why.
+- Open a profession on a new character. The first choice shows in the panel.
+- Walk the d-pad through the two first-choice cards. See the path it takes.
+- Start a fight with the profession window open. No blocked-action message shows.
+
+### Addon menu
+
+- Open the addon menu. Recipe Vacuum has an entry.
+- Under the Gamepad UI, see whether the addon menu shows and the pad reaches it.
+- Press the entry. The options page opens with no blocked-action line.
+- Restart the game. The AddOns list shows the module's icon.
+
+### Tooltips
+
+- Hover a recipe the game has not loaded yet. Its sources still show.
+- Do the same with another tooltip addon on.
+
+### Professions
+
+- Check `professionID` is the open expansion's child skill line.
+- Check `skillLevel` and `maxSkillLevel` are the character's skill and the rank's cap.
+- On a specialized character, check its own requirement lines come back met, in white (71037).
+- Pick a specialization. See which event fires (71037).
+- Check the profession link format is `|Htrade:<GUID>:` (71037).
+- Open another player's profession. Check `recipeInfo.learned` means that player knows the recipe (71037).
+- Talk to a neutral NPC. Read what `UnitFactionGroup("npc")` gives.
+
+### Timing
+
+- Time the recipe read at 3 ms a slice. See whether it stays under the 5 ms bar.
+- Find the 54.46 ms peak's cause. A trainer scan and the unlearned read in one frame make about 55 ms.
+- Time how long a search's items take to load.
+- Measure whether reading `GetLeft` after anchoring makes a build grow with the square of the list. The claim is read from code.
+- Time one fill pass for each profession.
+- Count the frames a session's first fill makes. Expect about 30.
+- Time the first window with the details' frames made ahead.
+- Time a first open of the final build against the 5 ms bar.
+
+### Trainers and ranks
+
+- Measure the trainer flicker's cause. The source says `SetTrainerServiceTypeFilter` fires `TRAINER_UPDATE`, which rebuilds the list.
+- Visit a trainer whose window updates before its list arrives. See what the learned read finds.
+- Check Ainethil trains Artisan Alchemy, as guides say.
+- Check the Expert books are sold by the vendors guides name.
+- Check Artisan Cooking, First Aid and Fishing come from quests, as guides say (Triage for First Aid).
+- Check manuals teach a gathering profession without a trainer, as guides say.
+- Use a rank book. The cap rises within the 5 s window and the rank is recorded.
+- Visit a trainer the character has outgrown. See what rank it records.
+- Turn in a rank quest (Nat Pagle). The rank is recorded.
+
+### Loot and dungeons
+
+- Open a loot window. Check `UnitGUID("softinteract")` matches the loot source's GUID.
+- Check `UnitName("softinteract")` can be read then, inside a dungeon too.
+- Roll on a recipe in a group. Read what is recorded.
+- Check the 1 s roll wait puts the player's own loot of the item first.
+- See which loot methods the client offers, and which a dungeon group uses.
+- Watch another player loot a recipe. Check the loot line matches the game's formats.
+- Check `UNIT_DIED` fires in a dungeon.
+- Watch a container opened in a group. See whether either loot line shows it.
+- Roll on a recipe in a dungeon. Read what is recorded.
+- Watch another player loot a recipe in a dungeon. Read what is recorded.
+- Loot a recipe from a dungeon boss. Read what is recorded.
+- Loot a recipe from a dungeon chest. Read what is recorded.
+- Leave a dungeon with an unnamed drop. See whether its name comes within the 127 s window.
+- Run the creature name lookup outside a dungeon. See whether it names the creature.
+- Check the lookup answers in the client's language for a creature never seen.
+- Check `TOOLTIP_DATA_UPDATE` comes for a made-up creature link. If it does, it can replace the timer.
+- Find out whether a recipe drops only for characters with its profession. The `drop kept` log lines carry the looter's level and skills.
+
+### Chat alerts and bags
+
+- Join, change and leave a group. Check `GROUP_JOINED`, `GROUP_ROSTER_UPDATE` and `GROUP_LEFT` fire.
+- Open the guild bank. Check `GUILDBANKBAGSLOTS_CHANGED` fires when its items arrive.
+- Open and close the auction house, bank, trade and mail. Check the six window events fire as documented.
+- Close a window while a recipe item still loads. Time the closing line's wait, up to 3 s.
+- Close the bags. Check `IsAnyBagOpen()` is false by the next frame after `OnHide`.
+- Check the bag frame names, the combined bag frame and `ContainerFrame1` onward, are the client's.
+- On the Deck, turn Show Chat Alerts off. Alert Me About greys out under it.
+- Click the map link in one of our chat lines. The map opens.
+- Click it under the Gamepad UI. Navigation stays clean.
+
+### Sharing and saves
+
+- Install this build over a beta.2 save. See how the save loads.
+- Share finds between two players. See what arrives.
