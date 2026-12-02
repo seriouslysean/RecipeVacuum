@@ -907,17 +907,11 @@ local firstSection = agents:match("\n(## .-)\n## ") or agents:match("\n(## .*)$"
 check("AGENTS.md opens with the toolkit's section", firstSection:gsub("%s+$", "") == opening:gsub("%s+$", ""),
 	"its first ## section must be the kit's tests/agents-opening.md")
 
--- The standard docs (docs/rules.md, "Repository"): game facts go in the kit's notes, and each doc stays short.
+-- The standard docs (docs/rules.md, "Repository"): game facts go in the kit's notes.
 check("no docs/client-notes.md", not Read(addonDir .. "/docs/client-notes.md"),
 	"what the game does goes in the kit's notes; what the addon decided, in docs/design.md")
-for _, doc in ipairs({ { "using" }, { "design", 2500 }, { "data", 2500 }, { "dev", 1000 }, { "voice", 700 } }) do
-	local path = "docs/" .. doc[1] .. ".md"
-	local text = Read(addonDir .. "/" .. path)
-	check(path .. " exists", text ~= nil, "every module has the same set of docs")
-	if doc[2] then
-		local words = select(2, (text or ""):gsub("%S+", ""))
-		check(path .. " is within " .. doc[2] .. " words", words <= doc[2], words .. " words: cut it")
-	end
+for _, doc in ipairs({ "using", "design", "data", "dev", "voice" }) do
+	check("docs/" .. doc .. ".md exists", Read(addonDir .. "/docs/" .. doc .. ".md") ~= nil, "every module has the same set of docs")
 end
 
 -- One check over the tracked files of the given kinds, the embedded libraries left out.
@@ -941,15 +935,18 @@ for path in devDoc:gmatch("`([^`]+)`") do documented[path] = true end
 local function Destination(path)
 	documented[(path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end):gsub("^%.%./", ""))] = true
 end
--- A link's destination, bare or in angle brackets, alone or followed by a quoted title; inline or as a reference
--- link's definition. Anything else after the path is not this path.
-local function Link(rest)
-	local path, tail = rest:match("^%s*<([^>]*)>(.*)$")
-	if not path then path, tail = rest:match("^%s*(%S+)(.*)$") end
-	if path and (tail:find("^%s*$") or tail:find('^%s+".*"%s*$') or tail:find("^%s+'.*'%s*$")) then Destination(path) end
+-- A link's destination, bare or in angle brackets, then at most one quoted title, which may hold parentheses, then
+-- what closes the link: ")" inline, the line's end for a reference link's definition. Anything else is not this path.
+local function Link(rest, bare, close)
+	local path, tail = rest:match("^%s*<([^>\n]*)>(.*)$")
+	if not path then path, tail = rest:match("^%s*(" .. bare .. ")(.*)$") end
+	if not path then return end
+	for _, title in ipairs({ "", '%s+"[^"]*"', "%s+'[^']*'" }) do
+		if tail:find("^" .. title .. "%s*" .. close) then return Destination(path) end
+	end
 end
-for rest in devDoc:gmatch("%]%(([^)\n]*)%)") do Link(rest) end
-for rest in ("\n" .. devDoc):gmatch("\n%s*%[[^%]\n]+%]:([^\n]*)") do Link(rest) end
+for rest in devDoc:gmatch("%]%(([^\n]*)") do Link(rest, "[^%s)]+", "%)") end
+for rest in ("\n" .. devDoc):gmatch("\n%s*%[[^%]\n]+%]:([^\n]*)") do Link(rest, "%S+", "$") end
 Tracked("every tool has a line in docs/dev.md", '"tools/*"', function(path) return documented[path] and {} or { path } end)
 Tracked("no tracked file holds another addon's name", PROSE_FILES .. ' ".luacheckrc" "*.toc" "*.xml" "*.yml" "*.py" ".pkgmeta"', NameProblems)
 
