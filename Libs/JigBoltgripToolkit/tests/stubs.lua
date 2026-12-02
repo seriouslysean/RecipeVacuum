@@ -108,7 +108,11 @@ RAID_CLASS_COLORS = setmetatable({}, { __index = function()
 	return { r = 1, g = 1, b = 1, colorStr = "ffffffff", WrapTextInColorCode = function(_, text) return text end,
 		GenerateHexColor = function() return "ffffffff" end, GetRGB = function() return 1, 1, 1 end }
 end })
-DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) client.chat[#client.chat + 1] = text end }
+-- One chat window, showing System messages as the client's first window does: a printed line lands in client.chat.
+ChatFrame1 = { AddMessage = function(_, text) client.chat[#client.chat + 1] = text end,
+	ContainsMessageGroup = function(_, group) return group == "SYSTEM" end }
+CHAT_FRAMES = { "ChatFrame1" }
+DEFAULT_CHAT_FRAME = ChatFrame1
 C_AddOns = { GetAddOnMetadata = function(addon, field) return field == "Title" and addon or nil end,
 	IsAddOnLoaded = function() return false end } -- no other addon is installed beside the one checked
 C_Map = { GetBestMapForUnit = function() return nil end, GetMapInfo = function() return nil end,
