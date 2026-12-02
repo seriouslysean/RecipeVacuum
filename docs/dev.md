@@ -55,7 +55,7 @@
 
 - `tools/seed.lua`: builds `Data/Seed.lua` ("Seeding").
 - `tools/layout-diff.lua`: compares layout records ("Layout records").
-- `tools/report.py`: turns a player's saved file into tables with names removed: `tools/report.py SAVE OUT_DIR LABEL`.
+- `tools/report.py`: turns a player's saved file into tables with names removed, from free text only when the save names its characters: `tools/report.py SAVE OUT_DIR LABEL`.
 
 ## Seeding
 
