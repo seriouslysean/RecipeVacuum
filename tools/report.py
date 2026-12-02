@@ -167,17 +167,24 @@ def main(path, out, label):
         if not name or re.fullmatch(r"me(-\d+)?|peer-\d+|name-\d+|\?|-|<.*>|\d+", name):
             continue
         alias = names.setdefault(name.casefold(), "name-%d" % (len(set(names.values())) + 1))
+        names.setdefault(name, alias)
         # Each part of a joined NAME-REALM or a multi-word name is replaced on its own too.
         for part in re.split(r"[\s-]+", name):
             if len(part) > 1 and not part.isdigit():
                 names.setdefault(part.casefold(), alias)
+                names.setdefault(part, alias)
     # Whole tokens only: anything but a letter or digit, "_" included, is a boundary, so "Ann" stays in "Annals".
     # A name of three letters or fewer is matched the same way: dropping it would leak it.
     # Any letter case: a log line may hold a name in capitals or lower case.
     named = re.compile(r"(?<![^\W_])(%s)(?![^\W_])" % "|".join(map(re.escape, sorted(names, key=len, reverse=True))), re.IGNORECASE) if names else None
 
+    def alias_of(match):
+        # Case folding is not one to one in every script, so a match the fold misses is compared name by name.
+        return names.get(match.casefold()) or next(
+            (alias for name, alias in names.items() if re.fullmatch(re.escape(name), match, re.IGNORECASE)), "name")
+
     def scrub(text):
-        return named.sub(lambda m: names[m[1].casefold()], text) if named and isinstance(text, str) else text
+        return named.sub(lambda m: alias_of(m[1]), text) if named and isinstance(text, str) else text
 
     for number in numbers:
         line = scrub(re.sub(r"Player-[0-9]+-[0-9A-Fa-f]+", "player", log[number]))
@@ -205,7 +212,8 @@ def main(path, out, label):
         with open(os.path.join(out, name + ".csv"), "w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
             writer.writerow(header.split())
-            writer.writerows([scrub(cell) for cell in row] for row in rows)
+            # The first cell is the label given on the command line: it is kept as typed.
+            writer.writerows(row[:1] + [scrub(cell) for cell in row[1:]] for row in rows)
     with open(os.path.join(out, "issues.txt"), "w", encoding="utf-8") as handle:
         handle.write("".join(sorted(scrub(line) + "\n" for line in issues)))
     print("Names in free text can only be removed when the save names its characters.")

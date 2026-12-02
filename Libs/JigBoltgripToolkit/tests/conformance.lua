@@ -939,11 +939,17 @@ local devDoc = Read(addonDir .. "/docs/dev.md") or ""
 local documented = {}
 for path in devDoc:gmatch("`([^`]+)`") do documented[path] = true end
 local function Destination(path)
-	documented[(path:gsub("^<(.*)>$", "%1"):gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end):gsub("^%.%./", ""))] = true
+	documented[(path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end):gsub("^%.%./", ""))] = true
 end
--- An inline link, with or without a title, and a reference link's definition.
-for path in devDoc:gmatch("%]%(%s*([^)%s]+)[^)]*%)") do Destination(path) end
-for path in ("\n" .. devDoc):gmatch("\n%s*%[[^%]\n]+%]:%s*(%S+)") do Destination(path) end
+-- A link's destination, bare or in angle brackets, alone or followed by a quoted title; inline or as a reference
+-- link's definition. Anything else after the path is not this path.
+local function Link(rest)
+	local path, tail = rest:match("^%s*<([^>]*)>(.*)$")
+	if not path then path, tail = rest:match("^%s*(%S+)(.*)$") end
+	if path and (tail:find("^%s*$") or tail:find('^%s+".*"%s*$') or tail:find("^%s+'.*'%s*$")) then Destination(path) end
+end
+for rest in devDoc:gmatch("%]%(([^)\n]*)%)") do Link(rest) end
+for rest in ("\n" .. devDoc):gmatch("\n%s*%[[^%]\n]+%]:([^\n]*)") do Link(rest) end
 Tracked("every tool has a line in docs/dev.md", '"tools/*"', function(path) return documented[path] and {} or { path } end)
 Tracked("no tracked file holds another addon's name", PROSE_FILES .. ' ".luacheckrc" "*.toc" "*.xml" "*.yml" "*.py" ".pkgmeta"', NameProblems)
 
