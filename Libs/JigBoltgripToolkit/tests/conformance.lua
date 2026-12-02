@@ -945,7 +945,14 @@ local function Link(rest, bare, close)
 		if tail:find("^" .. title .. "%s*" .. close) then return Destination(path) end
 	end
 end
-for rest in devDoc:gmatch("%]%(([^\n]*)") do Link(rest, "[^%s)]+", "%)") end
+local linkAt = 1
+while true do
+	-- Each link is read from its own start, so a second link on a line is not swallowed by the first.
+	local _, stop = devDoc:find("](", linkAt, true)
+	if not stop then break end
+	Link(devDoc:match("^[^\n]*", stop + 1), "[^%s)]+", "%)")
+	linkAt = stop + 1
+end
 for rest in ("\n" .. devDoc):gmatch("\n%s*%[[^%]\n]+%]:([^\n]*)") do Link(rest, "%S+", "$") end
 Tracked("every tool has a line in docs/dev.md", '"tools/*"', function(path) return documented[path] and {} or { path } end)
 Tracked("no tracked file holds another addon's name", PROSE_FILES .. ' ".luacheckrc" "*.toc" "*.xml" "*.yml" "*.py" ".pkgmeta"', NameProblems)
