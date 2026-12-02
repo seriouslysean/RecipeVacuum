@@ -185,6 +185,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - AceComm buffers a multipart message before our checks: anyone who sends to our prefixes can reach it, and it matters on a measured cost.
 - Options rows on Blizzard's pooled settings list may leave hidden buttons: switching between toolkit pages many times reaches it, and it matters on measured growth.
 - Learning a recipe from the bags showed a blocked-action popup once (`cairn:h57tf`): it matters if it comes back, when the log names the function.
+- A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 
