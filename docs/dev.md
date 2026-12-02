@@ -37,6 +37,7 @@
 - A tester build changes no setting, runs only `testerWatch` handlers, keeps only `testerKeep` lines, and touches no navigation, hook or row timing (`ns.tester`).
 - A checkout build adds `perf`, `scan`, `layout` and `sharetest`, writes `PERF` lines at logout, and turns on `scriptErrors`.
 - `sharetest` builds, decodes, merges and whispers every reply to the same character.
+- `way` shows how this account sends shared finds, and `setway group` or `setway whisper` switches it; with no word it switches to the other (kit `docs/sharing.md`, "Group delivery").
 
 ### Layout records
 

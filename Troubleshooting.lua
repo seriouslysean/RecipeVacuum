@@ -1357,6 +1357,21 @@ table.insert(troubleshooting, { "sharetest", label = "Sharing", button = "Test",
 		return ("%d of this character's %d finds arrive%s"):format(arrived, own, arrived == own and "" or " (MISMATCH)")
 	end)
 end, quiet = true })
+-- The way this account sends shared finds, to compare group delivery with whisper in play (kit docs/sharing.md,
+-- "Group delivery"). The button has no text to give, so with none the way switches to the other.
+local SHARE_WAYS = { group = "whisper", whisper = "group" }
+table.insert(troubleshooting, { "way", label = "Sharing Way", button = "Show", "Show the way this account sends shared finds", function()
+	ns.toolkit:Debug(("share way=%s"):format(ns.share:Way()))
+end, quiet = true })
+table.insert(troubleshooting, { "setway", label = "Sharing Way", button = "Switch", usage = "[group | whisper]",
+	"Send shared finds by group or whisper, or switch the way", function(text)
+	local way = (text or ""):match("^%s*(%S*)"):lower()
+	if way == "" then way = SHARE_WAYS[ns.share:Way()] end
+	if not SHARE_WAYS[way] then
+		return ns.toolkit:Debug("share way needs=group_or_whisper example=\"/recipevacuum setway group\"")
+	end
+	ns.toolkit:Debug(("share way=%s"):format(ns.share:SetWay(way)))
+end, quiet = true })
 -- Forces one read of the open trainer's learned services,
 -- to see on the Deck whether "used" rows appear at all.
 table.insert(troubleshooting, { "learned", label = "Learned Services", button = "Read", "Read the open trainer's learned services once", function()

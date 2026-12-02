@@ -99,7 +99,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - The transport is the toolkit's share ([docs/sharing.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/sharing.md)).
 - This addon supplies the row shape in `Finds.lua`.
 - Prefixes `RecipeVacuum2` and `RecipeVacuum2D`: protocol 2.
-- Saved: `exchange.id`, `revision`, `received`.
+- Saved: `exchange.id`, `revision`, `received`, and `delivery` (`"group"`) only where a working build switched it (`setway`).
 
 1. A probe (collection ID, revision) goes out on joining a guild or group, reconnecting, and a friend coming online. With Share My Finds off it carries `0-0`, revision 0.
 2. A peer that is behind whispers a request for everything after its revision.
