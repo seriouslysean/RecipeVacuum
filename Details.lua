@@ -13,7 +13,7 @@ local RING_FROM = 5
 local OUTPUT_BUTTON_SIZE, OUTPUT_RING_SIZE = 47, 58
 local OUTPUT_RING_INSET = (OUTPUT_RING_SIZE - OUTPUT_BUTTON_SIZE) / 2 -- the output ring's drawn edge to its button
 local OUTPUT_BACKING_SIZE = 56 -- a disc inside the 58 px ring, over the 53 px icon (Blizzard_ProfessionsCrafting.lua)
--- The frame line sits inside the box's edge (measured against the window's portrait on the Deck).
+-- The frame line sits inside the box's edge, set by eye against the window's portrait on the Deck, not measured.
 local LINE_IN_LEFT, LINE_IN_TOP = 2, 5
 local RING_LEFT = 13 - RING_FROM + LINE_IN_LEFT -- the frame's corner piece less the art's own margin
 local RING_RISE = 16 - RING_FROM - LINE_IN_TOP
