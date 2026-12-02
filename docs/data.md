@@ -5,7 +5,8 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
-- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `announceNewFinds`, `alertLevel`, `openMap`, `levelPicked`.
+- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `announceNewFinds`, `alertLevel`, `openMap`, `levelPicked`, `panelClosed`.
+- `panelClosed` is `true` while the player keeps the panel closed; unset is open, so it needs no schema step.
 - Found: `RecipeVacuumDB.found`: what this account saw in play.
 - Shared: `RecipeVacuumDB.shared`: finds from friends, guild and group.
 - Links: `RecipeVacuumDB.itemRecipe`, `recipeItems`: recipe item links the seed lacks, dropped at load once the seed covers them.

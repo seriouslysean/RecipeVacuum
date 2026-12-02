@@ -62,6 +62,8 @@ Build on a departure only once approved.
 - Use the window's sizes, such as its 304 px list column (`Camelot/Blizzard_ProfessionsCrafting.lua`, `RecipeList:SetWidth(304)`).
 - Show it only with the crafting page, on its `Init` and `OnShow`: it showed beside the overview, then went missing after tab switches (Deck, 2026-11-29).
 - Always show a ready list, saying why when empty: hiding it left the cursor on nothing (Deck, beta build).
+- Show the template's close button with an `onCloseCallback` that returns false, as the window's output log does (`ScrollingFlatPanel.lua`): `HideUIPanel` never runs.
+- Keep the panel closed for the character once closed, and read no list while closed.
 
 ### List
 
@@ -98,6 +100,13 @@ Build on a departure only once approved.
 ### Rank mark
 
 - Make it our own Button under `UIParent`, never marked ignored: the d-pad reaches it (Deck, 2026-11-26).
+- Place it after the panel's toggle.
+
+### Toggle
+
+- Make it as the rank mark, after the link button, with the world map's side panel toggle art (`WorldMapSidePanelToggleTemplate`).
+- Show it with the crafting page, so a closed panel can come back.
+- Lead up from the list's first frame and the choice's first card to the panel's close button.
 
 ## Addon menu
 
@@ -189,6 +198,9 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
 - Click the map link in one of our chat lines, with the mouse and under the Gamepad UI: does the map open with navigation left clean?
+- With the mouse, click the panel's X, then the toggle beside the link button: does the panel close and come back, with the window left open?
+- Under the Gamepad UI, press A on the panel's X, then on the toggle: does each work with no blocked-action message?
+- Close the panel and reload: does it stay closed until the toggle opens it?
 
 ### Professions and ranks
 
