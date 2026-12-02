@@ -164,6 +164,7 @@ Build on a departure only once approved.
 
 - Label one creature "Drop", 2 or more in one place "Zone Drop", 3 or more zones "World Drop": the thresholds are our own.
 - List a dungeon-only drop only when none of the same recipe names its creature there.
+- List a roll kept by zone only when none of the same recipe names its creature on that map, in the roll's area or, with no area read, in any.
 
 ## Known gaps
 

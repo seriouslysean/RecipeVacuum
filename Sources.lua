@@ -202,24 +202,32 @@ local function AppendLayer(list, layer, recipeID, itemIDs)
 	end
 end
 
--- Trap: one dungeon drop is saved twice when one player loots the corpse (creature and dungeon) and
--- another rolls for it (dungeon alone). While a drop naming its creature or object in that dungeon is
--- listed, the dungeon-only one is the same drop said less exactly, so it is left out of the list.
-local function NamedDungeonDrop(observation)
-	return observation.kind == "drop" and observation.instance ~= nil and (observation.npc or observation.object) ~= nil
+-- Trap: one drop is saved twice when one player loots the corpse (creature and place) and another rolls for it
+-- (place alone: the dungeon, or the map and the area the roller stood in). While a drop naming its creature or object
+-- in that place is listed, the place-only one is the same drop said less exactly, so it is left out of the list.
+-- A roll with no area read is in any area of its map; one with an area is not the same drop as a creature elsewhere.
+local function NamedDrop(observation)
+	return observation.kind == "drop" and (observation.npc or observation.object) ~= nil
 end
 
-local function DungeonOnlyDrop(observation)
-	return observation.kind == "drop" and observation.instance ~= nil and not (observation.npc or observation.object
-		or observation.container or observation.fishing or observation.zone)
+local function PlaceOnlyDrop(observation)
+	return observation.kind == "drop" and not (observation.npc or observation.object or observation.container
+		or observation.fishing) and (observation.instance == nil) ~= (observation.zone == nil)
 end
 
-local function DropDungeonOnly(list)
+local function SameDrop(placeOnly, named)
+	if placeOnly.instance then
+		return named.instance == placeOnly.instance
+	end
+	return named.instance == nil and named.map == placeOnly.zone and (placeOnly.area == nil or placeOnly.area == named.area)
+end
+
+local function DropPlaceOnly(list)
 	local named
 	for _, observation in ipairs(list) do
-		if NamedDungeonDrop(observation) then
+		if NamedDrop(observation) then
 			named = named or {}
-			named[observation.instance] = true
+			table.insert(named, observation)
 		end
 	end
 	if not named then
@@ -227,22 +235,30 @@ local function DropDungeonOnly(list)
 	end
 	for index = #list, 1, -1 do
 		local observation = list[index]
-		if DungeonOnlyDrop(observation) and named[observation.instance] then
-			table.remove(list, index)
+		if PlaceOnlyDrop(observation) then
+			for _, held in ipairs(named) do
+				if SameDrop(observation, held) then
+					table.remove(list, index)
+					break
+				end
+			end
 		end
 	end
 	return list
 end
 
--- Whether a list already holds this source, the dungeon drop said with or without its creature
--- counting as one, as DropDungeonOnly lists them.
+-- Whether a list already holds this source, a drop said with or without its creature counting as one,
+-- as DropPlaceOnly lists them.
 function ns.HoldsSource(list, observation)
 	if not list then return false end
 	if ns.FindSource(list, observation) then return true end
-	local twin = NamedDungeonDrop(observation) and DungeonOnlyDrop or DungeonOnlyDrop(observation) and NamedDungeonDrop
-	if not twin then return false end
+	local named, placeOnly = NamedDrop(observation), PlaceOnlyDrop(observation)
+	if not (named or placeOnly) then return false end
 	for _, held in ipairs(list) do
-		if held.instance == observation.instance and twin(held) then return true end
+		if named and PlaceOnlyDrop(held) and SameDrop(held, observation)
+			or placeOnly and NamedDrop(held) and SameDrop(observation, held) then
+			return true
+		end
 	end
 	return false
 end
@@ -279,7 +295,7 @@ function ns.GetSources(recipeInfo)
 	local found, shared = VisibleLayers()
 	AppendLayer(list, found, recipeInfo.recipeID, itemIDs)
 	AppendLayer(list, shared, recipeInfo.recipeID, itemIDs)
-	DropDungeonOnly(list)
+	DropPlaceOnly(list)
 	return #list > 0 and list or nil
 end
 
@@ -288,7 +304,7 @@ function ns.GetItemSources(itemID)
 	local found, shared = VisibleLayers()
 	AppendLayer(list, found, nil, { itemID })
 	AppendLayer(list, shared, nil, { itemID })
-	return DropDungeonOnly(list)
+	return DropPlaceOnly(list)
 end
 
 function ns.IsRecipeItem(item)

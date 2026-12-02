@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- List a drop once when one player loots and another rolls
+
 ## v0.1.0-beta.5 (2026-12-01)
 
 ### Fixed

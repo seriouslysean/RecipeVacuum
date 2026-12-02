@@ -1483,6 +1483,41 @@ describe("simulation", function()
 		local alone = listed({ dungeon }, nil)
 		assert(#alone == 1 and alone[1] == dungeon, "the dungeon-only drop shows alone")
 	end)
+	-- One drop on map 1426 was listed twice: the looter saved it with creature 6231, two rollers with the zone alone.
+	-- Fails if the roll is listed beside the creature on its map and area, if a roll elsewhere is hidden, if the roll is
+	-- missing at Self Found when only a friend saved the creature, if listing changes the saved tables, or if the
+	-- recipe's list (tooltip and details) and the item's differ.
+	it("an outdoor drop naming its creature hides the roll in its map and area in either layer", function()
+		local m = boot(nil)
+		m.db.recipeItems[7400] = { 3400 }
+		local creature = { kind = "drop", npc = 6231, map = 1426, area = 41, x = 0.5, y = 0.5, count = 1 }
+		local function roll(area, map) return { kind = "drop", zone = map or 1426, map = map or 1426, area = area, count = 1 } end
+		local function listed(found, shared)
+			m.db.found.items[3400], m.db.shared.items[3400] = found, shared
+			local recipe = m.GetSources({ recipeID = 7400 })
+			local item = m.GetItemSources(3400)
+			assert(#recipe == #item, "the recipe's list and the item's differ")
+			for index, source in ipairs(item) do assert(recipe[index] == source, "the recipe's list and the item's differ") end
+			return item
+		end
+		for _, case in ipairs({ { name = "same area", zone = roll(41) }, { name = "no area", zone = roll(nil) } }) do
+			local zone = case.zone
+			for _, layers in ipairs({ { { zone }, { creature } }, { { creature }, { zone } }, { { zone, creature } }, { { creature, zone } } }) do
+				local found, shared = layers[1], layers[2]
+				local sources = listed(found, shared)
+				assert(#sources == 1 and sources[1] == creature, case.name .. ": both present show the creature's drop")
+				assert(#found + (shared and #shared or 0) == 2 and m.db.found.items[3400] == found, case.name .. ": the saved tables are unchanged")
+			end
+		end
+		for _, case in ipairs({ { name = "another area", zone = roll(42) }, { name = "another map", zone = roll(41, 1427) } }) do
+			local sources = listed({ case.zone }, { creature })
+			assert(#sources == 2, case.name .. ": the roll stays listed beside the creature")
+		end
+		m.options.sourceLevel = m.LEVEL.SELF
+		local zone = roll(41)
+		local alone = listed({ zone }, { creature })
+		assert(#alone == 1 and alone[1] == zone, "at Self Found the roll shows alone")
+	end)
 	it("reject more rows than the limit", function() assert(b.share:Merge(rows, #rows - 1) == nil, "reject more rows than the limit") end)
 
 	-- 6b. Come across: a chat-linked or nearby-looted recipe is kept with how near it arrived and nothing else.
@@ -1747,17 +1782,20 @@ describe("simulation", function()
 				Transition()
 				assert(#said == 1, "the bucket is empty once said")
 			end)
-			-- Fails if a source the player found themselves, the same dungeon drop said with or without its creature,
+			-- Fails if a source the player found themselves, the same drop said with or without its creature (in a dungeon or out),
 			-- or a recipe of another profession is counted, or if nothing counted says a line.
 			it("a source the player holds, or of another profession, is not counted, and none says nothing", function()
 				Begin()
-				Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313)
+				Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313); Teach(2314, 7314); Teach(2315, 7315)
 				lineFor[7313] = 333
 				h.db.found.items[2310] = { { kind = "vendor", npc = 9310 } }
 				h.db.found.items[2311] = { { kind = "drop", npc = 9311, instance = 36 } }
 				h.db.found.items[2312] = { { kind = "drop", instance = 36 } }
+				h.db.found.items[2314] = { { kind = "drop", npc = 9314, map = 1429, area = 40 } }
+				h.db.found.items[2315] = { { kind = "drop", zone = 1429, map = 1429 } }
 				h.share:Merge({ { k = "vendor", i = 2310, n = 9310 }, { k = "drop", i = 2311, di = 36 },
-					{ k = "drop", i = 2312, n = 9312, di = 36 }, { k = "vendor", i = 2313, n = 9313 } }, 4)
+					{ k = "drop", i = 2312, n = 9312, di = 36 }, { k = "vendor", i = 2313, n = 9313 },
+					{ k = "drop", i = 2314, z = 1429, m = 1429, a = 40 }, { k = "drop", i = 2315, n = 9315, m = 1429, a = 40 } }, 6)
 				Transition()
 				assert(#said == 0, "nothing new to the player says nothing, said " .. tostring(said[1]))
 			end)
