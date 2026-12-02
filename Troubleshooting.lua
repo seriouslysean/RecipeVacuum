@@ -429,6 +429,16 @@ handlers.TRAINER_SHOW = function()
 		"faction", (UnitFactionGroup("npc")), "profession_trainer", IsTradeskillTrainer() and true or false,
 		"services", GetNumTrainerServices(), Where())
 end
+-- question load clock: is the server's time set and are random numbers fresh when the files load, and at login?
+local secureRandom, localTime = rawget(_G, "securerandom"), _G.time
+local loadClock = { GetServerTime(), localTime(), GetTime(), debugprofilestop(), math.random(2 ^ 31 - 1), math.random(2 ^ 31 - 1) }
+handlers.PLAYER_LOGIN = function()
+	toolkit:Trace(ns.module, "load clock", "at", "load", "server", loadClock[1], "local", loadClock[2], "uptime", loadClock[3],
+		"profile_ms", loadClock[4], "random", loadClock[5], "random2", loadClock[6], "secure", (type(secureRandom)))
+	toolkit:Trace(ns.module, "load clock", "at", "login", "server", GetServerTime(), "local", localTime(), "uptime", GetTime(),
+		"profile_ms", debugprofilestop(), "random", math.random(2 ^ 31 - 1), "random2", math.random(2 ^ 31 - 1),
+		"secure", secureRandom and secureRandom(2 ^ 31 - 1) or "none")
+end
 for event, handler in pairs(groupLoot) do
 	local own = handlers[event]
 	handlers[event] = own and function(...) handler(...) return own(...) end or handler
