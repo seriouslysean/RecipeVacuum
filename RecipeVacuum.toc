@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Recipe Vacuum
-## Notes: Remembers every recipe you find and where it comes from.
+## Notes: Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recipe Vacuum remembers every recipe you come across and where you saw it.
 ## Category: Jig Boltgrip's Toolkit
 ## Author: Jig Boltgrip
 ## Version: @project-version@
