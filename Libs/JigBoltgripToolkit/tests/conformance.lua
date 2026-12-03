@@ -3,7 +3,12 @@
 --   lua Libs/JigBoltgripToolkit/tests/conformance.lua <addon folder>
 -- Style is checked here, at commit time; the library itself refuses only what would break the page or
 -- the line at runtime (docs/rules.md, "Conformance").
--- Also: lua conformance.lua --comments <file.lua>..., the comment rule alone (the kit's own checks use it).
+-- Also: lua conformance.lua --comments <file.lua>..., the comment rule alone, and --client, the client check alone (the
+-- kit's own checks use both).
+
+-- Lua's own library, read before anything here sets a global.
+local LUA_NAMES = {}
+for name in pairs(_G) do LUA_NAMES[name] = true end
 
 -- Comments carry no history (docs/rules.md, "Comments").
 -- Debug-only blocks are exempt; a packager marker line is not a comment.
@@ -238,6 +243,52 @@ local function SourceProblems(path, text)
 	end, "%s line %d: %q cites another addon as a source" .. SOURCE_MESSAGE)
 end
 
+-- Calls the client lacks (docs/rules.md, "Conformance"). A call is read from the compiler's listing (tests/listing.lua)
+-- only when its function's origin is certain. A call to a global, or to a field of a global C_ table read with a constant
+-- key (C_Item.GetItemCount), passes when tests/clientapi.lua lists it, a file of the addon or its libraries sets it, Lua's
+-- own library has it, or the same file tests that exact name's value anywhere (`if C_X.Y then`, `C_X.Y and C_X.Y()`,
+-- `X ~= nil`), which is how code guards a call some clients lack. Anything else is declared in .luacheckrc on its own line, `-- undocumented: <name>, <reason>`:
+-- the client has natives its docs and Blizzard's own code never name, and only the game shows one.
+local compiled = dofile((arg[0]:match("^(.*)/[^/]*$") or ".") .. "/listing.lua")
+-- checked: the files whose calls are read; others: files whose globals count as the addon's own (its libraries). Both are
+-- paths under root.
+local function ClientProblems(api, root, checked, others, luacheckrc, deprecated)
+	local luac = compiled.Compiler(arg[-1])
+	local own, found, problems = {}, {}, {}
+	for _, path in ipairs(checked) do
+		found[path] = compiled.Read(luac, root .. "/" .. path)
+		for name in pairs(found[path].sets) do own[name] = true end
+	end
+	for _, path in ipairs(others) do
+		for name in pairs(compiled.Read(luac, root .. "/" .. path).sets) do own[name] = true end
+	end
+	local declared, needed = {}, {}
+	for line in ((luacheckrc or "") .. "\n"):gmatch("(.-)\n") do
+		local name, reason = line:match("^%s*%-%-%s*undocumented:%s*([%w_.]+)[,%s]*(.-)%s*$")
+		if name and reason == "" then problems[#problems + 1] = ".luacheckrc declares " .. name .. " without a reason" end
+		if name then declared[name] = true end
+	end
+	local function Known(name)
+		if api.documented[name] or api.used[name] or own[name] or LUA_NAMES[name] or deprecated[name] then return true end
+		if declared[name] then needed[name] = true return true end
+	end
+	for _, path in ipairs(checked) do
+		for _, call in ipairs(found[path].calls) do
+			local shaped = call.name:find("^[%a_][%w_]*$") or call.name:find("^C_[%w_]+%.")
+			if shaped and not found[path].tests[call.name] and not Known(call.name) then
+				problems[#problems + 1] = ("%s:%d calls %s"):format(path, call.line, call.name)
+			end
+		end
+	end
+	for name in pairs(declared) do
+		if not needed[name] then problems[#problems + 1] = ".luacheckrc declares " .. name .. ", which no call needs" end
+	end
+	table.sort(problems)
+	return problems
+end
+local CLIENT_CHECK = "every call the listing resolves is to a function the client has (tests/clientapi.lua)"
+local CLIENT_FIX = "; check the name, or declare a native seen in game in .luacheckrc: `-- undocumented: <name>, <reason>`"
+
 if arg[1] == "--voice" then
 	local problems = {}
 	for i = 2, #arg do
@@ -248,6 +299,24 @@ if arg[1] == "--voice" then
 	end
 	for _, problem in ipairs(problems) do print("FAIL " .. problem) end
 	print(#problems == 0 and "VOICE PASS" or (#problems .. " VOICE PROBLEMS"))
+	os.exit(#problems == 0 and 0 or 1)
+end
+
+-- lua conformance.lua --client <file.lua>... [--libraries <file.lua>...]: the client check alone, with this folder's
+-- clientapi.lua and deprecated.lua and the current folder's .luacheckrc (the kit's own checks use it).
+if arg[1] == "--client" then
+	local here = arg[0]:match("^(.*)/[^/]*$") or "."
+	local paths, libraries = {}, {}
+	local into = paths
+	for index = 2, #arg do
+		if arg[index] == "--libraries" then into = libraries else into[#into + 1] = arg[index] end
+	end
+	assert(paths[1], "usage: lua conformance.lua --client <file.lua>... [--libraries <file.lua>...]")
+	local lint = io.open(".luacheckrc")
+	local problems = ClientProblems(dofile(here .. "/clientapi.lua"), ".", paths, libraries, lint and lint:read("*a"),
+		dofile(here .. "/deprecated.lua"))
+	for _, problem in ipairs(problems) do print("FAIL " .. problem) end
+	print(#problems == 0 and "CLIENT PASS" or (#problems .. " CLIENT PROBLEMS"))
 	os.exit(#problems == 0 and 0 or 1)
 end
 
@@ -554,6 +623,18 @@ local function LogCallProblems(text)
 	return problems
 end
 EachFile("log lines go through the kit's event and pairs", LogCallProblems)
+do
+	local checked, others = {}, {}
+	for _, file in ipairs(files) do
+		if file:find("%.lua$") then checked[#checked + 1] = file end
+	end
+	for _, file in ipairs(libraries) do
+		if file:find("%.lua$") then others[#others + 1] = file end
+	end
+	local problems = ClientProblems(assert(dofile(kitDir .. "/tests/clientapi.lua"), "no client list"), addonDir, checked, others,
+		Read(addonDir .. "/.luacheckrc"), assert(dofile(kitDir .. "/tests/deprecated.lua"), "no deprecated list"))
+	check(CLIENT_CHECK, #problems == 0, table.concat(problems, "; ") .. CLIENT_FIX)
+end
 
 -- The work file sets ns.toolkit when the TOC loads it, so no module file looks the kit up.
 local kitLookups = {}
@@ -879,7 +960,7 @@ check("the embedded kit has no XML", listing == "")
 local toolkitCheckout = addonDir .. "/../JigBoltgripToolkit"
 -- The embedded tests folder holds these shared files only: a stray copy is checked by nothing and goes stale.
 local SHARED = { "stubs.lua", "conformance.lua", "module-check.sh", "check-steps.sh", "deploy-deck.sh", "agents-opening.md", "readme-license.md",
-	"deprecated.lua", "globalstrings.lua" }
+	"deprecated.lua", "globalstrings.lua", "clientapi.lua", "listing.lua" }
 local embedded, strays = { unpack(KIT_FILES) }, {}
 for _, name in ipairs(SHARED) do
 	SHARED[name] = true

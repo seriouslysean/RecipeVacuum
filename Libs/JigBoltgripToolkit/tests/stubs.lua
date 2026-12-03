@@ -27,6 +27,15 @@ function client.GlobalStrings()
 	return client.strings
 end
 
+-- What the client has (tests/clientapi.lua, from tools/client-api.lua), read once.
+function client.API()
+	if not client.api then
+		local here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+		client.api = dofile(here .. "/clientapi.lua")
+	end
+	return client.api
+end
+
 -- Unknown globals become stubs; a name read and never set still reads the same stub each time. Names in
 -- client.unset stay nil: LibStub before it loads, and an addon's saved variables before the client reads them.
 client.unset = { LibStub = true }
@@ -48,6 +57,21 @@ setmetatable(_G, { __index = function(globals, name)
 	rawset(globals, name, stub)
 	return stub
 end })
+
+-- The client's own mixin functions, which addon code builds its frames with: a stub would drop every method they copy.
+-- Blizzard_SharedXMLBase/Mixin.lua.
+function Mixin(object, ...)
+	for index = 1, select("#", ...) do
+		for key, value in pairs((select(index, ...))) do object[key] = value end
+	end
+	return object
+end
+function CreateFromMixins(...) return Mixin({}, ...) end
+function CreateAndInitFromMixin(mixin, ...)
+	local object = CreateFromMixins(mixin)
+	object:Init(...)
+	return object
+end
 
 -- Plain Lua the client adds.
 date = os.date
@@ -124,7 +148,13 @@ end, ContinueOnPlayerLogin = function(callback) callback() end }
 hooksecurefunc = function() end
 
 -- Frames record their event handlers, so a test can fire the client's events (client.Fire). Any other
--- frame method is a stub.
+-- frame method is a stub. A frame or region made without a template, of a type the client's API documentation has its own
+-- system for (SimpleButtonAPI for a Button), answers only the documented widget methods and nil for any other name, as the
+-- client does: a call to a method the client lacks then fails here too, as "attempt to call method 'Name' (a nil value)".
+-- An unknown name reads as nil rather than raising, since an addon reads its own fields on a frame before it sets them
+-- (`self.rows = self.rows or {}`) and tests a method before calling it. Neither the docs nor Blizzard's Lua say which
+-- systems a type inherits, so any documented widget method passes on any such type. A template adds methods the docs never
+-- list, so its frames answer any name.
 client.frames = {}
 -- Forgets every frame made so far, for a spec that loads the addon again per case.
 function client.ClearFrames() client.frames = {} end
@@ -139,8 +169,32 @@ local frameMeta = { __index = function(_, name)
 	if name == "CreateActor" then return function() return setmetatable({}, actorMeta) end end
 	return client.Stub("frame." .. name)
 end }
-function CreateFrame()
-	local frame = setmetatable({ events = {}, scripts = {} }, frameMeta)
+local strictTypes, widgetMethods
+local function Strict(kind, template)
+	if not strictTypes then
+		strictTypes, widgetMethods = {}, {}
+		for system, methods in pairs(client.API().widgets) do
+			local own = system:match("^Simple(%a+)API$")
+			if own then strictTypes[own] = true end
+			for _, method in ipairs(methods) do widgetMethods[method] = true end
+		end
+	end
+	return template == nil and strictTypes[kind] == true
+end
+local REGION_TYPES = { CreateTexture = "Texture", CreateFontString = "FontString", CreateLine = "Line", CreateMaskTexture = "MaskTexture" }
+local strictMeta = {}
+strictMeta.__index = function(_, name)
+	if not widgetMethods[name] then return nil end
+	if REGION_TYPES[name] then
+		return function(_, _, _, template)
+			if not Strict(REGION_TYPES[name], template) then return client.Stub("frame." .. name) end
+			return setmetatable({}, strictMeta)
+		end
+	end
+	return client.Stub("frame." .. name)
+end
+function CreateFrame(kind, _, _, template)
+	local frame = setmetatable({ events = {}, scripts = {} }, Strict(kind, template) and strictMeta or frameMeta)
 	function frame:RegisterEvent(event) self.events[event] = true end
 	-- The unit filter is not modeled: a unit event reaches the frame for any unit, so a spec fires it with the unit it means.
 	function frame:RegisterUnitEvent(event) self.events[event] = true end

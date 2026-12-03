@@ -30,3 +30,7 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 
 -- The offline tests stand in for the client, so they define its globals on purpose.
 files["tests"] = { std = "+busted", ignore = { "111", "112", "113", "121", "122", "142", "143", "211" } }
+
+-- Natives the client's documentation and Blizzard's own code do not name (toolkit rules, "Tests").
+-- undocumented: C_TradeSkillUI.GetAllRecipeIDs, the unlearned list is read from it in play (docs/design.md, "GetAllRecipeIDs")
+-- undocumented: GetLootSourceInfo, a looted recipe's source is read from it in play (Record.lua)
