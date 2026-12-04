@@ -1949,22 +1949,49 @@ describe("simulation", function()
 				Transition()
 				assert(#said == 1, "the bucket is empty once said")
 			end)
-			-- Fails if a source the player found themselves, the same drop said with or without its creature (in a dungeon or out),
-			-- or a recipe of another profession is counted, or if nothing counted says a line.
-			it("a source the player holds, or of another profession, is not counted, and none says nothing", function()
+			-- Fails if the count leaves out a source new to the shared layer (one for a recipe of a profession the character
+			-- lacks, or one the player found too: 311 rows merged said "1 source", 2026-12), or counts a row that adds none to it:
+			-- a refresh of a shared source, a row past the recipe's cap or a refused row. The tail counts a recipe come across
+			-- with no source, whatever its profession.
+			it("the shared line counts every source new to the shared layer, whatever the profession", function()
+				local cases = {
+					{ name = "new, outside the professions", want = "Signal received! 3 sources siphoned from friends! 1 entry traced!",
+						rows = { { k = "vendor", i = 2310, n = 9310 }, { k = "quest", i = 2311, q = 9311 }, { k = "drop", i = 2312, n = 9312, di = 36 } } },
+					{ name = "found by the player too", want = "Signal received! 1 source siphoned from friends!",
+						rows = { { k = "vendor", i = 2313, n = 9313 } } },
+					{ name = "a refresh", rows = { { k = "vendor", i = 2314, n = 9314, m = 1429, x = 0.5, y = 0.5, s = 600 } } },
+					{ name = "past the cap", rows = { { k = "vendor", i = 2315, n = 9399 } } },
+					{ name = "refused", rows = { { k = "vendor", i = 2313, n = 9316, q = 5 } } },
+				}
+				for _, case in ipairs(cases) do
+					Begin()
+					Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313); Teach(2314, 7314); Teach(2315, 7315)
+					h.ResetRecipeItems()
+					for id = 7310, 7315 do lineFor[id] = 333 end -- a profession the character lacks
+					h.db.met.recipes[7311] = h.LEVEL.SELF
+					h.db.found.items[2313] = { { kind = "vendor", npc = 9313 } }
+					h.db.shared.items[2314] = { { kind = "vendor", npc = 9314 } }
+					h.db.shared.items[2315] = {}
+					for index = 1, 64 do h.db.shared.items[2315][index] = { kind = "vendor", npc = 9400 + index } end
+					h.share:Merge(case.rows, #case.rows)
+					Transition()
+					assert(#said == (case.want and 1 or 0) and said[1] == case.want, case.name .. ": said " .. tostring(said[1]))
+					h.db.met.recipes[7311], h.db.found.items[2313] = nil, nil
+					for id = 2310, 2315 do h.db.shared.items[id] = nil end
+				end
+			end)
+			-- Fails if the share's self test, which merges onto a scratch copy with no own layer, says a line.
+			it("the sharing self test says nothing", function()
 				Begin()
-				Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313); Teach(2314, 7314); Teach(2315, 7315)
-				lineFor[7313] = 333
-				h.db.found.items[2310] = { { kind = "vendor", npc = 9310 } }
-				h.db.found.items[2311] = { { kind = "drop", npc = 9311, instance = 36 } }
-				h.db.found.items[2312] = { { kind = "drop", instance = 36 } }
-				h.db.found.items[2314] = { { kind = "drop", npc = 9314, map = 1429, area = 40 } }
-				h.db.found.items[2315] = { { kind = "drop", zone = 1429, map = 1429 } }
-				h.share:Merge({ { k = "vendor", i = 2310, n = 9310 }, { k = "drop", i = 2311, di = 36 },
-					{ k = "drop", i = 2312, n = 9312, di = 36 }, { k = "vendor", i = 2313, n = 9313 },
-					{ k = "drop", i = 2314, z = 1429, m = 1429, a = 40 }, { k = "drop", i = 2315, n = 9315, m = 1429, a = 40 } }, 6)
+				Teach(2325, 7325)
+				h.ResetRecipeItems()
+				local own = h.db
+				h.db = { npcs = {}, objects = {}, shared = h.NewLayer(), itemRecipe = {}, pendingItems = {} }
+				local ok, err = pcall(h.share.Merge, h.share, { { k = "vendor", i = 2325, n = 9325 } })
+				h.db = own
+				assert(ok, err)
 				Transition()
-				assert(#said == 0, "nothing new to the player says nothing, said " .. tostring(said[1]))
+				assert(#said == 0, "the self test said " .. tostring(said[1]))
 			end)
 			-- Fails if a player who was not there hears two sources for one listed drop: a friend's creature and another's
 			-- roll arriving by sharing, in either order, in one batch or two; or if a roll in another area is not counted.

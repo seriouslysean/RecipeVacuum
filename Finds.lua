@@ -131,7 +131,7 @@ local KNOWN_KINDS = { trainer = true, vendor = true, quest = true, drop = true }
 -- A peer's rows cannot be checked against the game, so they cannot grow a recipe without end.
 local MAX_SHARED_SOURCES = 64
 
--- Sources other players' finds brought that the player did not hold, from every batch since the last
+-- Sources other players' finds added to the shared layer, from every batch since the last
 -- transition, said as one line at the next (Heard.lua, SayHeard); kept only until then, as its counts are.
 local news = { sources = 0, traced = 0, batches = 0 }
 
@@ -148,21 +148,11 @@ function ns.SayShared()
 	end
 end
 
--- Whether a source new to the shared layer can be news to the player: its recipe is known, as a
--- sighting's must be (Heard.lua), and of the character's professions. Also whether it is the first
--- source the player can see for a recipe they came across (an entry traced), and the player's own
--- sources to compare it with. The share's self test merges onto a scratch copy with no own layer: no news.
-local function MayBeNews(row, which, id, caps)
-	local db = ns.db
-	local recipeID = row.r or ns.GetSeededRecipe(row.i) or db.itemRecipe[row.i]
-	if not (db.found and recipeID and ns.HasProfession(recipeID, caps)) then return false end
-	return true, ns.OnlySeen(which, id, ns.VisibleLayers()), db.found[which][id]
-end
-
 -- Returns whether anything changed.
 local function MergeFinds(rows)
 	local db, changed, capped = ns.db, false, 0
-	local sources, traced, caps = 0, 0, nil
+	-- The share's self test merges onto a scratch copy with no own layer: no news.
+	local sources, traced, counts = 0, 0, db.found ~= nil
 	for _, row in ipairs(rows) do
 		local wireField = SourceField(row)
 		local field, value = IDENTITY[wireField], row[wireField]
@@ -180,11 +170,11 @@ local function MergeFinds(rows)
 				if not db.npcs[row.n].faction then ns.NoteNPCFaction(row.n, row.nf) end
 			end
 			if row.o then ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) end
-			-- Asked before the source joins the shared layer, which the first-source test reads.
-			local candidate, first, own = false, false, nil
+			-- Asked before the source joins the shared layer, which the first-source test reads: a recipe come
+			-- across with no source the player can see gets its first, an "entry traced" (docs/voice.md, rule 2).
+			local added, first = false, false
 			if not observation then
-				caps = caps or ns.GetProfessionCaps() -- read once a batch
-				candidate, first, own = MayBeNews(row, which, id, caps)
+				added, first = counts, counts and ns.OnlySeen(which, id, ns.VisibleLayers())
 				observation = { kind = row.k, [field] = value, map = row.k == "drop" and row.m or nil }
 				table.insert(bucket[id], observation)
 				changed = true
@@ -249,10 +239,9 @@ local function MergeFinds(rows)
 			if seen > (observation.seen or 0) then
 				observation.seen, observation.build = seen, row.b or observation.build
 			end
-			-- Compared once the row's place and giver are on it; another faction's NPC is no source the player sees, and
-			-- a drop whose twin is already shared is listed as one.
-			if candidate and not ns.IsOtherFactionNPC(observation) and not ns.HoldsSource(own, observation)
-				and not ns.HoldsTwin(bucket[id], observation) then
+			-- Every source new to the shared layer counts, whatever the profession (docs/voice.md, "Counting"); compared
+			-- once the row's place and giver are on it, as a drop whose twin is already shared is listed as one.
+			if added and not ns.HoldsTwin(bucket[id], observation) then
 				sources = sources + 1
 				if first then traced = traced + 1 end
 			end

@@ -260,11 +260,6 @@ function ns.HoldsTwin(list, observation)
 	return false
 end
 
--- Whether a list already holds this source, its twin counting as one.
-function ns.HoldsSource(list, observation)
-	return list ~= nil and (ns.FindSource(list, observation) ~= nil or ns.HoldsTwin(list, observation))
-end
-
 local function HasSource(layer, bucket, id)
 	local list = id and layer[bucket][id]
 	return list ~= nil and #list > 0

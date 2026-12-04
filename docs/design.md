@@ -148,6 +148,7 @@ Build on a departure only once approved.
 - Hold counts to the next transition: a window closing, a new zone, a loading screen, a group change.
 - Credit a sighting to the latest open window, else the bags, and count only the character's professions.
 - Skip a recipe whose source was just recorded: a bought recipe landed in the bags right after (2026-11-28).
+- Count in "Signal received!" every source friends' finds add to the shared layer, whatever the profession: counting only the character's professions said "1 source" for 311 rows merged. A merge of sources only for other professions says the line too.
 
 ## Sources
 

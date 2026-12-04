@@ -5,6 +5,7 @@
 ### Fixed
 
 - List a drop once when one player loots and another rolls
+- Count every source friends' finds add, whatever the profession
 
 ## v0.1.0-beta.5 (2026-12-01)
 
