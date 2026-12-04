@@ -686,11 +686,11 @@ describe("simulation", function()
 			local again = a.GetRecipeLock(6)
 			itemLoaded[MADE + 6] = true
 			loadCallbacks[MADE + 6](MADE + 6, true)
-			local loaded = a.GetRecipeLock(6)
+			local lockShown = a.GetRecipeLock(6)
 			Item.CreateFromItemID, requirements[6] = create, nil
 			assert(first == nil and again == nil and afterFailure == 1 and asked == 2,
 				("asked %d times after the failure, %d in all"):format(afterFailure, asked))
-			assert(loaded == "Requires Goblin Engineer", "lock once loaded: " .. tostring(loaded))
+			assert(lockShown == "Requires Goblin Engineer", "lock once loaded: " .. tostring(lockShown))
 		end)
 		-- Fails if a skill change forgets the picked specialization: only the profession's first read of the session finds it again, so every
 		-- lock on the other specialization was gone until a recipe was learned or a reload.
