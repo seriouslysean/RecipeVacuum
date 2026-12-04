@@ -536,6 +536,21 @@ describe("simulation", function()
 			assert(#messages == heard, case.name .. ": said " .. tostring(messages[#messages]))
 		end
 	end)
+	-- Fails if a drop won by roll and then looted from its corpse is said twice: once by its place, then again by its creature.
+	it("a roll then its corpse looted there says one source", function()
+		for _, case in ipairs({ { name = "outdoors", item = 3510, link = 8 }, { name = "dungeon", item = 3520, link = 9, instance = 36 } }) do
+			local function inPlace(fn) if case.instance then noMap(case.instance, fn) else fn() end end
+			local heard = #messages
+			rollLinks[case.link] = "item:" .. case.item
+			inPlace(function() fire("START_LOOT_ROLL", case.link) end)
+			clock = clock + 30
+			loot = { { type = 1, link = "item:" .. case.item, sources = { "Creature-0-1-0-1-3501-G", 1 } } }
+			inPlace(function() fire("LOOT_READY"); fire("LOOT_CLOSED") end)
+			local saved = db.found.items[case.item]
+			assert(saved and #saved == 2, case.name .. ": the corpse's drop is saved beside the roll")
+			assert(#messages == heard + 1, case.name .. ": said " .. (#messages - heard) .. " lines, the last " .. tostring(messages[#messages]))
+		end
+	end)
 
 	-- 4. SourceInfo names each kind
 	local function info(o) local n, p, m = a.SourceInfo(o); return n, p and next(p), m end

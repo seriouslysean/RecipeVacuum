@@ -1285,11 +1285,14 @@ local function ReadLoot()
 					counted[key] = true
 					NotePendingItem(itemID)
 					lootedAt[itemID] = GetTime()
+					-- A roll already said this drop by its place.
+					local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", [source.field] = source.value,
+						map = details.map, area = details.area, instance = details.instance })
 					local isNew, updated = Save("items", itemID, "drop", source, details)
 					ns.toolkit:Trace(ns.module, "drop kept", "item", itemID, "from", source.field, "id", source.value, "named", name ~= nil,
 						"map", details.map, "area", details.area, "instance", details.instance, "new", isNew, FinderPairs())
 					changed = changed or updated
-					if isNew then
+					if isNew and not held then
 						newItems[itemID] = true
 						-- A dungeon hides its creatures' names; the line names the place instead.
 						if name then names[name] = true else unnamed = true end
