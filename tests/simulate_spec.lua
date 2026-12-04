@@ -627,6 +627,22 @@ describe("simulation", function()
 			[4] = { { "Requires Engineering (260)", red }, { "Requires Goblin Engineer", red } },
 		}
 		local itemLoaded, itemReads, loadCallbacks = {}, 0, {}
+		local skillFrame -- Unlearned.lua's, once loaded
+		local function SkillChange() skillFrame.script(skillFrame, "SKILL_LINES_CHANGED") end
+		-- The profession's read of the client, which reads learned recipes 1 and 3 for a pick.
+		local function ProfessionRead()
+			local client = G.C_TradeSkillUI
+			G.C_TradeSkillUI = setmetatable({ IsTradeSkillReady = function() return true end, GetAllRecipeIDs = function() return { 1, 3 } end,
+				GetRecipeInfo = function(id) return { recipeID = id, name = "Recipe " .. id, categoryID = 1, learned = true } end,
+				IsRecipeInSkillLine = function() return true end, GetCategoryInfo = function() return { categoryID = 1, name = "Category" } end },
+				{ __index = client })
+			a.NoteKnown = a.NoteKnown or function() return false end -- Heard.lua, not loaded here
+			local professions = G.Professions
+			G.Professions = { GetFirstRecipe = function(recipe) return recipe end }
+			local ok, problem = pcall(a.GetUnlearnedRecipes, { professionID = 202 })
+			G.C_TradeSkillUI, G.Professions = client, professions
+			assert(ok, tostring(problem))
+		end
 		it("no answer while the made item loads", function()
 			Enum.TooltipDataLineType.UsageRequirement = 1
 			Enum.TooltipDataUsageRequirementType.Faction, Enum.TooltipDataUsageRequirementType.Skill = 1, 2
@@ -673,10 +689,31 @@ describe("simulation", function()
 		it("a skill change keeps the lock on the other specialization", function()
 			local framesBefore = #frames
 			load("Unlearned.lua", a)
-			local skillFrame = frames[framesBefore + 1]
+			skillFrame = frames[framesBefore + 1]
 			assert(skillFrame and skillFrame.events.SKILL_LINES_CHANGED, "Unlearned.lua listens for skill changes")
-			skillFrame.script(skillFrame, "SKILL_LINES_CHANGED")
+			SkillChange()
 			assert(a.GetRecipeLock(1) == "Requires Goblin Engineer", "lock after a skill change: " .. tostring(a.GetRecipeLock(1)))
+		end)
+		-- Fails if a changed specialization is not found again at the profession's next read: the new pick's other side must lock.
+		it("a specialization changed at a skill change locks the other side after the next profession read", function()
+			ProfessionRead() -- the session's read, kept
+			requirements[3][1][2], requirements[1][1][2] = red, white -- now a Goblin engineer
+			SkillChange()
+			ProfessionRead()
+			local gnomish, goblin = a.GetRecipeLock(3), a.GetRecipeLock(1)
+			assert(gnomish == "Requires Gnomish Engineer" and goblin == false, ("Gnomish %s, Goblin %s"):format(tostring(gnomish), tostring(goblin)))
+		end)
+		-- Fails if a dropped specialization keeps its pick: every specialization's recipes locked, though none is picked.
+		it("a specialization dropped at a skill change leaves no recipe locked", function()
+			requirements[1][1][2] = red -- neither line is met
+			SkillChange()
+			local after = { a.GetRecipeLock(1), a.GetRecipeLock(3), a.GetRecipeLock(4) }
+			ProfessionRead()
+			local reread = { a.GetRecipeLock(1), a.GetRecipeLock(3), a.GetRecipeLock(4) }
+			requirements[3][1][2] = white -- the specs below read a Gnomish engineer
+			for index, lock in ipairs({ after[1], after[2], after[3], reread[1], reread[2], reread[3] }) do
+				assert(lock == false, ("lock %d is %s"):format(index, tostring(lock)))
+			end
 		end)
 		-- Before a specialization is picked every such line is unmet, and nothing locks.
 		it("no lock before a specialization is picked", function()

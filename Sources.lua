@@ -858,7 +858,8 @@ end
 local loadingItems = {}
 
 -- recipeSpecs: false for no specialization requirement, MET, or the requirement text when unmet.
--- specialized: professions where the character meets one, the only sign of a picked specialization.
+-- specialized: [profession] = a recipe whose made item's line the character meets, the only sign of a picked
+-- specialization; that recipe is read again to tell the pick still holds.
 local MET = true
 local specialized = {}
 
@@ -934,7 +935,9 @@ function ns.ReadSpecialization(recipeID)
 	end
 	local profession = Profession(recipeID)
 	if state == MET and profession then
-		specialized[profession] = true
+		specialized[profession] = recipeID
+	elseif profession and specialized[profession] == recipeID then
+		specialized[profession] = nil -- its line no longer met: the pick was dropped or changed
 	end
 	facts.spec[recipeID], recipeSpecs[recipeID] = hasLine or false, state
 	return state
@@ -942,7 +945,7 @@ end
 
 function ns.HasSpecialization(recipeID)
 	local profession = Profession(recipeID)
-	return profession and specialized[profession] or false
+	return profession and specialized[profession] ~= nil or false
 end
 
 -- The requirement text when a specialization other than the made item's is picked;
@@ -956,9 +959,18 @@ function ns.GetRecipeLock(recipeID)
 	return state ~= MET and state and profession and specialized[profession] and state or false
 end
 
--- keepPicked: a skill change can change a line's color but not the pick, which only the
--- profession's first read of a session or one after a learned recipe finds again.
+-- keepPicked: a skill change keeps each pick whose recipe still reads met, or still loads. Only a
+-- profession's read finds a pick again, so the return says one was dropped.
 function ns.ClearRecipeLocks(keepPicked)
 	wipe(recipeSpecs)
-	if not keepPicked then wipe(specialized) end
+	if not keepPicked then
+		wipe(specialized)
+		return false
+	end
+	local dropped = false
+	for profession, recipeID in pairs(specialized) do
+		ns.ReadSpecialization(recipeID)
+		if specialized[profession] == nil then dropped = true end
+	end
+	return dropped
 end
