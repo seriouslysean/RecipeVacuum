@@ -900,7 +900,10 @@ function ns.ReadSpecialization(recipeID)
 		if not waiting then
 			waiting = {}
 			loadingItems[itemID] = waiting
-			Item:CreateFromItemID(itemID):ContinueOnItemLoad(function()
+			-- A failed load answers too: the item stays waiting for the session, its locks unknown,
+			-- since asking again would ask forever.
+			Item:CreateFromItemID(itemID):ContinueOnItemLoad(function(_, success)
+				if not success then return end
 				loadingItems[itemID] = nil
 				for waitingRecipeID in pairs(waiting) do
 					ns.ReadSpecialization(waitingRecipeID)

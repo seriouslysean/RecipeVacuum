@@ -647,8 +647,18 @@ describe("simulation", function()
 		end)
 		it("no lock while no met specialization has been seen", function()
 			itemLoaded[MADE + 1] = true
-			loadCallbacks[MADE + 1]()
+			loadCallbacks[MADE + 1](MADE + 1, true)
 			assert(a.GetRecipeLock(1) == false, "no lock while no met specialization has been seen")
+		end)
+		-- Fails if a made item that fails to load is asked for again: the client answers a failure as it answers a load, so the read asked forever.
+		it("a made item that fails to load is asked for once, and its lock stays unknown", function()
+			local create, asked = Item.CreateFromItemID, 0
+			Item.CreateFromItemID = function(...) asked = asked + 1; return create(...) end
+			local first = a.GetRecipeLock(6)
+			if loadCallbacks[MADE + 6] then loadCallbacks[MADE + 6](MADE + 6, false) end
+			local again = a.GetRecipeLock(6)
+			Item.CreateFromItemID = create
+			assert(first == nil and again == nil and asked == 1, ("asked %d times, lock %s"):format(asked, tostring(again)))
 		end)
 		-- The list build reads every recipe of the profession; the met line on recipe 3 shows the pick.
 		it("specialization lock uses the made item's requirement line", function()
@@ -2621,6 +2631,33 @@ describe("simulation", function()
 			assert(ok, err)
 		end)
 		-- Fails if the details' header stays fixed above the reagents: the whole box is one scroll, as the quest
+		-- Fails if a reagent whose item fails to load is asked for again: the failure answers as a load does, and the details redrew and asked every frame.
+		it("a reagent whose item fails to load is asked for once and the details settle", function()
+			local details, schematic, name, item = pns.panel.Details, C_TradeSkillUI.GetRecipeSchematic, C_Item.GetItemNameByID, Item
+			local waiting, asked = {}, 0
+			C_TradeSkillUI.GetRecipeSchematic = function()
+				return { reagentSlotSchematics = { { reagentType = 1, quantityRequired = 1, reagents = { { itemID = 8888 } } } } }
+			end
+			C_Item.GetItemNameByID = function(id) if id ~= 8888 then return name(id) end end
+			Item = { CreateFromItemID = function(_, id)
+				asked = asked + 1
+				return { ContinueOnItemLoad = function(_, fn) waiting[#waiting + 1] = function() fn(id, false) end end }
+			end }
+			details:Invalidate()
+			pns.panel:ShowDetails()
+			for _ = 1, 5 do
+				local answers = waiting
+				waiting = {}
+				for _, answer in ipairs(answers) do answer() end
+				Flush()
+			end
+			local queued = details.redrawQueued
+			C_TradeSkillUI.GetRecipeSchematic, C_Item.GetItemNameByID, Item = schematic, name, item
+			details:Invalidate()
+			pns.panel:ShowDetails()
+			Flush()
+			assert(asked == 1 and not queued, ("asked %d times, a redraw queued: %s"):format(asked, tostring(queued)))
+		end)
 		-- log's details scroll their title (QuestMapFrame.xml:801), and a new recipe must open at its name.
 		it("the details' header scrolls with the reagents, and a new recipe opens at the top", function()
 			local detail, detailScroll
