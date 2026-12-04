@@ -2187,7 +2187,6 @@ describe("simulation", function()
 				-- Blizzard_SharedXML SharedUIPanelTemplates.xml: the portrait frame's close button, background and top streaks.
 				PortraitFrameTemplate = { "CloseButton", "Bg", "TopTileStreaks" },
 				ProfessionsButtonTemplate = { "Icon", "IconBorder" }, -- Blizzard_ProfessionsTemplates.xml:42
-				LargeSideTabButtonTemplate = { "Icon" }, -- SharedUIPanelTemplates.xml
 			}
 			CreateFrame = function(kind, _, parent, template)
 				local f = Fake(parent)
@@ -2269,9 +2268,8 @@ describe("simulation", function()
 			ProfessionsFrame.CraftingPage.Init = function() end
 			ProfessionsFrame.CraftingPage.RecipeList = Fake(ProfessionsFrame.CraftingPage)
 			ProfessionsFrame.CraftingPage.RecipeList.SearchBox = Fake()
-			-- The window's side tabs the panel's toggle is placed under (Camelot/Blizzard_ProfessionsFrame.xml).
+			-- The window's overview tab the panel is placed beside (Camelot/Blizzard_ProfessionsFrame.xml).
 			ProfessionsFrame.ProfessionsOverviewTab = Fake(ProfessionsFrame)
-			ProfessionsFrame.rightProfessionTabs = { Fake(ProfessionsFrame) }
 			Professions = { InLocalCraftingMode = function() return true end, GetFirstRecipe = function(r) return r end,
 				SetupOutputIconCommon = function() end, GetProfessionBackgroundAtlas = function() end }
 			TextureKitConstants = { IgnoreAtlasSize = 1 }
@@ -2608,11 +2606,16 @@ describe("simulation", function()
 			Flush()
 			assert(not hidden and Builds() == builds + 2, "a content change keeps the shown list up while it rebuilds")
 		end)
-		-- Fails if the player's close does not hold: the panel comes back on the next page, its close button would hide it through
-		-- HideUIPanel (taint, kit game.md D4), a closed panel still reads and lays out its list, or nothing on the window reopens it.
-		it("a closed panel stays closed and builds nothing until the toggle opens it", function()
-			local panel, toggle = pns.panel, pns.panelToggle
-			local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+		-- Fails if the player's close does not hold or the show command does not undo it: the panel comes back on the next page,
+		-- its close button would hide it through HideUIPanel (taint, kit game.md D4), a closed panel still reads and lays out its
+		-- list, or the command leaves it closed, with the crafting page up or not.
+		it("a closed panel stays closed and builds nothing until the show command opens it", function()
+			local panel, page = pns.panel, ProfessionsFrame.CraftingPage
+			local box = page.RecipeList.SearchBox
+			strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end -- the kit's tests/stubs.lua
+			load("Settings.lua", pns)
+			pns.toolkit:RegisterCommands(pns.module, pns.commands)
+			local function Type(words) SlashCmdList["BOLTGRIP_" .. pns.module.command:upper()](words) end
 			init(301)
 			Flush()
 			assert(panel:IsShown() and pns.options.panelClosed == nil, "the panel starts open")
@@ -2625,16 +2628,22 @@ describe("simulation", function()
 			Flush()
 			pns.GetListedRecipes = listed
 			assert(not panel:IsShown() and Builds() == builds and reads == 0, "a closed panel stays closed and reads no list: " .. reads)
-			assert(toggle:IsShown(), "the toggle stays on the window to open it")
-			toggle.scripts.OnClick(toggle)
+			Type("show")
 			Flush()
-			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the toggle opens it and its list is built")
-			toggle.scripts.OnClick(toggle)
-			assert(not panel:IsShown() and pns.options.panelClosed == true, "the toggle closes it again")
-			toggle.scripts.OnClick(toggle)
+			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the show command opens it and its list is built")
+			-- With no crafting page up, the command only clears the close: the panel shows with the next page.
+			panel.onCloseCallback(panel.CloseButton)
+			page:Hide()
+			page.scripts.OnHide(page)
+			Type("show")
+			Flush()
+			assert(not panel:IsShown() and pns.options.panelClosed == nil, "with no crafting page up the command clears the close and shows nothing")
+			page:Show()
+			page.scripts.OnShow(page)
 			box.text = ""
 			init(301)
 			Flush()
+			assert(panel:IsShown(), "the next crafting page shows the panel")
 		end)
 		-- Fails if choosing a recipe resizes or moves the details or the list: the list scrolled and moved under the gamepad cursor when
 		-- the details sized to their reagents.

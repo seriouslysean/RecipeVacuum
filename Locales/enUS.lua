@@ -92,6 +92,8 @@ L["Show Chat Alerts"] = true
 L["Copy the recipe sources you found"] = true
 L["Copy Recipe Sources"] = true
 L["Opens a window of every recipe source you found, ready to copy."] = true
+L["Show the recipe panel"] = true
+L["Show Recipe Panel"] = true
 
 -- Tooltips (Sources.lua)
 L["Trainer"] = true

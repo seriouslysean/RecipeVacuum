@@ -29,12 +29,8 @@ local WAIT_SECONDS = 1 -- names and factions may still be loading when the windo
 local PAGE_ATLAS, PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_RIGHT_GAP = "Profession-Background-Template2", 3, 21, 665, 5
 local PAGE_BOTTOM_GAP = 3 -- the page's 570 height in the window's 594
 local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_ProfessionsFrame.lua
--- The toggle is a side tab as the window's own: the shared template, 2 px under the last tab
--- (Camelot/Blizzard_ProfessionsFrame.xml), its icon 30 px across (Blizzard_ProfessionsTemplates.lua).
-local TAB_TEMPLATE, TAB_SPACING, TAB_ICON_SIZE = "LargeSideTabButtonTemplate", 2, 30
 
 local panel -- made on the window's first page
-local toggle -- made with the window, shown with the panel's page
 
 -- Closed stays closed for this character until the player opens it again (docs/data.md, "Layers").
 local function Closed()
@@ -252,21 +248,6 @@ function ns.PanelMixin:UpdateVisibility()
 	local left, center = GetUIPanel("left"), GetUIPanel("center")
 	local covered = (center and center ~= ProfessionsFrame) or (left and left ~= ProfessionsFrame)
 	self:SetShown(self.wanted and not Closed() and not covered and (not self.bare or ns.ChoiceWaits()))
-	self:UpdateToggle()
-end
-
--- Our Button, only anchored to the window's (as the rank mark is, Ranks.lua): under the last tab
--- shown, read and never added to the window's tabs. Shown with the page, so it reopens a closed panel.
-function ns.PanelMixin:UpdateToggle()
-	local window = ProfessionsFrame
-	local last = window.ProfessionsOverviewTab
-	for _, tab in ipairs(window.rightProfessionTabs or {}) do
-		if tab:IsShown() then last = tab end
-	end
-	toggle:ClearAllPoints()
-	toggle:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -TAB_SPACING)
-	toggle:SetChecked(not Closed()) -- selected while the panel is open
-	toggle:SetShown(self.wanted)
 end
 
 -- A closed panel does no list work; opening it reads the list afresh.
@@ -480,28 +461,9 @@ local function UpdateVisibility()
 	if panel then panel:UpdateVisibility() end
 end
 
-local function ToggleTooltip(button)
-	GameTooltip:SetOwner(button, "ANCHOR_RIGHT") -- as the window's tabs (SidePanelTabButtonMixin)
-	GameTooltip_SetTitle(GameTooltip, ns.module.title)
-	GameTooltip_AddNormalLine(GameTooltip, Closed() and SHOW or HIDE)
-	GameTooltip:Show()
-end
-
--- Never a child of Blizzard's page under the Gamepad UI, as the rank mark (docs/design.md, "Rank mark").
-local function MakeToggle()
-	toggle = CreateFrame("Button", nil, UIParent, TAB_TEMPLATE)
-	ns.panelToggle = toggle
-	toggle:Hide()
-	toggle.Icon:SetTexture(PORTRAIT_ICON)
-	toggle:SetFillToInterior(true, TAB_ICON_SIZE)
-	toggle:SetFrameStrata("HIGH") -- drawn over the window it is positioned on, though it is ours
-	-- The template's mouse-up plays the tab sound.
-	toggle:SetScript("OnClick", function(button)
-		panel:SetOpen(Closed())
-		if button:IsMouseOver() then ToggleTooltip(button) end
-	end)
-	toggle:SetScript("OnEnter", ToggleTooltip)
-	toggle:SetScript("OnLeave", GameTooltip_Hide)
+-- The show command. With no crafting page up, or before the window's first page, the panel shows with the next page.
+function ns.ShowPanel()
+	if panel then panel:SetOpen(true) else ns.options.panelClosed = nil end
 end
 
 -- Read-only post-hook. It runs once per rebuild of the page, and several times when the window opens,
@@ -579,10 +541,7 @@ hooksecurefunc("UpdateUIPanelPositions", UpdateVisibility)
 
 EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	local page = ProfessionsFrame.CraftingPage
-	MakeToggle()
 	hooksecurefunc(page, "Init", OnInit)
-	-- The window shows or hides its tabs here; the toggle follows the last one.
-	if ProfessionsFrame.RefreshRightTabs then hooksecurefunc(ProfessionsFrame, "RefreshRightTabs", UpdateVisibility) end
 	local glow = ProfessionsFrame.FrameGlow
 	if type(glow) == "table" then
 		glow:HookScript("OnShow", function() if panel then panel.Nav:Glow("OnShow") end end)

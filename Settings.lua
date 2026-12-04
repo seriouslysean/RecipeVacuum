@@ -11,6 +11,10 @@ table.insert(ns.commands, 1, { action = "export", label = L["Copy Recipe Sources
 	note = L["Opens a window of every recipe source you found, ready to copy."], run = function()
 	ns.ExportFinds()
 end })
+table.insert(ns.commands, 2, { action = "show", label = L["Show Recipe Panel"], button = SHOW,
+	description = L["Show the recipe panel"], run = function()
+	ns.ShowPanel()
+end })
 
 -- The kit's two source rows. Public is not among them while no
 -- data ships, so the kit loads a saved Public as Friends.
