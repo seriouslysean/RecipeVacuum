@@ -550,6 +550,22 @@ describe("simulation", function()
 		assert(saved and #saved == 1 and saved[1].instance == 36 and saved[1].zone == nil,
 			"saved in " .. tostring(saved and saved[1].instance) .. ", zone " .. tostring(saved and saved[1].zone))
 	end)
+	-- Fails if a second roll that gives a zone-only roll its area changes the saved row but neither shares it nor redraws.
+	it("a roll that gives an earlier roll its area is a change that is shared and drawn", function()
+		local redraws, changed = 0, a.SourcesChanged
+		a.SourcesChanged = function() redraws = redraws + 1 end
+		place.area = nil
+		rollLinks[11] = "item:3320"
+		fire("START_LOOT_ROLL", 11)
+		place.area = 41
+		local revision, drawn = db.exchange.revision, redraws
+		fire("START_LOOT_ROLL", 11)
+		place.area = 40
+		a.SourcesChanged = changed
+		local saved = db.found.items[3320]
+		assert(#saved == 1 and saved[1].area == 41, "the roll takes its area")
+		assert(db.exchange.revision > revision and redraws > drawn, ("revision %d to %d, redraws %d"):format(revision, db.exchange.revision, redraws - drawn))
+	end)
 	it("a roll with no map outside a dungeon records nothing", function()
 		rollLinks[4] = "item:3200"
 		noMap(nil, function() fire("START_LOOT_ROLL", 4) end)

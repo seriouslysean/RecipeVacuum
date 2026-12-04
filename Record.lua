@@ -1399,11 +1399,17 @@ local function ReadRoll(itemID, mapID, area, instance)
 	end
 	NotePendingItem(itemID)
 	-- A roll saved without a place takes this one, so the same roll is not a second find.
-	for _, saved in ipairs(ns.db.found.items[itemID] or {}) do
-		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area = area end
+	local filled
+	for _, saved in ipairs(area and ns.db.found.items[itemID] or {}) do
+		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area, filled = area, saved end
 	end
 	local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", zone = mapID, map = mapID, area = area })
 	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area })
+	-- Save finds the filled row unchanged; the area is still news to peers and the list.
+	if filled and not updated then
+		ns.MarkFind(filled, "item", itemID)
+		updated = true
+	end
 	local mapInfo = C_Map.GetMapInfo(mapID)
 	Announce(isNew and not held and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
 	if updated then
