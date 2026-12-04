@@ -2876,6 +2876,36 @@ describe("simulation", function()
 				Flush()
 				assert(#Shown() > 10, "the whole list is back")
 			end)
+			-- Fails if closing the panel with the cursor on it leaves the right stick on the hidden panel: the stick then scrolled nothing
+			-- until Blizzard set its own scroll frame again. In combat the stick may not change, so it goes back once combat ends.
+			it("closing the panel gives the right stick back to the window, after combat if it closes in one", function()
+				local blizzardScroll, panel = {}, pns.panel
+				local navInfo = { frame = ProfessionsFrame, currentScrollFrame = blizzardScroll }
+				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				SmartNavigation = { activeInfo = navInfo, SetScrollFrameForFrame = function(_, _, frame) navInfo.currentScrollFrame = frame end }
+				for _, case in ipairs({ { name = "out of combat" }, { name = "in combat", combat = true } }) do
+					Scroll(0)
+					panel.Nav:Entered(Shown()[1])
+					local ours = navInfo.currentScrollFrame
+					assert(ours == scroll or ours == panel.Details.scroll, case.name .. ": the stick points at the panel while the cursor is on it")
+					InCombatLockdown = function() return case.combat == true end
+					panel:Hide()
+					panel.scripts.OnHide(panel)
+					if case.combat then
+						assert(navInfo.currentScrollFrame == ours, case.name .. ": the stick changed in combat")
+						InCombatLockdown = function() return false end
+						panel.Nav:CombatEnded()
+					end
+					assert(navInfo.currentScrollFrame == blizzardScroll, case.name .. ": the stick stays on the closed panel")
+					panel:Show()
+					panel:RequestAndNav()
+					Flush()
+				end
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = jumps[1], jumps[2]
+				SMART_NAV_INPUT_DIRECTION, SmartNavigation = jumps[3], nil
+			end)
 		end)
 		-- Fails if a recipe of another expansion's skill line shows, however found: 518 Blacksmithing rows came from the client's whole list.
 		it("a recipe outside the open skill line never shows", function()

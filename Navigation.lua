@@ -262,8 +262,11 @@ function ns.NavigationMixin:Left()
 	RunNextFrame(self.RunEvaluate)
 end
 
+-- Once holding is let go nothing puts the stick back, so it is put back first; combat keeps it
+-- held until the Sync after combat.
 function ns.NavigationMixin:CursorGone()
-	self.zone, self.holding, self.stickAt = "outside", false, false
+	self.zone = "outside"
+	self:StickFor(self.zone)
 end
 
 -- The craft prompt has no button context (docs/design.md, "Focus glow").
@@ -387,6 +390,7 @@ function ns.NavigationMixin:Sync()
 	self.pending = false
 	if not self.panel:IsShown() then
 		self:Clear()
+		self:StickFor(self.zone)
 		return
 	end
 	self:ApplyIgnore()
