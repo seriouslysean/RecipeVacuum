@@ -27,7 +27,7 @@ ns.voice = {
 		reportOne = L["Extraction complete! %d source siphoned in %s! %d entry traced!"] },
 	intakeInLocatedOne = { noise = NOISE,
 		report = L["Extraction complete! %d sources siphoned in %s! %d entry traced!"] },
-	-- Other players' finds brought sources the player did not hold; said at the next transition.
+	-- Other players' finds added sources to the shared layer; said at the next transition.
 	-- Argument: count.
 	shared = { noise = NOISE, report = L["Signal received! %d sources siphoned from friends!"],
 		reportOne = L["Signal received! %d source siphoned from friends!"] },

@@ -1915,7 +1915,7 @@ describe("simulation", function()
 				assert(#said == 1, "the bags saw none of their own")
 			end)
 		end)
-		-- Other players' finds merged into the shared layer: one line at the next transition for the sources the player did not hold.
+		-- Other players' finds merged into the shared layer: one line at the next transition for the sources new to it.
 		describe("shared line", function()
 			local said, lineFor
 			local function Event(event) frames[#frames].script(frames[#frames], event) end
@@ -1952,19 +1952,26 @@ describe("simulation", function()
 			-- Fails if the count leaves out a source new to the shared layer (one for a recipe of a profession the character
 			-- lacks, or one the player found too: 311 rows merged said "1 source", 2026-12), or counts a row that adds none to it:
 			-- a refresh of a shared source, a row past the recipe's cap or a refused row. The tail counts a recipe come across
-			-- with no source, whatever its profession.
+			-- with no source the player can see, whatever its profession, once it gets one the player can see: never for the
+			-- other faction's NPC, which the list leaves out.
 			it("the shared line counts every source new to the shared layer, whatever the profession", function()
 				local cases = {
 					{ name = "new, outside the professions", want = "Signal received! 3 sources siphoned from friends! 1 entry traced!",
 						rows = { { k = "vendor", i = 2310, n = 9310 }, { k = "quest", i = 2311, q = 9311 }, { k = "drop", i = 2312, n = 9312, di = 36 } } },
+					{ name = "the other faction's vendor", want = "Signal received! 1 source siphoned from friends!",
+						rows = { { k = "vendor", i = 2311, n = 9317, nf = "Horde" } } },
+					{ name = "the other faction's, then this faction's", want = "Signal received! 2 sources siphoned from friends! 1 entry traced!",
+						rows = { { k = "vendor", i = 2311, n = 9318, nf = "Horde" }, { k = "vendor", i = 2311, n = 9319, nf = "Alliance" } } },
 					{ name = "found by the player too", want = "Signal received! 1 source siphoned from friends!",
 						rows = { { k = "vendor", i = 2313, n = 9313 } } },
 					{ name = "a refresh", rows = { { k = "vendor", i = 2314, n = 9314, m = 1429, x = 0.5, y = 0.5, s = 600 } } },
 					{ name = "past the cap", rows = { { k = "vendor", i = 2315, n = 9399 } } },
 					{ name = "refused", rows = { { k = "vendor", i = 2313, n = 9316, q = 5 } } },
 				}
+				local level = h.options.sourceLevel
 				for _, case in ipairs(cases) do
 					Begin()
+					h.options.sourceLevel = h.LEVEL.FRIENDS -- a merge arrives only when friends' finds are taken
 					Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313); Teach(2314, 7314); Teach(2315, 7315)
 					h.ResetRecipeItems()
 					for id = 7310, 7315 do lineFor[id] = 333 end -- a profession the character lacks
@@ -1979,6 +1986,7 @@ describe("simulation", function()
 					h.db.met.recipes[7311], h.db.found.items[2313] = nil, nil
 					for id = 2310, 2315 do h.db.shared.items[id] = nil end
 				end
+				h.options.sourceLevel = level
 			end)
 			-- Fails if the share's self test, which merges onto a scratch copy with no own layer, says a line.
 			it("the sharing self test says nothing", function()

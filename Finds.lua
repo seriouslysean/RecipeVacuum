@@ -243,7 +243,8 @@ local function MergeFinds(rows)
 			-- once the row's place and giver are on it, as a drop whose twin is already shared is listed as one.
 			if added and not ns.HoldsTwin(bucket[id], observation) then
 				sources = sources + 1
-				if first then traced = traced + 1 end
+				-- Traced only by a source the list shows, or the player hears of one and sees none.
+				if first and ns.Listed(observation) then traced = traced + 1 end
 			end
 			if row.i and not db.itemRecipe[row.i] and not ns.GetSeededRecipe(row.i) then
 				db.pendingItems[row.i] = db.pendingItems[row.i] or {}

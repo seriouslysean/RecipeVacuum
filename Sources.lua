@@ -186,9 +186,11 @@ local function AppendOnce(list, observation)
 	table.insert(list, observation)
 end
 
+-- Whether the list shows this source to the player, the one test the first-source count shares.
 local function Listed(observation)
 	return not ns.IsOtherFactionNPC(observation)
 end
+ns.Listed = Listed
 
 local function AppendLayer(list, layer, recipeID, itemIDs)
 	if not layer then return end
@@ -261,11 +263,13 @@ function ns.HoldsTwin(list, observation)
 end
 
 local function HasSource(layer, bucket, id)
-	local list = id and layer[bucket][id]
-	return list ~= nil and #list > 0
+	for _, observation in ipairs(id and layer[bucket][id] or {}) do
+		if Listed(observation) then return true end
+	end
+	return false
 end
 
--- A recipe or recipe item come across with no source in any of the given layers, so the
+-- A recipe or recipe item come across with no source listed from any of the given layers, so the
 -- source about to be saved for it is its first: an "entry traced" (docs/voice.md, rule 2).
 function ns.OnlySeen(bucket, id, ...)
 	local db = ns.db
