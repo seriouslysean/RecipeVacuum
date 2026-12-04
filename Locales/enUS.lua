@@ -90,8 +90,7 @@ L["Show Chat Alerts"] = true
 
 -- Commands (Settings.lua)
 L["Copy the recipe sources you found"] = true
-L["Export Recipe Sources"] = true
-L["Export"] = true
+L["Copy Recipe Sources"] = true
 L["Opens a window of every recipe source you found, ready to copy."] = true
 
 -- Tooltips (Sources.lua)

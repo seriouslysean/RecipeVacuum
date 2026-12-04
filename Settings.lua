@@ -6,7 +6,7 @@ local L = ns.L
 
 -- Player commands. One table drives the chat help and the Commands rows.
 ns.commands = ns.commands or {}
-table.insert(ns.commands, 1, { action = "export", label = L["Export Recipe Sources"], button = L["Export"],
+table.insert(ns.commands, 1, { action = "export", label = L["Copy Recipe Sources"], button = CALENDAR_COPY_EVENT,
 	description = L["Copy the recipe sources you found"],
 	note = L["Opens a window of every recipe source you found, ready to copy."], run = function()
 	ns.ExportFinds()
