@@ -170,11 +170,9 @@ local function MergeFinds(rows)
 				if not db.npcs[row.n].faction then ns.NoteNPCFaction(row.n, row.nf) end
 			end
 			if row.o then ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) end
-			-- Asked before the source joins the shared layer, which the first-source test reads: a recipe come
-			-- across with no source the player can see gets its first, an "entry traced" (docs/voice.md, rule 2).
-			local added, first = false, false
+			local added = false
 			if not observation then
-				added, first = counts, counts and ns.OnlySeen(which, id, ns.VisibleLayers())
+				added = counts
 				observation = { kind = row.k, [field] = value, map = row.k == "drop" and row.m or nil }
 				table.insert(bucket[id], observation)
 				changed = true
@@ -243,8 +241,7 @@ local function MergeFinds(rows)
 			-- once the row's place and giver are on it, as a drop whose twin is already shared is listed as one.
 			if added and not ns.HoldsTwin(bucket[id], observation) then
 				sources = sources + 1
-				-- Traced only by a source the list shows, or the player hears of one and sees none.
-				if first and ns.Listed(observation) then traced = traced + 1 end
+				if ns.Traces(which, id, observation, ns.VisibleLayers()) then traced = traced + 1 end
 			end
 			if row.i and not db.itemRecipe[row.i] and not ns.GetSeededRecipe(row.i) then
 				db.pendingItems[row.i] = db.pendingItems[row.i] or {}

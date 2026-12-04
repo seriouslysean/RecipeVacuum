@@ -244,6 +244,32 @@ describe("simulation", function()
 		local last = messages[#messages]
 		assert(last and last:find("1 source siphoned from Murloc Raider! 1 entry traced!", 1, true), "said " .. tostring(last))
 	end)
+	-- Fails if a source the list hides (the other faction's creature) traces a recipe the player came across, at its first
+	-- record or a later one in another area, or if a listed source is not traced once whichever comes first.
+	it("an own drop traces a seen recipe once, and only by a source the list shows", function()
+		db.npcs[736] = { faction = "Horde", positions = {} }
+		local function Loot(item, npc, area)
+			place.area = area
+			target.target, target.targetname = ("Creature-0-1-0-1-%d-AAAA"):format(npc), "Creature " .. npc
+			loot = { { type = 1, link = "item:" .. item, sources = { target.target, 1 } } }
+			local lines = #messages
+			fire("LOOT_READY"); fire("LOOT_CLOSED")
+			assert(#messages == lines + 1, "one line a loot window")
+			return messages[#messages]:find("entry traced!", 1, true) ~= nil
+		end
+		local orders = {
+			{ name = "hidden, hidden elsewhere, then listed", item = 4100, loots = { { 736, 40, false }, { 736, 41, false }, { 737, 40, true } } },
+			{ name = "listed, then hidden", item = 4101, loots = { { 737, 40, true }, { 736, 42, false } } },
+		}
+		for _, order in ipairs(orders) do
+			db.met.items[order.item] = a.LEVEL.SELF
+			for index, step in ipairs(order.loots) do
+				local traced = Loot(order.item, step[1], step[2])
+				assert(traced == step[3], ("%s, loot %d: traced %s"):format(order.name, index, tostring(traced)))
+			end
+		end
+		place.area = 40
+	end)
 	-- Fails if the object-name measurement reads a hidden soft-interact name as text, which errors and costs the loot it rides on.
 	it("an object looted with a hidden soft-interact name still saves its drop, unnamed", function()
 		local function refuse() error("a hidden value was read as text") end

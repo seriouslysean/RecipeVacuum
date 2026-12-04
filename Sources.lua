@@ -186,11 +186,10 @@ local function AppendOnce(list, observation)
 	table.insert(list, observation)
 end
 
--- Whether the list shows this source to the player, the one test the first-source count shares.
+-- Whether the list shows this source to the player; an entry is traced by these alone (ns.Traces).
 local function Listed(observation)
 	return not ns.IsOtherFactionNPC(observation)
 end
-ns.Listed = Listed
 
 local function AppendLayer(list, layer, recipeID, itemIDs)
 	if not layer then return end
@@ -262,25 +261,27 @@ function ns.HoldsTwin(list, observation)
 	return false
 end
 
-local function HasSource(layer, bucket, id)
+local function HasSource(layer, bucket, id, added)
 	for _, observation in ipairs(id and layer[bucket][id] or {}) do
-		if Listed(observation) then return true end
+		if observation ~= added and Listed(observation) then return true end
 	end
 	return false
 end
 
--- A recipe or recipe item come across with no source listed from any of the given layers, so the
--- source about to be saved for it is its first: an "entry traced" (docs/voice.md, rule 2).
-function ns.OnlySeen(bucket, id, ...)
+-- Whether a source just saved, once its giver and place are on it, traces a recipe or recipe item come across:
+-- it is listed, and no other source is listed from the given layers (docs/voice.md, rule 2). The one test for
+-- the player's own records and friends' finds.
+function ns.Traces(bucket, id, added, ...)
+	if not Listed(added) then return false end
 	local db = ns.db
 	local recipeID = id
 	if bucket == "items" then recipeID = ns.GetSeededRecipe(id) or db.itemRecipe[id] end
 	for index = 1, select("#", ...) do
 		local layer = select(index, ...)
-		if HasSource(layer, bucket, id) or (recipeID and HasSource(layer, "recipes", recipeID)) then return false end
+		if HasSource(layer, bucket, id, added) or (recipeID and HasSource(layer, "recipes", recipeID, added)) then return false end
 		-- Another item that teaches the same recipe already has a source.
 		for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
-			if HasSource(layer, "items", itemID) then return false end
+			if HasSource(layer, "items", itemID, added) then return false end
 		end
 	end
 	if bucket == "recipes" then return db.met.recipes[id] ~= nil end

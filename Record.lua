@@ -81,7 +81,6 @@ local function Save(bucket, id, kind, npc, details)
 		map = details.map, area = details.area, instance = details.instance })
 	local isNew = observation == nil
 	if isNew then
-		if ns.OnlySeen(bucket, id, ns.db.found) then located[kind] = (located[kind] or 0) + 1 end
 		observation = { kind = kind, [npc.field] = npc.value }
 		local class, race, level, skills = ns.toolkit.CharacterFacts()
 		-- A level the client has not answered yet is left out: a peer refuses a row whose level is 0.
@@ -102,6 +101,8 @@ local function Save(bucket, id, kind, npc, details)
 			changed = true
 		end
 	end
+	-- Asked once the giver is on it: a quest's is a detail.
+	if isNew and ns.Traces(bucket, id, observation, ns.db.found) then located[kind] = (located[kind] or 0) + 1 end
 	-- Nothing is deleted on absence: a visit only refreshes seen time and build.
 	observation.seen, observation.build = npc.seen, BUILD
 	ns.MarkMine(observation, "by") -- not a change: it is never sent
