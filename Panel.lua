@@ -152,7 +152,7 @@ function ns.PanelMixin:Update()
 	local frameStart = debugprofilestop()
 	-- Runs while the panel is hidden too: a find, a learned recipe or a search can bring it back.
 	if not (self.wanted and self.profession) or Closed() then return end
-	local choosing = ns.ChoiceWaits and ns.ChoiceWaits() or false
+	local choosing = ns.ChoiceWaits()
 	self:ShowChoice(choosing)
 	if choosing then
 		self:UpdateVisibility()
@@ -251,7 +251,7 @@ end
 function ns.PanelMixin:UpdateVisibility()
 	local left, center = GetUIPanel("left"), GetUIPanel("center")
 	local covered = (center and center ~= ProfessionsFrame) or (left and left ~= ProfessionsFrame)
-	self:SetShown(self.wanted and not Closed() and not covered and (not self.bare or (ns.ChoiceWaits ~= nil and ns.ChoiceWaits())))
+	self:SetShown(self.wanted and not Closed() and not covered and (not self.bare or ns.ChoiceWaits()))
 	self:UpdateToggle()
 end
 

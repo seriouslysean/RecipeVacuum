@@ -152,7 +152,7 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 16", function()
+	it("schema is 20", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
@@ -2056,7 +2056,7 @@ describe("simulation", function()
 		end
 		local realCreateFrame
 		-- The panel's files, in the order the TOC loads them: the loader fails if the TOC puts them in another.
-		local PANEL_FILES = { "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
+		local PANEL_FILES = { "Choice.lua", "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
 		local function LoadPanelFiles(ns)
 			local order = {}
 			for line in io.lines(repo .. "/RecipeVacuum.toc") do

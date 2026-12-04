@@ -20,7 +20,7 @@ describe("options per character", function()
 		-- The saved variables belong in the client's own global table, where the addon and the kit read them.
 		ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB = account, character
 		local ns = { Perf = function() end, PerfMs = function() end,
-			StartWorkingLog = function() end, ScheduleFindOffer = function() end }
+			StartWorkingLog = function() end }
 		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Finds.lua", "Settings.lua" }) do
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 		end
