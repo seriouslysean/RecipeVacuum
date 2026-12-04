@@ -393,7 +393,7 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	local firstLoad = character == nil
 	-- A character saved before schema 17 existed before
 	-- finds were marked: the older finds count as its own.
-	local fromBefore = character ~= nil and (character.fromBefore or (character.schema or 0) < 17)
+	local fromBefore = type(character) == "table" and (character.fromBefore or (character.schema or 0) < 17)
 	local db, options = toolkit:LoadSaved(ns.module, addonName .. "DB", { schema = SCHEMA, migrations = migrations,
 		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
 		character = addonName .. "CharDB", characterDefaults = optionDefaults })

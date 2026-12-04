@@ -3046,4 +3046,13 @@ describe("simulation", function()
 		assert(npcs[9902].name == nil and npcs[9903].name == nil and npcs[9903].peer == nil and objects[9912].name == nil,
 			"a peer's name survived the upgrade")
 	end)
+	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.
+	it("a character save that is not a table loads", function()
+		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		local ok, problem = true, nil
+		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok, problem = pcall(entry[2]) end end
+		assert(ok and type(c.options) == "table", tostring(problem))
+	end)
 end)
