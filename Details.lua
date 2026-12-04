@@ -349,7 +349,6 @@ function ns.DetailsMixin:Init(parent)
 	self.recipeID, self.itemID = false, false
 	self.reagentRows = {}
 	self.itemWait = {}
-	self.itemFailed = {}
 	self.redrawQueued = false
 	self.RedrawNow = function()
 		self.redrawQueued = false
@@ -505,17 +504,13 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 			local entry = { itemID = reagent.itemID, need = slot.quantityRequired, have = C_Item.GetItemCount(reagent.itemID, true) }
 			entry.name = C_Item.GetItemNameByID(reagent.itemID)
 			-- The client loads an item only when asked: one wait per item, and the answers redraw in one frame.
-			-- A failed load answers too, and is not asked again this session: each redraw would ask it again.
-			if not entry.name and not self.itemWait[reagent.itemID] and not self.itemFailed[reagent.itemID] then
+			-- A failed load answers too, with no redraw: the redraw would ask again at once, forever. The next draw asks.
+			if not entry.name and not self.itemWait[reagent.itemID] then
 				local waitingID = reagent.itemID
 				self.itemWait[waitingID] = true
 				Item:CreateFromItemID(waitingID):ContinueOnItemLoad(function(_, success)
 					self.itemWait[waitingID] = nil
-					if not success then
-						self.itemFailed[waitingID] = true
-						return
-					end
-					self:Redraw()
+					if success then self:Redraw() end
 				end)
 			end
 			data.reagents[#data.reagents + 1] = entry

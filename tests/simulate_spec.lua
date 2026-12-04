@@ -666,16 +666,6 @@ describe("simulation", function()
 			loadCallbacks[MADE + 1](MADE + 1, true)
 			assert(a.GetRecipeLock(1) == false, "no lock while no met specialization has been seen")
 		end)
-		-- Fails if a made item that fails to load is asked for again: the client answers a failure as it answers a load, so the read asked forever.
-		it("a made item that fails to load is asked for once, and its lock stays unknown", function()
-			local create, asked = Item.CreateFromItemID, 0
-			Item.CreateFromItemID = function(...) asked = asked + 1; return create(...) end
-			local first = a.GetRecipeLock(6)
-			if loadCallbacks[MADE + 6] then loadCallbacks[MADE + 6](MADE + 6, false) end
-			local again = a.GetRecipeLock(6)
-			Item.CreateFromItemID = create
-			assert(first == nil and again == nil and asked == 1, ("asked %d times, lock %s"):format(asked, tostring(again)))
-		end)
 		-- The list build reads every recipe of the profession; the met line on recipe 3 shows the pick.
 		it("specialization lock uses the made item's requirement line", function()
 			for id = 2, 4 do itemLoaded[MADE + id] = true end
@@ -683,6 +673,24 @@ describe("simulation", function()
 			assert(a.GetRecipeLock(1) == "Requires Goblin Engineer"
 				and a.GetRecipeLock(2) == false and a.GetRecipeLock(3) == false and a.GetRecipeLock(4) == "Requires Goblin Engineer"
 				and a.GetRecipeLock(5) == false, "specialization lock uses the made item's requirement line")
+		end)
+		-- Fails if a failed load of a made item asks again from its own answer, which asked forever; or if it is never asked again, so
+		-- an item that loads later never shows its lock.
+		it("a made item whose load fails is asked again only by the next read, and its lock shows once it loads", function()
+			requirements[6] = { { "Requires Goblin Engineer", red } }
+			local create, asked = Item.CreateFromItemID, 0
+			Item.CreateFromItemID = function(...) asked = asked + 1; return create(...) end
+			local first = a.GetRecipeLock(6)
+			loadCallbacks[MADE + 6](MADE + 6, false)
+			local afterFailure = asked
+			local again = a.GetRecipeLock(6)
+			itemLoaded[MADE + 6] = true
+			loadCallbacks[MADE + 6](MADE + 6, true)
+			local loaded = a.GetRecipeLock(6)
+			Item.CreateFromItemID, requirements[6] = create, nil
+			assert(first == nil and again == nil and afterFailure == 1 and asked == 2,
+				("asked %d times after the failure, %d in all"):format(afterFailure, asked))
+			assert(loaded == "Requires Goblin Engineer", "lock once loaded: " .. tostring(loaded))
 		end)
 		-- Fails if a skill change forgets the picked specialization: only the profession's first read of the session finds it again, so every
 		-- lock on the other specialization was gone until a recipe was learned or a reload.
@@ -2667,34 +2675,35 @@ describe("simulation", function()
 			schematic.reagentSlotSchematics = {}
 			assert(ok, err)
 		end)
-		-- Fails if the details' header stays fixed above the reagents: the whole box is one scroll, as the quest
-		-- Fails if a reagent whose item fails to load is asked for again: the failure answers as a load does, and the details redrew and asked every frame.
-		it("a reagent whose item fails to load is asked for once and the details settle", function()
+		-- Fails if a failed load of a reagent asks again from its own answer, which redrew and asked every frame; or if it is never asked
+		-- again, so a reagent that loads later keeps a blank name.
+		it("a reagent whose load fails is asked again only by the next draw, and its name shows once it loads", function()
 			local details, schematic, name, item = pns.panel.Details, C_TradeSkillUI.GetRecipeSchematic, C_Item.GetItemNameByID, Item
-			local waiting, asked = {}, 0
+			local answers, asked, loadedName = {}, 0, nil
 			C_TradeSkillUI.GetRecipeSchematic = function()
 				return { reagentSlotSchematics = { { reagentType = 1, quantityRequired = 1, reagents = { { itemID = 8888 } } } } }
 			end
-			C_Item.GetItemNameByID = function(id) if id ~= 8888 then return name(id) end end
-			Item = { CreateFromItemID = function(_, id)
+			C_Item.GetItemNameByID = function(id) if id == 8888 then return loadedName end return name(id) end
+			Item = { CreateFromItemID = function()
 				asked = asked + 1
-				return { ContinueOnItemLoad = function(_, fn) waiting[#waiting + 1] = function() fn(id, false) end end }
+				return { ContinueOnItemLoad = function(_, fn) answers[#answers + 1] = fn end }
 			end }
-			details:Invalidate()
-			pns.panel:ShowDetails()
-			for _ = 1, 5 do
-				local answers = waiting
-				waiting = {}
-				for _, answer in ipairs(answers) do answer() end
-				Flush()
-			end
-			local queued = details.redrawQueued
-			C_TradeSkillUI.GetRecipeSchematic, C_Item.GetItemNameByID, Item = schematic, name, item
-			details:Invalidate()
-			pns.panel:ShowDetails()
+			local function Draw() details:Invalidate(); pns.panel:ShowDetails(); Flush() end
+			local function Answer(success) local pending = answers; answers = {}; for _, fn in ipairs(pending) do fn(8888, success) end; Flush() end
+			Draw()
+			Answer(false)
 			Flush()
-			assert(asked == 1 and not queued, ("asked %d times, a redraw queued: %s"):format(asked, tostring(queued)))
+			local afterFailure, blank = asked, details.reagentRows[1].Text.text
+			Draw() -- the next draw, from anything else that asks
+			loadedName = "Linen Cloth"
+			Answer(true)
+			local shown = details.reagentRows[1].Text.text
+			C_TradeSkillUI.GetRecipeSchematic, C_Item.GetItemNameByID, Item = schematic, name, item
+			Draw()
+			assert(afterFailure == 1 and asked == 2, ("asked %d times after the failure, %d in all"):format(afterFailure, asked))
+			assert(blank == "0/1 " and shown == "0/1 Linen Cloth", ("shown %q after the failure, %q once loaded"):format(tostring(blank), tostring(shown)))
 		end)
+		-- Fails if the details' header stays fixed above the reagents: the whole box is one scroll, as the quest
 		-- log's details scroll their title (QuestMapFrame.xml:801), and a new recipe must open at its name.
 		it("the details' header scrolls with the reagents, and a new recipe opens at the top", function()
 			local detail, detailScroll
