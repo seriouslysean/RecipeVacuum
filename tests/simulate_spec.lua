@@ -464,6 +464,29 @@ describe("simulation", function()
 			services = kept
 			assert(toggles == 1, ("three learned services are one pass (%d)"):format(toggles))
 		end)
+		-- Fails if a trainer closed while its scan finishes says its new sources at the next trainer or merchant, not at the close.
+		it("a trainer closed on any frame of its scan's end says its new source at the close, once", function()
+			local kept, run, wrong = services, RunNextFrame, {}
+			for closeAfter = 0, 4 do
+				local queued = {}
+				RunNextFrame = function(fn) queued[#queued + 1] = fn end
+				services = { { name = "Recipe Close " .. closeAfter, type = "available", category = "Recipes", spell = 9100 + closeAfter } }
+				target.npc = "Creature-0-1-0-1-" .. (1250 + closeAfter) .. "-ZZZZ"
+				local heard = #messages
+				show("TRAINER_SHOW"); settle()
+				for _ = 1, closeAfter do if #queued > 0 then table.remove(queued, 1)() end end
+				show("TRAINER_CLOSED")
+				local atClose = #messages - heard
+				while #queued > 0 do table.remove(queued, 1)() end
+				services = {}
+				show("TRAINER_SHOW"); show("TRAINER_CLOSED") -- the next window says what the last one left
+				if not (atClose == 1 and #messages - heard == 1) then
+					wrong[#wrong + 1] = ("closed after %d frames: %d lines at the close, %d in all"):format(closeAfter, atClose, #messages - heard)
+				end
+			end
+			services, RunNextFrame = kept, run
+			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
 	end)
 
 	-- 3b. Group rolls: a recipe someone else looted is kept by zone; one the player looted adds nothing.

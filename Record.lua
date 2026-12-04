@@ -350,11 +350,13 @@ local function TrainerStep(job)
 		Closing("visit", function()
 			if job.rankNoted or job.recipes > 0 then NoteVisit(job.npc) end
 		end, function()
-			-- The job is over; the last step runs unguarded.
-			EndTrainerJob(job)
+			-- The job ends as its count is handed over: a visit that ends first finishes it itself, and says it at the close.
 			RunNextFrame(function()
+				if trainerJob ~= job then return end
+				if job.stale then return TrainerStep(job) end
 				local finishStart = debugprofilestop()
 				FinishScan(job.count, job.npc, job.changed)
+				EndTrainerJob(job)
 				local ms = debugprofilestop() - finishStart
 				--@debug@
 				ns.PerfMs("trainer scan finish", ms)
