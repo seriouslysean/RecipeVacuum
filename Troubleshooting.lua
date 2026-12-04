@@ -963,7 +963,8 @@ local function BlizzardListFrames(scrollBox)
 end
 
 local function RegionBy(frame, atlas)
-	for _, region in ipairs({ frame and frame.GetRegions and frame:GetRegions() or nil }) do
+	if not (frame and frame.GetRegions) then return end
+	for _, region in ipairs({ frame:GetRegions() }) do
 		if region.GetAtlas and region:GetAtlas() == atlas then return region end
 	end
 end
