@@ -1365,7 +1365,7 @@ local function ReadQuest(event)
 end
 
 -- A roll names no creature, so the find is kept by its place,
--- read a moment later so the player's own loot counts first.
+-- saved a moment later so the player's own loot counts first.
 local ROLL_SETTLE = 1 -- seconds
 local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is that drop
 
@@ -1381,12 +1381,10 @@ local function SaveInstanceDrop(itemID, instance)
 	end
 end
 
-local function ReadRoll(itemID)
+local function ReadRoll(itemID, mapID, area, instance)
 	if not (ns.db and ns.options.selfFound) then
 		return
 	end
-	local mapID, x, y = GetPlayerLocation()
-	local area, instance = DropPlace(mapID, x, y)
 	local looted = lootedAt[itemID]
 	local skipped = looted and GetTime() - looted < ROLL_AFTER_LOOT and "looted" or not (mapID or instance) and "no_place" or nil
 	ns.toolkit:Trace(ns.module, "roll read", "item", itemID, "instance", instance or false, "recorded", skipped == nil,
@@ -1421,7 +1419,10 @@ lookupFrame = ns.toolkit:EventFrame(ns.module, {
 		--@end-debug@
 		local itemID = Readable(link) and ns.IsRecipeItem(link)
 		if itemID then
-			C_Timer.After(ROLL_SETTLE, function() ReadRoll(itemID) end)
+			-- The place too: the player can leave the dungeon before the wait ends.
+			local mapID, x, y = GetPlayerLocation()
+			local area, instance = DropPlace(mapID, x, y)
+			C_Timer.After(ROLL_SETTLE, function() ReadRoll(itemID, mapID, area, instance) end)
 		end
 	end,
 	UNIT_SPELLCAST_SENT = function(unit, target)

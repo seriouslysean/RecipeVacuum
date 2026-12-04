@@ -515,6 +515,18 @@ describe("simulation", function()
 		C_Timer.After = after
 		assert(db.found.items[3300] and db.found.items[3300][1].instance == 36, "the roll was lost once its link was gone")
 	end)
+	-- Fails if the place is read after the wait: a player who leaves the dungeon within it saved the roll in the zone outside.
+	it("a roll is kept where it started when the player leaves before it is read", function()
+		rollLinks[10] = "item:3310"
+		local after, pending = C_Timer.After, nil
+		C_Timer.After = function(_, fn) pending = fn end
+		noMap(36, function() fire("START_LOOT_ROLL", 10) end)
+		C_Timer.After = after
+		pending()
+		local saved = db.found.items[3310]
+		assert(saved and #saved == 1 and saved[1].instance == 36 and saved[1].zone == nil,
+			"saved in " .. tostring(saved and saved[1].instance) .. ", zone " .. tostring(saved and saved[1].zone))
+	end)
 	it("a roll with no map outside a dungeon records nothing", function()
 		rollLinks[4] = "item:3200"
 		noMap(nil, function() fire("START_LOOT_ROLL", 4) end)
