@@ -48,10 +48,7 @@ ns.toolkit:EventFrame(ns.module, {
 		ns.ClearRecipeLocks()
 	end,
 	SKILL_LINES_CHANGED = function()
-		if ns.ClearRecipeLocks(true) then
-			wipe(reads)
-			ForgetSummaries("a specialization changed")
-		end
+		ns.ClearRecipeLocks(true)
 		local snapshot = SkillSnapshot()
 		if snapshot == skillSnapshot then
 			ns.toolkit:Trace(ns.module, "skills unchanged", "event", "SKILL_LINES_CHANGED")
@@ -65,6 +62,14 @@ ns.toolkit:EventFrame(ns.module, {
 
 function ns.ClearUnlearnedCache()
 	ForgetSummaries("new sources")
+end
+
+-- A picked specialization's recipe no longer reads met. Only a profession's read of the client
+-- finds the new pick, and the reads are kept by the window's skill line, not the pick's profession.
+function ns.ForgetSpecialization()
+	wipe(reads)
+	ForgetSummaries("a specialization changed")
+	if ns.RequestPanel then ns.RequestPanel() end
 end
 
 -- The skill to learn it where known, else the trivial level, the nearest threshold the client gives.

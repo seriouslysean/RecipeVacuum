@@ -174,7 +174,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - At a trainer the learned read can leave the cursor one row off, open a collapsed category and rebuild the list twice a pass: players at a trainer meet it, and it matters on a report or a trace.
 - If `TRAINER_UPDATE` runs inside our calls and combat starts between them, it can taint: a player who fights at a trainer meets it, and it matters once a taint log shows it.
 - The trainer cache maps one service name to one spell, so it keeps an old spell ID after a trainer changes it and grows with each trainer: every player has it, and it matters once either is seen.
-- A specialization lock can stay stale until the next skill change or reload, and a specialization picked after a skill change dropped the last one locks nothing until a recipe is learned or a reload: specialized crafters meet it, and it matters on a report.
+- A specialization lock can stay stale until the next skill change or reload, and a specialization picked while none is held locks nothing until a recipe it meets is read again (a listed one after the next skill change, a learned one after a learned recipe or a reload): specialized crafters meet it, and it matters on a report.
 - A group roll's source cannot be read: every group meets it, and it matters if an API gives it.
 - Boss loot cannot be read, since the dungeon journal does not load (71091): every player meets it, and it matters if the journal loads.
 - A shared object has no name until the player finds it: every player meets it, and it matters if an API names objects by ID.

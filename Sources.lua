@@ -937,7 +937,9 @@ function ns.ReadSpecialization(recipeID)
 	if state == MET and profession then
 		specialized[profession] = recipeID
 	elseif profession and specialized[profession] == recipeID then
-		specialized[profession] = nil -- its line no longer met: the pick was dropped or changed
+		-- Its line no longer met: the pick was dropped or changed, whenever its item answered.
+		specialized[profession] = nil
+		ns.ForgetSpecialization()
 	end
 	facts.spec[recipeID], recipeSpecs[recipeID] = hasLine or false, state
 	return state
@@ -959,18 +961,14 @@ function ns.GetRecipeLock(recipeID)
 	return state ~= MET and state and profession and specialized[profession] and state or false
 end
 
--- keepPicked: a skill change keeps each pick whose recipe still reads met, or still loads. Only a
--- profession's read finds a pick again, so the return says one was dropped.
+-- keepPicked: a skill change reads each pick's recipe again, which drops the pick if it no longer reads met.
 function ns.ClearRecipeLocks(keepPicked)
 	wipe(recipeSpecs)
 	if not keepPicked then
 		wipe(specialized)
-		return false
+		return
 	end
-	local dropped = false
-	for profession, recipeID in pairs(specialized) do
+	for _, recipeID in pairs(specialized) do
 		ns.ReadSpecialization(recipeID)
-		if specialized[profession] == nil then dropped = true end
 	end
-	return dropped
 end

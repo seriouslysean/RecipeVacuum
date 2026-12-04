@@ -678,14 +678,18 @@ describe("simulation", function()
 		-- an item that loads later never shows its lock.
 		it("a made item whose load fails is asked again only by the next read, and its lock shows once it loads", function()
 			requirements[6] = { { "Requires Goblin Engineer", red } }
-			local create, asked = Item.CreateFromItemID, 0
-			Item.CreateFromItemID = function(...) asked = asked + 1; return create(...) end
+			local create, answers = Item.CreateFromItemID, {} -- one load callback per request
+			Item.CreateFromItemID = function() return { ContinueOnItemLoad = function(_, fn) answers[#answers + 1] = fn end } end
 			local first = a.GetRecipeLock(6)
-			loadCallbacks[MADE + 6](MADE + 6, false)
-			local afterFailure = asked
+			answers[1](MADE + 6, false)
+			local afterFailure = #answers
 			local again = a.GetRecipeLock(6)
-			itemLoaded[MADE + 6] = true
-			loadCallbacks[MADE + 6](MADE + 6, true)
+			-- Only the next read's own request may load the item.
+			if answers[2] then
+				itemLoaded[MADE + 6] = true
+				answers[2](MADE + 6, true)
+			end
+			local asked = #answers
 			local lockShown = a.GetRecipeLock(6)
 			Item.CreateFromItemID, requirements[6] = create, nil
 			assert(first == nil and again == nil and afterFailure == 1 and asked == 2,
@@ -711,9 +715,24 @@ describe("simulation", function()
 			local gnomish, goblin = a.GetRecipeLock(3), a.GetRecipeLock(1)
 			assert(gnomish == "Requires Gnomish Engineer" and goblin == false, ("Gnomish %s, Goblin %s"):format(tostring(gnomish), tostring(goblin)))
 		end)
+		-- Fails if a pick lost only when its recipe's item loads after the skill change is not looked for again: the other side never locked.
+		it("a pick whose witness answers unmet after a skill change, once its item loads, is found again on the next profession read", function()
+			ProfessionRead()
+			itemLoaded[MADE + 1] = false -- the Goblin pick's recipe, unloaded at the skill change
+			requirements[1][1][2], requirements[3][1][2] = red, white -- a Gnomish engineer again
+			SkillChange()
+			itemLoaded[MADE + 1] = true
+			loadCallbacks[MADE + 1](MADE + 1, true)
+			ProfessionRead()
+			-- The Goblin side first: reading a Gnomish recipe would itself show the pick.
+			local goblin = a.GetRecipeLock(1)
+			local gnomish = a.GetRecipeLock(3)
+			assert(goblin == "Requires Goblin Engineer" and gnomish == false,
+				("Goblin %s, Gnomish %s"):format(tostring(goblin), tostring(gnomish)))
+		end)
 		-- Fails if a dropped specialization keeps its pick: every specialization's recipes locked, though none is picked.
 		it("a specialization dropped at a skill change leaves no recipe locked", function()
-			requirements[1][1][2] = red -- neither line is met
+			requirements[1][1][2], requirements[3][1][2] = red, red -- neither line is met
 			SkillChange()
 			local after = { a.GetRecipeLock(1), a.GetRecipeLock(3), a.GetRecipeLock(4) }
 			ProfessionRead()
