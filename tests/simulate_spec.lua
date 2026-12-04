@@ -2344,6 +2344,21 @@ describe("simulation", function()
 			end
 			clientDifficulty[101], clientDifficulty[102], clientCapped[101] = nil, nil, nil
 		end)
+		-- Fails if a row's name loses its width limit when a second long name is measured on the same frame: the name ran over the marks.
+		it("a long name stays cut to the row's room on a frame that showed another long name", function()
+			local row
+			for _, button in ipairs(buttons) do if button:IsShown() and rawget(button, "recipe") then row = button end end
+			local recipe, measure = row.recipe, row.Label.GetStringWidth
+			row.Label.GetStringWidth = function(label) return #label.text * 6 end
+			local widths = {}
+			for index, letter in ipairs({ "A", "B" }) do
+				row:ShowRecipe({ recipeID = 900 + index, name = letter:rep(100) }, nil, pns.panel.profession)
+				widths[index] = row.Label.width
+			end
+			row.Label.GetStringWidth = measure
+			row:ShowRecipe(recipe, pns.panel.selected, pns.panel.profession)
+			assert(widths[1] > 0 and widths[1] < 600 and widths[2] == widths[1], ("label widths %s, %s"):format(tostring(widths[1]), tostring(widths[2])))
+		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()
 			local answer = C_TradeSkillUI.GetRecipeInfo

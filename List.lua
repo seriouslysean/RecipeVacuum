@@ -297,6 +297,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	local nameWidth = widths.names[name]
 	if not nameWidth then
 		self.Label:SetWidth(0)
+		self.shownWidth = 0
 		nameWidth = self.Label:GetStringWidth()
 		widths.names[name] = nameWidth
 	end
