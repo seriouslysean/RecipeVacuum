@@ -4,7 +4,7 @@
 -- Style is checked here, at commit time; the library itself refuses only what would break the page or
 -- the line at runtime (docs/rules.md, "Conformance").
 -- Also: lua conformance.lua --comments <file.lua>..., the comment rule alone, and --client, the client check alone (the
--- kit's own checks use both).
+-- kit's own checks use both); --commands <file.lua>, the command text rules alone (the kit's specs use it).
 
 -- Lua's own library, read before anything here sets a global.
 local LUA_NAMES = {}
@@ -286,6 +286,89 @@ local function ClientProblems(api, root, checked, others, luacheckrc, deprecated
 	table.sort(problems)
 	return problems
 end
+
+-- Style rules, as rules.md words them ("Plain text", "Options"): WoW-style plain language, simple
+-- sentences, no colons in settings text, and short notes.
+local SMALL_WORDS = { a = true, an = true, ["and"] = true, as = true, at = true, by = true, ["for"] = true,
+	["in"] = true, of = true, on = true, ["or"] = true, the = true, to = true }
+local NOT_GAME_WORDS = { "addon", "addons", "data", "database", "community", "server", "upload", "sync",
+	"author", "export", "record", "recorded", "records" }
+local DESCRIPTION_LIMIT = 60 -- a help row fits one chat line beside its command
+local NOTE_LIMIT = 120 -- a note is a line or two under its row
+local SENTENCE_WORDS = 16 -- a simple sentence
+
+local RULES = {}
+function RULES.titleCase(text)
+	-- A game slash command (an EMOTEnn_CMD1 string such as "/thank") is the game's own text, lowercase by design.
+	if text:find("^/[%l%d_]+$") then return end
+	local first = true
+	-- A hyphenated name is one word, so a gnomish "-o-" name (Alarm-o-Bot, the game's own) passes on its first letter.
+	for word in text:gmatch("[%a'%-]+") do
+		if not (word:find("^%u") or (not first and SMALL_WORDS[word])) then return "is not in Title Case" end
+		first = false
+	end
+end
+function RULES.oneSentence(text)
+	if text:find("[%.!?]%s+%u") then return "is more than one sentence" end
+end
+function RULES.gameTerms(text)
+	local lower = text:lower()
+	for _, word in ipairs(NOT_GAME_WORDS) do
+		if lower:find("%f[%a]" .. word .. "%f[%A]") then return ("says %q, not a game term"):format(word) end
+	end
+end
+function RULES.plain(text)
+	if text:find("[:;]") then return "uses a colon or semicolon" end
+	for sentence in text:gmatch("[^%.!?]+") do
+		local words = select(2, sentence:gsub("%S+", ""))
+		if words > SENTENCE_WORDS then return ("has a sentence of %d words"):format(words) end
+	end
+end
+-- A choice's description in the shape every module's source choices share, so they read alike across modules. The Self
+-- Found verb may be the one the module's finds really come from ("the chests you open yourself").
+local CHOICE_SHAPES = { "^Tracks only .+ this character %l+%.$", "^Tracks only .+ you see for yourself%.$", "^Tracks only .+ you %l+ yourself%.$",
+	"^Also tracks what your party, guild and friends find%.$",
+	"^Also tracks .+%.$" }
+function RULES.choice(text)
+	local body = text:gsub("^%a+ range%. ", "", 1)
+	for _, shape in ipairs(CHOICE_SHAPES) do
+		if body:find(shape) then return end
+	end
+	return "is not in the source choices' sentence shape"
+end
+function RULES.note(text)
+	if #text > NOTE_LIMIT then return ("is %d characters, over %d"):format(#text, NOTE_LIMIT) end
+end
+function RULES.description(text)
+	if #text > DESCRIPTION_LIMIT then return ("is %d characters, over %d"):format(#text, DESCRIPTION_LIMIT) end
+	if text:find("[<%[]") then return "puts arguments in the description, not in usage" end
+end
+
+-- The problems the named rules find in one text, joined, or nil.
+local function TextProblems(text, rules)
+	local problems = {}
+	for _, rule in ipairs(rules) do
+		local found = RULES[rule](text)
+		if found then problems[#problems + 1] = found end
+	end
+	return #problems > 0 and table.concat(problems, "; ") or nil
+end
+
+-- A command's player text: chat help shows its usage, description and note, its options row its label, button and
+-- description. A troubleshooting entry is the working build's and is held to the description rule alone.
+local COMMAND_TEXT = {
+	{ "description", { "description", "gameTerms", "plain" } },
+	{ "note", { "gameTerms", "plain", "note" } },
+	{ "label", { "gameTerms" } },
+	{ "button", { "gameTerms" } },
+	{ "usage", { "gameTerms" } },
+}
+local TROUBLESHOOTING_TEXT = { { "description", { "description" } } }
+-- The fields of one command entry to check, each with its rules.
+local function CommandText(entry)
+	return entry.troubleshooting and TROUBLESHOOTING_TEXT or COMMAND_TEXT
+end
+
 local CLIENT_CHECK = "every call the listing resolves is to a function the client has (tests/clientapi.lua)"
 local CLIENT_FIX = "; check the name, or declare a native seen in game in .luacheckrc: `-- undocumented: <name>, <reason>`"
 
@@ -330,6 +413,24 @@ if arg[1] == "--comments" then
 	end
 	assert(arg[2], "usage: lua conformance.lua --comments <file.lua>...")
 	print(count == 0 and "COMMENTS PASS" or (count .. " COMMENT PROBLEMS"))
+	os.exit(count == 0 and 0 or 1)
+end
+
+-- lua conformance.lua --commands <file.lua>: the command text rules alone, on the entries the file returns (the kit's
+-- specs use it).
+if arg[1] == "--commands" then
+	local count = 0
+	for _, entry in ipairs(dofile(assert(arg[2], "usage: lua conformance.lua --commands <file.lua>"))) do
+		for _, field in ipairs(CommandText(entry)) do
+			local text = entry[field[1]]
+			local problems = type(text) == "string" and TextProblems(text, field[2])
+			if problems then
+				print(("FAIL command %s %s %q: %s"):format(tostring(entry.action), field[1], text, problems))
+				count = count + 1
+			end
+		end
+	end
+	print(count == 0 and "COMMANDS PASS" or (count .. " COMMAND PROBLEMS"))
 	os.exit(count == 0 and 0 or 1)
 end
 
@@ -1206,63 +1307,6 @@ for _, entry in ipairs(questions) do
 		table.concat(loose, ", "))
 end
 
--- Style rules, as rules.md words them ("Plain text", "Options"): WoW-style plain language, simple
--- sentences, no colons in settings text, and short notes.
-local SMALL_WORDS = { a = true, an = true, ["and"] = true, as = true, at = true, by = true, ["for"] = true,
-	["in"] = true, of = true, on = true, ["or"] = true, the = true, to = true }
-local NOT_GAME_WORDS = { "addon", "addons", "data", "database", "community", "server", "upload", "sync",
-	"author", "export", "record", "recorded", "records" }
-local DESCRIPTION_LIMIT = 60 -- a help row fits one chat line beside its command
-local NOTE_LIMIT = 120 -- a note is a line or two under its row
-local SENTENCE_WORDS = 16 -- a simple sentence
-
-local RULES = {}
-function RULES.titleCase(text)
-	-- A game slash command (an EMOTEnn_CMD1 string such as "/thank") is the game's own text, lowercase by design.
-	if text:find("^/[%l%d_]+$") then return end
-	local first = true
-	-- A hyphenated name is one word, so a gnomish "-o-" name (Alarm-o-Bot, the game's own) passes on its first letter.
-	for word in text:gmatch("[%a'%-]+") do
-		if not (word:find("^%u") or (not first and SMALL_WORDS[word])) then return "is not in Title Case" end
-		first = false
-	end
-end
-function RULES.oneSentence(text)
-	if text:find("[%.!?]%s+%u") then return "is more than one sentence" end
-end
-function RULES.gameTerms(text)
-	local lower = text:lower()
-	for _, word in ipairs(NOT_GAME_WORDS) do
-		if lower:find("%f[%a]" .. word .. "%f[%A]") then return ("says %q, not a game term"):format(word) end
-	end
-end
-function RULES.plain(text)
-	if text:find("[:;]") then return "uses a colon or semicolon" end
-	for sentence in text:gmatch("[^%.!?]+") do
-		local words = select(2, sentence:gsub("%S+", ""))
-		if words > SENTENCE_WORDS then return ("has a sentence of %d words"):format(words) end
-	end
-end
--- A choice's description in the shape every module's source choices share, so they read alike across modules. The Self
--- Found verb may be the one the module's finds really come from ("the chests you open yourself").
-local CHOICE_SHAPES = { "^Tracks only .+ this character %l+%.$", "^Tracks only .+ you see for yourself%.$", "^Tracks only .+ you %l+ yourself%.$",
-	"^Also tracks what your party, guild and friends find%.$",
-	"^Also tracks .+%.$" }
-function RULES.choice(text)
-	local body = text:gsub("^%a+ range%. ", "", 1)
-	for _, shape in ipairs(CHOICE_SHAPES) do
-		if body:find(shape) then return end
-	end
-	return "is not in the source choices' sentence shape"
-end
-function RULES.note(text)
-	if #text > NOTE_LIMIT then return ("is %d characters, over %d"):format(#text, NOTE_LIMIT) end
-end
-function RULES.description(text)
-	if #text > DESCRIPTION_LIMIT then return ("is %d characters, over %d"):format(#text, DESCRIPTION_LIMIT) end
-	if text:find("[<%[]") then return "puts arguments in the description, not in usage" end
-end
-
 -- Text checked against the named rules. A Blizzard global string (an all-caps name the stand-ins do not
 -- define) is Blizzard's own words and passes; anything else that is not a string fails, so no check can
 -- loop on a stand-in.
@@ -1276,12 +1320,8 @@ local function Text(what, text, rules)
 		check(what .. " is text", false, "got " .. type(text))
 		return
 	end
-	local problems = {}
-	for _, rule in ipairs(rules) do
-		local found = RULES[rule](text)
-		if found then problems[#problems + 1] = found end
-	end
-	check(("%s %q"):format(what, text), #problems == 0, table.concat(problems, "; "))
+	local problems = TextProblems(text, rules)
+	check(("%s %q"):format(what, text), problems == nil, problems)
 end
 
 local ROW_KINDS = { checkbox = true, choice = true, keybinding = true }
@@ -1290,10 +1330,12 @@ for _, sections in pairs(pages) do
 	pageCount = pageCount + 1
 	for _, section in ipairs(sections) do
 		Text("heading", section.heading, { "titleCase", "gameTerms" })
+		Text("heading tooltip", section.tooltip, { "gameTerms" })
 		for _, row in ipairs(section.rows) do
 			check(("row kind %q"):format(tostring(row.kind)), ROW_KINDS[row.kind] == true,
 				"only checkbox, choice and keybinding rows: BuildOptions builds nothing else, and the kit adds the buttons (docs/options.md, \"Allowed controls\")")
 			for _, choice in ipairs(row.kind == "choice" and row.values or {}) do
+				Text("choice", choice.label, { "gameTerms" })
 				if section.place == "sources" then
 					Text("choice " .. tostring(choice.label), choice.description, { "gameTerms", "plain", "choice" })
 				else
@@ -1309,11 +1351,9 @@ end
 for _, entries in pairs(commandTables) do
 	commandCount = commandCount + 1
 	for _, entry in ipairs(entries) do
-		if entry.troubleshooting then
-			Text("troubleshooting command " .. tostring(entry.action), entry.description, { "description" })
-		else
-			Text("command " .. tostring(entry.action), entry.description, { "description", "gameTerms", "plain" })
-			Text("note under command " .. tostring(entry.action), entry.note, { "gameTerms", "plain", "note" })
+		for _, field in ipairs(CommandText(entry)) do
+			Text(("%scommand %s %s"):format(entry.troubleshooting and "troubleshooting " or "", tostring(entry.action), field[1]),
+				entry[field[1]], field[2])
 		end
 	end
 end

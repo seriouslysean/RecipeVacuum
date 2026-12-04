@@ -242,10 +242,13 @@ end
 Settings = setmetatable({
 	RegisterVerticalLayoutCategory = Category,
 	RegisterVerticalLayoutSubcategory = Category,
+	-- The value lives in the addon's own table, the default written there when the key is nil
+	-- (AddOnSettingMixin:Init, Blizzard_Settings_Shared/Blizzard_Setting.lua).
 	RegisterAddOnSetting = function(_, variable, key, db, _, label, default)
-		local setting = { variable = variable, key = key, label = label, value = default }
-		function setting:GetValue() return self.value end
-		function setting:SetValue(value) self.value = value end
+		if db[key] == nil then db[key] = default end
+		local setting = { variable = variable, key = key, label = label }
+		function setting:GetValue() return db[key] end
+		function setting:SetValue(value) db[key] = value end
 		function setting:SetValueChangedCallback() end
 		return setting
 	end,
