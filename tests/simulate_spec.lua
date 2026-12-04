@@ -592,6 +592,16 @@ describe("simulation", function()
 				and a.GetRecipeLock(2) == false and a.GetRecipeLock(3) == false and a.GetRecipeLock(4) == "Requires Goblin Engineer"
 				and a.GetRecipeLock(5) == false, "specialization lock uses the made item's requirement line")
 		end)
+		-- Fails if a skill change forgets the picked specialization: only the profession's first read of the session finds it again, so every
+		-- lock on the other specialization was gone until a recipe was learned or a reload.
+		it("a skill change keeps the lock on the other specialization", function()
+			local framesBefore = #frames
+			load("Unlearned.lua", a)
+			local skillFrame = frames[framesBefore + 1]
+			assert(skillFrame and skillFrame.events.SKILL_LINES_CHANGED, "Unlearned.lua listens for skill changes")
+			skillFrame.script(skillFrame, "SKILL_LINES_CHANGED")
+			assert(a.GetRecipeLock(1) == "Requires Goblin Engineer", "lock after a skill change: " .. tostring(a.GetRecipeLock(1)))
+		end)
 		-- Before a specialization is picked every such line is unmet, and nothing locks.
 		it("no lock before a specialization is picked", function()
 			local a3 = boot(nil)

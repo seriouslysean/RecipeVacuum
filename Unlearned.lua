@@ -48,7 +48,7 @@ ns.toolkit:EventFrame(ns.module, {
 		ns.ClearRecipeLocks()
 	end,
 	SKILL_LINES_CHANGED = function()
-		ns.ClearRecipeLocks()
+		ns.ClearRecipeLocks(true)
 		local snapshot = SkillSnapshot()
 		if snapshot == skillSnapshot then
 			ns.toolkit:Trace(ns.module, "skills unchanged", "event", "SKILL_LINES_CHANGED")

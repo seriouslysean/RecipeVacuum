@@ -953,7 +953,9 @@ function ns.GetRecipeLock(recipeID)
 	return state ~= MET and state and profession and specialized[profession] and state or false
 end
 
-function ns.ClearRecipeLocks()
+-- keepPicked: a skill change can change a line's color but not the pick, which only the
+-- profession's first read of a session or one after a learned recipe finds again.
+function ns.ClearRecipeLocks(keepPicked)
 	wipe(recipeSpecs)
-	wipe(specialized)
+	if not keepPicked then wipe(specialized) end
 end
