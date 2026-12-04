@@ -2410,6 +2410,22 @@ describe("simulation", function()
 			row:ShowRecipe(recipe, pns.panel.selected, pns.panel.profession)
 			assert(widths[1] > 0 and widths[1] < 600 and widths[2] == widths[1], ("label widths %s, %s"):format(tostring(widths[1]), tostring(widths[2])))
 		end)
+		-- Fails if a source seen again at a new spot keeps Map Pin on the old spot until the details are drawn for something else.
+		it("Map Pin follows a source that moved", function()
+			local sourceRows, details = pns.SourceRows, pns.panel.Details
+			local spot = { mapID = 1429, x = 0.25, y = 0.5 }
+			pns.SourceRows = function()
+				return { { label = "Vendor", target = { label = "Vendor", mapID = spot.mapID, x = spot.x, y = spot.y } } }
+			end
+			details:Fill(pns.panel.selected, pns.panel.profession)
+			spot.x, spot.y = 0.75, 0.125
+			details:Fill(pns.panel.selected, pns.panel.profession)
+			local pinned = details.Pins.mapButton.single
+			pns.SourceRows = sourceRows
+			details:Fill(pns.panel.selected, pns.panel.profession)
+			assert(pinned and pinned.target.x == 0.75 and pinned.target.y == 0.125,
+				"Map Pin is on " .. tostring(pinned and pinned.target.x) .. ", " .. tostring(pinned and pinned.target.y))
+		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()
 			local answer = C_TradeSkillUI.GetRecipeInfo
