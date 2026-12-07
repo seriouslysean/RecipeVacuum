@@ -2821,6 +2821,63 @@ describe("simulation", function()
 				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
 				assert(ok, err)
 			end)
+			-- Fails if a stick scroll moves the cursor off a place's secure button onto its plain entry, whose press pins the place
+			-- but never opens the map; or, with no secure buttons, if the cursor stays behind instead of following the scroll.
+			-- The reselection stands in for Blizzard's after a stick scroll (SmartNavigation.lua, UpdateScrollSelection and
+			-- SelectClosestScrollFrameButton): unless the scroll frame keeps the previous button, the button nearest the view's
+			-- middle among those FindButtons found under the scroll frame, which are the plain entries.
+			it("a right-stick scroll leaves the cursor on a button that opens the map, or follows the scroll without one", function()
+				local kept = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION,
+					pns.PinNavFrame, SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll, SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll,
+					SmartNavigation_ResetData }
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				-- As Blizzard's own (Utility.lua): a value on the frame, read raw because the stand-in frames answer every key.
+				SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll = function(frame) frame.smartNavMaintainPreviousButtonOnScroll = true end
+				SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll = function(frame) return frame and rawget(frame, "smartNavMaintainPreviousButtonOnScroll") end
+				SmartNavigation_ResetData = function(frame) frame.smartNavMaintainPreviousButtonOnScroll = nil end
+				screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1 -- room for the cap below
+				local function Reselect(cursor)
+					local scroll = menu.scroll
+					if SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll(scroll) then return cursor end
+					local middle = (scroll:GetTop() + scroll:GetBottom()) / 2
+					local best, bestDistance
+					for _, entry in ipairs(pins.sourceButtons) do
+						local distance = math.max(0, entry:GetBottom() - middle, middle - entry:GetTop())
+						if not bestDistance or distance < bestDistance then best, bestDistance = entry, distance end
+					end
+					return best
+				end
+				local ok, err = pcall(function()
+					for _, case in ipairs({
+						{ name = "Open Map With Pin on", secure = true },
+						{ name = "Open Map With Pin off", secure = false },
+					}) do
+						local shields = {}
+						pns.PinNavFrame = function(control)
+							if not (case.secure and tContains(pins.sourceButtons, control)) then return control end
+							shields[control] = shields[control] or { control = control, IsShown = function() return true end }
+							return shields[control]
+						end
+						Open(12)
+						local first = pins.sourceButtons[1]
+						local cursor = pns.PinNavFrame(first) -- down from Map Pin lands here
+						menu.scroll:SetVerticalScroll(menu.scroll:GetVerticalScrollRange())
+						cursor = Reselect(cursor)
+						if case.secure then
+							assert(cursor == shields[first], case.name .. ": the cursor left the secure button for a plain entry")
+						else
+							assert(cursor ~= first and cursor:GetBottom() >= VIEW_TOP - CAP and cursor:GetTop() <= VIEW_TOP,
+								case.name .. ": the cursor did not follow the scroll")
+						end
+					end
+				end)
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION,
+					pns.PinNavFrame, SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll, SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll,
+					SmartNavigation_ResetData = unpack(kept, 1, 7)
+				menu.scroll.smartNavMaintainPreviousButtonOnScroll = nil
+				assert(ok, err)
+			end)
 		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()

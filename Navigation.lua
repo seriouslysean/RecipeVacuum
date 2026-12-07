@@ -387,15 +387,34 @@ function ns.NavigationMixin:Collect()
 	end
 	if pins.placeMenu and pins.placeMenu:IsShown() then
 		previous = pins.mapMore
+		local secure = false
 		for _, button in ipairs(pins.sourceButtons) do
 			if button:IsShown() then
 				local target = ns.PinNavFrame(button)
+				secure = secure or target ~= button
 				self:Chain(previous, target)
 				previous = target
 			end
 		end
+		self:HoldOnScroll(pins.placeMenu.scroll, secure)
 	end
 	return rowCount, count
+end
+
+-- After a stick scroll Blizzard reselects among the scroll frame's own buttons, the places' plain entries, never their
+-- secure buttons, which are UIParent's: the cursor would leave the button that opens the map. Blizzard's mark for a cursor
+-- that is not in the scrolled content keeps it where it is (Blizzard_GamepadSmartNavigation/Utility.lua,
+-- SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll). Without secure buttons the cursor follows the scroll,
+-- as in the recipe list.
+function ns.NavigationMixin:HoldOnScroll(scroll, hold)
+	if not (SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll and SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll
+		and SmartNavigation_ResetData) then return end
+	if (SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll(scroll) and true or false) == hold then return end
+	if hold then
+		SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll(scroll)
+	else
+		SmartNavigation_ResetData(scroll) -- the only way to clear the mark; nothing else of ours is set on this frame
+	end
 end
 
 -- Only the jumps that changed are set or cleared: each is a

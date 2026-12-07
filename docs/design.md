@@ -104,11 +104,12 @@ Build on a departure only once approved.
 ### Map Pin's list of places
 
 - Show at most 8 places, then scroll: the extent of the Menu guide's "Scrolling Menus" example (`11_0_0_MenuImplementationGuide.lua`), passed to `SetScrollMode` by `Blizzard_CurrencyTransfer.lua`, `Blizzard_HousingHouseFinder.lua`, `Blizzard_HousingDashboardHouseDropdown.lua` and `Blizzard_HousingHouseSettings.lua`. Five places reached the Deck's bottom edge; eight is the most seen.
-- Never past the screen where it opens, in whole places; the smaller limit wins.
-- Open below Map Pin, or above when below is short and above has more room (`Menu.lua`, `FlipPositionIfOffscreen`).
+- Never past the screen where it opens, in whole places; the smaller limit wins. One place shows even when neither side has room for it, at an extreme UI scale, and then reaches past the screen.
+- Open below Map Pin, or above when below is short and above has more room. The room test is this addon's: Blizzard flips a menu that overflows the screen, without comparing the room on either side (`Menu.lua`, `FlipPositionIfOffscreen`).
 - Scroll in a `ScrollFrameTemplate` ("Departs from Blizzard": no ScrollBox), its bar shown only while the list scrolls, 10 px from the places (`MenuProxyMixin:InitScrollLayout`); a wheel step is one place.
 - Cut each place's secure button to the part of the place in view: it is `UIParent`'s, so the list's clip does not reach it.
 - Pass the cursor's select from a secure button to its control, which scrolls the place into view ("Focus scroll"); point the right stick at the list while the cursor is in it.
+- Keep the cursor on its secure button while the right stick scrolls the list (`SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll`): Blizzard otherwise reselects among the scroll frame's own buttons, the plain places, whose press pins without opening the map (`SmartNavigation.lua`, `UpdateScrollSelection`). Marking the places ignored instead leaves that reselection nothing to pick, and it clears the cursor; moving the cursor back to the secure button would run on every scrolled frame. Without secure buttons (Open Map With Pin off) the cursor follows the scroll, as in the recipe list.
 
 ### Frame pool
 
@@ -215,7 +216,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 
 - With every band closed, press right from the window's pane: does the cursor land on a heading?
 - Press B in Map Pin's place list: does it close, as Escape does?
-- On the Deck, open Map Pin's list with more than 8 places: does down past the last shown place bring the next into view, does the right stick scroll the list, does B close it, and does a pressed place pin its own spot?
+- On the Deck, open Map Pin's list with more than 8 places: does down past the last shown place bring the next into view, does the right stick scroll the list, does B close it, and does a pressed place pin its own spot? With Open Map With Pin on, scroll by the right stick and press A: does the map open, and where is the cursor drawn when its place has scrolled out of view?
 - On the Mac, open the same list: does the wheel scroll it over a place and over its edges, does a click just above or below the list pin nothing, and does a place cut by the view pin only from its shown part?
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
