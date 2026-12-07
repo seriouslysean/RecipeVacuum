@@ -263,7 +263,6 @@ end
 
 function ns.NavigationMixin:Entered(frame)
 	local from, kind = self.zone, frame.navKind
-	-- The panel's toggle is on the window, outside the panel.
 	self.zone = (kind == "toggle" and "outside") or (kind == "place" and "places") or (kind and "details") or "list"
 	self:ApplyIgnore()
 	self:StickFor(self.zone)
@@ -485,7 +484,9 @@ function ns.NavigationMixin:Hints()
 		-- The game's own instance says the template is loaded.
 		local thumb = on and not hint and GamepadScrollBarHint and frame.ScrollBar and frame.ScrollBar.Track and frame.ScrollBar.Track.Thumb
 		if thumb then
-			hint = CreateFrame("Frame", nil, thumb, "GamepadScrollBarHintTemplate")
+			-- On UIParent as the game's own instance (ScrollBarHint.xml), and SetOwner moves it to the thumb:
+			-- made under the window in combat, it would show the blocked-action message (docs/design.md, "Gamepad").
+			hint = CreateFrame("Frame", nil, UIParent, "GamepadScrollBarHintTemplate")
 			hint:SetOwner(thumb, "CENTER")
 			self.hints[kind] = hint
 		end

@@ -2276,7 +2276,16 @@ describe("simulation", function()
 		local outgoingRegistered, pns, queue, buttons, traces, init, Fake, inLine, learnedIDs, clientDifficulty, clientCapped, skillRank
 		local made = {} -- every stand-in frame, in creation order
 		local strings = {} -- every stand-in font string
+		local blocked = {} -- frames made under the window in combat: each showed the blocked-action message in the game
 		local function Flush() while #queue > 0 do table.remove(queue, 1)() end end
+		-- The caller lifts the lockdown first, as the game does before the event: a global set here would not reach the spec's.
+		local function CombatEnds()
+			for index = 1, #made do
+				local scripts = rawget(made[index], "scripts")
+				if scripts and scripts.OnEvent then scripts.OnEvent(made[index], "PLAYER_REGEN_ENABLED") end
+			end
+			Flush()
+		end
 		local function Names()
 			local names = {}
 			for _, button in ipairs(buttons) do if button:IsShown() and rawget(button, "recipe") then names[#names + 1] = button.Label.text end end
@@ -2365,6 +2374,11 @@ describe("simulation", function()
 				ProfessionsButtonTemplate = { "Icon", "IconBorder" }, -- Blizzard_ProfessionsTemplates.xml:42
 			}
 			CreateFrame = function(kind, _, parent, template)
+				-- Blizzard's navigation refreshes the window's buttons for a frame made under it, through a call combat refuses
+				-- (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260, SecureHelper.lua:182).
+				local under = parent
+				while under and under ~= ProfessionsFrame do under = type(under) == "table" and rawget(under, "parent") or nil end
+				if under and InCombatLockdown() then blocked[#blocked + 1] = template or kind end
 				local f = Fake(parent)
 				made[#made + 1] = f
 				if kind == "Button" then f.shown = true; buttons[#buttons + 1] = f end
@@ -2513,6 +2527,30 @@ describe("simulation", function()
 			LoadPanelFiles(pns)
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
+		end)
+		-- Fails if the page's first Init in combat makes a frame under the window, if the panel is not made once combat ends, or
+		-- if Blizzard does not read the window's buttons again for the toggle made with a closed panel (nothing else asks then).
+		it("a first page in combat makes nothing under the window, and the panel and its toggle once combat ends", function()
+			wipe(blocked)
+			local nav = { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
+			local refreshed = 0
+			SmartNavigation = { RefreshButtonGroups = function() refreshed = refreshed + 1 end }
+			SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+			pns.options.panelClosed = true
+			InCombatLockdown = function() return true end
+			local ok, err = pcall(function()
+				init()
+				Flush()
+				assert(#blocked == 0 and not pns.panel, "frames made under the window in combat: " .. table.concat(blocked, ", "))
+				InCombatLockdown = function() return false end
+				CombatEnds()
+				assert(pns.panel and pns.panel.Toggle:IsShown() and not pns.panel:IsShown(), "the panel, closed, and its toggle are made once combat ends")
+				assert(refreshed == 1, "Blizzard reads the window's buttons again for the toggle: " .. refreshed)
+			end)
+			InCombatLockdown = function() return false end
+			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
+			pns.options.panelClosed = nil -- the next page shows it
+			assert(ok, err)
 		end)
 		-- Fails if each Init of the crafting page, several in one frame as the window opens, rebuilds the list: the window froze for 6 s.
 		it("several Init calls in one frame build the list once", function()
@@ -3077,14 +3115,6 @@ describe("simulation", function()
 			panel.onCloseCallback(panel.CloseButton)
 			assert(toggle:IsShown() and not panel:IsShown(), "the toggle stays with the panel closed")
 			assert(tContains(buttons, toggle) and Under(toggle, ProfessionsFrame) and not Under(toggle, panel), "the toggle is a button of the window, not of the panel")
-			-- Made with the panel, maybe after Blizzard read the window's buttons: with the panel closed, only this asks again.
-			local refreshed, nav = 0, { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
-			SmartNavigation = { RefreshButtonGroups = function() refreshed = refreshed + 1 end }
-			SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
-			panel.Nav:NoteFramesAdded()
-			panel.Nav:Sync()
-			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
-			assert(refreshed == 1, "a new frame has Blizzard read the window's buttons again with the panel closed")
 			toggle.list, toggle.scrollFrame = false, false -- a stand-in answers every key, where the game's Button has neither
 			toggle:OnSmartNavSelect()
 			assert(panel.Nav.zone == "outside", "the cursor on the toggle is outside the panel: " .. panel.Nav.zone)
@@ -3107,6 +3137,34 @@ describe("simulation", function()
 			panel:SetOpen(true)
 			Flush()
 			assert(panel:IsShown(), "the panel is open for the specs after")
+		end)
+		-- Fails if a closed panel opened in combat for a new character's first choice makes the choice under the window, or
+		-- shows the panel with no choice in it; or if the choice is not made and shown once combat ends.
+		it("a closed panel opened in combat for the first choice shows it once combat ends", function()
+			wipe(blocked)
+			local panel = pns.panel
+			local saved = { NORMAL_FONT_COLOR, pns.options.levelPicked }
+			NORMAL_FONT_COLOR = NORMAL_FONT_COLOR or { r = 1, g = 1, b = 1 }
+			panel.GetWidth, panel.GetHeight = function() return 300 end, function() return 600 end
+			local ok, err = pcall(function()
+				assert(not panel.choice, "no choice made yet")
+				panel.onCloseCallback(panel.CloseButton)
+				pns.options.levelPicked = false
+				InCombatLockdown = function() return true end
+				pns.ShowPanel() -- the toggle's and the command's open
+				Flush()
+				assert(#blocked == 0 and not panel.choice and not panel:IsShown(), "frames made under the window in combat: " .. table.concat(blocked, ", "))
+				InCombatLockdown = function() return false end
+				CombatEnds()
+				assert(panel.choice and panel.choice:IsShown() and panel:IsShown(), "the choice shows once combat ends")
+			end)
+			InCombatLockdown = function() return false end
+			NORMAL_FONT_COLOR, pns.options.levelPicked = saved[1], saved[2]
+			panel.GetWidth, panel.GetHeight = nil, nil
+			panel.Request()
+			Flush()
+			assert(ok, err)
+			assert(panel:IsShown() and not panel.choice:IsShown(), "the list is back for the specs after")
 		end)
 		-- Fails if the toggle and the rank mark overlap each other or the link button, with the link button shown (mouse) or
 		-- hidden by the Gamepad UI (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place.
@@ -3202,6 +3260,60 @@ describe("simulation", function()
 				assert(height >= 91.5 + 25.5 + 2 * 45 + 39 + 20, "3 reagents fit without scrolling: " .. height) -- label 33 below the header
 			end)
 			schematic.reagentSlotSchematics = {}
+			assert(ok, err)
+		end)
+		-- Fails if a frame the details or the stick's hint make on first need, which can come in combat, is made under the window
+		-- there: reagent rows past those made ahead, Map Pin's controls when combat came before they were made ahead, the hint
+		-- on the list's scroll bar when the window's glow comes back in combat.
+		it("frames made on first need in combat are made off the window and still show", function()
+			wipe(blocked)
+			local panel = pns.panel
+			local details, pins, nav = panel.Details, panel.Details.Pins, panel.Nav
+			local schematic, picked = C_TradeSkillUI.GetRecipeSchematic, { reagentSlotSchematics = {} }
+			local saved = { pins.mapButton, pins.mapMore, nav.stickAt, nav.hints, GamepadScrollBarHint, rawget(panel, "FrameGlow"), ProfessionsFrame.FrameGlow }
+			C_TradeSkillUI.GetRecipeSchematic = function() return picked end
+			local function Pick(reagents)
+				wipe(picked.reagentSlotSchematics)
+				for id = 1, reagents do picked.reagentSlotSchematics[id] = { reagentType = 1, quantityRequired = 1, reagents = { { itemID = id } } } end
+				local row
+				for _, button in ipairs(buttons) do if button:IsShown() and rawget(button, "recipe") then row = row or button end end
+				row.scripts.OnClick(row, "LeftButton")
+				Flush()
+			end
+			local cases = {
+				{ name = "reagent rows", run = function() Pick(#details.reagentRows + 4) end, shown = function()
+					for _, button in ipairs(details.reagentRows) do if not (button:IsShown() and button:GetParent() == details.child) then return false end end
+					return true
+				end },
+				{ name = "Map Pin's controls", run = function()
+					pins.mapButton, pins.mapMore = false, false
+					Pick(1)
+				end, shown = function() return pins.mapButton and pins.mapButton:IsShown() and pins.mapButton:GetParent() == details end },
+				{ name = "the stick's hint", run = function()
+					GamepadScrollBarHint = Fake()
+					local bar = panel.List.scroll.ScrollBar
+					bar.Track = Fake(bar)
+					bar.Track.Thumb = Fake(bar.Track)
+					nav.stickAt, nav.hints = "list", {}
+					panel.FrameGlow, ProfessionsFrame.FrameGlow = Fake(panel), Fake(ProfessionsFrame)
+					panel.FrameGlow:Hide()
+					nav:Glow("OnShow")
+				end, shown = function() return nav.hints.list ~= nil and nav.hints.list:IsShown() end },
+			}
+			local ok, err = pcall(function()
+				for _, case in ipairs(cases) do
+					InCombatLockdown = function() return true end
+					case.run()
+					assert(#blocked == 0, case.name .. ": made under the window in combat: " .. table.concat(blocked, ", "))
+					assert(case.shown(), case.name .. ": shown in combat")
+					InCombatLockdown = function() return false end
+					CombatEnds()
+				end
+			end)
+			InCombatLockdown = function() return false end
+			C_TradeSkillUI.GetRecipeSchematic = schematic
+			pins.mapButton, pins.mapMore, nav.stickAt, nav.hints, GamepadScrollBarHint = saved[1], saved[2], saved[3], saved[4], saved[5]
+			panel.FrameGlow, ProfessionsFrame.FrameGlow = saved[6], saved[7]
 			assert(ok, err)
 		end)
 		-- Fails if a failed load of a reagent asks again from its own answer, which redrew and asked every frame; or if it is never asked

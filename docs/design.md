@@ -29,6 +29,8 @@ Build on a departure only once approved.
 - Move a position saved on a continent to its zone, also at `PLAYER_LOGIN`: Odd Child was saved on map 1415, 1 of 83.
 - Set jump overrides only out of combat and clear them on `PLAYER_REGEN_DISABLED`: a stale one shows the blocked-action message in combat.
 - Mark, clear or refresh nothing in combat: `SecureHelper.lua:25-27` refuses overrides and `RefreshButtonGroups`.
+- Make no frame under `ProfessionsFrame` in combat: Blizzard's post-hook on `CreateFrame` refreshes the navigated window the given parent leads up to, shown or not (`Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260-262`, `GetParentPanelInfo` at :1032, `UpdateParent` at :1799), and combat refuses the refresh with the blocked-action message (`SecureHelper.lua:182`), seen from another addon's frame on the loot window. Make the panel, its toggle and the first choice at `PLAYER_REGEN_ENABLED`, the panel away until then.
+- Make what combat can need (list rows, the details' frames, the stick's hint) under `UIParent` or the list's hidden holder, then move it in: the hook reads only the parent given, nothing hooks `SetParent`, and `GamepadScrollBarHintMixin:SetOwner` moves the game's own hint the same way (`ScrollBarHint.lua`). Have Blizzard read the window's buttons again after a move, out of combat.
 - Seen clean (Deck, 71139, 2026-11-30): 43 presses down 64 rows, over a hundred moves, 25 entries, 35 round trips.
 
 ### Window of frames
@@ -121,7 +123,7 @@ Build on a departure only once approved.
 
 ### Rank mark
 
-- Make it our own Button under `UIParent`, never marked ignored: the d-pad reaches it (Deck, 2026-11-26).
+- Make it our own Button under `UIParent`, never marked ignored.
 - Place it after the panel's toggle.
 
 ## Addon menu
@@ -219,6 +221,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - On the Deck, open Map Pin's list with more than 8 places: does down past the last shown place bring the next into view, does the right stick scroll the list, does B close it, and does a pressed place pin its own spot? With Open Map With Pin on, scroll by the right stick and press A: does the map open, and where is the cursor drawn when its place has scrolled out of view?
 - On the Mac, open the same list: does the wheel scroll it over a place and over its edges, does a click just above or below the list pin nothing, and does a place cut by the view pin only from its shown part?
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).
+- Under the Gamepad UI, in combat: open a profession for the first time this session, open a closed panel for a new character's first choice, and pick a recipe with more than 8 reagents. Does any show a blocked-action message, does the panel come once combat ends, and do the reagents moved in during combat reach the d-pad after it?
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
 - Click the map link in one of our chat lines, with the mouse and under the Gamepad UI: does the map open with navigation left clean?
 - With the mouse, click the panel's X, then run `/recipevacuum show`: does the panel close and come back, with the window left open?

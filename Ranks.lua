@@ -214,7 +214,6 @@ local function UpdateRankMark()
 		mark:SetScript("OnLeave", GameTooltip_Hide)
 		mark:SetScript("OnClick", OnClick)
 	end
-	-- The toggle follows the link button, or takes its place when it is hidden.
 	mark:ClearAllPoints()
 	mark:SetPoint("LEFT", toggle, "RIGHT", MARK_GAP, 0)
 	mark.rank = Professions.InLocalCraftingMode() and NextRank() or nil

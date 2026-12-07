@@ -40,6 +40,7 @@ local LINK_X, LINK_Y = -2, -4
 local TOGGLE_GAP = 4 -- space after the link button
 
 local panel -- made on the window's first page
+local waitingInit = false -- that page's info, when it came in combat
 
 -- Closed stays closed for this character until the player opens it again (docs/data.md, "Layers").
 local function Closed()
@@ -133,6 +134,7 @@ end
 
 function ns.PanelMixin:ShowChoice(shown)
 	if shown == (self.choice and self.choice:IsShown() or false) then return end
+	if not self.choice and InCombatLockdown() then return end -- made once combat ends, as the panel (docs/design.md, "Gamepad")
 	-- The cursor on a card loses its button when the choice goes; it is moved once the list is back.
 	local cursor = not shown and SmartNavigation and SmartNavigation.currentButton
 	self.cursorLost = false
@@ -256,7 +258,8 @@ end
 function ns.PanelMixin:UpdateVisibility()
 	local left, center = GetUIPanel("left"), GetUIPanel("center")
 	local covered = (center and center ~= ProfessionsFrame) or (left and left ~= ProfessionsFrame)
-	self:SetShown(self.wanted and not Closed() and not covered and (not self.bare or ns.ChoiceWaits()))
+	local choiceLater = ns.ChoiceWaits() and self.choice == false and InCombatLockdown() -- the panel waits with it
+	self:SetShown(self.wanted and not Closed() and not covered and not choiceLater and (not self.bare or ns.ChoiceWaits()))
 	self:UpdateToggle()
 end
 
@@ -527,6 +530,12 @@ end
 -- so it only asks for one rebuild of ours.
 local function OnInit(_, info)
 	if not panel then
+		-- Blizzard's navigation refreshes the window's buttons for each frame made under it, which combat refuses
+		-- (docs/design.md, "Gamepad").
+		if InCombatLockdown() then
+			waitingInit = info
+			return
+		end
 		panel = CreateFrame("Frame", nil, ProfessionsFrame, "PortraitFrameTemplate")
 		ns.panel = panel
 		Mixin(panel, ns.PanelMixin)
@@ -578,6 +587,10 @@ ns.toolkit:EventFrame(ns.module, {
 		if list and list.finished then list:Warm() end
 		if panel then panel.Details.Resume() end
 		if list and (list.wantCursor or list.orphan) then list:Fill() end -- a cursor kept through a rebuild in combat goes to its item
+		if panel and not panel.choice and ns.ChoiceWaits() then panel.Request() end
+		local info = waitingInit
+		waitingInit = false
+		if info and not panel and ProfessionsFrame:IsShown() then OnInit(nil, info) end
 	end,
 	-- A bank change alone asks for no redraw.
 	PLAYERBANKSLOTS_CHANGED = function()

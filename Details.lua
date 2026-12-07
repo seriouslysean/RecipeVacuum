@@ -59,6 +59,8 @@ ns.layout.DETAIL_FIT_HEIGHT = REAGENTS_VIEW_TOP + (FIT_REAGENTS - 1) * REAGENT_P
 local DETAIL_SCROLL_RIGHT = FRAME_INSET -- clears the box's border
 local DETAIL_ROWS_AHEAD = 8 -- a recipe with more makes the rest
 
+-- The details' frames are made under the list's hidden holder and moved in on their first draw: one made
+-- under the window in combat shows the blocked-action message (docs/design.md, "Gamepad").
 local function Pooled(frames, index, make, owner)
 	frames[index] = frames[index] or make(owner)
 	return frames[index]
@@ -188,7 +190,7 @@ end
 -- The window's Filter button's own art on a Button of ours, so no Blizzard menu is ever set up on it.
 function ns.PinsMixin:MakeMapMore()
 	local pins, art = self, MenuArt()
-	local button = CreateFrame("Button", nil, self.details)
+	local button = CreateFrame("Button", nil, self.panel.List.holder)
 	Mixin(button, ns.NavStopMixin)
 	button.navKind = "pin"
 	button:SetSize(BUTTON_WIDTH, SOURCE_HEIGHT)
@@ -235,7 +237,7 @@ end
 -- Blizzard menu would taint the Gamepad UI (docs/design.md, "Gamepad").
 function ns.PinsMixin:MakeMapButton()
 	local pins = self
-	local button = CreateFrame("Button", nil, self.details, BUTTON_TEMPLATE)
+	local button = CreateFrame("Button", nil, self.panel.List.holder, BUTTON_TEMPLATE)
 	Mixin(button, ns.NavStopMixin)
 	button.navKind = "pin"
 	button:SetSize(BUTTON_WIDTH, SOURCE_HEIGHT)
@@ -324,13 +326,12 @@ function ns.PinsMixin:Dismiss()
 	if self.placeMenu then self.placeMenu:Hide() end
 end
 
+-- Blizzard reads the window's buttons again for a frame moved under it.
 function ns.PinsMixin:Adopt(button)
-	-- A control made ahead may already be the details' child
-	-- yet have no point, and an unplaced frame draws nothing.
-	if button:GetParent() == self.details and button:GetNumPoints() > 0 then return end
+	if button:GetParent() == self.details then return end
 	button:SetParent(self.details)
-	button:ClearAllPoints()
 	button:SetPoint("BOTTOMLEFT", self.panel, "BOTTOMLEFT", BUTTON_SIDE, BUTTON_BOTTOM)
+	self.panel.Nav:NoteFramesAdded()
 end
 
 -- With no place to pin, the button stays disabled, so its tooltip still names the sources.
@@ -481,7 +482,7 @@ function ns.DetailsMixin:Redraw()
 end
 
 function ns.DetailsMixin:MakeReagentRow()
-	local button = CreateFrame("ItemButton", nil, self.child, "ProfessionsButtonTemplate")
+	local button = CreateFrame("ItemButton", nil, self.panel.List.holder, "ProfessionsButtonTemplate")
 	Mixin(button, ns.NavStopMixin)
 	button.navKind = "reagent"
 	button.scrollFrame = self.scroll -- the cursor scrolls it into view, as a list row
@@ -628,7 +629,10 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	local y = REAGENTS_VIEW_TOP - DETAIL_SCROLL_TOP -- within the scroll child
 	for index, entry in ipairs(data.reagents) do
 		local button = Pooled(reagentRows, index, self.MakeReagentRow, self)
-		if button:GetParent() ~= self.child then button:SetParent(self.child) end
+		if button:GetParent() ~= self.child then
+			button:SetParent(self.child)
+			self.panel.Nav:NoteFramesAdded()
+		end
 		button.itemID = entry.itemID
 		button:SetPoint("TOPLEFT", self.child, "TOPLEFT", REAGENT_LEFT, -y)
 		button.Icon:SetTexture(C_Item.GetItemIconByID(entry.itemID))
