@@ -134,7 +134,8 @@ local INTAKE = {
 	place = { line = ns.voice.intakeIn, located = ns.voice.intakeInLocated, locatedOne = ns.voice.intakeInLocatedOne },
 }
 
--- giver: the creature, NPC, object or quest the sources came from, nil when none may be shown; the line then says
+-- giver: the creature, NPC or object the sources came from (a quest names its own NPC first, its title only
+-- when it shows none), nil when none may be shown; the line then says
 -- the place, or where the player stands. The rest are the kinds whose first sources this visit traced.
 local function Announce(count, giver, place, ...)
 	local first = 0
@@ -1361,7 +1362,9 @@ local function ReadQuest(event)
 			end
 		end
 	end
-	Announce(count, C_QuestLog.GetTitleForQuestID(questID), nil, "quest")
+	-- The line names the quest's NPC. The quest itself is what the data collects: its ID rides on
+	-- every source row and the share, so the title only names the line when the quest shows no NPC.
+	Announce(count, ns.NPCName(details.npc or details.finisher) or C_QuestLog.GetTitleForQuestID(questID), nil, "quest")
 	if changed then
 		ns.SourcesChanged()
 	end

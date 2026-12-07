@@ -6,6 +6,7 @@
 
 - List a drop once when one player loots and another rolls
 - Count every source friends' finds add, whatever the profession
+- Name a quest's NPC, not its title, in the chat line for a quest's new sources
 
 ## v0.1.0-beta.5 (2026-12-01)
 

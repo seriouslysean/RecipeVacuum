@@ -309,14 +309,29 @@ describe("simulation", function()
 	-- 3. Quests: giver at detail, finisher at complete, choice flag kept
 	local q
 	it("quest saved once with giver and finisher", function()
+		local earlier = #messages
 		target.questnpc, target.questnpcname = "Creature-0-1-1-1-4784-DDDD", "Argent Guard Manados"
 		quest = { id = 1199, rewards = {}, choices = { 2000, 7 } }
 		fire("QUEST_DETAIL")
+		-- Fails if a quest's line names its title: a quest named for its own reward reads as the recipe.
+		local said = messages[earlier + 1]
+		assert(said and said:find("1 source siphoned from Argent Guard Manados!", 1, true), "said " .. tostring(said))
 		target.questnpc, target.questnpcname = "Creature-0-1-1-1-1444-EEEE", "Brother Kristoff"
 		fire("QUEST_COMPLETE")
 		q = db.found.items[2000]
 		assert(q and #q == 1 and q[1].quest == 1199 and q[1].npc == 4784 and q[1].finisher == 1444 and q[1].choice == true,
 			"quest saved once with giver and finisher")
+		assert(#messages == earlier + 1, "a turn-in with no new source says nothing new")
+	end)
+	-- Fails if a quest that shows no NPC loses its title fallback.
+	it("a quest with no NPC is said by its title", function()
+		local earlier = #messages
+		target.questnpc, target.questnpcname = nil, nil
+		quest = { id = 1200, rewards = { 2002 }, choices = {} }
+		fire("QUEST_DETAIL")
+		local said = messages[earlier + 1]
+		assert(#messages == earlier + 1 and said and said:find("1 source siphoned from Quest Title 1200!", 1, true),
+			"said " .. tostring(said))
 	end)
 	-- Fails if a quest giver is saved for a quest with no recipe reward.
 	it("quest NPCs are saved only with a recipe reward", function()
