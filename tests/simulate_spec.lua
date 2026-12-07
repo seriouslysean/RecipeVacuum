@@ -333,6 +333,26 @@ describe("simulation", function()
 		assert(#messages == earlier + 1 and said and said:find("1 source siphoned from Quest Title 1200!", 1, true),
 			"said " .. tostring(said))
 	end)
+	-- Fails if an item-started quest is said by its title, a dungeon quest whose NPC name cannot be shown by anything but
+	-- the dungeon (its hidden creatures' drops are said so), or such a quest outside a dungeon by where the player stands.
+	it("a quest with no NPC name to show is said by its item, its dungeon or its title", function()
+		for _, case in ipairs({
+			{ name = "item-started", guid = "Item-1-0-ABC", quest = 1201, item = 2003, said = "1 source siphoned from A Bulging Coin Purse!" },
+			{ name = "hidden NPC in a dungeon", guid = "Creature-0-1-1-1-61001-GGGG", quest = 1202, item = 2004, instance = 36,
+				said = "1 source siphoned in Instance36!" },
+			{ name = "hidden NPC outside", guid = "Creature-0-1-1-1-61002-HHHH", quest = 1203, item = 2005,
+				said = "1 source siphoned from Quest Title 1203!" },
+		}) do
+			local earlier = #messages
+			target.questnpc, target.questnpcname, place.instance = case.guid, nil, case.instance
+			quest = { id = case.quest, rewards = { case.item }, choices = {} }
+			fire("QUEST_DETAIL")
+			place.instance = nil
+			local said = messages[earlier + 1]
+			assert(#messages == earlier + 1 and said and said:find(case.said, 1, true), case.name .. ": said " .. tostring(said))
+		end
+		target.questnpc = nil
+	end)
 	-- Fails if a quest giver is saved for a quest with no recipe reward.
 	it("quest NPCs are saved only with a recipe reward", function()
 		target.questnpc, target.questnpcname = "Creature-0-1-1-1-9999-FFFF", "Innkeeper Farley"
@@ -653,6 +673,26 @@ describe("simulation", function()
 		assert(select(1, info(f4)) == "Fishing" and select(2, info(f4)) == 1429, "SourceInfo fishing")
 	end)
 	it("SourceInfo quest", function() assert(info(q[1]) == "Quest Title 1199", "SourceInfo quest") end)
+	-- Fails if Map Pin's line names a quest by its title while the NPC pinned can be named, or a hidden NPC's quest by
+	-- anything but its title, or if the details row stops naming the quest by its title.
+	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title", function()
+		load("RecipePanel.lua", a)
+		C_Map.CanSetUserWaypointOnMap, C_Map.SetUserWaypoint = function() return true end, function() return true end
+		UiMapPoint, C_SuperTrack = { CreateFromCoordinates = function() end }, { SetSuperTrackedUserWaypoint = function() end }
+		MAP_PIN = "Map Pin"
+		db.npcs[61003] = { positions = { [1429] = { x = 0.4, y = 0.6, seen = now } } } -- read with its name hidden
+		db.found.recipes[9901] = { q[1], { kind = "quest", quest = 1204, npc = 61003, seen = now } }
+		local rows = a.SourceRows({ recipeID = 9901 })
+		for index, said in ipairs({ "Coordinates locked! Argent Guard Manados triangulated in Map1429! Map Pin deployed!",
+			"Coordinates locked! Quest Title 1204 triangulated in Map1429! Map Pin deployed!" }) do
+			local row, questID = rows[index], db.found.recipes[9901][index].quest
+			assert(row and row.label == ("Quest Title %d, Quest"):format(questID) and row.target, "row " .. tostring(row and row.label))
+			local earlier = #messages
+			a.ShowOnMap(row.target)
+			assert(#messages == earlier + 1 and messages[#messages]:find(said, 1, true), "said " .. tostring(messages[earlier + 1]))
+		end
+		db.found.recipes[9901] = nil
+	end)
 
 	-- 4b. Specialization lock from the made item: an unmet skill requirement without a rank locks.
 	-- Fails if a rank requirement or a met line locks, the answer comes before the item loads, or a later session rereads known items.

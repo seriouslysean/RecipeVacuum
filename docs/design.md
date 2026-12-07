@@ -173,6 +173,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A specialization lock can stay stale until the next skill change or reload, and a specialization picked while none is held locks nothing until a recipe it meets is read again (a listed one after the next skill change, a learned one after a learned recipe or a reload): specialized crafters meet it, and it matters on a report.
 - A group roll's source cannot be read: every group meets it, and it matters if an API gives it.
 - Boss loot cannot be read, since the dungeon journal does not load (71091): every player meets it, and it matters if the journal loads.
+- A quest given by an object is named by its title in chat: players who take one meet it, and it matters once the working build's `quest giver` line shows a GameObject type.
 - A shared object has no name until the player finds it: every player meets it, and it matters if an API names objects by ID.
 - A linked recipe item the seed lacks is recorded but not counted: any player can meet it, and it matters on a report.
 - A character whose own saved file alone is deleted loses its Solo marks: only that player meets it, and it matters once Solo Self Found is offered.

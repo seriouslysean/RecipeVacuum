@@ -134,8 +134,7 @@ local INTAKE = {
 	place = { line = ns.voice.intakeIn, located = ns.voice.intakeInLocated, locatedOne = ns.voice.intakeInLocatedOne },
 }
 
--- giver: the creature, NPC or object the sources came from (a quest names its own NPC first, its title only
--- when it shows none), nil when none may be shown; the line then says
+-- giver: the creature, NPC, object, container or quest the sources came from, nil when none may be shown; the line then says
 -- the place, or where the player stands. The rest are the kinds whose first sources this visit traced.
 local function Announce(count, giver, place, ...)
 	local first = 0
@@ -1318,6 +1317,19 @@ local function ReadLoot()
 	end
 end
 
+--@debug@
+-- Whether a quest with a recipe reward is given or finished by anything but a creature, an object above all: such a
+-- quest is said by its title (docs/design.md, "Known gaps"). Names and GUIDs are never logged, only the GUID's type.
+local questGivers = {} -- [questID] = true once logged this session
+local function TraceQuestGiver(event, questID, guid, unitType, giverItem)
+	if unitType == "Creature" or questGivers[questID] then return end
+	questGivers[questID] = true
+	local name = UnitName("questnpc")
+	ns.toolkit:Trace(ns.module, "quest giver", "event", event, "type", unitType or (Readable(guid) and "none" or "hidden"),
+		"name_readable", Readable(name) and name ~= nil and name ~= "", "giver_item", giverItem ~= nil, "instance", (InDungeon()))
+end
+--@end-debug@
+
 -- QUEST_DETAIL has the giver, QUEST_COMPLETE the finisher;
 -- an item-started quest reports an Item GUID as giver.
 local function ReadQuest(event)
@@ -1348,6 +1360,9 @@ local function ReadQuest(event)
 		for index = 1, total do
 			local _, _, _, _, _, itemID = GetQuestItemInfo(kind, index)
 			if IsRecipeItem(itemID) then
+				--@debug@
+				TraceQuestGiver(event, questID, guid, unitType, details.giverItem)
+				--@end-debug@
 				NotePendingItem(itemID)
 				if questNPC then
 					ns.NoteNPC(ns.db.npcs, unpack(questNPC))
@@ -1362,9 +1377,11 @@ local function ReadQuest(event)
 			end
 		end
 	end
-	-- The line names the quest's NPC. The quest itself is what the data collects: its ID rides on
-	-- every source row and the share, so the title only names the line when the quest shows no NPC.
-	Announce(count, ns.NPCName(details.npc or details.finisher) or C_QuestLog.GetTitleForQuestID(questID), nil, "quest")
+	local npcID = details.npc or details.finisher
+	local giver = ns.NPCName(npcID) or details.giverItem and C_Item.GetItemNameByID(details.giverItem)
+	-- A quest named for its reward reads as the recipe, so its title comes last.
+	if not giver and not (npcID and InDungeon()) then giver = C_QuestLog.GetTitleForQuestID(questID) end
+	Announce(count, giver, nil, "quest")
 	if changed then
 		ns.SourcesChanged()
 	end

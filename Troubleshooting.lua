@@ -159,6 +159,7 @@ end
 -- (docs/design.md, "Loot, quests and vendors").
 -- question name lookups: does TOOLTIP_DATA_UPDATE come while a creature's lookup by ID waits, so it could replace the timer?
 -- question object name: does UnitName("softinteract") name a looted object whose GUID matches the loot source?
+-- question quest giver: is a quest with a recipe reward given or finished by an object?
 local groupLoot = {} -- watch handlers, run before the watch's own for the same event
 local OTHER_LOOT_FORMATS = { "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ITEM_WHILE_PLAYER_INELIGIBLE", "LOOT_ITEM_PUSHED_MULTIPLE",
 	"LOOT_ITEM_PUSHED", "LOOT_ITEM_BONUS_ROLL_MULTIPLE", "LOOT_ITEM_BONUS_ROLL" }

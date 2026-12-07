@@ -9,9 +9,11 @@ local _, ns = ...
 function ns.SourceTarget(observation)
 	local mapID, x, y = ns.SourcePosition(observation)
 	if mapID and x and C_Map.CanSetUserWaypointOnMap(mapID) and not ns.IsOtherFactionNPC(observation) then
-		local name = ns.SourceInfo(observation) or UNKNOWN
+		local label = ns.SourceInfo(observation) or UNKNOWN
 		local place = ns.PlaceName(observation, C_Map.GetMapInfo(mapID)) -- a drop names its subzone
-		return { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y }
+		-- A quest is pinned at its NPC, so the pin's line names that NPC; the row keeps the quest's title.
+		local name = observation.quest and ns.NPCName(ns.QuestNPC(observation)) or label
+		return { label = ("%s (%s)"):format(label, place), name = name, place = place, mapID = mapID, x = x, y = y }
 	end
 end
 

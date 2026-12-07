@@ -60,10 +60,15 @@ local function OwnPosition(observation)
 	end
 end
 
+-- The NPC a quest is pinned at, so the names said with the pin are that NPC's: the giver once read, else the finisher.
+function ns.QuestNPC(observation)
+	return ns.GetNPC(observation.npc) and observation.npc or observation.finisher
+end
+
 -- Name, positions ({ [mapID] = { x, y, seen } }) and a map ID for a source with no position (instance drops).
 function ns.SourceInfo(observation)
 	if observation.quest then
-		local giver = ns.GetNPC(observation.npc) or ns.GetNPC(observation.finisher)
+		local giver = ns.GetNPC(ns.QuestNPC(observation))
 		return C_QuestLog.GetTitleForQuestID(observation.quest) or ("%s %d"):format(QUEST or "Quest", observation.quest),
 			giver and giver.positions, observation.map
 	elseif observation.object then
@@ -752,7 +757,7 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 			end
 			GameTooltip_AddColoredDoubleLine(tooltip, name or UNKNOWN, where, HIGHLIGHT_FONT_COLOR, GRAY_FONT_COLOR,
 				false, MARK_TEXT_INDENT)
-			local questNPC = observation.quest and (ns.GetNPC(observation.npc) and observation.npc or observation.finisher)
+			local questNPC = observation.quest and ns.QuestNPC(observation)
 			local questNPCName = questNPC and ns.NPCName(questNPC)
 			if questNPCName then
 				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
