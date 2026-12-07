@@ -673,23 +673,32 @@ describe("simulation", function()
 		assert(select(1, info(f4)) == "Fishing" and select(2, info(f4)) == 1429, "SourceInfo fishing")
 	end)
 	it("SourceInfo quest", function() assert(info(q[1]) == "Quest Title 1199", "SourceInfo quest") end)
-	-- Fails if Map Pin's line names a quest by its title while the NPC pinned can be named, or a hidden NPC's quest by
-	-- anything but its title, or if the details row stops naming the quest by its title.
+	-- Fails if Map Pin's line names a quest by its title while the NPC pinned can be named, a hidden NPC's quest by
+	-- anything but its title, or keeps the title once the NPC's name arrives after the row was drawn; if the pin is not
+	-- at the named NPC; or if the details row stops naming the quest by its title.
 	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title", function()
 		load("RecipePanel.lua", a)
-		C_Map.CanSetUserWaypointOnMap, C_Map.SetUserWaypoint = function() return true end, function() return true end
-		UiMapPoint, C_SuperTrack = { CreateFromCoordinates = function() end }, { SetSuperTrackedUserWaypoint = function() end }
-		MAP_PIN = "Map Pin"
+		local point
+		C_Map.CanSetUserWaypointOnMap = function() return true end
+		C_Map.SetUserWaypoint = function(given) point = assert(given, "a nil point errors in the client") return true end
+		UiMapPoint = { CreateFromCoordinates = function(mapID, x, y, z) return { uiMapID = mapID, position = CreateVector2D(x, y), z = z } end }
+		C_SuperTrack, MAP_PIN = { SetSuperTrackedUserWaypoint = function() end }, "Map Pin"
 		db.npcs[61003] = { positions = { [1429] = { x = 0.4, y = 0.6, seen = now } } } -- read with its name hidden
 		db.found.recipes[9901] = { q[1], { kind = "quest", quest = 1204, npc = 61003, seen = now } }
 		local rows = a.SourceRows({ recipeID = 9901 })
-		for index, said in ipairs({ "Coordinates locked! Argent Guard Manados triangulated in Map1429! Map Pin deployed!",
-			"Coordinates locked! Quest Title 1204 triangulated in Map1429! Map Pin deployed!" }) do
-			local row, questID = rows[index], db.found.recipes[9901][index].quest
+		for _, case in ipairs({
+			{ row = 1, x = 0.5, y = 0.25, said = "Coordinates locked! Argent Guard Manados triangulated in Map1429! Map Pin deployed!" },
+			{ row = 2, x = 0.4, y = 0.6, said = "Coordinates locked! Quest Title 1204 triangulated in Map1429! Map Pin deployed!" },
+			{ row = 2, x = 0.4, y = 0.6, named = "Late Name", said = "Coordinates locked! Late Name triangulated in Map1429! Map Pin deployed!" },
+		}) do
+			if case.named then db.npcs[61003].name, db.npcs[61003].locale = case.named, GetLocale() end
+			local row, questID = rows[case.row], db.found.recipes[9901][case.row].quest
 			assert(row and row.label == ("Quest Title %d, Quest"):format(questID) and row.target, "row " .. tostring(row and row.label))
 			local earlier = #messages
+			point = nil
 			a.ShowOnMap(row.target)
-			assert(#messages == earlier + 1 and messages[#messages]:find(said, 1, true), "said " .. tostring(messages[earlier + 1]))
+			assert(point and point.uiMapID == 1429 and point.position.x == case.x and point.position.y == case.y, "pinned elsewhere")
+			assert(#messages == earlier + 1 and messages[#messages]:find(case.said, 1, true), "said " .. tostring(messages[earlier + 1]))
 		end
 		db.found.recipes[9901] = nil
 	end)

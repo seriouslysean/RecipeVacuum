@@ -6,7 +6,7 @@
 
 - List a drop once when one player loots and another rolls
 - Count every source friends' finds add, whatever the profession
-- Name a quest's NPC or starting item, not its title, in the chat lines for a quest's new sources and its map pin
+- Name a quest's NPC in its chat lines, and its title only when nothing better can be shown
 
 ## v0.1.0-beta.5 (2026-12-01)
 

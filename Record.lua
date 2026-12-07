@@ -1322,11 +1322,11 @@ end
 -- quest is said by its title (docs/design.md, "Known gaps"). Names and GUIDs are never logged, only the GUID's type.
 local questGivers = {} -- [questID] = true once logged this session
 local function TraceQuestGiver(event, questID, guid, unitType, giverItem)
-	if unitType == "Creature" or questGivers[questID] then return end
+	if ns.tester or unitType == "Creature" or questGivers[questID] then return end
 	questGivers[questID] = true
 	local name = UnitName("questnpc")
-	ns.toolkit:Trace(ns.module, "quest giver", "event", event, "type", unitType or (Readable(guid) and "none" or "hidden"),
-		"name_readable", Readable(name) and name ~= nil and name ~= "", "giver_item", giverItem ~= nil, "instance", (InDungeon()))
+	ns.toolkit:Trace(ns.module, "quest giver", "event", event, "type", unitType or (ns.toolkit.Describe(guid) == "<secret>" and "hidden" or "none"),
+		"name_readable", Readable(name) and name ~= "", "giver_item", giverItem ~= nil, "instance", (InDungeon()))
 end
 --@end-debug@
 

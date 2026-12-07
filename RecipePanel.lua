@@ -9,11 +9,10 @@ local _, ns = ...
 function ns.SourceTarget(observation)
 	local mapID, x, y = ns.SourcePosition(observation)
 	if mapID and x and C_Map.CanSetUserWaypointOnMap(mapID) and not ns.IsOtherFactionNPC(observation) then
-		local label = ns.SourceInfo(observation) or UNKNOWN
+		local name = ns.SourceInfo(observation) or UNKNOWN
 		local place = ns.PlaceName(observation, C_Map.GetMapInfo(mapID)) -- a drop names its subzone
-		-- A quest is pinned at its NPC, so the pin's line names that NPC; the row keeps the quest's title.
-		local name = observation.quest and ns.NPCName(ns.QuestNPC(observation)) or label
-		return { label = ("%s (%s)"):format(label, place), name = name, place = place, mapID = mapID, x = x, y = y }
+		return { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y,
+			npc = observation.quest and ns.QuestNPC(observation) or nil }
 	end
 end
 
@@ -71,11 +70,13 @@ function ns.ShowOnMap(target)
 	-- and opens the map, so chat keeps the pins set before.
 	local link = C_Map.GetUserWaypointHyperlink and C_Map.GetUserWaypointHyperlink()
 	if not ns.toolkit.Readable(link) or link == "" then link = MAP_PIN end
-	local named, placed = target.name and target.name ~= UNKNOWN, target.place and target.place ~= UNKNOWN
+	-- A quest is pinned at its NPC, so the line names that NPC, read now: its name can arrive after the row was drawn.
+	local name = target.npc and ns.NPCName(target.npc) or target.name
+	local named, placed = name and name ~= UNKNOWN, target.place and target.place ~= UNKNOWN
 	if named and placed then
-		ns.toolkit:Say(ns.module, ns.voice.pinned, target.name, target.place, link)
+		ns.toolkit:Say(ns.module, ns.voice.pinned, name, target.place, link)
 	elseif named or placed then
-		ns.toolkit:Say(ns.module, ns.voice.pinnedPlace, named and target.name or target.place, link)
+		ns.toolkit:Say(ns.module, ns.voice.pinnedPlace, named and name or target.place, link)
 	end
 end
 

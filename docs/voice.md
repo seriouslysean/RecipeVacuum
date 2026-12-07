@@ -35,8 +35,8 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 Say "from" a giver and "in" a place, as Blizzard's strings do: `TALENT_GRANTED_BY_ITEM` ("Learned from %s."), `CONTENT_TRACKING_BOSS_DROP_MINIMAL_FORMAT` ("Boss Drop: %s in %s").
 
 - Giver: creature, NPC, object, container, fishing, friends.
-- A quest's giver, first that can be shown: its NPC, the item that starts it, the dungeon when its NPC's name cannot be shown there (said "in"), its title.
-- Map Pin names a quest's pinned NPC, its title when no NPC name can be shown.
+- Say a quest's sources by the first that can be shown: its NPC, the item that starts it, the dungeon when its NPC's name cannot be shown there (said "in"), its title.
+- Name a quest's pinned NPC in Map Pin's line, and its title when no NPC name can be shown.
 - Place: zone, subzone, dungeon.
 - Choose the line by the kind of value in the slot, never by its text (`Announce`, `Record.lua`).
 - "Signal received!" never names a place, and "Analysis complete!" never a giver.
