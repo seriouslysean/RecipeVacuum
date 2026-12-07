@@ -7,6 +7,7 @@
 - List a drop once when one player loots and another rolls
 - Count every source friends' finds add, whatever the profession
 - Name a quest's NPC in its chat lines, and its title only when nothing better can be shown
+- Scroll Map Pin's list of places when it is too long for the screen
 
 ## v0.1.0-beta.5 (2026-12-01)
 

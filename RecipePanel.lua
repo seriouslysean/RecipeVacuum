@@ -84,6 +84,23 @@ end
 local shields = {} -- [control] = the secure button over it
 local HOVER_STRATA = "FULLSCREEN_DIALOG" -- above the place list's DIALOG
 
+-- The button is UIParent's, so a scroll frame's clip does not reach it: its hit rect is cut to the part of
+-- the control in view, or the mouse would press a place scrolled out of the list.
+local function ClipToView(shield, control)
+	local view = control.scrollFrame
+	local top, bottom = view and view:GetTop(), view and view:GetBottom()
+	local controlTop, controlBottom = control:GetTop(), control:GetBottom()
+	local cutTop, cutBottom = 0, 0
+	if top and bottom and controlTop and controlBottom and controlTop > controlBottom then
+		local height = controlTop - controlBottom
+		local scale = control:GetEffectiveScale() / shield:GetEffectiveScale()
+		cutTop = math.min(height, math.max(0, controlTop - top))
+		cutBottom = math.min(height - cutTop, math.max(0, bottom - controlBottom))
+		cutTop, cutBottom = cutTop * scale, cutBottom * scale
+	end
+	shield:SetHitRectInsets(0, 0, cutTop, cutBottom)
+end
+
 local function Place(shield)
 	local control = shield.control
 	if InCombatLockdown() then return end
@@ -92,6 +109,7 @@ local function Place(shield)
 			shield.target.y * ns.COORDINATE_SCALE))
 		shield:ClearAllPoints()
 		shield:SetAllPoints(control)
+		ClipToView(shield, control)
 		shield:SetFrameStrata(control:GetFrameStrata())
 		shield:SetFrameLevel(control:GetFrameLevel() + 5)
 		shield:Show()
@@ -131,6 +149,9 @@ local function MakeShield(control)
 		if not shield.pinned then control:Click() end
 		shield.pinned = nil
 	end)
+	-- The cursor stops on this button, not the control: the control's select scrolls it into view.
+	shield.OnSmartNavSelect = function() if control.OnSmartNavSelect then control:OnSmartNavSelect() end end
+	shield.OnSmartNavDeselect = function() if control.OnSmartNavDeselect then control:OnSmartNavDeselect() end end
 	shield:SetScript("OnEnter", function()
 		control:LockHighlight()
 		local enter = control:GetScript("OnEnter")

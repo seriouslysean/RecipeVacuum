@@ -77,6 +77,10 @@ local function MenuArt()
 	return WowStyle1FilterDropdownStateEnabled:find("classic", 1, true) and MENU_ART.classic or MENU_ART.mainline
 end
 local PLACE_ENTRY_HEIGHT = 20 -- one entry of Blizzard's menus (11_0_0_MenuImplementationGuide.lua)
+-- A long menu scrolls past 8 entries: the guide's "Scrolling Menus" example, and the SetScrollMode extent of
+-- Blizzard_CurrencyTransfer.lua, Blizzard_HousingHouseFinder.lua and the housing dashboard's and settings' house dropdowns.
+local PLACE_SCROLL_EXTENT = 8 * PLACE_ENTRY_HEIGHT
+local PLACE_SCROLLBAR_PAD = 10 -- between the entries and the bar (Menu.lua, MenuProxyMixin:InitScrollLayout)
 local MENU_OFFSET_X, MENU_OFFSET_Y = 6, 2 -- WowStyle1FilterDropdownTemplate's menuPointX and menuPointY
 -- A menu entry's hover (Blizzard_Menu MenuVariants.lua).
 local MENU_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
@@ -94,7 +98,10 @@ end
 
 function ns.PinsMixin:MakeSourceButton()
 	local pins = self
-	local button = CreateFrame("Button", nil, self.placeMenu)
+	local button = CreateFrame("Button", nil, self.placeMenu.content)
+	Mixin(button, ns.NavStopMixin)
+	button.navKind = "place"
+	button.scrollFrame = self.placeMenu.scroll
 	button:SetHeight(PLACE_ENTRY_HEIGHT)
 	button:SetHighlightTexture(MENU_HIGHLIGHT, "ADD")
 	-- A Button has no font string until given one; SetText("") does not make it.
@@ -152,6 +159,15 @@ function ns.PinsMixin:MakePlaceMenu()
 		shade:SetPoint("TOPLEFT", bg, "TOPLEFT", art.shade[1], art.shade[2])
 		shade:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", art.shade[3], art.shade[4])
 	end
+	local inset = art.inset
+	menu.scroll, menu.content = ns.CreateSlimScroll(menu, function(frame, barShown)
+		frame:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", -(inset.right + (barShown and frame.ScrollBar:GetWidth() or 0)), inset.bottom)
+	end, true)
+	menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", inset.left, -inset.top)
+	menu.scroll:SetPanExtent(PLACE_ENTRY_HEIGHT) -- a wheel step is one entry, as the menu's list view pans (ScrollBoxListView.lua, GetPanExtent)
+	menu.scroll:HookScript("OnVerticalScroll", function() pins:PlaceShields() end)
+	-- As MenuTemplateBase (Camelot/Menu.xml): the wheel never reaches what the list covers.
+	menu:SetScript("OnMouseWheel", nop)
 	-- Escape is not passed on, so it does not also close the Professions window; every other key goes on.
 	menu:EnableKeyboard(true)
 	menu:SetScript("OnKeyDown", function(frame, key)
@@ -237,8 +253,8 @@ function ns.PinsMixin:MakeMapButton()
 	return button
 end
 
--- Down from the button, or above it when the screen has no
--- room below (as Menu.lua's FlipPositionIfOffscreen).
+-- Down from the button, or above it when the screen has no room below and more above (as Menu.lua's
+-- FlipPositionIfOffscreen); past the cap or the room on that side it scrolls, in whole entries.
 function ns.PinsMixin:Update()
 	local more = self.mapMore
 	local places = more and more:IsShown() and more.places
@@ -251,28 +267,49 @@ function ns.PinsMixin:Update()
 	self.placeMenu = self.placeMenu or self:MakePlaceMenu()
 	local menu = self.placeMenu
 	local inset = MenuArt().inset
-	local width = more:GetWidth()
-	menu:SetSize(width, #places * PLACE_ENTRY_HEIGHT + inset.top + inset.bottom)
+	local full = #places * PLACE_ENTRY_HEIGHT
+	local extent = math.min(full, PLACE_SCROLL_EXTENT)
+	local flip = false
+	local bottom, top, screenTop = more:GetBottom(), more:GetTop(), UIParent:GetTop()
+	if bottom and top and screenTop then
+		-- In the button's units: the window may be scaled apart from UIParent.
+		screenTop = screenTop * UIParent:GetEffectiveScale() / more:GetEffectiveScale()
+		local edges = inset.top + inset.bottom
+		local below, above = bottom + MENU_OFFSET_Y - edges, screenTop - top + MENU_OFFSET_Y - edges
+		flip = below < extent and above > below
+		local room = flip and above or below
+		extent = math.min(extent, math.max(1, math.floor(room / PLACE_ENTRY_HEIGHT)) * PLACE_ENTRY_HEIGHT)
+	end
+	menu:SetSize(more:GetWidth(), extent + inset.top + inset.bottom)
+	menu.content:SetHeight(full)
+	local barRoom = full > extent and PLACE_SCROLLBAR_PAD or 0
 	for index, source in ipairs(places) do
 		local button = Pooled(self.sourceButtons, index, self.MakeSourceButton, self)
 		button.source = source
-		button:SetWidth(width - inset.left - inset.right)
 		button:ClearAllPoints()
-		button:SetPoint("TOPLEFT", menu, "TOPLEFT", inset.left, -inset.top - (index - 1) * PLACE_ENTRY_HEIGHT)
+		button:SetPoint("TOPLEFT", menu.content, "TOPLEFT", 0, -(index - 1) * PLACE_ENTRY_HEIGHT)
+		button:SetPoint("RIGHT", menu.content, "RIGHT", -barRoom, 0)
 		button:SetText(source.label)
 		button:Show()
-		ns.PinShield(button, source.target)
 	end
 	for index = #places + 1, #self.sourceButtons do self.sourceButtons[index]:Hide() end
 	menu:ClearAllPoints()
-	menu:SetPoint("TOPLEFT", more, "BOTTOMLEFT", MENU_OFFSET_X, MENU_OFFSET_Y)
-	menu:Show()
-	local bottom = menu:GetBottom()
-	if bottom and bottom < 0 then
-		menu:ClearAllPoints()
+	if flip then
 		menu:SetPoint("BOTTOMLEFT", more, "TOPLEFT", MENU_OFFSET_X, -MENU_OFFSET_Y)
+	else
+		menu:SetPoint("TOPLEFT", more, "BOTTOMLEFT", MENU_OFFSET_X, MENU_OFFSET_Y)
 	end
+	if not menu:IsShown() then menu.scroll:SetVerticalScroll(0) end -- it opens at the first place, as Blizzard's menus do
+	menu:Show()
+	self:PlaceShields()
 	self.panel.Nav:Sync()
+end
+
+-- After the list is placed: each secure button's hit rect is cut to its entry's part in view (RecipePanel.lua).
+function ns.PinsMixin:PlaceShields()
+	for _, button in ipairs(self.sourceButtons) do
+		if button:IsShown() then ns.PinShield(button, button.source.target) end
+	end
 end
 
 function ns.PinsMixin:Close()

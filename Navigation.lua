@@ -18,7 +18,7 @@ function ns.NavigationMixin:Init(parent)
 	-- Entering the panel is the game's own nearest-button search, and nothing of
 	-- ours moves the cursor after it lands. While the cursor is outside, the made
 	-- item and the headings are marked ignored so the search does not enter there.
-	self.zone = "outside" -- outside, list or details
+	self.zone = "outside" -- outside, list, details or places (Map Pin's list)
 	self.excluded = {} -- [frame] = true while marked ignored for being outside
 	self.queued = {} -- frames made in combat, prepared once it ends
 	self.marked, self.keep, self.ms = false, "none", 0 -- what the last ApplyIgnore did
@@ -203,15 +203,25 @@ function ns.NavigationMixin:ReturnFrame()
 	end
 end
 
+function ns.NavigationMixin:PlaceMenu()
+	local details = self.panel.Details
+	return details and details.Pins and details.Pins.placeMenu or nil
+end
+
+-- Our scroll frames by zone.
+function ns.NavigationMixin:ScrollFrames()
+	local details, menu = self.panel.Details, self:PlaceMenu()
+	return { list = self.panel.List.scroll, details = details and details.scroll or nil, places = menu and menu.scroll or nil }
+end
+
 -- The right stick scrolls the window's current scroll frame, which Blizzard sets as focus changes.
 -- While the cursor is on ours it points at ours; the value read first is put back on leaving.
 function ns.NavigationMixin:StickFor(zone)
 	local info = SmartNavigation and SmartNavigation.activeInfo
-	local details = self.panel.Details
-	local detailScroll = details and details.scroll
-	local scroll = self.panel.List.scroll
-	if not (info and SmartNavigation.SetScrollFrameForFrame and scroll and detailScroll) or self:Deferred() then return end
-	local want = (zone == "list" and scroll) or (zone == "details" and detailScroll) or nil
+	local frames = self:ScrollFrames()
+	if not (info and SmartNavigation.SetScrollFrameForFrame and frames.list and frames.details) or self:Deferred() then return end
+	if zone == "places" and not self:PlaceMenu():IsShown() then zone = "details" end -- the list closed under the cursor
+	local want = frames[zone]
 	local current = info.currentScrollFrame
 	local label
 	if want then
@@ -221,7 +231,9 @@ function ns.NavigationMixin:StickFor(zone)
 	else
 		if not self.holding then return end
 		self.holding = false
-		if current ~= scroll and current ~= detailScroll then return end -- Blizzard moved it meanwhile; it is not ours to change
+		local ours = false
+		for _, frame in pairs(frames) do ours = ours or current == frame end
+		if not ours then return end -- Blizzard moved it meanwhile; it is not ours to change
 		want, label = self.saved, "restored"
 	end
 	local ok = pcall(SmartNavigation.SetScrollFrameForFrame, SmartNavigation, info.frame, want)
@@ -233,8 +245,10 @@ end
 function ns.NavigationMixin:Evaluate()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local frame, zone = cursor and (cursor.control or cursor), "outside"
+	local menu = self:PlaceMenu()
 	while frame do
 		if frame == self.panel.List then zone = "list" break end
+		if menu and frame == menu then zone = "places" break end
 		if frame == self.panel.Details or frame == self.panel then zone = "details" break end
 		frame = frame:GetParent()
 	end
@@ -249,7 +263,7 @@ end
 
 function ns.NavigationMixin:Entered(frame)
 	local from, kind = self.zone, frame.navKind
-	self.zone = kind and "details" or "list"
+	self.zone = (kind == "place" and "places") or (kind and "details") or "list"
 	self:ApplyIgnore()
 	self:StickFor(self.zone)
 	if from == "outside" then
@@ -443,9 +457,8 @@ end
 -- Blizzard's right-stick hint template on each scroll bar's thumb, as the Professions window places
 -- its own, shown where the stick points while the glow is. The one global hint is never touched.
 function ns.NavigationMixin:Hints()
-	local details = self.panel.Details
 	local glow = type(self.panel.FrameGlow) == "table" and self.panel.FrameGlow:IsShown()
-	for kind, frame in pairs({ list = self.panel.List.scroll, details = details and details.scroll or nil }) do
+	for kind, frame in pairs(self:ScrollFrames()) do
 		local hint = self.hints[kind]
 		local on = glow and self.stickAt == kind
 		-- The game's own instance says the template is loaded.

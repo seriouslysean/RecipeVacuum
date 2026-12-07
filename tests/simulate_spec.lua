@@ -702,6 +702,47 @@ describe("simulation", function()
 		end
 		db.found.recipes[9901] = nil
 	end)
+	-- Fails if the secure button over a place in Map Pin's scrolled list takes the mouse beyond the part of the place in view (it is
+	-- UIParent's, so the list's clip does not reach it, and a press below the list would pin a hidden place), or if the cursor
+	-- stopping on it does not run the place's own select, which scrolls the place into view.
+	it("Map Pin's secure button over a listed place takes the mouse only where the place shows, and passes the cursor's select on", function()
+		local made, insets, selected
+		local standIn, combat, openMap = CreateFrame, InCombatLockdown, a.options.openMap
+		-- The secure button: its placing calls do nothing here, and only its hit rect is read.
+		CreateFrame = function()
+			made = setmetatable({}, { __index = function() return function() end end })
+			made.GetEffectiveScale = function() return 1 end
+			made.SetHitRectInsets = function(_, left, right, top, bottom) insets = { left, right, top, bottom } end
+			return made
+		end
+		InCombatLockdown, a.options.openMap = function() return false end, true
+		local slash = SLASH_MAPPIN1
+		SLASH_MAPPIN1 = "/mappin" -- the client's GlobalStrings.lua
+		local view = { GetTop = function() return 1000 end, GetBottom = function() return 840 end }
+		local control = { scrollFrame = view, top = 1000, IsVisible = function() return true end, HookScript = function() end,
+			GetFrameStrata = function() return "DIALOG" end, GetFrameLevel = function() return 10 end, GetEffectiveScale = function() return 1 end,
+			OnSmartNavSelect = function() selected = true end }
+		control.GetTop = function(self) return self.top end
+		control.GetBottom = function(self) return self.top - 20 end
+		local ok, err = pcall(function()
+			for _, case in ipairs({
+				{ name = "in view", top = 960, cut = { 0, 0 } },
+				{ name = "6 px above the view", top = 1006, cut = { 6, 0 } },
+				{ name = "half below the view", top = 850, cut = { 0, 10 } },
+				{ name = "scrolled out below", top = 700, cut = { 0, 20 } },
+				{ name = "scrolled out above", top = 1100, cut = { 20, 0 } },
+			}) do
+				control.top, insets = case.top, nil
+				a.PinShield(control, { mapID = 1429, x = 0.5, y = 0.5 })
+				assert(insets and insets[3] == case.cut[1] and insets[4] == case.cut[2],
+					("%s: hit rect cut %s above, %s below"):format(case.name, tostring(insets and insets[3]), tostring(insets and insets[4])))
+			end
+			made.OnSmartNavSelect(made)
+			assert(selected, "the cursor's select on the secure button did not reach the place")
+		end)
+		CreateFrame, InCombatLockdown, a.options.openMap, SLASH_MAPPIN1 = standIn, combat, openMap, slash
+		assert(ok, err)
+	end)
 
 	-- 4b. Specialization lock from the made item: an unmet skill requirement without a rank locks.
 	-- Fails if a rank requirement or a met line locks, the answer comes before the item loads, or a later session rereads known items.
@@ -2622,6 +2663,146 @@ describe("simulation", function()
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			assert(pinned and pinned.target.x == 0.75 and pinned.target.y == 0.125,
 				"Map Pin is on " .. tostring(pinned and pinned.target.x) .. ", " .. tostring(pinned and pinned.target.y))
+		end)
+		-- Map Pin's list of places scrolls past Blizzard's menu cap (Details.lua, PLACE_SCROLL_EXTENT) and never past the screen.
+		describe("Map Pin's list of places", function()
+			local ENTRY, CAP, EDGES = 20, 160, 28 -- a menu entry, 8 of them, and the classic art's insets (14 above, 14 below)
+			local VIEW_TOP = 1000 -- the list's view top on screen, in the stand-ins' units
+			local pins, menu, saved
+			-- The button's place on screen, in its own units, and the screen's top in UIParent's.
+			local screen = { bottom = 500, top = 528, screenTop = 1200, scale = 1 }
+			local function Open(placeCount)
+				local placeRows = {}
+				for index = 1, placeCount do
+					placeRows[index] = { label = "Place " .. index, target = { label = "Place " .. index, mapID = 1400 + index, x = index / 100, y = 0.5 } }
+				end
+				pns.SourceRows = function() return placeRows end
+				pins:Close() -- a press opens it afresh, at its first place
+				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+				pins.mapMore.scripts.OnClick(pins.mapMore)
+				menu = pins.placeMenu
+				if not rawget(menu, "measured") then
+					-- The engine sizes the view from the list's anchors: the list's height less its insets.
+					menu.measured = true
+					menu.SetSize = function(frame, _, height) frame.height = height; frame.scroll.viewHeight = height - EDGES end
+					menu.SetPoint = function(frame, point) frame.point = point end
+					menu.scroll.GetTop = function() return VIEW_TOP end
+					menu.scroll.GetBottom = function(frame) return VIEW_TOP - rawget(frame, "viewHeight") end
+					pins:Update()
+				end
+				for index, entry in ipairs(pins.sourceButtons) do
+					entry.list = false -- the stand-in answers every key; a real frame has no list
+					entry.GetTop = function() return VIEW_TOP - (index - 1) * ENTRY + menu.scroll.offset end
+					entry.GetBottom = function() return VIEW_TOP - index * ENTRY + menu.scroll.offset end
+				end
+				return placeRows
+			end
+			setup(function()
+				saved = { rows = pns.SourceRows, map = pns.ShowOnMap, parent = UIParent }
+				pins = pns.panel.Details.Pins
+				UIParent = { GetTop = function() return screen.screenTop end, GetEffectiveScale = function() return 1 end }
+				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession) -- makes Map Pin's controls
+				local more = pins.mapMore
+				more.GetBottom, more.GetTop = function() return screen.bottom end, function() return screen.top end
+				more.GetEffectiveScale = function() return screen.scale end
+				Open(2)
+			end)
+			teardown(real(function()
+				pins.mapOpen = false
+				pins:Update()
+				pns.SourceRows, pns.ShowOnMap, UIParent = saved.rows, saved.map, saved.parent
+				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+			end))
+			-- Fails if a list that fits changes size or gets scroll room, which would show the scroll bar
+			-- (ScrollFrameTemplate's bar hides only while there is nothing to scroll).
+			it("a short list keeps its size and has nothing to scroll", function()
+				for _, placeCount in ipairs({ 2, 8 }) do
+					Open(placeCount)
+					assert(menu.height == placeCount * ENTRY + EDGES, placeCount .. " places: height " .. tostring(menu.height))
+					assert(menu.scroll:GetVerticalScrollRange() == 0, placeCount .. " places: scroll range " .. menu.scroll:GetVerticalScrollRange())
+					assert(menu.point == "TOPLEFT", placeCount .. " places open below the button")
+				end
+			end)
+			-- Fails if a long list grows past Blizzard's cap, or past the screen where it opens; if it flips above with less room there
+			-- than below; or if the button's scale is not taken into account against the screen's top.
+			it("a long list is capped at Blizzard's extent and at the room on screen", function()
+				local cases = {
+					{ name = "room everywhere", bottom = 500, top = 528, screenTop = 1200, height = CAP, point = "TOPLEFT" },
+					{ name = "little room below, more above", bottom = 100, top = 128, screenTop = 300, height = 7 * ENTRY, point = "BOTTOMLEFT" },
+					{ name = "little room either side, more below", bottom = 150, top = 178, screenTop = 250, height = 6 * ENTRY, point = "TOPLEFT" },
+					{ name = "a button scaled 2 against the screen", bottom = 100, top = 128, screenTop = 600, scale = 2, height = 7 * ENTRY, point = "BOTTOMLEFT" },
+				}
+				for _, case in ipairs(cases) do
+					screen.bottom, screen.top, screen.screenTop, screen.scale = case.bottom, case.top, case.screenTop, case.scale or 1
+					Open(12)
+					assert(menu.height == case.height + EDGES, case.name .. ": height " .. tostring(menu.height))
+					assert(menu.point == case.point, case.name .. ": opens at " .. tostring(menu.point))
+					assert(menu.scroll:GetVerticalScrollRange() == 12 * ENTRY - case.height, case.name .. ": scroll range " .. menu.scroll:GetVerticalScrollRange())
+				end
+			end)
+			-- Fails if a place past the cap cannot be reached: the cursor's jumps must walk every entry, its arrival must scroll the entry
+			-- into view, and pressing it must pin its own place, not the one that sat there before the scroll.
+			it("every place is reached by the cursor, scrolled into view and pins its own place", function()
+				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
+				local down = {}
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to) if direction == 2 then down[frame] = to end end
+				SmartNavigation_ClearJumpNavigationOverridesInDirection = function(frame, direction) if direction == 2 then down[frame] = nil end end
+				screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1 -- room for the cap below
+				local pinned
+				pns.ShowOnMap = function(spot) pinned = spot end
+				local ok, err = pcall(function()
+					local placeRows = Open(12)
+					local walked, at = {}, pins.mapMore
+					while down[at] and down[at] ~= at and #walked < 20 do
+						at = down[at]
+						walked[#walked + 1] = at
+					end
+					assert(#walked == 12 and walked[12] == pins.sourceButtons[12], "down from Map Pin walks " .. #walked .. " places, not all 12")
+					for index = 1, 12 do
+						local entry = walked[index]
+						entry:OnSmartNavSelect()
+						assert(entry:GetTop() <= VIEW_TOP and entry:GetBottom() >= VIEW_TOP - CAP,
+							("place %d is out of view: %s to %s"):format(index, entry:GetTop(), entry:GetBottom()))
+					end
+					assert(menu.scroll:GetVerticalScroll() == 4 * ENTRY, "the last place scrolls the list to its end: " .. menu.scroll:GetVerticalScroll())
+					for index = 1, 12 do
+						Open(12)
+						local entry = pins.sourceButtons[index]
+						entry:OnSmartNavSelect()
+						pinned = nil
+						entry.scripts.OnClick(entry)
+						assert(pinned and pinned.mapID == placeRows[index].target.mapID, ("place %d pinned %s"):format(index, tostring(pinned and pinned.label)))
+					end
+				end)
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
+				assert(ok, err)
+			end)
+			-- Fails if the right stick keeps scrolling the details under the list while the cursor is in it, or stays on the list's
+			-- hidden scroll frame once a press closes it.
+			it("the right stick scrolls the list of places while the cursor is in it", function()
+				local blizzardScroll = {}
+				local navInfo = { frame = ProfessionsFrame, currentScrollFrame = blizzardScroll }
+				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				SmartNavigation = { activeInfo = navInfo, SetScrollFrameForFrame = function(_, _, frame) navInfo.currentScrollFrame = frame end }
+				pns.ShowOnMap = function() end
+				local ok, err = pcall(function()
+					Open(12)
+					local entry = pins.sourceButtons[10]
+					entry:OnSmartNavSelect()
+					assert(navInfo.currentScrollFrame == menu.scroll, "the stick is not on the list of places")
+					entry.scripts.OnClick(entry)
+					assert(navInfo.currentScrollFrame == pns.panel.Details.scroll, "the stick stays on the closed list")
+					pns.panel.Nav:CursorGone()
+					assert(navInfo.currentScrollFrame == blizzardScroll, "the stick does not go back to the window")
+				end)
+				pns.panel.Nav:CursorGone() -- the stick goes back however the spec ended
+				SmartNavigation = nil
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
+				assert(ok, err)
+			end)
 		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()

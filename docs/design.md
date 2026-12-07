@@ -92,6 +92,15 @@ Build on a departure only once approved.
 - Put a dark disc behind the hanging icon: the list showed through the ring (Mac, 2026-11-27).
 - Dress our own Button as the Filter button for several places: the dropdown template would taint.
 
+### Map Pin's list of places
+
+- Show at most 8 places, then scroll: the extent of the Menu guide's "Scrolling Menus" example (`11_0_0_MenuImplementationGuide.lua`), passed to `SetScrollMode` by `Blizzard_CurrencyTransfer.lua`, `Blizzard_HousingHouseFinder.lua`, `Blizzard_HousingDashboardHouseDropdown.lua` and `Blizzard_HousingHouseSettings.lua`. Five places reached the Deck's bottom edge; eight is the most seen.
+- Never past the screen where it opens, in whole places; the smaller limit wins.
+- Open below Map Pin, or above when below is short and above has more room (`Menu.lua`, `FlipPositionIfOffscreen`).
+- Scroll in a `ScrollFrameTemplate` ("Departs from Blizzard": no ScrollBox), its bar shown only while the list scrolls, 10 px from the places (`MenuProxyMixin:InitScrollLayout`); a wheel step is one place.
+- Cut each place's secure button to the part of the place in view: it is `UIParent`'s, so the list's clip does not reach it.
+- Pass the cursor's select from a secure button to its control, which scrolls the place into view ("Focus scroll"); point the right stick at the list while the cursor is in it.
+
 ### Frame pool
 
 - Make the details' frames ahead, one a frame, under a hidden holder: in the first draw they took 21.57 ms (Deck, a47e445).
@@ -197,6 +206,8 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 
 - With every band closed, press right from the window's pane: does the cursor land on a heading?
 - Press B in Map Pin's place list: does it close, as Escape does?
+- On the Deck, open Map Pin's list with more than 8 places: does down past the last shown place bring the next into view, does the right stick scroll the list, does B close it, and does a pressed place pin its own spot?
+- On the Mac, open the same list: does the wheel scroll it over a place and over its edges, does a click just above or below the list pin nothing, and does a place cut by the view pin only from its shown part?
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
 - Click the map link in one of our chat lines, with the mouse and under the Gamepad UI: does the map open with navigation left clean?
