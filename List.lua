@@ -574,7 +574,7 @@ function ns.ListMixin:Place(index)
 end
 
 -- Cleared right after, so the window does not open on that button next time.
-local function Retarget(target)
+function ns.Retarget(target)
 	local info = SmartNavigation and SmartNavigation.activeInfo
 	if not (info and target) or InCombatLockdown() then return false end
 	if SmartNavigation.currentButton ~= target then
@@ -664,7 +664,7 @@ function ns.ListMixin:Fill(frameStart)
 		changed = true
 	end
 	if self.wantCursor and frames[want] then
-		local moved = Retarget(frames[want])
+		local moved = ns.Retarget(frames[want])
 		if moved then self.wantCursor = false end
 		ns.toolkit:Trace(ns.module, "cursor kept", "index", want, "moved", moved)
 	end

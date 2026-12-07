@@ -703,9 +703,11 @@ describe("simulation", function()
 		db.found.recipes[9901] = nil
 	end)
 	-- Fails if the secure button over a place in Map Pin's scrolled list takes the mouse beyond the part of the place in view (it is
-	-- UIParent's, so the list's clip does not reach it, and a press below the list would pin a hidden place), or if the cursor
-	-- stopping on it does not run the place's own select, which scrolls the place into view.
-	it("Map Pin's secure button over a listed place takes the mouse only where the place shows, and passes the cursor's select on", function()
+	-- UIParent's, so the list's clip does not reach it, and a press below the list would pin a hidden place); if it stays enabled
+	-- with its place wholly out of view, where the gamepad's A would still press it (Blizzard_GamepadSmartNavigation/Utility.lua,
+	-- SmartNavigation_IsCurrentButtonClickable, reads only that and a block mark); or if the cursor stopping on it does not run the
+	-- place's own select, which scrolls the place into view.
+	it("Map Pin's secure button over a listed place takes the mouse and the gamepad only where the place shows, and passes the cursor's select on", function()
 		local made, insets, selected
 		local standIn, combat, openMap = CreateFrame, InCombatLockdown, a.options.openMap
 		-- The secure button: its placing calls do nothing here, and only its hit rect is read.
@@ -713,6 +715,7 @@ describe("simulation", function()
 			made = setmetatable({}, { __index = function() return function() end end })
 			made.GetEffectiveScale = function() return 1 end
 			made.SetHitRectInsets = function(_, left, right, top, bottom) insets = { left, right, top, bottom } end
+			made.SetEnabled = function(self, enabled) self.enabled = enabled end
 			return made
 		end
 		InCombatLockdown, a.options.openMap = function() return false end, true
@@ -726,16 +729,17 @@ describe("simulation", function()
 		control.GetBottom = function(self) return self.top - 20 end
 		local ok, err = pcall(function()
 			for _, case in ipairs({
-				{ name = "in view", top = 960, cut = { 0, 0 } },
-				{ name = "6 px above the view", top = 1006, cut = { 6, 0 } },
-				{ name = "half below the view", top = 850, cut = { 0, 10 } },
-				{ name = "scrolled out below", top = 700, cut = { 0, 20 } },
-				{ name = "scrolled out above", top = 1100, cut = { 20, 0 } },
+				{ name = "in view", top = 960, cut = { 0, 0 }, pressable = true },
+				{ name = "6 px above the view", top = 1006, cut = { 6, 0 }, pressable = true },
+				{ name = "half below the view", top = 850, cut = { 0, 10 }, pressable = true },
+				{ name = "scrolled out below", top = 700, cut = { 0, 20 }, pressable = false },
+				{ name = "scrolled out above", top = 1100, cut = { 20, 0 }, pressable = false },
 			}) do
 				control.top, insets = case.top, nil
 				a.PinShield(control, { mapID = 1429, x = 0.5, y = 0.5 })
 				assert(insets and insets[3] == case.cut[1] and insets[4] == case.cut[2],
 					("%s: hit rect cut %s above, %s below"):format(case.name, tostring(insets and insets[3]), tostring(insets and insets[4])))
+				assert(made.enabled == case.pressable, ("%s: enabled %s"):format(case.name, tostring(made.enabled)))
 			end
 			made.OnSmartNavSelect(made)
 			assert(selected, "the cursor's select on the secure button did not reach the place")
@@ -2383,6 +2387,8 @@ describe("simulation", function()
 				made[#made + 1] = f
 				if kind == "Button" then f.shown = true; buttons[#buttons + 1] = f end
 				for _, key in ipairs(parts[template] or {}) do f[key] = Fake(f) end
+				-- Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.lua: the hint moves to its owner.
+				if template == "GamepadScrollBarHintTemplate" then f.SetOwner = function(self, owner) self:SetParent(owner) end end
 				if template == "ScrollFrameTemplate" then
 					-- A scroll frame with a view of 400 and the child's height as its range, as the engine's methods answer.
 					f.viewHeight, f.offset = 400, 0
@@ -2916,6 +2922,56 @@ describe("simulation", function()
 				menu.scroll.smartNavMaintainPreviousButtonOnScroll = nil
 				assert(ok, err)
 			end)
+			-- Fails if the cursor stays on a place's secure button once the stick has scrolled that place out of view, where it is
+			-- drawn outside the list and A presses a place the player cannot see; if it lands anywhere but the secure button of the
+			-- nearest place wholly in view, a cut one's select scrolling the list back against the stick; or if it moves more than
+			-- once a place, the hop of answering every scrolled frame.
+			-- The selection stands in for Blizzard's SetTargetButtonForFrame (SmartNavigation.lua): it deselects, selects and
+			-- runs the new button's OnSmartNavSelect, which scrolls its place into view.
+			it("a place scrolled out of view moves the cursor to the nearest place in view, onto its secure button", function()
+				local kept = { pns.PinNavFrame, SmartNavigation }
+				screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1 -- room for the cap below
+				local shields, moves = {}, 0
+				pns.PinNavFrame = function(control)
+					if not tContains(pins.sourceButtons, control) then return control end
+					shields[control] = shields[control] or { control = control, OnSmartNavSelect = function() control:OnSmartNavSelect() end }
+					return shields[control]
+				end
+				SmartNavigation = { activeInfo = { frame = ProfessionsFrame } }
+				function SmartNavigation:SetTargetButtonForFrame(_, button)
+					if not button or button == self.currentButton then return end
+					moves = moves + 1
+					self.currentButton = button
+					button.OnSmartNavSelect()
+				end
+				local ok, err = pcall(function()
+					for _, case in ipairs({
+						-- The view shows 8 of 12 places; the stick moves it a pixel a frame, a long frame further.
+						{ name = "scrolled out above", from = 1, start = 0, stop = 4 * ENTRY, step = 1, lands = 5, moves = 4 },
+						{ name = "scrolled out below", from = 12, start = 4 * ENTRY, stop = 0, step = -1, lands = 8, moves = 4 },
+						{ name = "past part of the next place", from = 1, start = 0, stop = 25, step = 25, lands = 3, moves = 1 },
+					}) do
+						Open(12)
+						menu.scroll:SetVerticalScroll(case.start)
+						SmartNavigation.currentButton, moves = pns.PinNavFrame(pins.sourceButtons[case.from]), 0
+						for offset = case.start + case.step, case.stop, case.step do
+							menu.scroll:SetVerticalScroll(offset)
+							local cursor = SmartNavigation.currentButton
+							local entry = cursor.control
+							assert(cursor == shields[entry], ("%s, offset %d: the cursor is off a secure button"):format(case.name, offset))
+							local middle = (entry:GetTop() + entry:GetBottom()) / 2
+							assert(middle < VIEW_TOP and middle > VIEW_TOP - CAP, ("%s, offset %d: the cursor rests on a place out of view"):format(case.name, offset))
+						end
+						assert(menu.scroll:GetVerticalScroll() == case.stop, case.name .. ": the cursor's move scrolled the list against the stick")
+						local landed = SmartNavigation.currentButton.control
+						assert(landed == pins.sourceButtons[case.lands], ("%s: the cursor is on %s, not place %d"):format(case.name, landed:GetText(), case.lands))
+						assert(moves == case.moves, ("%s: %d moves, not %d"):format(case.name, moves, case.moves))
+					end
+				end)
+				pns.PinNavFrame, SmartNavigation = kept[1], kept[2]
+				Flush()
+				assert(ok, err)
+			end)
 		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()
@@ -3263,8 +3319,8 @@ describe("simulation", function()
 			assert(ok, err)
 		end)
 		-- Fails if a frame the details or the stick's hint make on first need, which can come in combat, is made under the window
-		-- there: reagent rows past those made ahead, Map Pin's controls when combat came before they were made ahead, the hint
-		-- on the list's scroll bar when the window's glow comes back in combat.
+		-- there, or never reaches where it shows: reagent rows past those made ahead, Map Pin's controls when combat came before
+		-- they were made ahead, the hint on the list's scroll bar's thumb when the window's glow comes back in combat.
 		it("frames made on first need in combat are made off the window and still show", function()
 			wipe(blocked)
 			local panel = pns.panel
@@ -3298,7 +3354,10 @@ describe("simulation", function()
 					panel.FrameGlow, ProfessionsFrame.FrameGlow = Fake(panel), Fake(ProfessionsFrame)
 					panel.FrameGlow:Hide()
 					nav:Glow("OnShow")
-				end, shown = function() return nav.hints.list ~= nil and nav.hints.list:IsShown() end },
+				end, shown = function()
+					local hint = nav.hints.list
+					return hint ~= nil and hint:IsShown() and hint:GetParent() == panel.List.scroll.ScrollBar.Track.Thumb
+				end },
 			}
 			local ok, err = pcall(function()
 				for _, case in ipairs(cases) do

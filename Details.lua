@@ -59,8 +59,9 @@ ns.layout.DETAIL_FIT_HEIGHT = REAGENTS_VIEW_TOP + (FIT_REAGENTS - 1) * REAGENT_P
 local DETAIL_SCROLL_RIGHT = FRAME_INSET -- clears the box's border
 local DETAIL_ROWS_AHEAD = 8 -- a recipe with more makes the rest
 
--- The details' frames are made under the list's hidden holder and moved in on their first draw: one made
--- under the window in combat shows the blocked-action message (docs/design.md, "Gamepad").
+-- Each pool's maker gives the parent: reagent rows are made under the list's hidden holder and moved in on their
+-- first draw, as one made under the window in combat shows the blocked-action message (docs/design.md, "Gamepad");
+-- places are made under the list of places' content, as the list opens only out of combat.
 local function Pooled(frames, index, make, owner)
 	frames[index] = frames[index] or make(owner)
 	return frames[index]
@@ -167,7 +168,10 @@ function ns.PinsMixin:MakePlaceMenu()
 	end, true)
 	menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", inset.left, -inset.top)
 	menu.scroll:SetPanExtent(PLACE_ENTRY_HEIGHT) -- a wheel step is one entry, as the menu's list view pans (ScrollBoxListView.lua, GetPanExtent)
-	menu.scroll:HookScript("OnVerticalScroll", function() pins:PlaceShields() end)
+	menu.scroll:HookScript("OnVerticalScroll", function()
+		pins:FollowScroll()
+		pins:PlaceShields()
+	end)
 	-- As MenuTemplateBase (Camelot/Menu.xml): the wheel never reaches what the list covers.
 	menu:SetScript("OnMouseWheel", nop)
 	-- Escape is not passed on, so it does not also close the Professions window; every other key goes on.
@@ -255,8 +259,9 @@ function ns.PinsMixin:MakeMapButton()
 	return button
 end
 
--- Down from the button, or above it when the screen has no room below and more above (as Menu.lua's
--- FlipPositionIfOffscreen); past the cap or the room on that side it scrolls, in whole entries.
+-- Down from the button, or above it when the screen has no room below and more above: the flip is Menu.lua's
+-- FlipPositionIfOffscreen, the room comparison ours (docs/design.md, "Map Pin's list of places"); past the cap
+-- or the room on that side it scrolls, in whole entries.
 function ns.PinsMixin:Update()
 	local more = self.mapMore
 	local places = more and more:IsShown() and more.places
@@ -312,6 +317,40 @@ function ns.PinsMixin:PlaceShields()
 	for _, button in ipairs(self.sourceButtons) do
 		if button:IsShown() then ns.PinShield(button, button.source.target) end
 	end
+end
+
+-- The stick scrolls the list with the cursor held on a place's secure button (Navigation.lua, HoldOnScroll). Once that
+-- place's middle leaves the view, where Blizzard counts a button out of it (SmartNavigation.lua, IsButtonValid), the
+-- cursor moves to the nearest place in view, onto its secure button, as Blizzard's lists reselect one in view after a
+-- scroll (UpdateScrollSelection). A whole place is taken first: a cut one's select scrolls it in, against the stick.
+function ns.PinsMixin:FollowScroll()
+	local cursor = SmartNavigation and SmartNavigation.currentButton
+	local view = self.placeMenu.scroll
+	local top, bottom = view:GetTop(), view:GetBottom()
+	if not (cursor and top and bottom) then return end
+	local function InView(entry)
+		local entryTop, entryBottom = entry:GetTop(), entry:GetBottom()
+		if not (entry:IsShown() and entryTop and entryBottom) then return false end
+		if entryTop <= top and entryBottom >= bottom then return "whole" end
+		local middle = (entryTop + entryBottom) / 2
+		return middle < top and middle > bottom and "middle"
+	end
+	local entries, at = self.sourceButtons, nil
+	for index, entry in ipairs(entries) do
+		if cursor ~= entry and ns.PinNavFrame(entry) == cursor then at = index break end
+	end
+	if not at or InView(entries[at]) then return end
+	local best, bestGap, bestWhole
+	for index, entry in ipairs(entries) do
+		local part = InView(entry)
+		if part then
+			local whole, gap = part == "whole", math.abs(index - at)
+			if not best or (whole and not bestWhole) or (whole == bestWhole and gap < bestGap) then best, bestGap, bestWhole = index, gap, whole end
+		end
+	end
+	if not best then return end
+	local moved = ns.Retarget(ns.PinNavFrame(entries[best]))
+	ns.toolkit:Trace(ns.module, "place followed", "from", at, "to", best, "moved", moved)
 end
 
 function ns.PinsMixin:Close()

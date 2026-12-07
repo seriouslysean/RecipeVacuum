@@ -403,8 +403,8 @@ end
 -- After a stick scroll Blizzard reselects among the scroll frame's own buttons, the places' plain entries, never their
 -- secure buttons, which are UIParent's: the cursor would leave the button that opens the map. Blizzard's mark for a cursor
 -- that is not in the scrolled content keeps it where it is (Blizzard_GamepadSmartNavigation/Utility.lua,
--- SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll). Without secure buttons the cursor follows the scroll,
--- as in the recipe list.
+-- SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll); the list's own scroll moves it on once its place leaves
+-- the view (Details.lua, FollowScroll). Without secure buttons the cursor follows the scroll, as in the recipe list.
 function ns.NavigationMixin:HoldOnScroll(scroll, hold)
 	if not (SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll and SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll
 		and SmartNavigation_ResetData) then return end
