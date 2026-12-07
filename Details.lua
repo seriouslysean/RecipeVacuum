@@ -267,7 +267,10 @@ function ns.PinsMixin:Update()
 	local places = more and more:IsShown() and more.places
 	if not (self.mapOpen and places and #places > 1) then
 		self.mapOpen = false
-		if self.placeMenu then self.placeMenu:Hide() end
+		if self.placeMenu and self.placeMenu:IsShown() then
+			self.placeMenu:Hide()
+			self:ReturnCursor()
+		end
 		self.panel.Nav:Sync()
 		return
 	end
@@ -332,7 +335,8 @@ function ns.PinsMixin:FollowScroll()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local view = self.placeMenu.scroll
 	local top, bottom = view:GetTop(), view:GetBottom()
-	if not (cursor and top and bottom) then return end
+	-- The scroll reset before the list shows runs this too, with no place in view to move to.
+	if not (cursor and top and bottom and self.placeMenu:IsShown()) then return end
 	local function InView(entry)
 		local entryTop, entryBottom = entry:GetTop(), entry:GetBottom()
 		if not (entry:IsShown() and entryTop and entryBottom) then return PLACE_OUT end
@@ -356,6 +360,23 @@ function ns.PinsMixin:FollowScroll()
 	if not best then return end
 	local moved = ns.Retarget(ns.PinNavFrame(entries[best]))
 	ns.toolkit:Trace(ns.module, "place followed", "from", at, "to", best, "moved", moved)
+end
+
+-- A cursor on a place of the list just closed is on a hidden button: it goes back to Map Pin, as Blizzard's menus give
+-- focus back to the control that opened them; to Map Pin's secure button when it has one. A hidden Map Pin (the panel
+-- gone) takes nothing.
+function ns.PinsMixin:ReturnCursor()
+	local cursor = SmartNavigation and SmartNavigation.currentButton
+	if not cursor then return end
+	for _, entry in ipairs(self.sourceButtons) do
+		if cursor == entry or cursor == ns.PinShieldOf(entry) then
+			local more, button = self.mapMore, self.mapButton
+			local opener = (more and more:IsVisible() and more) or (button and button:IsVisible() and ns.PinNavFrame(button)) or nil
+			local moved = ns.Retarget(opener)
+			ns.toolkit:Trace(ns.module, "places closed", "to", opener == more and "more" or opener and "button" or "none", "moved", moved)
+			return
+		end
+	end
 end
 
 function ns.PinsMixin:Close()

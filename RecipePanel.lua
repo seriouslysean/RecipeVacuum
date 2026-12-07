@@ -120,6 +120,7 @@ local function Place(shield)
 	else
 		shield:Hide()
 		shield:ClearAllPoints()
+		shield:Disable() -- A presses a hidden button too (ClipToView); placing it enables it again
 	end
 end
 
@@ -210,12 +211,13 @@ function ns.PinShieldOf(control)
 	return shields[control]
 end
 
--- Protected frames cannot be hidden or moved in combat, so
--- they go before it; Map Pin is greyed out until it ends.
+-- Protected frames cannot be hidden, moved or disabled in combat,
+-- so they go before it; Map Pin is greyed out until it ends.
 function ns.HidePinShields()
 	for _, shield in pairs(shields) do
 		shield:Hide()
 		shield:ClearAllPoints()
+		shield:Disable()
 	end
 end
 

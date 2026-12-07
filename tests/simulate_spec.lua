@@ -2353,7 +2353,7 @@ describe("simulation", function()
 				if key == "SetPoint" then return function(o, ...) local points = rawget(o, "points") or {}; o.points = points; points[#points + 1] = { ... } end end
 				if key == "ClearAllPoints" then return function(o) o.points = nil end end
 				if key == "SetNormalTexture" then return function(o, file) o.normal = file end end
-				if key == "SetButtonState" then return function(o, state) o.buttonState = state end end
+				if key == "SetButtonState" then return function(o, state, locked) o.buttonState, o.buttonLocked = state, locked end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
@@ -2763,7 +2763,7 @@ describe("simulation", function()
 			setup(function()
 				saved = { rows = pns.SourceRows, map = pns.ShowOnMap, parent = UIParent }
 				pins = pns.panel.Details.Pins
-				UIParent = { GetTop = function() return screen.screenTop end, GetEffectiveScale = function() return 1 end }
+				UIParent = { GetTop = function() return screen.screenTop end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
 				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession) -- makes Map Pin's controls
 				local more = pins.mapMore
 				more.GetBottom, more.GetTop = function() return screen.bottom end, function() return screen.top end
@@ -2928,30 +2928,83 @@ describe("simulation", function()
 			-- drawn outside the list and A presses a place the player cannot see; if it lands anywhere but the secure button of the
 			-- nearest place wholly in view, a cut one's select scrolling the list back against the stick; or if it moves more than
 			-- once a place, the hop of answering every scrolled frame. Also if it stays at the one-place floor when both places
-			-- in view have their middle on its edges, or on a place the list stops showing while it is open.
+			-- in view have their middle on its edges, or on a place the list stops showing while it is open. Once the list closes
+			-- (Escape, or a find that leaves one place or none), fails if the cursor stays on a place's hidden button instead of
+			-- going back to Map Pin, onto its secure button when it has one; and in every row, if a hidden secure button stays
+			-- enabled, where A still presses it (Blizzard_GamepadSmartNavigation/Utility.lua, SmartNavigation_IsCurrentButtonClickable).
 			-- The selection stands in for Blizzard's SetTargetButtonForFrame (SmartNavigation.lua): it deselects, selects and
-			-- runs the new button's OnSmartNavSelect, which scrolls its place into view. The secure buttons stand in for
-			-- RecipePanel.lua's: hidden with their place, and then not the place's navigation frame.
-			it("a place scrolled out of view, or no longer listed, moves the cursor to the nearest place in view, onto its secure button", function()
-				local kept = { pns.PinNavFrame, pns.PinShieldOf, SmartNavigation }
-				local shields, moves = {}, 0
-				pns.PinShieldOf = function(control)
-					if not tContains(pins.sourceButtons, control) then return nil end
-					shields[control] = shields[control] or { control = control, OnSmartNavSelect = function() control:OnSmartNavSelect() end }
-					return shields[control]
+			-- runs the new button's OnSmartNavSelect, which scrolls its place into view. The secure buttons are RecipePanel.lua's
+			-- own; the list, its places and Map Pin's controls run OnShow and OnHide as the engine does, which places and hides them.
+			it("a place scrolled out of view, or no longer listed, moves the cursor to the nearest place in view, and a closed list to Map Pin", function()
+				local kept = { SmartNavigation, pns.PinShield, pns.PinNavFrame, SLASH_MAPPIN1, pns.options.openMap }
+				local patched, moves = {}, 0
+				-- RecipePanel.lua's own secure buttons, through a table that reads the rest from the panel's namespace.
+				local secureNS = setmetatable({}, { __index = pns })
+				load("RecipePanel.lua", secureNS)
+				pns.PinShield, pns.PinNavFrame, pns.PinShieldOf = secureNS.PinShield, secureNS.PinNavFrame, secureNS.PinShieldOf
+				SLASH_MAPPIN1, pns.options.openMap = "/mappin", true -- the client's GlobalStrings.lua; Open Map With Pin on
+				local function Patch(frame, key, value)
+					patched[#patched + 1] = { frame, key, rawget(frame, key) }
+					frame[key] = value
 				end
-				pns.PinNavFrame = function(control)
-					local shield = pns.PinShieldOf(control)
-					return shield and control:IsShown() and shield or control
+				local function Run(frame, name)
+					local script = rawget(frame, "scripts") and frame.scripts[name]
+					if script then script(frame) end
+				end
+				-- Hiding a shown frame runs OnHide on it and on its shown children; showing a hidden one, OnShow.
+				local function Engine(frame, children)
+					local function Set(self, shown)
+						if (rawget(self, "shown") ~= false) == shown then return end
+						self.shown = shown
+						local name = shown and "OnShow" or "OnHide"
+						Run(self, name)
+						for _, child in ipairs(children or {}) do
+							if rawget(child, "shown") ~= false then Run(child, name) end
+						end
+					end
+					Patch(frame, "Show", function(self) Set(self, true) end)
+					Patch(frame, "Hide", function(self) Set(self, false) end)
+					Patch(frame, "SetShown", function(self, shown) Set(self, shown and true or false) end)
+					Patch(frame, "IsVisible", function(self) return self:IsShown() end) -- the stand-in's IsShown reads the parents
+					Patch(frame, "GetEffectiveScale", function() return 1 end)
+				end
+				-- A secure button made here keeps its enabled state, enabled when made, as a Button is.
+				local standIn = CreateFrame
+				CreateFrame = function(kind, name, parent, template)
+					local frame = standIn(kind, name, parent, template)
+					if template == "SecureActionButtonTemplate" then
+						-- Its own fields read nil until set, as on a real frame; the stand-in answers every other key.
+						local answer = getmetatable(frame).__index
+						setmetatable(frame, { __index = function(self, key) if key ~= "target" then return answer(self, key) end end })
+						frame.enabled = true
+						frame.SetEnabled = function(self, on) self.enabled = on and true or false end
+						frame.Enable, frame.Disable = function(self) self.enabled = true end, function(self) self.enabled = false end
+						frame.IsEnabled = function(self) return self.enabled end
+						frame.GetEffectiveScale = function() return 1 end
+					end
+					return frame
 				end
 				SmartNavigation = { activeInfo = { frame = ProfessionsFrame } }
 				function SmartNavigation:SetTargetButtonForFrame(_, button)
 					if not button or button == self.currentButton then return end
 					moves = moves + 1
 					self.currentButton = button
-					button.OnSmartNavSelect()
+					button:OnSmartNavSelect()
 				end
 				local ok, err = pcall(function()
+					screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1
+					Open(1) -- a changed draw places Map Pin's own secure button
+					Open(12)
+					local more, button = pins.mapMore, pins.mapButton
+					Engine(menu, pins.sourceButtons)
+					for _, entry in ipairs(pins.sourceButtons) do Engine(entry) end
+					for _, control in ipairs({ more, button }) do
+						Engine(control)
+						Patch(control, "list", false) -- the stand-in answers every key; Map Pin has no list and no scroll frame
+						Patch(control, "scrollFrame", false)
+					end
+					local secure = { pns.PinShieldOf(button) }
+					for _, entry in ipairs(pins.sourceButtons) do secure[#secure + 1] = pns.PinShieldOf(entry) end
 					for _, case in ipairs({
 						-- The view shows 8 of 12 places; the stick moves it a pixel a frame, a long frame further.
 						{ name = "scrolled out above", from = 1, start = 0, stop = 4 * ENTRY, step = 1, lands = 5, moves = 4 },
@@ -2963,40 +3016,63 @@ describe("simulation", function()
 							lands = 2, moves = 1, screen = { 40, 68, 60 } },
 						{ name = "scrolled up at the one-place floor", from = 2, start = ENTRY, stop = ENTRY / 2, step = -ENTRY / 2, settles = 0,
 							lands = 1, moves = 1, screen = { 40, 68, 60 } },
-						-- A find that takes the last two places away (a drop that became a zone drop has no one place), the list open at its end.
+						-- A find that takes places away (a drop that became a zone drop has no one place), the list open at its end.
 						{ name = "the list stops showing the cursor's place", from = 12, start = 4 * ENTRY, shrink = 10, lands = 10, moves = 1 },
+						{ name = "a find leaves one place", from = 12, start = 4 * ENTRY, shrink = 1, closes = "Map Pin's secure button", moves = 1 },
+						{ name = "a find leaves no place", from = 3, start = 0, shrink = 0, closes = "Map Pin", moves = 1 },
+						{ name = "Escape", from = 3, start = 0, escape = true, closes = "Map Pin's list button", moves = 1 },
 					}) do
 						local room = case.screen or { 500, 528, 1200 } -- room for the cap below
 						screen.bottom, screen.top, screen.screenTop, screen.scale = room[1], room[2], room[3], 1
 						local placeRows = Open(12)
 						menu.scroll:SetVerticalScroll(case.start)
 						SmartNavigation.currentButton, moves = pns.PinNavFrame(pins.sourceButtons[case.from]), 0
+						assert(SmartNavigation.currentButton == pns.PinShieldOf(pins.sourceButtons[case.from]), case.name .. ": the cursor starts off the place's secure button")
 						local function CursorInView(at)
 							local cursor = SmartNavigation.currentButton
 							local entry = cursor.control
-							assert(cursor == shields[entry] and entry:IsShown(), ("%s, %s: the cursor is off a shown place's secure button"):format(case.name, at))
+							assert(cursor == pns.PinShieldOf(entry) and entry:IsShown(), ("%s, %s: the cursor is off a shown place's secure button"):format(case.name, at))
 							local middle = (entry:GetTop() + entry:GetBottom()) / 2
 							assert(middle < VIEW_TOP and middle > menu.scroll:GetBottom(), ("%s, %s: the cursor rests on a place out of view"):format(case.name, at))
 						end
 						if case.shrink then
 							pns.SourceRows = function() return { unpack(placeRows, 1, case.shrink) } end
 							pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
-							assert(pins.mapOpen, case.name .. ": the list stays open")
-							CursorInView("after the find")
+						elseif case.escape then
+							menu.scripts.OnKeyDown(menu, "ESCAPE")
 						else
 							for offset = case.start + case.step, case.stop, case.step do
 								menu.scroll:SetVerticalScroll(offset)
 								CursorInView("offset " .. offset)
 							end
 						end
-						local settles = case.settles or case.stop or case.start
-						assert(menu.scroll:GetVerticalScroll() == settles, case.name .. ": the cursor's move scrolled the list against the stick")
-						local landed = SmartNavigation.currentButton.control
-						assert(landed == pins.sourceButtons[case.lands], ("%s: the cursor is on %s, not place %d"):format(case.name, landed:GetText(), case.lands))
+						local cursor = SmartNavigation.currentButton
+						if case.closes then
+							local want = case.shrink == 1 and pns.PinShieldOf(button) or case.shrink == 0 and button or more
+							assert(not pins.mapOpen and not menu:IsShown(), case.name .. ": the list stays open")
+							assert(cursor == want and cursor:IsShown(), case.name .. ": the cursor is not on " .. case.closes)
+						else
+							assert(pins.mapOpen, case.name .. ": the list closed")
+							CursorInView("at the end")
+							local settles = case.settles or case.stop or case.start
+							assert(menu.scroll:GetVerticalScroll() == settles, case.name .. ": the cursor's move scrolled the list against the stick")
+							assert(cursor.control == pins.sourceButtons[case.lands], ("%s: the cursor is on %s, not place %d"):format(case.name, cursor.control:GetText(), case.lands))
+						end
 						assert(moves == case.moves, ("%s: %d moves, not %d"):format(case.name, moves, case.moves))
+						for _, shield in ipairs(secure) do
+							assert(shield:IsShown() or not shield:IsEnabled(), ("%s: A can press the hidden secure button over %s"):format(case.name,
+								shield.control == button and "Map Pin" or shield.control:GetText()))
+						end
 					end
 				end)
-				pns.PinNavFrame, pns.PinShieldOf, SmartNavigation = kept[1], kept[2], kept[3]
+				pins:Close()
+				for index = #patched, 1, -1 do
+					local frame, key, value = unpack(patched[index], 1, 3)
+					rawset(frame, key, value)
+				end
+				CreateFrame = standIn
+				pns.PinShield, pns.PinNavFrame, pns.PinShieldOf = kept[2], kept[3], nil
+				SmartNavigation, SLASH_MAPPIN1, pns.options.openMap = kept[1], kept[4], kept[5]
 				Flush()
 				assert(ok, err)
 			end)
@@ -3158,7 +3234,7 @@ describe("simulation", function()
 			GameTooltip = { SetOwner = function(_, frame) owner = frame end, GetOwner = function() return owner end, Show = function() end }
 			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function(_, text) line = text end
 			SHOW, HIDE = "Show", "Hide"
-			local function Pressed() return toggle.buttonState == "PUSHED" end
+			local function Pressed() return toggle.buttonState == "PUSHED" and toggle.buttonLocked == true end -- held: locked, not only drawn pushed
 			local function Press() toggle.scripts.OnClick(toggle); Flush() end
 			init(301)
 			Flush()
