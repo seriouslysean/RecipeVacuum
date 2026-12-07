@@ -309,6 +309,7 @@ function ns.PinsMixin:Update()
 	if not menu:IsShown() then menu.scroll:SetVerticalScroll(0) end -- it opens at the first place, as Blizzard's menus do
 	menu:Show()
 	self:PlaceShields()
+	self:FollowScroll() -- fewer places can hide the one the cursor is on
 	self.panel.Nav:Sync()
 end
 
@@ -323,6 +324,10 @@ end
 -- place's middle leaves the view, where Blizzard counts a button out of it (SmartNavigation.lua, IsButtonValid), the
 -- cursor moves to the nearest place in view, onto its secure button, as Blizzard's lists reselect one in view after a
 -- scroll (UpdateScrollSelection). A whole place is taken first: a cut one's select scrolls it in, against the stick.
+-- At the one-place floor a place can have its middle on the view's edge, out by Blizzard's strict test, with no other
+-- place whole or with its middle in: then any other place in view is taken. Ties go to the nearer, then the upper.
+-- A place the list no longer shows moves the cursor the same way.
+local PLACE_OUT, PLACE_SHOWING, PLACE_MIDDLE, PLACE_WHOLE = 0, 1, 2, 3
 function ns.PinsMixin:FollowScroll()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local view = self.placeMenu.scroll
@@ -330,22 +335,22 @@ function ns.PinsMixin:FollowScroll()
 	if not (cursor and top and bottom) then return end
 	local function InView(entry)
 		local entryTop, entryBottom = entry:GetTop(), entry:GetBottom()
-		if not (entry:IsShown() and entryTop and entryBottom) then return false end
-		if entryTop <= top and entryBottom >= bottom then return "whole" end
+		if not (entry:IsShown() and entryTop and entryBottom) then return PLACE_OUT end
+		if entryTop <= top and entryBottom >= bottom then return PLACE_WHOLE end
 		local middle = (entryTop + entryBottom) / 2
-		return middle < top and middle > bottom and "middle"
+		if middle < top and middle > bottom then return PLACE_MIDDLE end
+		return math.min(entryTop, top) > math.max(entryBottom, bottom) and PLACE_SHOWING or PLACE_OUT
 	end
 	local entries, at = self.sourceButtons, nil
 	for index, entry in ipairs(entries) do
-		if cursor ~= entry and ns.PinNavFrame(entry) == cursor then at = index break end
+		if cursor ~= entry and ns.PinShieldOf(entry) == cursor then at = index break end
 	end
-	if not at or InView(entries[at]) then return end
-	local best, bestGap, bestWhole
+	if not at or InView(entries[at]) >= PLACE_MIDDLE then return end
+	local best, bestGap, bestPart = nil, nil, PLACE_OUT
 	for index, entry in ipairs(entries) do
-		local part = InView(entry)
-		if part then
-			local whole, gap = part == "whole", math.abs(index - at)
-			if not best or (whole and not bestWhole) or (whole == bestWhole and gap < bestGap) then best, bestGap, bestWhole = index, gap, whole end
+		local part, gap = InView(entry), math.abs(index - at)
+		if index ~= at and (part > bestPart or (part == bestPart and part > PLACE_OUT and gap < bestGap)) then
+			best, bestGap, bestPart = index, gap, part
 		end
 	end
 	if not best then return end

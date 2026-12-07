@@ -205,6 +205,11 @@ function ns.PinNavFrame(control)
 	return shield and shield:IsShown() and shield or control
 end
 
+-- Shown or not: a place the list stops showing hides its secure button with the cursor still on it.
+function ns.PinShieldOf(control)
+	return shields[control]
+end
+
 -- Protected frames cannot be hidden or moved in combat, so
 -- they go before it; Map Pin is greyed out until it ends.
 function ns.HidePinShields()

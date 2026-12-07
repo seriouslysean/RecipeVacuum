@@ -2866,12 +2866,13 @@ describe("simulation", function()
 				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
 				assert(ok, err)
 			end)
-			-- Fails if a stick scroll moves the cursor off a place's secure button onto its plain entry, whose press pins the place
-			-- but never opens the map; or, with no secure buttons, if the cursor stays behind instead of following the scroll.
-			-- The reselection stands in for Blizzard's after a stick scroll (SmartNavigation.lua, UpdateScrollSelection and
+			-- Fails if Blizzard's reselection after a stick scroll moves the cursor off a place's secure button onto a plain entry,
+			-- whose press pins the place but never opens the map; or, with no secure buttons, if the cursor stays behind instead of
+			-- following the scroll. The scroll stays short of moving the place out of view, where the list moves the cursor itself
+			-- (the next spec). The reselection stands in for Blizzard's (SmartNavigation.lua, UpdateScrollSelection and
 			-- SelectClosestScrollFrameButton): unless the scroll frame keeps the previous button, the button nearest the view's
 			-- middle among those FindButtons found under the scroll frame, which are the plain entries.
-			it("a right-stick scroll leaves the cursor on a button that opens the map, or follows the scroll without one", function()
+			it("Blizzard's reselection after a right-stick scroll keeps the cursor on a place's secure button, or follows the scroll without one", function()
 				local kept = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION,
 					pns.PinNavFrame, SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll, SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll,
 					SmartNavigation_ResetData }
@@ -2907,7 +2908,7 @@ describe("simulation", function()
 						Open(12)
 						local first = pins.sourceButtons[1]
 						local cursor = pns.PinNavFrame(first) -- down from Map Pin lands here
-						menu.scroll:SetVerticalScroll(menu.scroll:GetVerticalScrollRange())
+						menu.scroll:SetVerticalScroll(ENTRY / 4) -- the first place's middle stays in view
 						cursor = Reselect(cursor)
 						if case.secure then
 							assert(cursor == shields[first], case.name .. ": the cursor left the secure button for a plain entry")
@@ -2926,17 +2927,22 @@ describe("simulation", function()
 			-- Fails if the cursor stays on a place's secure button once the stick has scrolled that place out of view, where it is
 			-- drawn outside the list and A presses a place the player cannot see; if it lands anywhere but the secure button of the
 			-- nearest place wholly in view, a cut one's select scrolling the list back against the stick; or if it moves more than
-			-- once a place, the hop of answering every scrolled frame.
+			-- once a place, the hop of answering every scrolled frame. Also if it stays at the one-place floor when both places
+			-- in view have their middle on its edges, or on a place the list stops showing while it is open.
 			-- The selection stands in for Blizzard's SetTargetButtonForFrame (SmartNavigation.lua): it deselects, selects and
-			-- runs the new button's OnSmartNavSelect, which scrolls its place into view.
-			it("a place scrolled out of view moves the cursor to the nearest place in view, onto its secure button", function()
-				local kept = { pns.PinNavFrame, SmartNavigation }
-				screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1 -- room for the cap below
+			-- runs the new button's OnSmartNavSelect, which scrolls its place into view. The secure buttons stand in for
+			-- RecipePanel.lua's: hidden with their place, and then not the place's navigation frame.
+			it("a place scrolled out of view, or no longer listed, moves the cursor to the nearest place in view, onto its secure button", function()
+				local kept = { pns.PinNavFrame, pns.PinShieldOf, SmartNavigation }
 				local shields, moves = {}, 0
-				pns.PinNavFrame = function(control)
-					if not tContains(pins.sourceButtons, control) then return control end
+				pns.PinShieldOf = function(control)
+					if not tContains(pins.sourceButtons, control) then return nil end
 					shields[control] = shields[control] or { control = control, OnSmartNavSelect = function() control:OnSmartNavSelect() end }
 					return shields[control]
+				end
+				pns.PinNavFrame = function(control)
+					local shield = pns.PinShieldOf(control)
+					return shield and control:IsShown() and shield or control
 				end
 				SmartNavigation = { activeInfo = { frame = ProfessionsFrame } }
 				function SmartNavigation:SetTargetButtonForFrame(_, button)
@@ -2951,25 +2957,46 @@ describe("simulation", function()
 						{ name = "scrolled out above", from = 1, start = 0, stop = 4 * ENTRY, step = 1, lands = 5, moves = 4 },
 						{ name = "scrolled out below", from = 12, start = 4 * ENTRY, stop = 0, step = -1, lands = 8, moves = 4 },
 						{ name = "past part of the next place", from = 1, start = 0, stop = 25, step = 25, lands = 3, moves = 1 },
+						-- One place's room on screen: half way, each place's middle is on an edge of the view. The one coming in is
+						-- taken, and its select scrolls it whole, with the stick.
+						{ name = "a middle on each edge at the one-place floor", from = 1, start = 0, stop = ENTRY / 2, step = ENTRY / 2, settles = ENTRY,
+							lands = 2, moves = 1, screen = { 40, 68, 60 } },
+						{ name = "scrolled up at the one-place floor", from = 2, start = ENTRY, stop = ENTRY / 2, step = -ENTRY / 2, settles = 0,
+							lands = 1, moves = 1, screen = { 40, 68, 60 } },
+						-- A find that takes the last two places away (a drop that became a zone drop has no one place), the list open at its end.
+						{ name = "the list stops showing the cursor's place", from = 12, start = 4 * ENTRY, shrink = 10, lands = 10, moves = 1 },
 					}) do
-						Open(12)
+						local room = case.screen or { 500, 528, 1200 } -- room for the cap below
+						screen.bottom, screen.top, screen.screenTop, screen.scale = room[1], room[2], room[3], 1
+						local placeRows = Open(12)
 						menu.scroll:SetVerticalScroll(case.start)
 						SmartNavigation.currentButton, moves = pns.PinNavFrame(pins.sourceButtons[case.from]), 0
-						for offset = case.start + case.step, case.stop, case.step do
-							menu.scroll:SetVerticalScroll(offset)
+						local function CursorInView(at)
 							local cursor = SmartNavigation.currentButton
 							local entry = cursor.control
-							assert(cursor == shields[entry], ("%s, offset %d: the cursor is off a secure button"):format(case.name, offset))
+							assert(cursor == shields[entry] and entry:IsShown(), ("%s, %s: the cursor is off a shown place's secure button"):format(case.name, at))
 							local middle = (entry:GetTop() + entry:GetBottom()) / 2
-							assert(middle < VIEW_TOP and middle > VIEW_TOP - CAP, ("%s, offset %d: the cursor rests on a place out of view"):format(case.name, offset))
+							assert(middle < VIEW_TOP and middle > menu.scroll:GetBottom(), ("%s, %s: the cursor rests on a place out of view"):format(case.name, at))
 						end
-						assert(menu.scroll:GetVerticalScroll() == case.stop, case.name .. ": the cursor's move scrolled the list against the stick")
+						if case.shrink then
+							pns.SourceRows = function() return { unpack(placeRows, 1, case.shrink) } end
+							pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+							assert(pins.mapOpen, case.name .. ": the list stays open")
+							CursorInView("after the find")
+						else
+							for offset = case.start + case.step, case.stop, case.step do
+								menu.scroll:SetVerticalScroll(offset)
+								CursorInView("offset " .. offset)
+							end
+						end
+						local settles = case.settles or case.stop or case.start
+						assert(menu.scroll:GetVerticalScroll() == settles, case.name .. ": the cursor's move scrolled the list against the stick")
 						local landed = SmartNavigation.currentButton.control
 						assert(landed == pins.sourceButtons[case.lands], ("%s: the cursor is on %s, not place %d"):format(case.name, landed:GetText(), case.lands))
 						assert(moves == case.moves, ("%s: %d moves, not %d"):format(case.name, moves, case.moves))
 					end
 				end)
-				pns.PinNavFrame, SmartNavigation = kept[1], kept[2]
+				pns.PinNavFrame, pns.PinShieldOf, SmartNavigation = kept[1], kept[2], kept[3]
 				Flush()
 				assert(ok, err)
 			end)
