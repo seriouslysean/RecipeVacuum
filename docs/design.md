@@ -71,12 +71,13 @@ Build on a departure only once approved.
 
 ### Toggle
 
-- Show and hide the panel by one Button right of the window's link button, the character window's side-pane toggle in this client (`Camelot/CharacterFrame.xml`, `RightPaneToggleButton`; `Camelot/CharacterFrame.lua`, `UpdateRightPaneToggleButton`): 28 px at frame level 510, `UI-SpellbookIcon-PrevPage` while open and `NextPage` while closed, `UI-Common-MouseHilight`, a tooltip at its right that a press refreshes.
+- Show and hide the panel by one Button right of the window's link button, in the link button's square (`Blizzard_ProfessionsCrafting.xml`, `LinkButton`, 23 px; `ProfessionsLinkButtonMixin`) dressed as Blizzard's small icon buttons (`WhoList.xml`, `InviteButton`): `common-button-tertiary-square-normal`, `-pressed` and the normal one as an `ADD` highlight, the panel's portrait icon over it at 20 of 36, cut as an item icon (`ItemButtonTemplate.xml`, 0.078125 a side). At frame level 510 as the character window's side-pane toggle (`Camelot/CharacterFrame.xml`), with a tooltip at its right that a press refreshes. The look is to be judged in game.
+- Hold it pressed while the panel is open and let it go while closed, as a micro button holds its pressed state while its window is open (`MainMenuBarMicroButtons.lua`, `MainMenuBarMicroButtonMixin:SetPushed`, `SetNormal`).
 - Title the tooltip with the addon's name over `SHOW` or `HIDE`: the character window's `CHARACTER_FRAME_SHOW_DETAILS_TOOLTIP` and `CHARACTER_FRAME_HIDE_DETAILS_TOOLTIP` are not in the kit's list of this client's global strings.
 - Read and write only `panelClosed`, as the X, `/recipevacuum show` and the Commands row do.
 - Make it a child of `ProfessionsFrame` with the panel, never of `UIParent` or the panel: Blizzard's navigation looks for buttons only among the open window's descendants (`Blizzard_GamepadSmartNavigation/Utility.lua`, `FindButtons`), and a closed panel hides its own. Have Blizzard read the window's buttons again once it is made, the panel closed or not.
 - Show it while this character's crafting page shows, with the panel open, closed or stepped aside.
-- Take the link button's place on the rank bar when the Gamepad UI hides it (`Blizzard_ProfessionsFrame.lua`, `InitializeGamepad`).
+- Take the link button's place on the rank bar when the Gamepad UI hides it (`Blizzard_ProfessionsFrame.lua`, `InitializeGamepad`), 4 px below the bar's middle as it is, but 4 px past the bar's end instead of its 2 px over it: the bar is `HIGH` strata (`Blizzard_ProfessionsCrafting.xml`, `RankBar`) and covered the toggle's left edge (Deck, 2026-12-07).
 - Set no jump to it from Blizzard's controls: the d-pad's own nearest-button search is the way to it.
 
 ### List
@@ -228,12 +229,12 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
 - Click the map link in one of our chat lines, with the mouse and under the Gamepad UI: does the map open with navigation left clean?
 - With the mouse, click the panel's X, then run `/recipevacuum show`: does the panel close and come back, with the window left open?
-- With the mouse, click the toggle right of the link button twice, then the X and the toggle: does the panel hide and show with the window left open, and does the arrow point right while closed and left while open?
-- On the Mac and the Deck, take a screenshot of the toggle, panel open and closed: does it read as Blizzard's at 28 px beside the 23 px link button, level with it?
+- With the mouse, click the toggle right of the link button twice, then the X and the toggle: does the panel hide and show with the window left open, and does the toggle show pressed while open and not while closed?
+- On the Mac and the Deck, take a screenshot of the toggle, panel open and closed: is it whole with a gap after the rank bar or the link button, level with them, does the gizmo icon read as Recipe Vacuum's at 23 px, and do the pressed and normal squares tell open from closed?
 - Under the Gamepad UI with the panel closed, move the d-pad from the window's search box and filter: does the cursor reach the toggle, and does A open the panel with no blocked-action message? With the panel open, does the toggle leave the press that enters the panel alone?
 - Under the Gamepad UI, does the d-pad reach the rank mark? Its one sighting (2026-11-26) was while it was a child of the panel; it is `UIParent`'s now.
 - Under the Gamepad UI, press A on the panel's X, then press Show on the Commands row of the options page: does each work with no blocked-action message, and does the panel show at the next crafting page?
-- Close the panel and reload: does it stay closed, its toggle's arrow pointing right, until the toggle or `/recipevacuum show` opens it?
+- Close the panel and reload: does it stay closed, its toggle not pressed, until the toggle or `/recipevacuum show` opens it?
 
 ### Professions and ranks
 

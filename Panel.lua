@@ -29,15 +29,17 @@ local WAIT_SECONDS = 1 -- names and factions may still be loading when the windo
 local PAGE_ATLAS, PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_RIGHT_GAP = "Profession-Background-Template2", 3, 21, 665, 5
 local PAGE_BOTTOM_GAP = 3 -- the page's 570 height in the window's 594
 local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_ProfessionsFrame.lua
--- The toggle is the character window's side-pane toggle (Camelot/CharacterFrame.xml, CharacterFrame.lua): its size,
--- its level over the window's border, the page arrows ("-Up" and "-Down" of each) and the highlight.
-local TOGGLE_SIZE, TOGGLE_LEVEL = 28, 510
-local TOGGLE_ART = { open = "Interface\\Buttons\\UI-SpellbookIcon-PrevPage", closed = "Interface\\Buttons\\UI-SpellbookIcon-NextPage" }
-local TOGGLE_HIGHLIGHT = "Interface\\Buttons\\UI-Common-MouseHilight"
--- The link button's offsets on the rank bar (Blizzard_ProfessionsCrafting.xml): the toggle takes its place
--- when the Gamepad UI hides it (Blizzard_ProfessionsFrame.lua, InitializeGamepad).
-local LINK_X, LINK_Y = -2, -4
-local TOGGLE_GAP = 4 -- space after the link button
+-- The toggle is the link button's square (Blizzard_ProfessionsCrafting.xml, 23 px; ProfessionsLinkButtonMixin) in the
+-- icon button form of WhoList.xml's invite button: the tertiary square as normal, pressed and ADD highlight, a 20 px
+-- icon in its 36. Its level is the character window's side-pane toggle's, over the window's border (Camelot/CharacterFrame.xml).
+local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
+local TOGGLE_ICON_SIZE = TOGGLE_SIZE * 20 / 36
+local TOGGLE_NORMAL, TOGGLE_PRESSED = "common-button-tertiary-square-normal", "common-button-tertiary-square-pressed"
+local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
+-- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
+-- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
+local LINK_Y = -4
+local TOGGLE_GAP = 4 -- space after the link button, or after the rank bar where the Gamepad UI hides it
 
 local panel -- made on the window's first page
 local waitingInit = false -- that page's info, when it came in combat
@@ -264,18 +266,17 @@ function ns.PanelMixin:UpdateVisibility()
 end
 
 -- Placed by reading the window's position only: after the link button, or in its place when it is hidden.
--- Its arrow follows the player's choice, not a panel stepped aside for another window.
+-- Held pressed while the panel is open, as a micro button while its window is (MainMenuBarMicroButtonMixin:SetPushed);
+-- it follows the player's choice, not a panel stepped aside for another window.
 function ns.PanelMixin:UpdateToggle()
 	local page, toggle = ProfessionsFrame.CraftingPage, self.Toggle
 	toggle:ClearAllPoints()
 	if page.LinkButton:IsShown() then
 		toggle:SetPoint("LEFT", page.LinkButton, "RIGHT", TOGGLE_GAP, 0)
 	else
-		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", LINK_X, LINK_Y)
+		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", TOGGLE_GAP, LINK_Y)
 	end
-	local art = Closed() and TOGGLE_ART.closed or TOGGLE_ART.open
-	toggle:SetNormalTexture(art .. "-Up")
-	toggle:SetPushedTexture(art .. "-Down")
+	if Closed() then toggle:SetButtonState("NORMAL") else toggle:SetButtonState("PUSHED", true) end
 	toggle:SetShown(self.wanted)
 end
 
@@ -295,7 +296,14 @@ function ns.PanelMixin:MakeToggle()
 	toggle:Hide()
 	toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
 	toggle:SetFrameLevel(TOGGLE_LEVEL)
-	toggle:SetHighlightTexture(TOGGLE_HIGHLIGHT, "ADD")
+	toggle:SetNormalAtlas(TOGGLE_NORMAL)
+	toggle:SetPushedAtlas(TOGGLE_PRESSED)
+	toggle:SetHighlightAtlas(TOGGLE_NORMAL, "ADD")
+	local icon = toggle:CreateTexture(nil, "OVERLAY")
+	icon:SetTexture(PORTRAIT_ICON)
+	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+	icon:SetSize(TOGGLE_ICON_SIZE, TOGGLE_ICON_SIZE)
+	icon:SetPoint("CENTER")
 	toggle:SetScript("OnClick", function(button)
 		PlaySound(Closed() and SOUNDKIT.IG_CHARACTER_INFO_OPEN or SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
 		self:SetOpen(Closed())

@@ -2353,6 +2353,7 @@ describe("simulation", function()
 				if key == "SetPoint" then return function(o, ...) local points = rawget(o, "points") or {}; o.points = points; points[#points + 1] = { ... } end end
 				if key == "ClearAllPoints" then return function(o) o.points = nil end end
 				if key == "SetNormalTexture" then return function(o, file) o.normal = file end end
+				if key == "SetButtonState" then return function(o, state) o.buttonState = state end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
@@ -3121,35 +3122,35 @@ describe("simulation", function()
 			assert(panel:IsShown(), "the next crafting page shows the panel")
 		end)
 		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X and the command
-		-- share, if its arrow does not turn with that choice (the X's close or a character's saved close included), or if a
-		-- hovered tooltip keeps the old word after a press (CharacterFrameRightPaneToggleButtonMixin refreshes it).
-		it("the toggle closes and opens the panel, its arrow and tooltip following the saved choice", function()
+		-- share, if it is not held pressed exactly while that choice is open (the X's close or a character's saved close included),
+		-- or if a hovered tooltip keeps the old word after a press (CharacterFrameRightPaneToggleButtonMixin refreshes it).
+		it("the toggle closes and opens the panel, its pressed state and tooltip following the saved choice", function()
 			local panel, toggle = pns.panel, pns.panel.Toggle
 			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE }
 			local owner, line
 			GameTooltip = { SetOwner = function(_, frame) owner = frame end, GetOwner = function() return owner end, Show = function() end }
 			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function(_, text) line = text end
 			SHOW, HIDE = "Show", "Hide"
-			local function Arrow() return toggle.normal:match("UI%-SpellbookIcon%-(%a+)Page") end
+			local function Pressed() return toggle.buttonState == "PUSHED" end
 			local function Press() toggle.scripts.OnClick(toggle); Flush() end
 			init(301)
 			Flush()
-			assert(panel:IsShown() and toggle:IsShown() and Arrow() == "Prev", "open, the arrow points back to fold the panel away")
+			assert(panel:IsShown() and toggle:IsShown() and Pressed(), "open, the toggle is held pressed")
 			toggle.scripts.OnEnter(toggle)
 			assert(line == "Hide", "open, the tooltip says Hide")
 			Press()
-			assert(not panel:IsShown() and pns.options.panelClosed == true and Arrow() == "Next", "the toggle closes the panel, keeps it closed and turns its arrow")
+			assert(not panel:IsShown() and pns.options.panelClosed == true and not Pressed(), "the toggle closes the panel, keeps it closed and lets go")
 			assert(line == "Show", "the hovered tooltip says Show after the press")
 			Press()
-			assert(panel:IsShown() and pns.options.panelClosed == nil and Arrow() == "Prev", "the toggle opens the panel again")
+			assert(panel:IsShown() and pns.options.panelClosed == nil and Pressed(), "the toggle opens the panel again")
 			panel.onCloseCallback(panel.CloseButton)
-			assert(not panel:IsShown() and Arrow() == "Next", "the X turns the toggle's arrow")
+			assert(not panel:IsShown() and not Pressed(), "the X lets the toggle go")
 			Press()
 			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens a panel the X closed")
 			pns.options.panelClosed = true -- a character's saved close, read by the next page
 			init(301)
 			Flush()
-			assert(not panel:IsShown() and toggle:IsShown() and Arrow() == "Next", "a saved close keeps the panel closed and the arrow turned")
+			assert(not panel:IsShown() and toggle:IsShown() and not Pressed(), "a saved close keeps the panel closed and the toggle not pressed")
 			Press()
 			assert(panel:IsShown(), "the toggle opens it")
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved)
@@ -3223,7 +3224,8 @@ describe("simulation", function()
 			assert(panel:IsShown() and not panel.choice:IsShown(), "the list is back for the specs after")
 		end)
 		-- Fails if the toggle and the rank mark overlap each other or the link button, with the link button shown (mouse) or
-		-- hidden by the Gamepad UI (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place.
+		-- hidden by the Gamepad UI (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place; or if
+		-- the toggle then reaches into the rank bar, which is HIGH strata and draws over it (Blizzard_ProfessionsCrafting.xml).
 		it("the toggle and the rank mark sit after the link button without overlapping", function()
 			local page, toggle = ProfessionsFrame.CraftingPage, pns.panel.Toggle
 			local function Left(frame)
@@ -3254,7 +3256,8 @@ describe("simulation", function()
 				if case.linkShown then
 					assert(toggleLeft >= linkRight, case.name .. ": the toggle overlaps the link button")
 				else
-					assert(toggleLeft == link.left, case.name .. ": the toggle takes the hidden link button's place")
+					local bar = page.RankBar
+					assert(toggleLeft > bar.left + bar.width, case.name .. ": the toggle is clear of the rank bar, in the hidden link button's place")
 				end
 				assert(Left(mark) >= toggleLeft + toggle.width, case.name .. ": the rank mark overlaps the toggle")
 			end

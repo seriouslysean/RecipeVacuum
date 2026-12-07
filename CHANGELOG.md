@@ -4,7 +4,7 @@
 
 ### Added
 
-- Show and hide the recipe panel by the arrow beside the profession window's link button
+- Show and hide the recipe panel by the button beside the profession window's link button
 
 ### Fixed
 
