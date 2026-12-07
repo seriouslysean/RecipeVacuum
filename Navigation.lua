@@ -263,10 +263,11 @@ end
 
 function ns.NavigationMixin:Entered(frame)
 	local from, kind = self.zone, frame.navKind
-	self.zone = (kind == "place" and "places") or (kind and "details") or "list"
+	-- The panel's toggle is on the window, outside the panel.
+	self.zone = (kind == "toggle" and "outside") or (kind == "place" and "places") or (kind and "details") or "list"
 	self:ApplyIgnore()
 	self:StickFor(self.zone)
-	if from == "outside" then
+	if from == "outside" and self.zone ~= "outside" then
 		local at = kind or frame.index
 		ns.toolkit:Trace(ns.module, "panel entered", "from", from, "to", at, "landed", at, "by", "search")
 	end
@@ -402,15 +403,9 @@ end
 function ns.NavigationMixin:Sync()
 	if not NavAvailable() or self:Deferred() then return end
 	self.pending = false
-	if not self.panel:IsShown() then
-		self:Clear()
-		self:StickFor(self.zone)
-		return
-	end
-	self:ApplyIgnore()
-	self:StickFor(self.zone) -- catches up after combat
 	-- Blizzard keeps a window's buttons until asked to look again, and only newly made frames are
-	-- missing. At most once a frame: it walks the whole window's frames.
+	-- missing. At most once a frame: it walks the whole window's frames. The panel's toggle is
+	-- made while the panel may be closed, so this runs before the closed panel's return.
 	if self.created and SmartNavigation and SmartNavigation.RefreshButtonGroups then
 		local now = GetTime()
 		if self.refreshedAt == now then
@@ -422,6 +417,13 @@ function ns.NavigationMixin:Sync()
 		SmartNavigation:RefreshButtonGroups()
 		self.refreshMs = self.refreshMs + debugprofilestop() - refreshStart
 	end
+	if not self.panel:IsShown() then
+		self:Clear()
+		self:StickFor(self.zone)
+		return
+	end
+	self:ApplyIgnore()
+	self:StickFor(self.zone) -- catches up after combat
 	--@debug@
 	local navStarted = debugprofilestop()
 	--@end-debug@

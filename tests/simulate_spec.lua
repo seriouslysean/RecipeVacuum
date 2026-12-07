@@ -2296,7 +2296,7 @@ describe("simulation", function()
 		end
 		local realCreateFrame
 		-- The panel's files, in the order the TOC loads them: the loader fails if the TOC puts them in another.
-		local PANEL_FILES = { "Choice.lua", "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
+		local PANEL_FILES = { "Choice.lua", "Ranks.lua", "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
 		local function LoadPanelFiles(ns)
 			local order = {}
 			for line in io.lines(repo .. "/RecipeVacuum.toc") do
@@ -2335,10 +2335,20 @@ describe("simulation", function()
 				if key == "GetParent" then return function(o) return rawget(o, "parent") end end
 				if key == "SetShown" then return function(o, v) o.shown = v end end
 				if key == "SetWidth" then return function(o, v) o.width = v end end
+				if key == "SetSize" then return function(o, width, height) o.width, o.height = width, height end end
+				-- Points are kept so a spec can lay frames out across the window, as the engine would.
+				if key == "SetPoint" then return function(o, ...) local points = rawget(o, "points") or {}; o.points = points; points[#points + 1] = { ... } end end
+				if key == "ClearAllPoints" then return function(o) o.points = nil end end
+				if key == "SetNormalTexture" then return function(o, file) o.normal = file end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
-				if key == "SetScript" or key == "HookScript" then return function(o, name, fn) local scripts = rawget(o, "scripts") or {}; o.scripts = scripts; scripts[name] = fn end end
+				if key == "SetScript" or key == "HookScript" then return function(o, name, fn)
+					local scripts = rawget(o, "scripts") or {}
+					o.scripts = scripts
+					local earlier = key == "HookScript" and scripts[name]
+					scripts[name] = earlier and function(...) earlier(...); fn(...) end or fn -- a hook runs after what was there
+				end end
 				if key == "CreateFontString" or key == "CreateTexture" or key == "CreateMaskTexture" or key == "GetFontString" then return function(o) local f = Fake(o); strings[#strings + 1] = f; return f end end
 				if key == "GetStringHeight" then return function() return 0 end end
 				if key == "GetFrameLevel" then return function() return 1 end end
@@ -2436,6 +2446,14 @@ describe("simulation", function()
 			ProfessionsFrame.CraftingPage.RecipeList.SearchBox = Fake()
 			-- The window's overview tab the panel is placed beside (Camelot/Blizzard_ProfessionsFrame.xml).
 			ProfessionsFrame.ProfessionsOverviewTab = Fake(ProfessionsFrame)
+			-- The header the toggle is placed in, left edges and widths from the XML: the rank bar at 110 (Camelot/Blizzard_ProfessionsCrafting.lua),
+			-- 453 wide (Blizzard_ProfessionsRankBar.xml), the link button 23 wide, 2 px over its right end (Blizzard_ProfessionsCrafting.xml).
+			local page = ProfessionsFrame.CraftingPage
+			page.RankBar = Fake(page)
+			page.RankBar.left, page.RankBar.width = 110, 453
+			page.LinkButton = Fake(page)
+			page.LinkButton.left, page.LinkButton.width = 110 + 453 - 2, 23
+			page.professionInfo = false -- the rank mark's read: no next rank to show
 			Professions = { InLocalCraftingMode = function() return true end, GetFirstRecipe = function(r) return r end,
 				SetupOutputIconCommon = function() end, GetProfessionBackgroundAtlas = function() end }
 			TextureKitConstants = { IgnoreAtlasSize = 1 }
@@ -2950,6 +2968,126 @@ describe("simulation", function()
 			init(301)
 			Flush()
 			assert(panel:IsShown(), "the next crafting page shows the panel")
+		end)
+		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X and the command
+		-- share, if its arrow does not turn with that choice (the X's close or a character's saved close included), or if a
+		-- hovered tooltip keeps the old word after a press (CharacterFrameRightPaneToggleButtonMixin refreshes it).
+		it("the toggle closes and opens the panel, its arrow and tooltip following the saved choice", function()
+			local panel, toggle = pns.panel, pns.panel.Toggle
+			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE }
+			local owner, line
+			GameTooltip = { SetOwner = function(_, frame) owner = frame end, GetOwner = function() return owner end, Show = function() end }
+			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function(_, text) line = text end
+			SHOW, HIDE = "Show", "Hide"
+			local function Arrow() return toggle.normal:match("UI%-SpellbookIcon%-(%a+)Page") end
+			local function Press() toggle.scripts.OnClick(toggle); Flush() end
+			init(301)
+			Flush()
+			assert(panel:IsShown() and toggle:IsShown() and Arrow() == "Prev", "open, the arrow points back to fold the panel away")
+			toggle.scripts.OnEnter(toggle)
+			assert(line == "Hide", "open, the tooltip says Hide")
+			Press()
+			assert(not panel:IsShown() and pns.options.panelClosed == true and Arrow() == "Next", "the toggle closes the panel, keeps it closed and turns its arrow")
+			assert(line == "Show", "the hovered tooltip says Show after the press")
+			Press()
+			assert(panel:IsShown() and pns.options.panelClosed == nil and Arrow() == "Prev", "the toggle opens the panel again")
+			panel.onCloseCallback(panel.CloseButton)
+			assert(not panel:IsShown() and Arrow() == "Next", "the X turns the toggle's arrow")
+			Press()
+			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens a panel the X closed")
+			pns.options.panelClosed = true -- a character's saved close, read by the next page
+			init(301)
+			Flush()
+			assert(not panel:IsShown() and toggle:IsShown() and Arrow() == "Next", "a saved close keeps the panel closed and the arrow turned")
+			Press()
+			assert(panel:IsShown(), "the toggle opens it")
+			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved)
+		end)
+		-- Fails if the toggle shows where there is no list of this character's to open (the overview, another player's
+		-- profession), stays hidden on the crafting page, or is not among the window's own buttons: Blizzard's navigation
+		-- looks only among the open window's descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a
+		-- child of the panel would hide with it. Also if the cursor on it counts as inside the panel.
+		it("the toggle shows with this character's crafting page and the d-pad can reach it with the panel closed", function()
+			local panel, toggle, page = pns.panel, pns.panel.Toggle, ProfessionsFrame.CraftingPage
+			local function Under(frame, ancestor)
+				local parent = frame:GetParent()
+				while parent do
+					if parent == ancestor then return true end
+					parent = parent:GetParent()
+				end
+				return false
+			end
+			panel.onCloseCallback(panel.CloseButton)
+			assert(toggle:IsShown() and not panel:IsShown(), "the toggle stays with the panel closed")
+			assert(tContains(buttons, toggle) and Under(toggle, ProfessionsFrame) and not Under(toggle, panel), "the toggle is a button of the window, not of the panel")
+			-- Made with the panel, maybe after Blizzard read the window's buttons: with the panel closed, only this asks again.
+			local refreshed, nav = 0, { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
+			SmartNavigation = { RefreshButtonGroups = function() refreshed = refreshed + 1 end }
+			SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+			panel.Nav:NoteFramesAdded()
+			panel.Nav:Sync()
+			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
+			assert(refreshed == 1, "a new frame has Blizzard read the window's buttons again with the panel closed")
+			toggle.list, toggle.scrollFrame = false, false -- a stand-in answers every key, where the game's Button has neither
+			toggle:OnSmartNavSelect()
+			assert(panel.Nav.zone == "outside", "the cursor on the toggle is outside the panel: " .. panel.Nav.zone)
+			toggle:OnSmartNavDeselect()
+			Flush()
+			local local_ = Professions.InLocalCraftingMode
+			for _, case in ipairs({
+				{ name = "the overview page", leave = function() page:Hide(); page.scripts.OnHide(page) end,
+					back = function() page:Show(); page.scripts.OnShow(page) end },
+				{ name = "another player's profession", leave = function() Professions.InLocalCraftingMode = function() return false end; init(301) end,
+					back = function() Professions.InLocalCraftingMode = local_; init(301) end },
+			}) do
+				case.leave()
+				Flush()
+				assert(not toggle:IsShown(), case.name .. ": no toggle")
+				case.back()
+				Flush()
+				assert(toggle:IsShown(), case.name .. ": the toggle is back with the crafting page")
+			end
+			panel:SetOpen(true)
+			Flush()
+			assert(panel:IsShown(), "the panel is open for the specs after")
+		end)
+		-- Fails if the toggle and the rank mark overlap each other or the link button, with the link button shown (mouse) or
+		-- hidden by the Gamepad UI (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place.
+		it("the toggle and the rank mark sit after the link button without overlapping", function()
+			local page, toggle = ProfessionsFrame.CraftingPage, pns.panel.Toggle
+			local function Left(frame)
+				if rawget(frame, "left") then return frame.left end
+				for _, point in ipairs(rawget(frame, "points") or {}) do
+					if point[1] == "LEFT" then
+						local to, edge, x = point[2], point[3], point[4] or 0
+						return Left(to) + (edge == "RIGHT" and to.width or 0) + x
+					end
+				end
+				error("no left edge")
+			end
+			local function After(frame)
+				for _, other in ipairs(made) do
+					for _, point in ipairs(rawget(other, "points") or {}) do
+						if point[2] == frame then return other end
+					end
+				end
+			end
+			local link = page.LinkButton
+			for _, case in ipairs({ { name = "mouse", linkShown = true }, { name = "Gamepad UI", linkShown = false } }) do
+				link:SetShown(case.linkShown)
+				init(301)
+				Flush()
+				local mark = After(toggle)
+				assert(mark and rawget(mark, "width"), case.name .. ": the rank mark is placed after the toggle")
+				local toggleLeft, linkRight = Left(toggle), link.left + link.width
+				if case.linkShown then
+					assert(toggleLeft >= linkRight, case.name .. ": the toggle overlaps the link button")
+				else
+					assert(toggleLeft == link.left, case.name .. ": the toggle takes the hidden link button's place")
+				end
+				assert(Left(mark) >= toggleLeft + toggle.width, case.name .. ": the rank mark overlaps the toggle")
+			end
+			link:Show()
 		end)
 		-- Fails if choosing a recipe resizes or moves the details or the list: the list scrolled and moved under the gamepad cursor when
 		-- the details sized to their reagents.

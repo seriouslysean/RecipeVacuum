@@ -29,6 +29,15 @@ local WAIT_SECONDS = 1 -- names and factions may still be loading when the windo
 local PAGE_ATLAS, PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_RIGHT_GAP = "Profession-Background-Template2", 3, 21, 665, 5
 local PAGE_BOTTOM_GAP = 3 -- the page's 570 height in the window's 594
 local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_ProfessionsFrame.lua
+-- The toggle is the character window's side-pane toggle (Camelot/CharacterFrame.xml, CharacterFrame.lua): its size,
+-- its level over the window's border, the page arrows ("-Up" and "-Down" of each) and the highlight.
+local TOGGLE_SIZE, TOGGLE_LEVEL = 28, 510
+local TOGGLE_ART = { open = "Interface\\Buttons\\UI-SpellbookIcon-PrevPage", closed = "Interface\\Buttons\\UI-SpellbookIcon-NextPage" }
+local TOGGLE_HIGHLIGHT = "Interface\\Buttons\\UI-Common-MouseHilight"
+-- The link button's offsets on the rank bar (Blizzard_ProfessionsCrafting.xml): the toggle takes its place
+-- when the Gamepad UI hides it (Blizzard_ProfessionsFrame.lua, InitializeGamepad).
+local LINK_X, LINK_Y = -2, -4
+local TOGGLE_GAP = 4 -- space after the link button
 
 local panel -- made on the window's first page
 
@@ -248,6 +257,54 @@ function ns.PanelMixin:UpdateVisibility()
 	local left, center = GetUIPanel("left"), GetUIPanel("center")
 	local covered = (center and center ~= ProfessionsFrame) or (left and left ~= ProfessionsFrame)
 	self:SetShown(self.wanted and not Closed() and not covered and (not self.bare or ns.ChoiceWaits()))
+	self:UpdateToggle()
+end
+
+-- Placed by reading the window's position only: after the link button, or in its place when it is hidden.
+-- Its arrow follows the player's choice, not a panel stepped aside for another window.
+function ns.PanelMixin:UpdateToggle()
+	local page, toggle = ProfessionsFrame.CraftingPage, self.Toggle
+	toggle:ClearAllPoints()
+	if page.LinkButton:IsShown() then
+		toggle:SetPoint("LEFT", page.LinkButton, "RIGHT", TOGGLE_GAP, 0)
+	else
+		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", LINK_X, LINK_Y)
+	end
+	local art = Closed() and TOGGLE_ART.closed or TOGGLE_ART.open
+	toggle:SetNormalTexture(art .. "-Up")
+	toggle:SetPushedTexture(art .. "-Down")
+	toggle:SetShown(self.wanted)
+end
+
+-- As CharacterFrameRightPaneToggleButtonMixin, with the addon's name over Blizzard's Show or Hide.
+local function ToggleTooltip(button)
+	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+	GameTooltip_SetTitle(GameTooltip, ns.module.title)
+	GameTooltip_AddNormalLine(GameTooltip, Closed() and SHOW or HIDE)
+	GameTooltip:Show()
+end
+
+-- A child of the window, as the panel: Blizzard's navigation looks for buttons only among the open window's
+-- descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a closed panel hides its own.
+function ns.PanelMixin:MakeToggle()
+	local toggle = CreateFrame("Button", nil, ProfessionsFrame)
+	self.Toggle = toggle
+	toggle:Hide()
+	toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
+	toggle:SetFrameLevel(TOGGLE_LEVEL)
+	toggle:SetHighlightTexture(TOGGLE_HIGHLIGHT, "ADD")
+	toggle:SetScript("OnClick", function(button)
+		PlaySound(Closed() and SOUNDKIT.IG_CHARACTER_INFO_OPEN or SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
+		self:SetOpen(Closed())
+		if GameTooltip:GetOwner() == button then ToggleTooltip(button) end
+	end)
+	toggle:SetScript("OnEnter", ToggleTooltip)
+	toggle:SetScript("OnLeave", GameTooltip_Hide)
+	Mixin(toggle, ns.NavStopMixin)
+	toggle.navKind = "toggle"
+	-- The window's buttons may have been read before this frame was made; with the panel closed nothing else asks again.
+	self.Nav:NoteFramesAdded()
+	self.Nav:Sync()
 end
 
 -- A closed panel does no list work; opening it reads the list afresh.
@@ -474,8 +531,10 @@ local function OnInit(_, info)
 		ns.panel = panel
 		Mixin(panel, ns.PanelMixin)
 		panel:Init()
+		panel:MakeToggle()
 		panel.Details:PlaceBar()
 		panel.Details.Resume()
+		ns.UpdateRankMark() -- its hook ran first, before there was a toggle to place it after
 	end
 	local changed = not (panel.profession and panel.profession.professionID == info.professionID)
 	panel.profession = info
