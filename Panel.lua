@@ -251,8 +251,8 @@ function ns.PanelMixin:Update()
 	end
 	self.shownSignature = signature
 	self.Nav:Clear() -- the fill sets the jumps again
-	self.Nav:ForgetFocus()
 	local sameProfession = self.built == self.profession.professionID
+	self.Nav:ForgetFocus(not sameProfession)
 	if not sameProfession then
 		self.built = self.profession.professionID
 		self.heldBack = false

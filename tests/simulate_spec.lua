@@ -3793,6 +3793,116 @@ describe("simulation", function()
 				assert(rowsLeft == 0 and closedShown > 0 and closedBarred == 0,
 					("with every band closed each heading is a way in (%d rows, %d of %d barred)"):format(rowsLeft, closedBarred, closedShown))
 			end)
+			-- Fails if the first entry into a profession's list lands on the chosen recipe's row, which reads as a pick the player
+			-- never made ("First right to our panel selects the first recipe and not the heading", Deck); if a heading stays an
+			-- entry once a row was on, against the return row that stops the list creeping (Deck, 16929c4); if the heading
+			-- landed on is not the only way back before a row, so each entry centres another heading; or if a view with no
+			-- heading, or a list of closed bands, leaves the panel with nothing to land on.
+			it("before the first row the gamepad enters on a heading in view, after it on the return row", function()
+				local nav, list, ignored = pns.panel.Nav, pns.panel.List, {}
+				local realMark, realClear = SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus
+				SmartNavigation_MarkFrameIgnored = function(frame) ignored[frame] = true end
+				SmartNavigation_ClearIgnoreStatus = function(frame) ignored[frame] = nil end
+				local VIEW_TOP = 1000
+				-- Screen edges from each item's place in the content and the scroll's offset.
+				local function Top(frame) return VIEW_TOP + scroll:GetVerticalScroll() - list.items[rawget(frame, "index")].top end
+				local function Bottom(frame) return VIEW_TOP + scroll:GetVerticalScroll() - list.items[rawget(frame, "index")].bottom end
+				local function InView(frame)
+					local middle = (Top(frame) + Bottom(frame)) / 2
+					return middle < VIEW_TOP and middle > VIEW_TOP - scroll:GetHeight()
+				end
+				-- The entries the game's search may land on: shown frames not marked ignored, rows and headings in view.
+				local function Entries()
+					for _, button in ipairs(buttons) do button.GetTop, button.GetBottom = Top, Bottom end
+					scroll.GetTop, scroll.GetBottom = function() return VIEW_TOP end, function(self) return VIEW_TOP - self:GetHeight() end
+					nav.zone, nav.combat = "outside", false
+					nav:ApplyIgnore()
+					local entryRows, headings, headingsInView = {}, {}, 0
+					for _, frame in pairs(list.frames) do
+						if frame:IsShown() and not frame.isRow and InView(frame) then headingsInView = headingsInView + 1 end
+						if frame:IsShown() and not ignored[frame] then
+							if frame.isRow then entryRows[#entryRows + 1] = frame else headings[#headings + 1] = frame end
+						end
+					end
+					return entryRows, headings, headingsInView
+				end
+				-- The lowest row or heading in view.
+				local function InViewFrame(isRow)
+					for _, button in ipairs(buttons) do button.GetTop, button.GetBottom = Top, Bottom end
+					local found
+					for index, frame in pairs(list.frames) do
+						if frame:IsShown() and frame.isRow == isRow and InView(frame) and (not found or index > found.index) then found = frame end
+					end
+					return found
+				end
+				-- An offset with no heading's middle in view: inside the long second band.
+				local function NoHeadingOffset()
+					for offset = 0, scroll:GetVerticalScrollRange(), 20 do
+						local clear = true
+						for _, item in ipairs(list.items) do
+							local middle = (item.top + item.bottom) / 2
+							if not item.recipe and middle > offset and middle < offset + scroll:GetHeight() then clear = false end
+						end
+						if clear then return offset end
+					end
+				end
+				local cases = {
+					{ name = "first entry", at = 0, run = function() nav:ForgetFocus(true) end,
+						check = function(entryRows, headings, inView)
+							return #entryRows == 0 and inView > 1 and #headings == inView, "only the headings in view are entries"
+						end },
+					{ name = "a heading was on, no row yet", at = 0, run = function() nav:ForgetFocus(true); nav:NoteListFocus(InViewFrame(false)) end,
+						check = function(entryRows, headings)
+							return #entryRows == 0 and #headings == 1 and headings[1].index == nav.lastFocused, "only the heading last on is an entry"
+						end },
+					{ name = "after a row", at = 0, run = function() nav:ForgetFocus(true); nav:NoteListFocus(InViewFrame(true)) end,
+						check = function(entryRows, headings)
+							return #headings == 0 and #entryRows == 1 and entryRows[1].index == nav.lastFocused, "only the row last on is an entry"
+						end },
+					{ name = "no heading in view", at = NoHeadingOffset, run = function() nav:ForgetFocus(true) end,
+						check = function(entryRows, headings, inView)
+							return inView == 0 and #headings == 0 and #entryRows > 0, "the rows are entries, as with no first entry rule"
+						end },
+					{ name = "every band closed", at = 0, run = function()
+							nav:ForgetFocus(true)
+							for _ = 1, 10 do
+								if #Shown() == 0 then break end
+								for _, button in ipairs(buttons) do
+									if button:IsShown() and rawget(button, "isRow") == false and list:IsOpen(button.band) then button.scripts.OnClick(button) end
+								end
+								Flush()
+							end
+							nav:ForgetFocus(true)
+						end,
+						check = function(entryRows, headings)
+							return #entryRows == 0 and #headings > 0, "the headings are entries"
+						end },
+				}
+				local results = {}
+				local ok, err = pcall(function()
+					-- The first band closed brings the second band's heading into view under it.
+					Scroll(0)
+					for _, frame in pairs(list.frames) do
+						if frame:IsShown() and frame.band == 1 and not frame.isRow then frame.scripts.OnClick(frame) break end
+					end
+					Flush()
+					for _, case in ipairs(cases) do
+						Scroll(type(case.at) == "function" and case.at() or case.at)
+						case.run()
+						local entryRows, headings, inView = Entries()
+						local passed, want = case.check(entryRows, headings, inView)
+						results[#results + 1] = not passed and ("%s: %s (%d rows, %d headings, %d headings in view)"):format(case.name, want, #entryRows, #headings, inView) or nil
+					end
+				end)
+				for _, button in ipairs(buttons) do button.GetTop, button.GetBottom = nil, nil end
+				scroll.GetTop, scroll.GetBottom = nil, nil
+				nav:ForgetFocus(true)
+				list.toggled = {}
+				Reread()
+				SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus = realMark, realClear
+				assert(ok, err)
+				assert(#results == 0, table.concat(results, "; "))
+			end)
 			-- Fails if the selection follows frames, not the recipe: scrolled away and back, the chosen recipe's row must look chosen.
 			it("the chosen recipe looks chosen on whichever frame shows it", function()
 				Scroll(0)

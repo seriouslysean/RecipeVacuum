@@ -45,6 +45,7 @@ Build on a departure only once approved.
 
 - Anchor the cursor at a row's left edge (`Nav:Prepare`), as `Blizzard_CategoryList.lua` does: small controls beat a wide row's centre (Deck, 71139, 2026-11-30).
 - While the cursor is outside, mark ignored every list frame but the return row: each round trip landed four rows lower (Deck, 16929c4).
+- Until the cursor has been on a row of the profession's list, enter on a heading instead: the heading last on if in view, else every heading in view, each row marked ignored; with none in view, enter as above. The chosen recipe's row read as a pick the player never made (Deck). `HandleScroll` centres the heading it lands on, once; the heading last on was centred when the cursor left it, so a later entry scrolls nothing.
 - Allow entry on a heading only when no row shows: with every band closed, right stayed on the made item (Deck, 89cf20e).
 - Set no direction cone: a 10 degree cone sent every row to the output icon (24 of 24).
 
@@ -223,6 +224,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Gamepad and blocked actions
 
 - With every band closed, press right from the window's pane: does the cursor land on a heading?
+- On the Deck, open a profession and press right from the window's pane: does the cursor land on a heading, and after a row, leave and come back, on that row? Does the list move only on the first landing?
 - Press B in Map Pin's place list: does it close, as Escape does?
 - On the Deck, open Map Pin's list with more than 8 places: does down past the last shown place bring the next into view, does the right stick scroll the list, does B close it, and does a pressed place pin its own spot? With Open Map With Pin on, scroll by the right stick and press A: does the map open, and once its place has scrolled out of view, does the cursor move to the nearest place in view without a hop, drawn inside the list, does A there open the map at that place, does the stick's scroll continue unbroken across the move, with navigation left clean, and does down onto a place wholly out of view still scroll it in and open the map on A?
 - On the Deck, with Open Map With Pin on, put the cursor on a place and close the list by B, by a pick of another recipe with the mouse, and by starting a fight: does the cursor land on Map Pin, drawn there, with the d-pad and A working from it, and does no press reach a hidden place? Press a place to open the map, then close the map: where is the cursor?

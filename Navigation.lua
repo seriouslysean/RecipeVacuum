@@ -15,9 +15,10 @@ function ns.NavigationMixin:Init(parent)
 	self.combat = InCombatLockdown()
 	-- An item index, not a frame (it may be back in the pool); the way back leads to it or the nearest.
 	self.lastFocused = false
+	self.rowFocused = false -- the cursor was on a row of this profession's list; until then the way in is a heading
 	-- Entering the panel is the game's own nearest-button search, and nothing of
 	-- ours moves the cursor after it lands. While the cursor is outside, the made
-	-- item and the headings are marked ignored so the search does not enter there.
+	-- item and every list frame but the way in are marked ignored so the search lands only there.
 	self.zone = "outside" -- outside, list, details or places (Map Pin's list)
 	self.excluded = {} -- [frame] = true while marked ignored for being outside
 	self.queued = {} -- frames made in combat, prepared once it ends
@@ -115,6 +116,7 @@ end
 
 function ns.NavigationMixin:NoteListFocus(frame)
 	self.lastFocused = frame.index
+	if frame.recipe then self.rowFocused = true end
 	if SmartNavigation and SmartNavigation.currentButton == frame then
 		local list = self.panel.List
 		ns.toolkit:Trace(ns.module, "cursor on item", "index", frame.index, "recipe", frame.recipe and frame.recipe.recipeID or 0,
@@ -124,8 +126,9 @@ function ns.NavigationMixin:NoteListFocus(frame)
 	if back and self.panel.Details:IsShown() and NavAvailable() and not InCombatLockdown() then self:PointBack(back) end
 end
 
-function ns.NavigationMixin:ForgetFocus()
+function ns.NavigationMixin:ForgetFocus(newProfession)
 	self.lastFocused = false
+	if newProfession then self.rowFocused = false end
 end
 
 -- Frames the list adopted are not in Blizzard's button list until Sync asks it to look again.
@@ -151,18 +154,28 @@ function ns.NavigationMixin:ApplyIgnore()
 	for _, entry in ipairs(self.queued) do self:Prepare(unpack(entry)) end
 	wipe(self.queued)
 	local want, started = {}, debugprofilestop()
-	local keep, anyRow = nil, false
+	local keep, anyRow, headings = nil, false, nil
 	if self.zone == "outside" and not self.combat then
-		keep = self:ReturnFrame()
 		want[details.Output] = true
 		local frames = self.panel.List.frames
 		for _, frame in pairs(frames) do
 			if frame.isRow and frame:IsShown() then anyRow = true break end
 		end
+		headings = anyRow and not self.rowFocused and self:EntryHeadings()
+		keep = not headings and self:ReturnFrame()
 		for _, frame in pairs(frames) do
-			-- With a row to return to, no other row is an entry. A heading is one only when no row
-			-- is shown: every band closed would leave the panel with nothing to land on.
-			if (not frame.isRow and anyRow) or (frame.isRow and keep and frame ~= keep) then want[frame] = true end
+			-- Before the first row, only a heading in view is an entry. After it, with a row to return to,
+			-- no other row is one. A heading is one only when no row is shown: every band closed would
+			-- leave the panel with nothing to land on.
+			local entry
+			if headings then
+				entry = headings[frame]
+			elseif frame.isRow then
+				entry = not keep or frame == keep
+			else
+				entry = not anyRow
+			end
+			if not entry then want[frame] = true end
 		end
 	end
 	for frame in pairs(self.excluded) do
@@ -179,28 +192,49 @@ function ns.NavigationMixin:ApplyIgnore()
 			marked = marked + 1
 		end
 	end
-	self.marked, self.keep, self.ms = marked, keep and keep.index or (anyRow and "none" or "heading"), debugprofilestop() - started
+	self.marked, self.keep, self.ms = marked, keep and keep.index or ((headings or not anyRow) and "heading" or "none"), debugprofilestop() - started
 end
 
--- The row last on, else the chosen recipe's, if its middle is in view; else none. That row was
--- centred when the cursor left it, so HandleScroll has nothing to scroll; any other row would be
--- centred in turn, and the list creeps (docs/design.md, "Entering the panel").
+-- Blizzard's IsButtonValid counts a button in its scroll frame by its middle.
+local function InView(frame, top, bottom)
+	local frameTop, frameBottom = frame:GetTop(), frame:GetBottom()
+	if not (frame:IsShown() and frameTop and frameBottom) then return false end
+	local middle = (frameTop + frameBottom) / 2
+	return middle < top and middle > bottom
+end
+
+-- The row last on, else the chosen recipe's, if in view; else none. That row was centred when the
+-- cursor left it, so HandleScroll has nothing to scroll; any other row would be centred in turn,
+-- and the list creeps (docs/design.md, "Entering the panel").
 function ns.NavigationMixin:ReturnFrame()
 	local scroll = self.panel.List.scroll
 	local top, bottom = scroll:GetTop(), scroll:GetBottom()
 	if not (top and bottom) then return end
-	local function Visible(frame)
-		local frameTop, frameBottom = frame:GetTop(), frame:GetBottom()
-		if not (frame.recipe and frame:IsShown() and frameTop and frameBottom) then return false end
-		local middle = (frameTop + frameBottom) / 2
-		return middle < top and middle > bottom
-	end
 	local frames = self.panel.List.frames
 	local frame = self.lastFocused and frames[self.lastFocused]
-	if frame and Visible(frame) then return frame end
+	if frame and frame.recipe and InView(frame, top, bottom) then return frame end
 	for _, candidate in pairs(frames) do
-		if self.panel.selected and candidate.recipe and candidate.recipe.recipeID == self.panel.selected.recipeID and Visible(candidate) then return candidate end
+		if self.panel.selected and candidate.recipe and candidate.recipe.recipeID == self.panel.selected.recipeID and InView(candidate, top, bottom) then return candidate end
 	end
+end
+
+-- The headings that may be entered before the cursor's first row: the heading last on if in view,
+-- for the creep ReturnFrame names, else every heading in view; nil with none in view.
+function ns.NavigationMixin:EntryHeadings()
+	local scroll = self.panel.List.scroll
+	local top, bottom = scroll:GetTop(), scroll:GetBottom()
+	if not (top and bottom) then return end
+	local frames = self.panel.List.frames
+	local last = self.lastFocused and frames[self.lastFocused]
+	if last and not last.isRow and InView(last, top, bottom) then return { [last] = true } end
+	local set
+	for _, frame in pairs(frames) do
+		if not frame.isRow and InView(frame, top, bottom) then
+			set = set or {}
+			set[frame] = true
+		end
+	end
+	return set
 end
 
 function ns.NavigationMixin:PlaceMenu()
