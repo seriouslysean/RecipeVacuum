@@ -133,7 +133,18 @@ Build on a departure only once approved.
 
 ### Ranks
 
-- Record each rank's sources (trainers, book use, quest turn-ins) and show them nowhere yet: no mark or icon draws a rank.
+- Record each rank's sources (trainers, book use, quest turn-ins).
+- Show each rank the character's cap has not reached as a row of the list, the first under its band's heading: a rank is a spell learned as a recipe is, and the trainer draws the profession's next rank on a service button of the list rows' own template, pinned first (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:462-468`, the step left out of the list; `:500-512`, drawn on `skillStepButton`; `:545-547`, selected by the same index map as the list's rows; `Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.xml:265`, `ClassTrainerSkillButtonTemplate`). The trainer pins it above its whole list; ours sits under the band the rank opens. Not a mark beside the link button or an icon on a band heading: both were tried and removed.
+- Take a band's rank as the one learned at the cap that ends the band below (`ns.BandCap`): band 2, skill 76 to 150, needs Journeyman, recorded from cap 75. List the bands the seed's rank spells or the records know, so no band past the profession's last rank gets one.
+- Show a band with a rank row even when it holds no recipe, and hide the row with its band when closed. The closed band's count is of its recipes only.
+- Name the row as the trainer names a service: the rank spell's name, its rank in parentheses after it (`Blizzard_TrainerUI.lua:683-686`, `PARENS_TEMPLATE`); the band's title until the spell's data loads, or with no rank spell known.
+- Draw it as a recipe row: its marks are the types of what was recorded for the rank (a trainer, a rank book's own sources, which are its vendors when sold, a quest), the other faction's left out, else the unknown mark. No skill-up arrow, craftable count or lock: a rank is no craft.
+- Make it a stop like any row, for the mouse and the gamepad, kept as the last pick and the way back, by the key `-band`: recipe IDs are spell IDs, all positive, so the key never equals one, and a profession has one rank a band.
+- Never open the list on it while it holds a recipe; with only rank rows, choose the first. The trainer chooses its step first when it can be learned (`Blizzard_TrainerUI.lua:402-404`); here the recipe is the default, so a band's first row does not take the pick from the recipes under it.
+- Fill its details with no made item and no reagents: the rank's spell icon, its name, and its sources on Map Pin as a recipe's, its combat rules included. The records hold no rank's requirement; with no source, the requirement line says the source is unknown, in the tooltip's own words.
+- Show it with an empty search or one its name matches. Pass it through Skill Up and First Craft: both read a recipe's difficulty and first craft, which a rank has not.
+- Leave it out of the discovery bar's count, the chat lines and the finds: it is not a recipe, and ranks are not shared.
+- Read a profession's rank rows when the list is laid out and keep them until a rank is recorded, a cap changes, a source changes or a rank's spell loads (`ns.RanksChanged`).
 
 ## Addon menu
 
@@ -217,7 +228,6 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
 - A shared row the client cannot check is refused and never asked for again: a player whose client later knows the recipe meets it, and it matters on a report of a missing source.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
-- Recorded rank sources are not shown: everyone meets it, and it matters on a decision where to show them.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 
 ## Not seen or measured
@@ -242,6 +252,10 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Under the Gamepad UI with the panel closed, move the d-pad from the window's search box and filter: does the cursor reach the toggle, and does A open the panel with no blocked-action message? With the panel open, does the toggle leave the press that enters the panel alone?
 - Under the Gamepad UI, press A on the panel's X, then press Show on the Commands row of the options page: does each work with no blocked-action message, and does the panel show at the next crafting page?
 - Close the panel and reload: does it stay closed, its toggle not checked, until the toggle or `/recipevacuum show` opens it?
+- On the Deck under the Gamepad UI, with a rank not reached (Test Rank Sources adds some): does the d-pad stop on the rank row like a recipe row, scroll it into view, lead right to the details and back to it, and does entering the panel after a pick of it land on it? Close its band and open it again: does the cursor stay clean, with no blocked-action message?
+- On the Deck, take a screenshot of a band with a rank row, and of one holding only its rank row: does the row read as a list row under its heading, its mark in line with the recipe rows' marks?
+- On the Mac, hover and click a rank row: does its tooltip show the rank spell with its sources, and do its details show the rank's icon, name and sources with Map Pin setting the pin? With nothing recorded, does the requirement line say the source is unknown?
+- Open a profession with a rank row before any pick: does the list open on its first recipe? Reload with the window open: does the rank's name show, not the skill range, once its spell loads?
 
 ### Professions and ranks
 
