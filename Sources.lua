@@ -777,13 +777,6 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 end
 
 
--- Without a title: the rank tooltip names its own rows.
-function ns.AddEntryLines(tooltip, entries, detailed)
-	for _, kind in ipairs(ns.sourceOrder) do
-		AddKindLines(tooltip, entries, kind, detailed, true)
-	end
-end
-
 -- appended: the tooltip already holds the game's tooltip for what the recipe makes,
 -- so other addons' lines are in it and the title is not set again.
 function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
@@ -798,7 +791,9 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		GameTooltip_AddNormalLine(tooltip, MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN)))
 		return
 	end
-	ns.AddEntryLines(tooltip, entries, detailed)
+	for _, kind in ipairs(ns.sourceOrder) do
+		AddKindLines(tooltip, entries, kind, detailed, true)
+	end
 end
 
 -- Faction comes from the recipe's tooltip, a specialization from the made item's.

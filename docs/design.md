@@ -127,10 +127,9 @@ Build on a departure only once approved.
 
 - Draw the skill bar's art at 158 px: the rank bar template distorted at this width.
 
-### Rank mark
+### Ranks
 
-- Make it our own Button under `UIParent`, never marked ignored.
-- Place it after the panel's toggle.
+- Record each rank's sources (trainers, book use, quest turn-ins) and show them nowhere yet: no mark or icon draws a rank.
 
 ## Addon menu
 
@@ -214,6 +213,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
 - A shared row the client cannot check is refused and never asked for again: a player whose client later knows the recipe meets it, and it matters on a report of a missing source.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
+- Recorded rank sources are not shown: everyone meets it, and it matters on a decision where to show them.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 
 ## Not seen or measured
@@ -235,13 +235,12 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - With the mouse, click the toggle right of the link button twice, then the X and the toggle: does the panel hide and show with the window left open, and does the toggle show its gold ring while open and not while closed?
 - On the Mac and the Deck, take a screenshot of the toggle, panel open and closed: is it whole with a gap after the rank bar or the link button, level with them, does the bronze ring show all round the gizmo icon at 23 px, does the icon read as Recipe Vacuum's, and does the gold ring tell open from closed? The sidebar tab's look at 23 px has not been seen.
 - Under the Gamepad UI with the panel closed, move the d-pad from the window's search box and filter: does the cursor reach the toggle, and does A open the panel with no blocked-action message? With the panel open, does the toggle leave the press that enters the panel alone?
-- Under the Gamepad UI, does the d-pad reach the rank mark? Its one sighting (2026-11-26) was while it was a child of the panel; it is `UIParent`'s now.
 - Under the Gamepad UI, press A on the panel's X, then press Show on the Commands row of the options page: does each work with no blocked-action message, and does the panel show at the next crafting page?
 - Close the panel and reload: does it stay closed, its toggle not checked, until the toggle or `/recipevacuum show` opens it?
 
 ### Professions and ranks
 
-- Open every profession, Cooking and Fishing included: does any show gear slots? Computed from the XML, `Prof0Gear1Slot` starts near x 619 of the page, where the rank mark now sits (about 620 to 640).
+- Open every profession, Cooking and Fishing included: does any show gear slots? Computed from the XML, `Prof0Gear1Slot` starts near x 619 of the page.
 - On a specialized character, see whether its own specialization's requirement lines come back met, in white (71037).
 - Open a profession another player links: does the `shown profession` line's `learned` count match what that player knows?
 - Use a rank book, to see whether the cap rises within 5 s and the rank is recorded.
