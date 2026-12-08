@@ -3807,20 +3807,32 @@ describe("simulation", function()
 				SmartNavigation_MarkFrameIgnored = function(frame) ignored[frame] = true end
 				SmartNavigation_ClearIgnoreStatus = function(frame) ignored[frame] = nil end
 				local VIEW_TOP = 1000
-				-- The cursor's anchors as Nav:Prepare sets them, and Blizzard's test of a scrolled button: the anchor's relative point
-				-- strictly right of the scroll frame's left (x 0 here); rows sit 10 px in (List.lua, Place), a heading's title 8 px.
+				-- The cursor's anchors as each frame's Setup has Nav:Prepare set them. The harness makes its frames while the game's
+				-- navigation is absent, where Prepare sets nothing, so each frame made so far runs its Setup again with it present;
+				-- frames made later in this spec run it as the pool makes them.
 				local anchors, realNav, realAnchor, realCreate = {}, SmartNavigation, SmartNavigation_SetCustomCursorAnchorPointForFrame, CreateAnchor
-				SmartNavigation = { cursorOffsetX = 0 }
-				CreateAnchor = function(point, relativeTo, relativePoint) return { point = point, relativeTo = relativeTo, relativePoint = relativePoint } end
+				SmartNavigation = setmetatable({ cursorOffsetX = 0 }, { __index = realNav }) -- the fields other paths read stay
+				CreateAnchor = function(point, relativeTo, relativePoint, x, y) return { point = point, relativeTo = relativeTo, relativePoint = relativePoint, x = x, y = y } end
 				SmartNavigation_SetCustomCursorAnchorPointForFrame = function(frame, anchor) anchors[frame] = anchor end
+				for _, button in ipairs(buttons) do
+					if rawget(button, "isRow") ~= nil then button:Setup() end
+				end
+				-- Blizzard's test of a button in a scroll frame (SmartNavigation.lua:1220-1238, IsButtonValid): the anchor's relative
+				-- point on its region, offsets ignored, strictly inside the scroll frame. A list frame's left is its own TOPLEFT point
+				-- on the scroll child (List.lua, Place), the child at the scroll frame's left (x 0 here); the title sits 8 px in
+				-- (Blizzard_SharedXML ListTemplates.xml:35), its middle the heading's.
 				local function Searchable(frame)
-					nav:Prepare(frame)
 					local anchor = anchors[frame]
-					local x = frame.isRow and 10 or 0
-					if anchor.relativeTo == frame.ButtonText then x = x + 8 end
-					assert(anchor.relativeTo == frame or anchor.relativeTo == frame.ButtonText, "a cursor anchor this stand-in cannot place")
+					if not anchor then return false end
+					local left
+					for _, point in ipairs(rawget(frame, "points") or {}) do
+						if point[1] == "TOPLEFT" and point[2] == list.child then left = point[4] end
+					end
+					if anchor.relativeTo == frame.ButtonText and frame.ButtonText then left = left and left + 8
+					elseif anchor.relativeTo ~= frame then left = nil end
 					assert(anchor.relativePoint == "LEFT", "a cursor anchor this stand-in cannot place: " .. tostring(anchor.relativePoint))
-					return x > 0
+					local middle = (frame:GetTop() + frame:GetBottom()) / 2
+					return left ~= nil and left > 0 and left < (rawget(list.child, "width") or 0) and middle < scroll:GetTop() and middle > scroll:GetBottom()
 				end
 				-- Screen edges from each item's place in the content and the scroll's offset.
 				-- A pooled frame's old index may be past the list; it has no place, as a frame with no anchors.
