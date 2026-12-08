@@ -110,7 +110,8 @@ function ns.PanelMixin:SelectRecipe(recipeInfo)
 	self.Nav:Sync() -- the details may be unchanged while the row to go back to is not
 end
 
--- A selected recipe that left the list is cleared; one still there becomes the list's copy.
+-- A selected recipe that left the list is cleared; one still there becomes the list's copy. A rank row picked
+-- comes back as the last pick, below.
 function ns.PanelMixin:ReconcileSelection(found)
 	if not self.selected then return end
 	local kept
@@ -213,6 +214,7 @@ function ns.PanelMixin:Update()
 		end
 	end
 	local found, search = self.List:CollectRecipes(list)
+	local ranks = self.List:CollectRanks(ns.BandRanks(self.profession), search)
 	-- A ready list shows, empty or not: a panel that goes away with nothing found yet reads as broken.
 	self.nothingFound = #list == 0
 	self.bare = false
@@ -221,22 +223,24 @@ function ns.PanelMixin:Update()
 	self.List:PlaceList()
 	self.DiscoveryBar:UpdateDiscovery(#list, learned)
 	self:ReconcileSelection(found)
-	local newItems, signature, rowCount, headingCount, height = self.List:LayOut(found, search)
+	local newItems, signature, rowCount, headingCount, height = self.List:LayOut(found, search, ranks)
 	--@debug@
 	ns.PerfMs("panel update layout", debugprofilestop() - stage)
 	stage = debugprofilestop()
 	--@end-debug@
 	-- A recipe is always chosen while the list has one, as the window opens on one: the last one chosen
-	-- in this profession, else the first. The details then never open or close under the cursor.
+	-- in this profession, else the first. The details then never open or close under the cursor. A rank row
+	-- is chosen only as the last pick, or when the list holds nothing else (docs/design.md, "Ranks").
 	if not self.selected then
-		local first, last
+		local first, firstRank, last
 		for _, item in ipairs(newItems) do
-			if item.recipe then
-				first = first or item.recipe
-				if item.recipe.recipeID == self.lastPick[self.profession.professionID] then last = item.recipe end
+			local recipe = item.recipe
+			if recipe then
+				if recipe.isRank then firstRank = firstRank or recipe else first = first or recipe end
+				if recipe.recipeID == self.lastPick[self.profession.professionID] then last = recipe end
 			end
 		end
-		self.selected = last or first or false
+		self.selected = last or first or firstRank or false
 	end
 	self:ShowDetails()
 	--@debug@

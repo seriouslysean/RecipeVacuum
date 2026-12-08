@@ -42,13 +42,13 @@ The short form of the shared standards, as they apply here.
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
 | `Finds.lua` | The row shape for the toolkit's share: wire rows, validation, merge, export; and the count of sources new to the player, said at the next transition |
-| `Unlearned.lua` | Which recipes the character hasn't learned, by category (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`); no UI |
-| `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, recorded and not yet shown |
+| `Unlearned.lua` | Which recipes the character hasn't learned, by category (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`, `ns.BandCap`); no UI |
+| `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, and the ranks not reached, shaped as rows for the list (`ns.BandRanks`) |
 | `Choice.lua` | A new character's first choice of whose recipes show, drawn in the panel (`ns.MakeChoice`) |
 | `RecipePanel.lua` | Map pins for sources (`ns.ShowOnMap`) and the details' source rows (`ns.SourceRows`) |
 | `Navigation.lua` | The gamepad's way through the panel, one object made with it (`panel.Nav`): the jumps between list and details, what the cursor may enter, the right stick's scroll frame, the focus glow and hints; and the mixin for every frame of ours the cursor can stop on |
-| `List.lua` | The list on its frame (`panel.List`): the window of frames kept only near the view, the row and heading mixins, the recipes' filters and layout in rank bands, the scroll frame the details share, and `ns.layout`, the measures the files lay out from |
-| `Details.lua` | The chosen recipe's details on their frame (`panel.Details`): the made item, reagents, background and the sources; and Map Pin's buttons and list of places (`details.Pins`) |
+| `List.lua` | The list on its frame (`panel.List`): the window of frames kept only near the view, the row and heading mixins, the recipes' filters and layout in rank bands, each band's rank row first, the scroll frame the details share, and `ns.layout`, the measures the files lay out from |
+| `Details.lua` | The chosen recipe's or rank's details on their frame (`panel.Details`): the made item, reagents, background and the sources; and Map Pin's buttons and list of places (`details.Pins`) |
 | `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar, the first choice and the empty list's reason, rebuilds only when its content changes; closes by its X; its toggle right of the window's link button shows and hides it, and `/recipevacuum show` (`ns.ShowPanel`) brings it back, kept per character; holds the hooks and events that run before the panel exists |
 | `Settings.lua` | Options page and player commands |
 | `LayoutViews.lua` | Debug block only: records each named view of the layout once per session in the working build |

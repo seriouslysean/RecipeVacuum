@@ -365,6 +365,11 @@ function ns.BandOf(skill)
 	return math.max(1, math.ceil(skill / RANK_BAND))
 end
 
+-- The cap a band's rank is learned from, as ranks are kept (Ranks.lua): band 2, Journeyman, is learned at cap 75.
+function ns.BandCap(band)
+	return (band - 1) * RANK_BAND
+end
+
 -- The rank its rank spell names, else the skill range. onLoad runs when that spell's data arrives:
 -- ranks above the character's are not loaded until asked for.
 function ns.BandTitle(professionID, band, onLoad)

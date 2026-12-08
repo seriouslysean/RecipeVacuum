@@ -5,6 +5,7 @@ local L = ns.L
 
 function ns.SourcesChanged()
 	ns.ClearUnlearnedCache()
+	if ns.RanksChanged then ns.RanksChanged() end -- a rank book's sellers are its sources
 	if ns.RequestPanel then ns.RequestPanel() end -- the panel hides itself when empty, so it must hear of a find
 end
 
@@ -297,6 +298,7 @@ function ns.GetSources(recipeInfo)
 	if not ns.db then
 		return nil
 	end
+	if recipeInfo.isRank then return recipeInfo.entries end -- a rank row's own (Ranks.lua)
 	local list = {}
 	local itemIDs = ns.GetRecipeItems(recipeInfo.recipeID)
 	local found, shared = VisibleLayers()
@@ -777,6 +779,10 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 end
 
 
+function ns.UnknownSourceText()
+	return MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN))
+end
+
 -- appended: the tooltip already holds the game's tooltip for what the recipe makes,
 -- so other addons' lines are in it and the title is not set again.
 function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
@@ -788,7 +794,7 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	end
 	local entries = ns.GetSources(recipeInfo)
 	if not entries then
-		GameTooltip_AddNormalLine(tooltip, MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN)))
+		GameTooltip_AddNormalLine(tooltip, ns.UnknownSourceText())
 		return
 	end
 	for _, kind in ipairs(ns.sourceOrder) do

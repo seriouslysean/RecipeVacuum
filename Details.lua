@@ -449,7 +449,7 @@ ns.DetailsMixin = {}
 function ns.DetailsMixin:Init(parent)
 	self.panel = parent
 	self.signature = false -- so an unchanged draw writes nothing
-	self.recipeID, self.itemID = false, false
+	self.recipeID, self.itemID, self.spellID = false, false, false
 	self.reagentRows = {}
 	self.itemWait = {}
 	self.redrawQueued = false
@@ -496,7 +496,13 @@ function ns.DetailsMixin:Init(parent)
 		-- into view; a resting mouse leaves the scroll alone.
 		if ns.toolkit.IsGamepadUI() then self.scroll:SetVerticalScroll(0) end
 		ns.OwnTooltip(button)
-		if self.itemID then GameTooltip:SetItemByID(self.itemID) else GameTooltip:SetSpellByID(self.recipeID) end
+		if self.itemID then
+			GameTooltip:SetItemByID(self.itemID)
+		elseif self.spellID then
+			GameTooltip:SetSpellByID(self.spellID)
+		else
+			GameTooltip_SetTitle(GameTooltip, self.Name:GetText()) -- a rank with no spell known
+		end
 		GameTooltip:Show()
 	end)
 	output:SetScript("OnLeave", GameTooltip_Hide)
@@ -584,7 +590,8 @@ function ns.DetailsMixin:MakeAhead()
 end
 
 function ns.DetailsMixin:Data(recipeInfo, profession)
-	local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeInfo.recipeID, false)
+	-- A rank row makes nothing and needs no reagents.
+	local schematic = not recipeInfo.isRank and C_TradeSkillUI.GetRecipeSchematic(recipeInfo.recipeID, false) or nil
 	local data = { schematic = schematic, reagents = {}, plain = {}, places = {}, sources = {} }
 	local targets, rowOf = {}, {}
 	for _, row in ipairs(ns.SourceRows(recipeInfo)) do
@@ -600,7 +607,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	for _, list in ipairs({ data.places, data.plain }) do
 		for _, source in ipairs(list) do data.sources[#data.sources + 1] = source end
 	end
-	local parts = { recipeInfo.recipeID }
+	local parts = { recipeInfo.recipeID, recipeInfo.name } -- a rank's name changes once its spell loads
 	for _, slot in ipairs(schematic and schematic.reagentSlotSchematics or {}) do
 		local reagent = slot.reagentType == Enum.CraftingReagentType.Basic and slot.reagents[1]
 		if reagent and reagent.itemID then
@@ -630,7 +637,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 end
 
 function ns.DetailsMixin:ShowEmpty()
-	self.recipeID, self.itemID = false, false
+	self.recipeID, self.itemID, self.spellID = false, false, false
 	for _, part in ipairs({ self.Output, self.Name, self.Sub, self.ReagentsLabel, self.scroll }) do part:Hide() end
 	for _, button in ipairs(self.reagentRows) do
 		button:Hide()
@@ -670,15 +677,21 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	local changedRecipe = self.recipeID ~= recipe.recipeID
 	self.itemID = itemID or false
 	self.recipeID = recipe.recipeID
+	self.spellID = recipe.recipeID -- a recipe ID is its spell's
+	if recipe.isRank then self.spellID = recipe.spellID end
 	Professions.SetupOutputIconCommon(self.Output, schematic and schematic.quantityMin or 1, schematic and schematic.quantityMax or 1,
 		recipe.icon, itemID, itemID and C_Item.GetItemQualityByID(itemID) or 1)
 	self.Name:SetText(recipe.name)
 	local skill = recipe.requiredSkill
-	self.Sub:SetShown(skill ~= nil)
+	-- A rank with no recorded source says so where a recipe's requirement shows: the records hold no rank's requirement.
+	local unsourced = recipe.isRank and recipe.entries == nil or false
+	self.Sub:SetShown(skill ~= nil or unsourced)
 	if skill then
 		-- Red while the skill is short, as an item tooltip colors its requirement line.
 		local color = (profession.skillLevel or 0) >= skill and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR
 		self.Sub:SetText(color:WrapTextInColorCode(ITEM_MIN_SKILL:format(profession.professionName, skill)))
+	elseif unsourced then
+		self.Sub:SetText(ns.UnknownSourceText())
 	end
 	self.Output:Show()
 	self.Name:Show()

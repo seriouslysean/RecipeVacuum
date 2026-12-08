@@ -117,14 +117,19 @@ function ns.RowMixin:OnRowEnter()
 		ns.SetMarkStrength(self.marks[slot], true)
 	end
 	-- The game's own item tooltip, so other addons' tooltip hooks run; our source lines come from AddRowSources.
-	local recipeID = self.recipe.recipeID
-	local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
+	-- A rank row shows its rank's spell, else its name and sources.
+	local recipe = self.recipe
+	local schematic = not recipe.isRank and C_TradeSkillUI.GetRecipeSchematic(recipe.recipeID, false)
 	local itemID = schematic and schematic.outputItemID
+	local spellID = recipe.recipeID -- a recipe ID is its spell's
+	if recipe.isRank then spellID = recipe.spellID end
 	ns.OwnTooltip(self)
 	if itemID then
 		GameTooltip:SetItemByID(itemID)
+	elseif spellID then
+		GameTooltip:SetSpellByID(spellID)
 	else
-		GameTooltip:SetSpellByID(recipeID)
+		ns.AddSourceLines(GameTooltip, recipe, true)
 	end
 	GameTooltip:Show()
 end
@@ -243,7 +248,9 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	local list = self.list
 	self.recipe = recipeInfo
 	self:SetSelected(selected and selected.recipeID == recipeInfo.recipeID)
-	recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil
+	-- A rank row is no craft: no lock, count or arrow (docs/design.md, "Ranks").
+	local isRank = recipeInfo.isRank
+	recipeInfo.lockReason = not isRank and ns.GetRecipeLock(recipeInfo.recipeID) or nil
 	local name = recipeInfo.name
 	if self.shownName ~= name then
 		self.Label:SetText(name)
@@ -254,7 +261,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.Label:SetVertexColor(self.color:GetRGB())
 		self.Count:SetVertexColor(self.color:GetRGB())
 	end
-	local count = list:CraftableCount(recipeInfo.recipeID)
+	local count = isRank and 0 or list:CraftableCount(recipeInfo.recipeID)
 	if self.shownCount ~= count then
 		self.shownCount = count
 		self.Count:SetShown(count > 0)
@@ -828,13 +835,29 @@ function ns.ListMixin:CollectRecipes(recipes)
 	return found, search, search ~= "" or skillUpOnly or firstCraftOnly
 end
 
-function ns.ListMixin:LayOut(found, search)
+-- The rank rows the search shows (ns.BandRanks): a rank is no craft, so the skill-up and first-craft filters, which read
+-- a recipe's difficulty and first craft, pass it (docs/design.md, "Ranks").
+function ns.ListMixin:CollectRanks(ranks, search)
+	if search == "" then return ranks end
+	local shown = {}
+	for _, rank in ipairs(ranks) do
+		if rank.searchName:find(search, 1, true) then shown[#shown + 1] = rank end
+	end
+	return shown
+end
+
+-- ranks: rank rows in band order, each first under its band's heading; a band with a rank row shows with no recipes.
+-- A heading's count is of its recipes only.
+function ns.ListMixin:LayOut(found, search, ranks)
 	local newItems, parts, top = {}, { self.panel.profession.professionID, search }, LIST_PAD
 	local rowCount, headingCount = 0, 0
-	local index = 1
-	while index <= #found do
-		local band = ns.BandOf(ns.SkillOf(found[index]))
-		local last = index
+	local index, rankIndex = 1, 1
+	while index <= #found or ranks[rankIndex] do
+		local band = found[index] and ns.BandOf(ns.SkillOf(found[index]))
+		local rank = ranks[rankIndex]
+		if rank and not (band and band < rank.band) then band = rank.band end
+		if not (rank and rank.band == band) then rank = nil end
+		local last = index - 1
 		while found[last + 1] and ns.BandOf(ns.SkillOf(found[last + 1])) == band do last = last + 1 end
 		local open = self:IsOpen(band)
 		headingCount = headingCount + 1
@@ -843,6 +866,12 @@ function ns.ListMixin:LayOut(found, search)
 		top = top + HEADING_HEIGHT + ROW_SPACING
 		if open then
 			top = top + TOP_PAD + ROW_SPACING
+			if rank then
+				rowCount = rowCount + 1
+				newItems[#newItems + 1] = { recipe = rank, top = top, bottom = top + ROW_HEIGHT }
+				parts[#parts + 1] = rank.recipeID
+				top = top + ROW_HEIGHT + ROW_SPACING
+			end
 			for at = index, last do
 				rowCount = rowCount + 1
 				newItems[#newItems + 1] = { recipe = found[at], top = top, bottom = top + ROW_HEIGHT }
@@ -851,6 +880,7 @@ function ns.ListMixin:LayOut(found, search)
 			end
 			top = top + BOTTOM_PAD + ROW_SPACING
 		end
+		if rank then rankIndex = rankIndex + 1 end
 		index = last + 1
 	end
 	return newItems, table.concat(parts, ","), rowCount, headingCount, top + LIST_PAD
