@@ -561,7 +561,6 @@ local function OnInit(_, info)
 		panel:MakeToggle()
 		panel.Details:PlaceBar()
 		panel.Details.Resume()
-		ns.UpdateRankMark() -- its hook ran first, before there was a toggle to place it after
 	end
 	local changed = not (panel.profession and panel.profession.professionID == info.professionID)
 	panel.profession = info

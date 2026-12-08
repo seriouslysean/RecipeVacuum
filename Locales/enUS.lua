@@ -106,7 +106,4 @@ L["in %d zone"] = true
 L["in %d zones"] = true
 L["and %d more"] = true
 
--- The rank mark's tooltip (Ranks.lua)
-L["Click to pin the first of %d places."] = true
-
 -- Chat (Core.lua)

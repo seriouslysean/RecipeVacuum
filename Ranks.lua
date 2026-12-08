@@ -1,12 +1,8 @@
 -- GPL-3.0 with additional terms under section 7: README.md, "License".
 
 local _, ns = ...
-local L = ns.L
 
 -- Ranks come only from what the client shows, so no rank list ships.
--- The mark after the panel's toggle, beside the window's link button, is our frame, only anchored to ours.
-local MARK_SIZE = 20
-local MARK_GAP = 4 -- space after the toggle
 
 -- A cap that rises this soon after a book use or quest turn-in is taken as
 -- caused by it: the client sends SKILL_LINES_CHANGED right after the rank
@@ -47,7 +43,7 @@ function ns.NoteTrainerRank(npcID)
 	-- A profession the character lacks has no cap: its next rank is the first, from 0.
 	local sources = RankSources(skillLine, ns.GetProfessionCaps()[skillLine] or 0)
 	sources.npcs[npcID] = GetServerTime()
-	sources.spell = spellID -- for its name in the tooltip
+	sources.spell = spellID -- names the rank
 	return true
 end
 
@@ -125,103 +121,3 @@ ns.toolkit:EventFrame(ns.module, {
 		knownCaps = caps
 	end,
 })
-
--- nil when no recorded source has a place.
-local function NextRank()
-	local info = ProfessionsFrame.CraftingPage.professionInfo
-	local skillLine = info and ns.ProfessionLine(info.professionID, nil, info.parentProfessionID)
-	-- ns.rankOverlay: the working build's test sources, never saved.
-	local byLine = skillLine and (ns.rankOverlay and ns.rankOverlay[skillLine] or ns.db.ranks[skillLine])
-	local sources = byLine and byLine[ns.GetProfessionCaps()[skillLine] or 0]
-	if not sources then
-		return nil
-	end
-	local candidates = {}
-	for npcID in pairs(sources.npcs) do
-		candidates[#candidates + 1] = { kind = "trainer", npc = npcID }
-	end
-	for itemID in pairs(sources.items) do
-		for _, observation in ipairs(ns.GetItemSources(itemID)) do
-			candidates[#candidates + 1] = observation
-		end
-	end
-	for questID, giver in pairs(sources.quests) do
-		candidates[#candidates + 1] = { kind = "quest", quest = questID, npc = giver }
-	end
-	local entries, targets = {}, {}
-	for _, observation in ipairs(candidates) do
-		if not ns.IsOtherFactionNPC(observation) then
-			entries[#entries + 1] = observation
-			local target = ns.SourceTarget(observation)
-			if target then targets[#targets + 1] = target end
-		end
-	end
-	return #targets > 0 and { sources = sources, profession = info.professionName, entries = entries, targets = targets } or nil
-end
-
--- Read at hover, since item and quest names can arrive after the window opens.
-local function RankName(rank)
-	local sources = rank.sources
-	local name = sources.spell and C_Spell.GetSpellName(sources.spell)
-	for itemID in pairs(sources.items) do
-		name = C_Item.GetItemNameByID(itemID) or name
-	end
-	for questID in pairs(sources.quests) do
-		name = name or C_QuestLog.GetTitleForQuestID(questID)
-	end
-	return name or rank.profession or UNKNOWN
-end
-
-local mark
-
-local function OnEnter(button)
-	GameTooltip:SetOwner(button, "ANCHOR_RIGHT") -- over the window, not at the panel edge
-	GameTooltip_SetTitle(GameTooltip, RankName(button.rank))
-	ns.AddEntryLines(GameTooltip, button.rank.entries)
-	local count = #button.rank.targets
-	if count > 1 then
-		GameTooltip_AddColoredLine(GameTooltip, L["Click to pin the first of %d places."]:format(count), GRAY_FONT_COLOR)
-	end
-	GameTooltip:Show()
-end
-
--- Pins the first place, this zone's first; a menu would taint (docs/design.md, "Gamepad").
-local function OnClick(button)
-	local targets = button.rank.targets
-	ns.SortTargets(targets)
-	ns.ShowOnMap(targets[1])
-end
-
--- Run after Blizzard's page rebuilds, and by the panel once it
--- exists (its hook runs after this one on the first Init).
-local function UpdateRankMark()
-	local page, toggle = ProfessionsFrame.CraftingPage, ns.panel and ns.panel.Toggle
-	if not toggle then return end
-	if not mark then
-		-- Never a child of Blizzard's page under the Gamepad UI. It follows the page's showing and hiding,
-		-- not our panel's, since the panel hides when it has nothing to list.
-		mark = CreateFrame("Button", nil, UIParent)
-		page:HookScript("OnHide", function() mark:Hide() end)
-		page:HookScript("OnShow", UpdateRankMark)
-		mark:SetSize(MARK_SIZE, MARK_SIZE)
-		mark:SetFrameStrata("HIGH") -- drawn over the window it is positioned on, though it is ours
-		local icon = mark:CreateTexture(nil, "ARTWORK")
-		icon:SetAllPoints()
-		icon:SetAtlas(ns.sourceTypes.trainer.atlas)
-		-- Reads as clickable without a hint line.
-		mark:SetHighlightAtlas(ns.sourceTypes.trainer.atlas, "ADD")
-		mark:SetScript("OnEnter", OnEnter)
-		mark:SetScript("OnLeave", GameTooltip_Hide)
-		mark:SetScript("OnClick", OnClick)
-	end
-	mark:ClearAllPoints()
-	mark:SetPoint("LEFT", toggle, "RIGHT", MARK_GAP, 0)
-	mark.rank = Professions.InLocalCraftingMode() and NextRank() or nil
-	mark:SetShown(mark.rank ~= nil and page:IsVisible())
-end
-
-ns.UpdateRankMark = UpdateRankMark
-
-EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
-	hooksecurefunc(ProfessionsFrame.CraftingPage, "Init", UpdateRankMark)
-end)

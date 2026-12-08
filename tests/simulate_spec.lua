@@ -175,7 +175,7 @@ describe("simulation", function()
 				end end
 			end
 		end
-		-- Rank trainers and quest givers are kept for the rank mark.
+		-- Rank trainers and quest givers are kept with the rank sources that name them.
 		for _, byCap in pairs(db.ranks) do for _, sources in pairs(byCap) do
 			for npcID in pairs(sources.npcs) do named[npcID] = true end
 			for _, giver in pairs(sources.quests) do named[giver] = true end
@@ -2476,7 +2476,6 @@ describe("simulation", function()
 			page.RankBar.left, page.RankBar.width = 110, 453
 			page.LinkButton = Fake(page)
 			page.LinkButton.left, page.LinkButton.width = 110 + 453 - 2, 23
-			page.professionInfo = false -- the rank mark's read: no next rank to show
 			Professions = { InLocalCraftingMode = function() return true end, GetFirstRecipe = function(r) return r end,
 				SetupOutputIconCommon = function() end, GetProfessionBackgroundAtlas = function() end }
 			TextureKitConstants = { IgnoreAtlasSize = 1 }
@@ -3329,10 +3328,11 @@ describe("simulation", function()
 			assert(ok, err)
 			assert(panel:IsShown() and not panel.choice:IsShown(), "the list is back for the specs after")
 		end)
-		-- Fails if the toggle and the rank mark overlap each other or the link button, with the link button shown (mouse) or
-		-- hidden by the Gamepad UI (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place; or if
-		-- the toggle then reaches into the rank bar, which is HIGH strata and draws over it (Blizzard_ProfessionsCrafting.xml).
-		it("the toggle and the rank mark sit after the link button without overlapping", function()
+		-- Fails if the toggle overlaps the link button, with the link button shown (mouse) or hidden by the Gamepad UI
+		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place; if the toggle then reaches into
+		-- the rank bar, which is HIGH strata and draws over it (Blizzard_ProfessionsCrafting.xml); or if a rank mark is placed
+		-- after the toggle: ranks are recorded and not shown (docs/design.md, "Ranks").
+		it("the toggle sits after the link button without overlapping, and no rank mark follows it", function()
 			local page, toggle = ProfessionsFrame.CraftingPage, pns.panel.Toggle
 			local function Left(frame)
 				if rawget(frame, "left") then return frame.left end
@@ -3356,8 +3356,7 @@ describe("simulation", function()
 				link:SetShown(case.linkShown)
 				init(301)
 				Flush()
-				local mark = After(toggle)
-				assert(mark and rawget(mark, "width"), case.name .. ": the rank mark is placed after the toggle")
+				assert(After(toggle) == nil, case.name .. ": no rank mark is placed after the toggle")
 				local toggleLeft, linkRight = Left(toggle), link.left + link.width
 				if case.linkShown then
 					assert(toggleLeft >= linkRight, case.name .. ": the toggle overlaps the link button")
@@ -3365,7 +3364,6 @@ describe("simulation", function()
 					local bar = page.RankBar
 					assert(toggleLeft > bar.left + bar.width, case.name .. ": the toggle is clear of the rank bar, in the hidden link button's place")
 				end
-				assert(Left(mark) >= toggleLeft + toggle.width, case.name .. ": the rank mark overlaps the toggle")
 			end
 			link:Show()
 		end)
