@@ -29,12 +29,17 @@ local WAIT_SECONDS = 1 -- names and factions may still be loading when the windo
 local PAGE_ATLAS, PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_RIGHT_GAP = "Profession-Background-Template2", 3, 21, 665, 5
 local PAGE_BOTTOM_GAP = 3 -- the page's 570 height in the window's 594
 local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_ProfessionsFrame.lua
--- The toggle is the link button's square (Blizzard_ProfessionsCrafting.xml, 23 px; ProfessionsLinkButtonMixin) in the
--- icon button form of WhoList.xml's invite button: the tertiary square as normal, pressed and ADD highlight, a 20 px
--- icon in its 36. Its level is the character window's side-pane toggle's, over the window's border (Camelot/CharacterFrame.xml).
+-- The toggle is the character window's sidebar tab (Camelot/PaperDollFrame.xml, PaperDollSidebarTabTemplate): a CheckButton,
+-- the icon under the frame atlas, the selected atlas as its checked texture, no pushed or highlight texture; drawn in the
+-- link button's 23 px square (Blizzard_ProfessionsCrafting.xml) instead of the tab's 42. Its level is the character
+-- window's side-pane toggle's, over the window's border (Camelot/CharacterFrame.xml).
 local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
-local TOGGLE_ICON_SIZE = TOGGLE_SIZE * 20 / 36
-local TOGGLE_NORMAL, TOGGLE_PRESSED = "common-button-tertiary-square-normal", "common-button-tertiary-square-pressed"
+local TOGGLE_FRAME, TOGGLE_CHECKED = "UI-Character-Info-StatTab", "UI-Character-Info-StatTab-Selected"
+-- Both atlases are 42 px; the frame's ring is opaque 3 to 5 px in from each edge, clear by 8, and its outer 3 px are clear
+-- at the rounded corners (measured on the atlas, 1.60.1.71309). An item icon's square corners at the tab's full 42 show
+-- past them, so the icon ends under the ring's middle, 4 px a side.
+local TOGGLE_ATLAS_SIZE, TOGGLE_ICON_INSET = 42, 4
+local TOGGLE_ICON_SIZE = TOGGLE_SIZE * (TOGGLE_ATLAS_SIZE - 2 * TOGGLE_ICON_INSET) / TOGGLE_ATLAS_SIZE
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
@@ -266,8 +271,8 @@ function ns.PanelMixin:UpdateVisibility()
 end
 
 -- Placed by reading the window's position only: after the link button, or in its place when it is hidden.
--- Held pressed while the panel is open, as a micro button while its window is (MainMenuBarMicroButtonMixin:SetPushed);
--- it follows the player's choice, not a panel stepped aside for another window.
+-- Checked while the panel is open, as a sidebar tab while its pane shows (Camelot/PaperDollFrame.lua,
+-- PaperDollFrame_UpdateSidebarTabs); it follows the player's choice, not a panel stepped aside for another window.
 function ns.PanelMixin:UpdateToggle()
 	local page, toggle = ProfessionsFrame.CraftingPage, self.Toggle
 	toggle:ClearAllPoints()
@@ -276,7 +281,7 @@ function ns.PanelMixin:UpdateToggle()
 	else
 		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", TOGGLE_GAP, LINK_Y)
 	end
-	if Closed() then toggle:SetButtonState("NORMAL") else toggle:SetButtonState("PUSHED", true) end
+	toggle:SetChecked(not Closed())
 	toggle:SetShown(self.wanted)
 end
 
@@ -289,21 +294,24 @@ local function ToggleTooltip(button)
 end
 
 -- A child of the window, as the panel: Blizzard's navigation looks for buttons only among the open window's
--- descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a closed panel hides its own.
+-- descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a closed panel hides its own. A CheckButton
+-- is a Button there (SmartNavigation_CanFocusFrame, IsObjectType). Its checked state is set from the saved choice only:
+-- the engine's own flip on a click is overwritten by UpdateToggle.
 function ns.PanelMixin:MakeToggle()
-	local toggle = CreateFrame("Button", nil, ProfessionsFrame)
+	local toggle = CreateFrame("CheckButton", nil, ProfessionsFrame)
 	self.Toggle = toggle
 	toggle:Hide()
 	toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
 	toggle:SetFrameLevel(TOGGLE_LEVEL)
-	toggle:SetNormalAtlas(TOGGLE_NORMAL)
-	toggle:SetPushedAtlas(TOGGLE_PRESSED)
-	toggle:SetHighlightAtlas(TOGGLE_NORMAL, "ADD")
-	local icon = toggle:CreateTexture(nil, "OVERLAY")
+	local icon = toggle:CreateTexture(nil, "BACKGROUND")
 	icon:SetTexture(PORTRAIT_ICON)
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
 	icon:SetSize(TOGGLE_ICON_SIZE, TOGGLE_ICON_SIZE)
 	icon:SetPoint("CENTER")
+	local frame = toggle:CreateTexture(nil, "BORDER")
+	frame:SetAtlas(TOGGLE_FRAME)
+	frame:SetAllPoints()
+	toggle:SetCheckedTexture(TOGGLE_CHECKED)
 	toggle:SetScript("OnClick", function(button)
 		PlaySound(Closed() and SOUNDKIT.IG_CHARACTER_INFO_OPEN or SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
 		self:SetOpen(Closed())

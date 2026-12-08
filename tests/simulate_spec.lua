@@ -2354,6 +2354,7 @@ describe("simulation", function()
 				if key == "ClearAllPoints" then return function(o) o.points = nil end end
 				if key == "SetNormalTexture" then return function(o, file) o.normal = file end end
 				if key == "SetButtonState" then return function(o, state, locked) o.buttonState, o.buttonLocked = state, locked end end
+				if key == "SetChecked" then return function(o, checked) o.checked = checked end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
@@ -2386,7 +2387,8 @@ describe("simulation", function()
 				if under and InCombatLockdown() then blocked[#blocked + 1] = template or kind end
 				local f = Fake(parent)
 				made[#made + 1] = f
-				if kind == "Button" then f.shown = true; buttons[#buttons + 1] = f end
+				-- A CheckButton is a Button to Blizzard's navigation (Blizzard_GamepadSmartNavigation/Utility.lua, SmartNavigation_CanFocusFrame).
+				if kind == "Button" or kind == "CheckButton" then f.shown = true; buttons[#buttons + 1] = f end
 				for _, key in ipairs(parts[template] or {}) do f[key] = Fake(f) end
 				-- Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.lua: the hint moves to its owner.
 				if template == "GamepadScrollBarHintTemplate" then f.SetOwner = function(self, owner) self:SetParent(owner) end end
@@ -3225,35 +3227,36 @@ describe("simulation", function()
 			assert(panel:IsShown(), "the next crafting page shows the panel")
 		end)
 		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X and the command
-		-- share, if it is not held pressed exactly while that choice is open (the X's close or a character's saved close included),
+		-- share, if it is not checked exactly while that choice is open (the X's close or a character's saved close included),
 		-- or if a hovered tooltip keeps the old word after a press (CharacterFrameRightPaneToggleButtonMixin refreshes it).
-		it("the toggle closes and opens the panel, its pressed state and tooltip following the saved choice", function()
+		it("the toggle closes and opens the panel, its checked state and tooltip following the saved choice", function()
 			local panel, toggle = pns.panel, pns.panel.Toggle
 			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE }
 			local owner, line
 			GameTooltip = { SetOwner = function(_, frame) owner = frame end, GetOwner = function() return owner end, Show = function() end }
 			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function(_, text) line = text end
 			SHOW, HIDE = "Show", "Hide"
-			local function Pressed() return toggle.buttonState == "PUSHED" and toggle.buttonLocked == true end -- held: locked, not only drawn pushed
-			local function Press() toggle.scripts.OnClick(toggle); Flush() end
+			local function Checked() return toggle.checked == true end
+			-- The engine flips a CheckButton's checked state before its OnClick runs.
+			local function Press() toggle.checked = not toggle.checked; toggle.scripts.OnClick(toggle); Flush() end
 			init(301)
 			Flush()
-			assert(panel:IsShown() and toggle:IsShown() and Pressed(), "open, the toggle is held pressed")
+			assert(panel:IsShown() and toggle:IsShown() and Checked(), "open, the toggle is checked")
 			toggle.scripts.OnEnter(toggle)
 			assert(line == "Hide", "open, the tooltip says Hide")
 			Press()
-			assert(not panel:IsShown() and pns.options.panelClosed == true and not Pressed(), "the toggle closes the panel, keeps it closed and lets go")
+			assert(not panel:IsShown() and pns.options.panelClosed == true and not Checked(), "the toggle closes the panel, keeps it closed and is not checked")
 			assert(line == "Show", "the hovered tooltip says Show after the press")
 			Press()
-			assert(panel:IsShown() and pns.options.panelClosed == nil and Pressed(), "the toggle opens the panel again")
+			assert(panel:IsShown() and pns.options.panelClosed == nil and Checked(), "the toggle opens the panel again")
 			panel.onCloseCallback(panel.CloseButton)
-			assert(not panel:IsShown() and not Pressed(), "the X lets the toggle go")
+			assert(not panel:IsShown() and not Checked(), "the X unchecks the toggle")
 			Press()
 			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens a panel the X closed")
 			pns.options.panelClosed = true -- a character's saved close, read by the next page
 			init(301)
 			Flush()
-			assert(not panel:IsShown() and toggle:IsShown() and not Pressed(), "a saved close keeps the panel closed and the toggle not pressed")
+			assert(not panel:IsShown() and toggle:IsShown() and not Checked(), "a saved close keeps the panel closed and the toggle not checked")
 			Press()
 			assert(panel:IsShown(), "the toggle opens it")
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved)
