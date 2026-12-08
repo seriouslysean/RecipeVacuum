@@ -37,7 +37,8 @@ local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
 local TOGGLE_FRAME, TOGGLE_CHECKED = "UI-Character-Info-StatTab", "UI-Character-Info-StatTab-Selected"
 -- Both atlases are 42 px; the frame's ring is opaque 3 to 5 px in from each edge, clear by 8, and its outer 3 px are clear
 -- at the rounded corners (measured on the atlas, 1.60.1.71309). An item icon's square corners at the tab's full 42 show
--- past them, so the icon ends under the ring's middle, 4 px a side.
+-- past them, so the icon ends under the ring's middle, 4 px a side: 34 of 42, between the 36 by 33 this client gives
+-- the portrait and titles tabs' icons in the same frame (Camelot/PaperDollFrame.lua, PaperDollFrame_OnLoad).
 local TOGGLE_ATLAS_SIZE, TOGGLE_ICON_INSET = 42, 4
 local TOGGLE_ICON_SIZE = TOGGLE_SIZE * (TOGGLE_ATLAS_SIZE - 2 * TOGGLE_ICON_INSET) / TOGGLE_ATLAS_SIZE
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
