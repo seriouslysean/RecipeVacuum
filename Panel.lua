@@ -252,7 +252,8 @@ function ns.PanelMixin:Update()
 	self.shownSignature = signature
 	self.Nav:Clear() -- the fill sets the jumps again
 	local sameProfession = self.built == self.profession.professionID
-	self.Nav:ForgetFocus(not sameProfession)
+	local selected = self.selected
+	self.Nav:ForgetFocus(not sameProfession, selected and selected.recipeID == self.lastPick[self.profession.professionID])
 	if not sameProfession then
 		self.built = self.profession.professionID
 		self.heldBack = false

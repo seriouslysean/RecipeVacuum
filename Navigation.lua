@@ -15,7 +15,7 @@ function ns.NavigationMixin:Init(parent)
 	self.combat = InCombatLockdown()
 	-- An item index, not a frame (it may be back in the pool); the way back leads to it or the nearest.
 	self.lastFocused = false
-	self.rowFocused = false -- the cursor was on a row of this profession's list; until then the way in is a heading
+	self.rowFocused = false -- the cursor was on a row of this profession's list, or its pick came back; until then the way in is a heading
 	-- Entering the panel is the game's own nearest-button search, and nothing of
 	-- ours moves the cursor after it lands. While the cursor is outside, the made
 	-- item and every list frame but the way in are marked ignored so the search lands only there.
@@ -126,9 +126,10 @@ function ns.NavigationMixin:NoteListFocus(frame)
 	if back and self.panel.Details:IsShown() and NavAvailable() and not InCombatLockdown() then self:PointBack(back) end
 end
 
-function ns.NavigationMixin:ForgetFocus(newProfession)
+-- A new profession's list enters on a heading unless its recipe is the player's own pick, restored.
+function ns.NavigationMixin:ForgetFocus(newProfession, picked)
 	self.lastFocused = false
-	if newProfession then self.rowFocused = false end
+	if newProfession then self.rowFocused = picked and true or false end
 end
 
 -- Frames the list adopted are not in Blizzard's button list until Sync asks it to look again.
@@ -144,7 +145,7 @@ function ns.NavigationMixin:Prepare(frame, ...)
 		self.queued[#self.queued + 1] = { frame, ... }
 		return
 	end
-	SmartNavigation_SetCustomCursorAnchorPointForFrame(frame, CreateAnchor("RIGHT", frame, "LEFT", SmartNavigation.cursorOffsetX or 0, 0))
+	SmartNavigation_SetCustomCursorAnchorPointForFrame(frame, CreateAnchor("RIGHT", frame.cursorAt or frame, "LEFT", SmartNavigation.cursorOffsetX or 0, 0))
 	for index = 1, select("#", ...) do SmartNavigation_MarkFrameIgnored((select(index, ...))) end
 end
 

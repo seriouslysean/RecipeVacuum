@@ -12,7 +12,7 @@ Build on a departure only once approved.
 |---|---|---|---|---|
 | ScrollBox and data provider | `ScrollFrameTemplate` at full height, Buttons only near the view | An addon-made ScrollBox is refused at selection (Deck, 71139, 2026-11-30) | An own ScrollBox navigates with no taint | Approved 2026-12-01 |
 | Defer once, one pass | Slices: reads 2 then 3 ms, fills 4 ms (`BUILD_BUDGET_MS`) | The 5 ms frame bar; a frame made in a shown list cost up to 11.5 ms | Each read fits the bar in one pass | Pending the one-pass test on the Deck |
-| Category header: title and collapse button, no count (`ProfessionsRecipeListCategoryMixin:Init`) | A closed band's heading shows its recipe count after the title, `[%d]` in `GameFontDisableSmall` | A closed band hides how many recipes it holds | Players read the count as craftable, the recipe row's ` [%d] ` (`SetCraftableCount`) | Approved 2026-12-08 |
+| Category header: title, collapse button and rank bar, no count (`ProfessionsRecipeListCategoryMixin:Init`) | A closed band's heading shows its recipe count after the title, `[%d]` in `GameFontDisableSmall` | A closed band hides how many recipes it holds | Players read the count as craftable, the recipe row's ` [%d] ` (`SetCraftableCount`) | Approved 2026-12-08 |
 | Zero-delay deferral | Fixed waits (`LEARNED_SETTLE`, `SCAN_DELAY`, `ROLL_SETTLE`, `DEFERRED_WAIT`, `REFRESH_DELAY`, `WAIT_SECONDS`) | Each waits for data the client sends later | An event ends the wait | Review approved 2026-11-30: a measured reason or an event each; not done |
 
 - Not departures: frame pools, item waits (`ContinueOnItemLoad`, `ITEM_DATA_LOAD_RESULT`), the addon-menu entry.
@@ -46,7 +46,9 @@ Build on a departure only once approved.
 
 - Anchor the cursor at a row's left edge (`Nav:Prepare`), as `Blizzard_CategoryList.lua` does: small controls beat a wide row's centre (Deck, 71139, 2026-11-30).
 - While the cursor is outside, mark ignored every list frame but the return row: each round trip landed four rows lower (Deck, 16929c4).
-- Until the cursor has been on a row of the profession's list, enter on a heading instead: the heading last on if in view, else every heading in view, each row marked ignored; with none in view, enter as above. The chosen recipe's row read as a pick the player never made (Deck). `HandleScroll` centres the heading it lands on, once; the heading last on was centred when the cursor left it, so a later entry scrolls nothing.
+- Until the cursor has been on a row of the profession's list, enter on a heading instead: the heading last on if in view, else every heading in view, each row marked ignored; with none in view, enter as above. A recipe the panel chose by itself read as a pick the player never made. A pick of this session, restored when the profession comes back, is a row to return to.
+- `HandleScroll` centres the heading the cursor lands on. While the heading last on stays in view, the next entry lands there and scrolls nothing; after a rebuild forgets it (a search, a band toggled), the nearest heading in view is centred once more.
+- Anchor a heading's cursor at its title (`HeadingMixin:Setup`): the nearest search takes a scrolled button only with its cursor point strictly inside the scroll frame (`SmartNavigation.lua:1231-1238`, `IsButtonValid`), and a heading's left is the list's left. A jump override passes no scroll frame (`:1522`), so up and down reached headings all along.
 - Allow entry on a heading only when no row shows: with every band closed, right stayed on the made item (Deck, 89cf20e).
 - Set no direction cone: a 10 degree cone sent every row to the output icon (24 of 24).
 
@@ -225,7 +227,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Gamepad and blocked actions
 
 - With every band closed, press right from the window's pane: does the cursor land on a heading?
-- On the Deck, open a profession and press right from the window's pane: does the cursor land on a heading, and after a row, leave and come back, on that row? Does the list move only on the first landing?
+- On the Deck, open a profession and press right from the window's pane: does the cursor land on a heading, drawn at its title, and after a row, leave and come back, on that row? Pick a recipe, open another profession and come back: does right land on the pick, the list unmoved?
 - Press B in Map Pin's place list: does it close, as Escape does?
 - On the Deck, open Map Pin's list with more than 8 places: does down past the last shown place bring the next into view, does the right stick scroll the list, does B close it, and does a pressed place pin its own spot? With Open Map With Pin on, scroll by the right stick and press A: does the map open, and once its place has scrolled out of view, does the cursor move to the nearest place in view without a hop, drawn inside the list, does A there open the map at that place, does the stick's scroll continue unbroken across the move, with navigation left clean, and does down onto a place wholly out of view still scroll it in and open the map on A?
 - On the Deck, with Open Map With Pin on, put the cursor on a place and close the list by B, by a pick of another recipe with the mouse, and by starting a fight: does the cursor land on Map Pin, drawn there, with the d-pad and A working from it, and does no press reach a hidden place? Press a place to open the map, then close the map: where is the cursor?

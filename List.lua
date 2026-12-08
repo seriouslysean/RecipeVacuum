@@ -163,6 +163,7 @@ function ns.RowMixin:OnRowClick(button)
 end
 
 function ns.RowMixin:Setup()
+	self.cursorAt = false -- the row's own left, 10 px in
 	self.list.panel.Nav:Prepare(self, self.SkillUps, self.LockedIcon)
 	self.scrollFrame = self.list.scroll
 	self.isRow, self.band, self.markCount = true, false, 0 -- false, never nil, where a field has no value
@@ -206,6 +207,9 @@ function ns.HeadingMixin:OnHeadingClick()
 end
 
 function ns.HeadingMixin:Setup()
+	-- The nearest search takes a scrolled button only with its cursor point strictly inside the scroll frame, and a
+	-- heading's left is the list's left; the title is inset (docs/design.md, "Entering the panel").
+	self.cursorAt = self.ButtonText
 	self.list.panel.Nav:Prepare(self)
 	self.scrollFrame = self.list.scroll
 	self.isRow, self.recipe = false, false

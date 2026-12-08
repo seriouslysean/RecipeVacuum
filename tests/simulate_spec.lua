@@ -3797,16 +3797,39 @@ describe("simulation", function()
 			-- never made ("First right to our panel selects the first recipe and not the heading", Deck); if a heading stays an
 			-- entry once a row was on, against the return row that stops the list creeping (Deck, 16929c4); if the heading
 			-- landed on is not the only way back before a row, so each entry centres another heading; or if a view with no
-			-- heading, or a list of closed bands, leaves the panel with nothing to land on.
+			-- heading, or a list of closed bands, leaves the panel with nothing to land on; if a heading's cursor point sits on the
+			-- list's left edge, where Blizzard's nearest search never takes it (SmartNavigation.lua, IsButtonValid: strictly inside);
+			-- if another profession's list keeps the row rule, or the player's own pick restored with its profession does not;
+			-- or if a rebuild of the same profession, after a row, enters on a heading.
 			it("before the first row the gamepad enters on a heading in view, after it on the return row", function()
 				local nav, list, ignored = pns.panel.Nav, pns.panel.List, {}
 				local realMark, realClear = SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus
 				SmartNavigation_MarkFrameIgnored = function(frame) ignored[frame] = true end
 				SmartNavigation_ClearIgnoreStatus = function(frame) ignored[frame] = nil end
 				local VIEW_TOP = 1000
+				-- The cursor's anchors as Nav:Prepare sets them, and Blizzard's test of a scrolled button: the anchor's relative point
+				-- strictly right of the scroll frame's left (x 0 here); rows sit 10 px in (List.lua, Place), a heading's title 8 px.
+				local anchors, realNav, realAnchor, realCreate = {}, SmartNavigation, SmartNavigation_SetCustomCursorAnchorPointForFrame, CreateAnchor
+				SmartNavigation = { cursorOffsetX = 0 }
+				CreateAnchor = function(point, relativeTo, relativePoint) return { point = point, relativeTo = relativeTo, relativePoint = relativePoint } end
+				SmartNavigation_SetCustomCursorAnchorPointForFrame = function(frame, anchor) anchors[frame] = anchor end
+				local function Searchable(frame)
+					nav:Prepare(frame)
+					local anchor = anchors[frame]
+					local x = frame.isRow and 10 or 0
+					if anchor.relativeTo == frame.ButtonText then x = x + 8 end
+					assert(anchor.relativeTo == frame or anchor.relativeTo == frame.ButtonText, "a cursor anchor this stand-in cannot place")
+					assert(anchor.relativePoint == "LEFT", "a cursor anchor this stand-in cannot place: " .. tostring(anchor.relativePoint))
+					return x > 0
+				end
 				-- Screen edges from each item's place in the content and the scroll's offset.
-				local function Top(frame) return VIEW_TOP + scroll:GetVerticalScroll() - list.items[rawget(frame, "index")].top end
-				local function Bottom(frame) return VIEW_TOP + scroll:GetVerticalScroll() - list.items[rawget(frame, "index")].bottom end
+				-- A pooled frame's old index may be past the list; it has no place, as a frame with no anchors.
+				local function Edge(frame, side)
+					local item = list.items[rawget(frame, "index")]
+					return item and VIEW_TOP + scroll:GetVerticalScroll() - item[side] or nil
+				end
+				local function Top(frame) return Edge(frame, "top") end
+				local function Bottom(frame) return Edge(frame, "bottom") end
 				local function InView(frame)
 					local middle = (Top(frame) + Bottom(frame)) / 2
 					return middle < VIEW_TOP and middle > VIEW_TOP - scroll:GetHeight()
@@ -3820,18 +3843,18 @@ describe("simulation", function()
 					local entryRows, headings, headingsInView = {}, {}, 0
 					for _, frame in pairs(list.frames) do
 						if frame:IsShown() and not frame.isRow and InView(frame) then headingsInView = headingsInView + 1 end
-						if frame:IsShown() and not ignored[frame] then
+						if frame:IsShown() and not ignored[frame] and Searchable(frame) then
 							if frame.isRow then entryRows[#entryRows + 1] = frame else headings[#headings + 1] = frame end
 						end
 					end
 					return entryRows, headings, headingsInView
 				end
-				-- The lowest row or heading in view.
-				local function InViewFrame(isRow)
+				-- The lowest row or heading in view, or with top the highest.
+				local function InViewFrame(isRow, top)
 					for _, button in ipairs(buttons) do button.GetTop, button.GetBottom = Top, Bottom end
 					local found
 					for index, frame in pairs(list.frames) do
-						if frame:IsShown() and frame.isRow == isRow and InView(frame) and (not found or index > found.index) then found = frame end
+						if frame:IsShown() and frame.isRow == isRow and InView(frame) and (not found or (index < found.index) == (top or false)) then found = frame end
 					end
 					return found
 				end
@@ -3846,6 +3869,7 @@ describe("simulation", function()
 						if clear then return offset end
 					end
 				end
+				local picked
 				local cases = {
 					{ name = "first entry", at = 0, run = function() nav:ForgetFocus(true) end,
 						check = function(entryRows, headings, inView)
@@ -3858,6 +3882,38 @@ describe("simulation", function()
 					{ name = "after a row", at = 0, run = function() nav:ForgetFocus(true); nav:NoteListFocus(InViewFrame(true)) end,
 						check = function(entryRows, headings)
 							return #headings == 0 and #entryRows == 1 and entryRows[1].index == nav.lastFocused, "only the row last on is an entry"
+						end },
+					{ name = "another profession, nothing picked there", at = 0, run = function()
+							nav:ForgetFocus(true)
+							local row = InViewFrame(true, true) -- its heading stays in view once the pick is centred
+							row.scripts.OnClick(row, "LeftButton")
+							picked = row.recipe.recipeID
+							ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 165, professionName = "Leatherworking", skillLevel = 300, maxSkillLevel = 300 })
+							Flush()
+						end,
+						check = function(entryRows, headings)
+							return #entryRows == 0 and #headings > 0, "only headings are entries"
+						end },
+					{ name = "a search after a row, nothing picked in this profession", at = 0, run = function()
+							nav:ForgetFocus(true)
+							nav:NoteListFocus(InViewFrame(true))
+							local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+							box:SetText("recipe 3")
+							box.scripts.OnTextChanged(box, true)
+							Flush()
+						end,
+						after = function()
+							local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+							box:SetText("")
+							box.scripts.OnTextChanged(box, true)
+							Flush()
+						end,
+						check = function(entryRows, headings)
+							return #headings == 0 and #entryRows > 0, "rows are entries, no heading"
+						end },
+					{ name = "the first profession again, its pick restored", at = false, run = function() init(300); Flush() end,
+						check = function(entryRows, headings)
+							return #headings == 0 and #entryRows == 1 and entryRows[1].recipe.recipeID == picked, "only the picked recipe's row is an entry"
 						end },
 					{ name = "no heading in view", at = NoHeadingOffset, run = function() nav:ForgetFocus(true) end,
 						check = function(entryRows, headings, inView)
@@ -3887,9 +3943,10 @@ describe("simulation", function()
 					end
 					Flush()
 					for _, case in ipairs(cases) do
-						Scroll(type(case.at) == "function" and case.at() or case.at)
+						if case.at then Scroll(type(case.at) == "function" and case.at() or case.at) end
 						case.run()
 						local entryRows, headings, inView = Entries()
+						if case.after then case.after() end
 						local passed, want = case.check(entryRows, headings, inView)
 						results[#results + 1] = not passed and ("%s: %s (%d rows, %d headings, %d headings in view)"):format(case.name, want, #entryRows, #headings, inView) or nil
 					end
@@ -3900,6 +3957,7 @@ describe("simulation", function()
 				list.toggled = {}
 				Reread()
 				SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus = realMark, realClear
+				SmartNavigation, SmartNavigation_SetCustomCursorAnchorPointForFrame, CreateAnchor = realNav, realAnchor, realCreate
 				assert(ok, err)
 				assert(#results == 0, table.concat(results, "; "))
 			end)
