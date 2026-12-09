@@ -5783,6 +5783,39 @@ describe("simulation", function()
 		assert(ranks[2946] and ranks[2946][0] and ranks[2946][0].npcs[5392] == "damaged" and ranks[186][75].npcs[5392] == 200,
 			"a rank record was lost or changed by the stopped step")
 	end)
+	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes
+	-- a view's record, a typed record keyed by profession and recipe, or a development table still in use.
+	it("the logout cleanup removes old probes' data and keeps what is in use", function()
+		local c = boot(nil)
+		local stub, nop = c.PerfMs, function() end
+		-- The panel's files are not loaded here; the working build hooks their steps at load.
+		c.PanelMixin, c.ListMixin = { Update = nop, ShowChoice = nop }, { ShowEmpty = nop }
+		c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
+		load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
+		if c.PerfMs == stub then return end -- the release build drops the file's debug block, and the cleanup with it
+		local saved = c.db
+		saved.devMade, saved.devMadeDone, saved.devTaught, saved.devHover = {}, {}, {}, {}
+		saved.devLayout = {
+			["Mining / Smelt Copper @ 2026-12-01 10:11:12"] = { recipe = "Smelt Copper" },
+			["Mining / Smelt Copper"] = { recipe = "Smelt Copper" },
+			details = { view = "details" },
+			["places @ 2026-12-01 10:11:12"] = { view = "places" },
+		}
+		saved.devLog = { [1] = "line" }
+		for _, frame in ipairs(frames) do
+			if frame.events.PLAYER_LOGOUT then frame.script(frame, "PLAYER_LOGOUT") end
+		end
+		local wrong = {}
+		for _, case in ipairs({
+			{ "devMade", saved.devMade == nil }, { "devMadeDone", saved.devMadeDone == nil }, { "devTaught", saved.devTaught == nil },
+			{ "devHover", saved.devHover == nil },
+			{ "a typed record keyed with its time", saved.devLayout["Mining / Smelt Copper @ 2026-12-01 10:11:12"] == nil },
+			{ "a typed record", saved.devLayout["Mining / Smelt Copper"] ~= nil },
+			{ "a view's record", saved.devLayout.details ~= nil and saved.devLayout["places @ 2026-12-01 10:11:12"] ~= nil },
+			{ "the log", saved.devLog ~= nil },
+		}) do if not case[2] then wrong[#wrong + 1] = case[1] end end
+		assert(#wrong == 0, table.concat(wrong, "; "))
+	end)
 	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.
 	it("a character save that is not a table loads", function()
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
