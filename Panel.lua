@@ -37,9 +37,10 @@ local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_Professio
 local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
 local TOGGLE_NORMAL, TOGGLE_HOVER = "common-button-tertiary-square-normal", "common-button-tertiary-square-hover"
 local TOGGLE_PRESSED = "common-button-tertiary-square-pressed"
--- The square's art draws about 28 px; the icon fills it inside its border as the chat-link icon fills the link button's,
--- set by eye from screenshots: the source gives no size for common-icon-chatlink.
-local TOGGLE_ICON_SIZE = 20
+-- The square's art draws about 28 px (by eye, docs/design.md, "Toggle"), its 1 px border about 13 from the middle and its
+-- corners cut about 3. 21 is the largest square icon whose corners stay inside the cut corners (10.5 + 10.5 under 13 + 13
+-- - 3) with the border seen around it, and odd, so it centres on whole pixels in the 23 px button.
+local TOGGLE_ICON_SIZE = 21
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
@@ -575,6 +576,7 @@ function ns.PanelMixin:MakeToggle()
 	toggle.Background = toggle:CreateTexture(nil, "BACKGROUND")
 	toggle.Background:SetPoint("CENTER")
 	local icon = toggle:CreateTexture(nil, "ARTWORK")
+	toggle.Icon = icon
 	icon:SetTexture(PORTRAIT_ICON)
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
 	icon:SetSize(TOGGLE_ICON_SIZE, TOGGLE_ICON_SIZE)

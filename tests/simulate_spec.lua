@@ -3324,6 +3324,11 @@ describe("simulation", function()
 			}
 			local wrong = {}
 			if rawget(toggle, "checkedTexture") or rawget(toggle, "checked") ~= nil then wrong[#wrong + 1] = "the toggle has a checked look" end
+			-- An odd icon in the odd 23 px button centres on whole pixels; an even one sits half a pixel off and blurs.
+			local icon = toggle.Icon
+			if icon.width ~= icon.height or icon.width % 2 ~= toggle.width % 2 or icon.width > toggle.width then
+				wrong[#wrong + 1] = ("the icon is %s by %s in a %s button"):format(tostring(icon.width), tostring(icon.height), tostring(toggle.width))
+			end
 			for _, case in ipairs(cases) do
 				toggle.scripts.OnShow(toggle)
 				pns.options.panelClosed = case.closed -- the look follows a saved close the next page reads
