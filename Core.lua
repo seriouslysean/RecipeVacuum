@@ -156,7 +156,10 @@ end
 
 function ns.NoteNPCFaction(npcID, faction)
 	local npc = ns.db.npcs[npcID]
-	if npc and faction then npc.faction = faction end
+	if npc and faction and npc.faction ~= faction then
+		npc.faction = faction
+		if ns.RanksChanged then ns.RanksChanged() end -- a rank row leaves the other faction's NPCs out when built
+	end
 end
 
 -- One migration per schema number; never remove one.

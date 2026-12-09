@@ -365,16 +365,27 @@ function ns.BandOf(skill)
 	return math.max(1, math.ceil(skill / RANK_BAND))
 end
 
--- The cap a band's rank is learned from, as ranks are kept (Ranks.lua): band 2, Journeyman, is learned at cap 75.
-function ns.BandCap(band)
-	return (band - 1) * RANK_BAND
+-- The band whose rank a character learns next at this cap: the first band whose top the cap has not reached. Cap 75
+-- learns band 2's, Journeyman; a cap that is no multiple of 75 still names the band of its next rank.
+function ns.NextBand(cap)
+	return math.floor(cap / RANK_BAND) + 1
+end
+
+-- The profession's line as caps and recorded ranks are kept: the parent's where the client gives one.
+function ns.RankLine(profession)
+	return ns.ProfessionLine(profession.professionID, nil, profession.parentProfessionID)
+end
+
+-- The rank spells by band, from the seed: the rank line's, else the open line's own. Headings and rank rows both read it.
+function ns.RankSpells(profession)
+	local spells = ns.seed and ns.seed.rankSpell
+	return spells and (spells[ns.RankLine(profession)] or spells[profession.professionID]) or {}
 end
 
 -- The rank its rank spell names, else the skill range. onLoad runs when that spell's data arrives:
 -- ranks above the character's are not loaded until asked for.
-function ns.BandTitle(professionID, band, onLoad)
-	local ranks = ns.seed and ns.seed.rankSpell and ns.seed.rankSpell[professionID]
-	local spellID = ranks and ranks[band]
+function ns.BandTitle(profession, band, onLoad)
+	local spellID = ns.RankSpells(profession)[band]
 	if spellID then
 		-- A rank spell is named after its profession; the rank (Apprentice, Journeyman) is its subtext.
 		local name = C_Spell.GetSpellSubtext(spellID)

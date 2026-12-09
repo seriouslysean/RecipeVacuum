@@ -322,7 +322,7 @@ end
 function ns.HeadingMixin:ShowBand(item, profession)
 	self.band = item.band
 	local professionID = profession.professionID
-	self:SetHeaderText(ns.BandTitle(professionID, item.band, function()
+	self:SetHeaderText(ns.BandTitle(profession, item.band, function()
 		-- Only if the heading still shows this band when the rank's name arrives.
 		local current = self.list.panel.profession
 		if self.band == item.band and current and current.professionID == professionID then

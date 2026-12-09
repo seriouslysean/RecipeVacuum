@@ -106,10 +106,14 @@ ns.toolkit:EventFrame(ns.module, {
 		recentQuest, completing = { quest = questID, giver = giver, at = GetTime() }, nil
 	end,
 	SKILL_LINES_CHANGED = function()
-		ns.RanksChanged() -- a rank reached, or one credited below
 		if not (knownCaps and ns.db) then return end
 		-- Every rise first, then credit: two at once are ambiguous.
 		local caps, rises, line, from = ns.GetProfessionCaps(), 0, nil, nil
+		-- The rank rows read caps alone, so a skill point leaves them be.
+		local moved = false
+		for skillLine, cap in pairs(caps) do moved = moved or knownCaps[skillLine] ~= cap end
+		for skillLine in pairs(knownCaps) do moved = moved or caps[skillLine] == nil end
+		if moved then ns.RanksChanged() end
 		for skillLine, cap in pairs(caps) do
 			local before = knownCaps[skillLine] or 0 -- a profession just learned rose from 0
 			if cap > before then
@@ -125,10 +129,10 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 })
 
--- The rank rows of the list (docs/design.md, "Ranks"): [skillLine] = the ranks the character's cap has not reached,
+-- The rank rows of the list (docs/design.md, "Ranks"): [the page's professionID] = the ranks the character's cap has not reached,
 -- by band. Each is shaped as a recipe for the list, its details and the source lookups, keyed by -band: recipe IDs are
 -- spell IDs, all positive, so the key never equals one, and a profession has one rank a band.
--- Read when the list is laid out and kept until a rank, a cap, a source or a rank's name changes.
+-- Read when the list is laid out and kept until a cap, a recorded rank, a source, an NPC's faction or a rank's name changes.
 local bandRanks = {}
 local spellWaits = {} -- [spellID] = true while its name loads
 
@@ -138,31 +142,32 @@ function ns.RanksChanged()
 end
 
 -- What a rank's recorded sources say: a trainer, a rank book's own sources (its sellers), a quest's giver.
--- The other faction's NPCs are left out, as for recipes.
-local function RankEntries(sources)
-	local entries = {}
+-- The other faction's NPCs are left out, as for recipes; each source once, however many records name it.
+local function RankEntries(recorded)
+	local entries, trainers, books, quests = {}, {}, {}, {}
+	for _, sources in ipairs(recorded) do
+		for npcID in pairs(sources.npcs) do trainers[npcID] = true end
+		for itemID in pairs(sources.items) do books[itemID] = true end
+		for questID, giver in pairs(sources.quests) do quests[questID] = giver end
+	end
 	local function Add(observation)
 		if not ns.IsOtherFactionNPC(observation) then entries[#entries + 1] = observation end
 	end
-	for npcID in pairs(sources and sources.npcs or {}) do
-		Add({ kind = "trainer", npc = npcID })
-	end
-	for itemID in pairs(sources and sources.items or {}) do
+	for npcID in pairs(trainers) do Add({ kind = "trainer", npc = npcID }) end
+	for itemID in pairs(books) do
 		for _, observation in ipairs(ns.GetItemSources(itemID)) do Add(observation) end
 	end
-	for questID, giver in pairs(sources and sources.quests or {}) do
-		Add({ kind = "quest", quest = questID, npc = giver })
-	end
+	for questID, giver in pairs(quests) do Add({ kind = "quest", quest = questID, npc = giver }) end
 	return entries
 end
 
 -- The trainer's form: the rank spell's name, its rank in parentheses after it (Blizzard_TrainerUI.lua,
--- ClassTrainerFrame_InitServiceButton); the band's title until the spell's data loads, or with no spell known.
-local function RankName(professionID, band, spellID)
+-- ClassTrainerFrame_InitServiceButton); the band's title until the spell's data loads, with no rank read, or with no
+-- spell known.
+local function RankName(profession, band, spellID)
 	if spellID and C_Spell.IsSpellDataCached(spellID) then
 		local name, rank = C_Spell.GetSpellName(spellID), C_Spell.GetSpellSubtext(spellID)
 		if name and rank and rank ~= "" then return ("%s %s"):format(name, PARENS_TEMPLATE:format(rank)) end
-		if name then return name end
 	elseif spellID and not spellWaits[spellID] then
 		spellWaits[spellID] = true
 		Spell:CreateFromSpellID(spellID):ContinueOnSpellLoad(function()
@@ -170,43 +175,53 @@ local function RankName(professionID, band, spellID)
 			ns.RanksChanged()
 		end)
 	end
-	return ns.BandTitle(professionID, band)
+	return ns.BandTitle(profession, band)
 end
 
-local function MakeRank(profession, band, sources, spellID)
-	local entries = RankEntries(sources)
+local function MakeRank(profession, band, recorded, spellID)
+	local entries = RankEntries(recorded)
 	local types
 	for _, observation in ipairs(entries) do
 		types = types or {}
 		types[observation.kind] = true
 	end
-	local name = RankName(profession.professionID, band, spellID)
+	local name = RankName(profession, band, spellID)
 	return { recipeID = -band, isRank = true, band = band, name = name, searchName = CaseAccentInsensitiveParse(name),
 		spellID = spellID or false, icon = spellID and C_Spell.GetSpellTexture(spellID) or QUESTION_MARK_ICON,
 		entries = #entries > 0 and entries or nil, sourceTypes = types }
 end
 
 -- The ranks of a profession the game or the records know, whose cap the character has not reached, in band order.
+-- Records are kept by the cap at the time (NoteTrainerRank, CreditRise): each is the rank of the band that cap learns next.
+-- The cap is the client's for the rank line, else the open page's own; with neither, no rank is listed.
 function ns.BandRanks(profession)
-	local skillLine = ns.ProfessionLine(profession.professionID, nil, profession.parentProfessionID)
-	local ranks = bandRanks[skillLine]
+	local ranks = bandRanks[profession.professionID]
 	if ranks then return ranks end
-	local spells = ns.seed and ns.seed.rankSpell and ns.seed.rankSpell[skillLine] or {}
-	-- ns.rankOverlay: the working build's test sources, never saved.
-	local recorded = ns.rankOverlay and ns.rankOverlay[skillLine] or ns.db.ranks[skillLine] or {}
-	local bands = {}
-	for band in pairs(spells) do bands[band] = true end
-	for fromCap in pairs(recorded) do bands[ns.BandOf(fromCap + 1)] = true end
-	local cap = ns.GetProfessionCaps()[skillLine] or 0 -- a profession the character lacks has no cap
 	ranks = {}
+	bandRanks[profession.professionID] = ranks
+	local skillLine = ns.RankLine(profession)
+	local cap = ns.GetProfessionCaps()[skillLine] or profession.maxSkillLevel
+	if not cap then return ranks end
+	local byBand = {} -- [band] = the records of its rank
+	-- ns.rankOverlay: the working build's test sources, over the saved ones and never saved.
+	for _, byCap in ipairs({ ns.db.ranks[skillLine] or {}, ns.rankOverlay and ns.rankOverlay[skillLine] or {} }) do
+		for recordCap, sources in pairs(byCap) do
+			local band = ns.NextBand(recordCap)
+			byBand[band] = byBand[band] or {}
+			table.insert(byBand[band], sources)
+		end
+	end
+	local spells, bands = ns.RankSpells(profession), {}
+	for band in pairs(spells) do bands[band] = true end
+	for band in pairs(byBand) do bands[band] = true end
+	local first = ns.NextBand(cap)
 	for band in pairs(bands) do
-		local fromCap = ns.BandCap(band)
-		if cap <= fromCap then
-			local sources = recorded[fromCap]
-			ranks[#ranks + 1] = MakeRank(profession, band, sources, spells[band] or sources and sources.spell)
+		if band >= first then
+			local recorded, named = byBand[band] or {}, spells[band]
+			for _, sources in ipairs(recorded) do named = named or sources.spell end
+			ranks[#ranks + 1] = MakeRank(profession, band, recorded, named)
 		end
 	end
 	table.sort(ranks, function(left, right) return left.band < right.band end)
-	bandRanks[skillLine] = ranks
 	return ranks
 end

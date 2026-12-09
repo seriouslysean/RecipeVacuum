@@ -110,13 +110,15 @@ function ns.PanelMixin:SelectRecipe(recipeInfo)
 	self.Nav:Sync() -- the details may be unchanged while the row to go back to is not
 end
 
--- A selected recipe that left the list is cleared; one still there becomes the list's copy. A rank row picked
--- comes back as the last pick, below.
-function ns.PanelMixin:ReconcileSelection(found)
+-- A selected recipe or rank that left the list is cleared; one still there, its band closed or not, becomes the
+-- list's copy.
+function ns.PanelMixin:ReconcileSelection(found, ranks)
 	if not self.selected then return end
 	local kept
-	for _, recipeInfo in ipairs(found) do
-		if recipeInfo.recipeID == self.selected.recipeID then kept = recipeInfo break end
+	for _, rows in ipairs({ found, ranks }) do
+		for _, recipeInfo in ipairs(rows) do
+			if recipeInfo.recipeID == self.selected.recipeID then kept = recipeInfo end
+		end
 	end
 	self.selected = kept or false
 end
@@ -222,7 +224,7 @@ function ns.PanelMixin:Update()
 	if not self:IsShown() then return end -- another window holds the center
 	self.List:PlaceList()
 	self.DiscoveryBar:UpdateDiscovery(#list, learned)
-	self:ReconcileSelection(found)
+	self:ReconcileSelection(found, ranks)
 	local newItems, signature, rowCount, headingCount, height = self.List:LayOut(found, search, ranks)
 	--@debug@
 	ns.PerfMs("panel update layout", debugprofilestop() - stage)
