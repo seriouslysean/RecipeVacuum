@@ -68,6 +68,11 @@ local FILTER_MARK_GAP = 8 -- between the widest label and the marks' column, set
 local RESET_SCALE = ARROW_HEIGHT / 22
 local RESET_SIZE, RESET_X = math.floor(23 * RESET_SCALE + 0.5), -math.floor(3 * RESET_SCALE + 0.5)
 local RESET_ATLAS, RESET_HIGHLIGHT_ALPHA = "auctionhouse-ui-filter-redx", 0.4
+-- The mark takes clicks only up to the arrow's centre lines, so the arrow's middle and its lower and left parts stay the
+-- arrow's: a stray press there would reset every box. From the mark's left edge to the arrow's vertical centre line, and
+-- from its bottom edge to the arrow's horizontal one.
+local RESET_HIT_LEFT = math.max(0, RESET_SIZE / 2 - RESET_X - ARROW_WIDTH / 2)
+local RESET_HIT_BOTTOM = math.max(0, RESET_SIZE / 2 - ARROW_HEIGHT / 2)
 -- A section of Blizzard's menus: a divider, then a title (Blizzard_Menu/MenuVariants.lua:22-29, CreateDivider: the tooltip
 -- divider, 13 high across the entry; MenuTemplates.lua:294-303, CreateTitle: GameFontHighlight at the left).
 local SECTION_DIVIDER, SECTION_DIVIDER_HEIGHT = "Interface\\Common\\UI-TooltipDivider-Transparent", 13
@@ -191,6 +196,7 @@ function FiltersMixin:Init(host, bar)
 	reset:Hide()
 	reset:SetSize(RESET_SIZE, RESET_SIZE)
 	reset:SetPoint("CENTER", arrow, "TOPRIGHT", RESET_X, 0)
+	reset:SetHitRectInsets(RESET_HIT_LEFT, 0, 0, RESET_HIT_BOTTOM)
 	reset.Icon = reset:CreateTexture(nil, "ARTWORK")
 	reset.Icon:SetAtlas(RESET_ATLAS)
 	reset.Icon:SetAllPoints()

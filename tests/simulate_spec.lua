@@ -2384,6 +2384,7 @@ describe("simulation", function()
 				if key == "SetShown" then return function(o, v) o.shown = v end end
 				if key == "SetWidth" then return function(o, v) o.width = v end end
 				if key == "SetSize" then return function(o, width, height) o.width, o.height = width, height end end
+				if key == "SetHitRectInsets" then return function(o, left, right, top, bottom) o.hitInsets = { left, right, top, bottom } end end
 				-- Points are kept so a spec can lay frames out across the window, as the engine would.
 				if key == "SetPoint" then return function(o, ...) local points = rawget(o, "points") or {}; o.points = points; points[#points + 1] = { ... } end end
 				if key == "ClearAllPoints" then return function(o) o.points = nil end end
@@ -3816,6 +3817,28 @@ describe("simulation", function()
 				assert(reset.width == 17 and reset.height == 17, ("the mark is %s by %s"):format(tostring(reset.width), tostring(reset.height)))
 				assert(point[1] == "CENTER" and point[2] == filters.arrow and point[3] == "TOPRIGHT" and point[4] == -2 and point[5] == 0,
 					("the mark's middle is at %s %s, %s"):format(tostring(point[3]), tostring(point[4]), tostring(point[5])))
+			end)
+			-- Fails if a press at the arrow's middle, its lower left or its upper left lands on the reset mark, which sits over the arrow as its
+			-- child, or if the mark's own middle does not take the press: a stray press would reset every box.
+			it("the reset mark takes presses only at the arrow's corner, the arrow keeps its middle", function()
+				local filters = Filters()
+				local reset, arrow = filters.resetButton, filters.arrow
+				local point, insets = rawget(reset, "points")[1], rawget(reset, "hitInsets") or { 0, 0, 0, 0 }
+				-- In the arrow's own units, from its bottom left; the mark's middle at the arrow's top right plus its offsets.
+				local middleX, middleY = arrow.width + point[4], arrow.height + point[5]
+				local function OnMark(x, y)
+					return x >= middleX - reset.width / 2 + insets[1] and x <= middleX + reset.width / 2 - insets[2]
+						and y >= middleY - reset.height / 2 + insets[4] and y <= middleY + reset.height / 2 - insets[3]
+				end
+				local cases = {
+					{ name = "the arrow's middle", x = arrow.width / 2 - 0.5, y = arrow.height / 2 - 0.5, mark = false },
+					{ name = "the arrow's lower left", x = 1, y = 1, mark = false },
+					{ name = "the arrow's upper left", x = arrow.width / 2 - 1.5, y = arrow.height - 2, mark = false },
+					{ name = "the mark's middle", x = middleX, y = middleY, mark = true },
+				}
+				for _, case in ipairs(cases) do
+					assert(OnMark(case.x, case.y) == case.mark, ("%s %s the mark"):format(case.name, case.mark and "misses" or "hits"))
+				end
 			end)
 			-- Fails if the reset mark or the list's reset entry shows with every box at its default, or not once one is away from it;
 			-- if a press of either leaves a box away from its default, saved, rebuilds the list other than once or leaves the list
