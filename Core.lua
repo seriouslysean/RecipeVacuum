@@ -303,11 +303,13 @@ migrations[15] = function(db)
 end
 
 -- Schema 17 marks what was found or come across before characters were told apart; schema 22 removes the marks.
+-- No character's number, as the kit's start at 1: the mark for every character that existed then.
+local BEFORE_MARKS = 0
 migrations[17] = function(db)
 	for _, bucket in pairs(db.found or {}) do
 		for _, observations in pairs(bucket) do
 			for _, observation in pairs(observations) do
-				if not observation.by then observation.by = { [0] = true } end
+				if not observation.by then observation.by = { [BEFORE_MARKS] = true } end
 			end
 		end
 	end
@@ -316,7 +318,7 @@ migrations[17] = function(db)
 		db.metBy[bucket] = db.metBy[bucket] or {}
 		for id in pairs(met) do
 			db.metBy[bucket][id] = db.metBy[bucket][id] or {}
-			db.metBy[bucket][id][0] = true
+			db.metBy[bucket][id][BEFORE_MARKS] = true
 		end
 	end
 end

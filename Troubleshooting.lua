@@ -701,7 +701,7 @@ toolkit:EventFrame(ns.module, {
 		if ns.db.devScan then ns.db.devScan.ranks = nil end
 		ns.db.devHover, ns.db.devHoverLog, ns.db.devSpecLines, ns.db.devChatColors = nil, nil, nil, nil
 		ns.db.devMade, ns.db.devMadeDone, ns.db.devTaught = nil, nil, nil
-		-- Typed layout records once kept every capture, keyed with its time.
+		-- A typed record keyed with its capture time is never replaced, so each stays until removed here.
 		for key, record in pairs(ns.db.devLayout or {}) do
 			if not record.view and key:find(" @ %d+%-%d+%-%d+ %d+:%d+:%d+$") then ns.db.devLayout[key] = nil end
 		end
