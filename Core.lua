@@ -411,6 +411,7 @@ migrations[21] = function(db)
 end
 
 -- Schema 22 removes the per-character marks on finds and sightings: Solo Self Found, the level they served, is not offered.
+-- It also removes the map a peer's trainer or vendor row was given: only a drop's and a quest's own rows hold one (Finds.lua).
 migrations[22] = function(db)
 	for _, bucket in pairs(db.found or {}) do
 		for _, observations in pairs(bucket) do
@@ -418,6 +419,16 @@ migrations[22] = function(db)
 		end
 	end
 	db.metBy = nil
+	for _, bucket in pairs(db.shared or {}) do
+		for _, observations in pairs(bucket) do
+			for _, observation in pairs(observations) do
+				if observation.kind ~= "drop" and observation.kind ~= "quest" then
+					observation.map = nil
+					if observation.at then observation.at.map = nil end
+				end
+			end
+		end
+	end
 end
 
 -- Each character's own table comes up to the schema on that character's login.

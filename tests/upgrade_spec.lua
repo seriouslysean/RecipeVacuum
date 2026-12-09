@@ -120,7 +120,8 @@ describe("upgrade of an old save", function()
 		assert(db.exchange.revision == count, "revision counter covers every observation")
 	end)
 
-	-- Fails if schema 22 keeps a character mark (a find's by, metBy, a character's fromBefore), or drops or alters a find.
+	-- Fails if schema 22 keeps a character mark (a find's by, metBy, a character's fromBefore), or drops or alters a find; or
+	-- keeps the map on a peer's trainer or vendor row, or changes another shared row.
 	it("a schema 21 save loses its character marks and keeps every find as it was", function()
 		local function Finds()
 			return { recipes = { [7001] = { { kind = "trainer", npc = 9001, skill = 50, seen = 100, rev = 1 } } },
@@ -130,7 +131,15 @@ describe("upgrade of an old save", function()
 		local found = Finds()
 		found.recipes[7001][1].by = { [0] = true }
 		found.items[5000][1].by = { [1] = true, [2] = true }
-		RecipeVacuumDB = { schema = 21, found = found, met = { recipes = { [7002] = 1 }, items = {} },
+		-- A peer's rows: a trainer's and a vendor's map goes, a quest's and a drop's stays.
+		local function Shared(withStray)
+			local stray = withStray and 1429 or nil
+			return { recipes = { [7003] = { { kind = "trainer", npc = 9003, map = stray, seen = 50, at = { npc = 50, map = withStray and 50 or nil } } } },
+				items = { [5001] = { { kind = "vendor", npc = 9004, map = stray, seen = 50, at = { npc = 50, map = withStray and 50 or nil } },
+					{ kind = "quest", quest = 9005, map = 1429, seen = 50, at = { quest = 50, map = 50 } },
+					{ kind = "drop", npc = 9006, map = 1429, seen = 50, at = { npc = 50, map = 50 } } } } }
+		end
+		RecipeVacuumDB = { schema = 21, found = found, shared = Shared(true), met = { recipes = { [7002] = 1 }, items = {} },
 			metBy = { recipes = { [7002] = { [1] = true } }, items = {} }, exchange = { revision = 3 } }
 		RecipeVacuumCharDB = { schema = 21, character = 1, sourceLevel = 1, fromBefore = true }
 		wipe(loaded)
@@ -143,6 +152,7 @@ describe("upgrade of an old save", function()
 		end
 		assert(ns.db.metBy == nil and ns.options.fromBefore == nil, "a character mark survived the upgrade")
 		assert(Same(ns.db.found, Finds()), "a find was dropped or altered, or kept its character")
+		assert(Same(ns.db.shared, Shared(false)), "a peer's trainer or vendor row kept its map, or another shared row changed")
 	end)
 
 	-- Fails if migration 21 stops moving a rank record from a child line at cap 0 to the line and band the seed names for its
