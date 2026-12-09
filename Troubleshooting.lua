@@ -165,10 +165,10 @@ local OTHER_LOOT_FORMATS = { "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ITEM_WHILE
 	"LOOT_ITEM_PUSHED", "LOOT_ITEM_BONUS_ROLL_MULTIPLE", "LOOT_ITEM_BONUS_ROLL" }
 local LOOT_FORMATS = { LOOT_ITEM_MULTIPLE = true, LOOT_ITEM = true, LOOT_ITEM_WHILE_PLAYER_INELIGIBLE = true }
 local GROUP_LOOT_WINDOW = 120 -- seconds within which a roll or an encounter's end counts as just before
-local OPENINGS_LOGGED, OTHER_LOOT_LOGGED = 30, 150 -- lines a session; a recipe's loot line is always logged
+local OPENINGS_LOGGED = 30 -- lines a session
 local linePatterns, rulesLogged
 local rolledAt, encounterAt, lootAt, diedAt, lootOpen = {}, nil, nil, nil, false
-local openingAt, openings, castBy, otherLoot = nil, 0, {}, 0
+local openingAt, openings, castBy = nil, 0, {}
 
 local function LastCast(looter, readable)
 	local latest, mine
@@ -227,10 +227,6 @@ end
 local function GroupLoot(text, looter, itemID, recipe)
 	local format, readable = MatchedFormat(text), Readable(looter)
 	if not format or (readable and looter == UnitGUID("player")) then return end
-	if not recipe then
-		if otherLoot >= OTHER_LOOT_LOGGED then return end
-		otherLoot = otherLoot + 1
-	end
 	local castSeconds, castSpell, castOf = LastCast(looter, readable)
 	local method, threshold = LootRules()
 	local kind = readable and toolkit.GUID(looter)
@@ -240,6 +236,8 @@ local function GroupLoot(text, looter, itemID, recipe)
 	local rolled = rolledAt[itemID] ~= nil and GetTime() - rolledAt[itemID] < GROUP_LOOT_WINDOW
 	local reason = not instance and "not_instance" or not LOOT_FORMATS[format] and "format" or looterKind ~= "Player" and "looter_unknown"
 		or rolled and "rolled" or "instance"
+	-- A recipe's line is always written; other loot once a session for each shape, the cast's spell left out as any spell can be last.
+	if not (recipe or NewShape("group loot", instance, reason, format, looterKind, rolled, castOf, method, threshold)) then return end
 	toolkit:Trace(ns.module, "group loot", "item", itemID, "recipe", recipe, "instance", instance or "-", "in_instance", (IsInInstance()) and true or false,
 		"would_record", recipe and reason == "instance", "reason", reason, "format", format, "looter", looterKind,
 		"after_roll", rolled, "roll_s", SecondsSince(rolledAt[itemID]),
