@@ -2428,8 +2428,7 @@ describe("simulation", function()
 				if under and InCombatLockdown() then blocked[#blocked + 1] = template or kind end
 				local f = Fake(parent)
 				made[#made + 1] = f
-				-- A CheckButton is a Button to Blizzard's navigation (Blizzard_GamepadSmartNavigation/Utility.lua, SmartNavigation_CanFocusFrame).
-				if kind == "Button" or kind == "CheckButton" then f.shown = true; buttons[#buttons + 1] = f end
+				if kind == "Button" then f.shown = true; buttons[#buttons + 1] = f end
 				for _, key in ipairs(parts[template] or {}) do f[key] = Fake(f) end
 				-- Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.lua: the hint moves to its owner.
 				if template == "GamepadScrollBarHintTemplate" then f.SetOwner = function(self, owner) self:SetParent(owner) end end
