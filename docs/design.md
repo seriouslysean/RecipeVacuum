@@ -153,6 +153,7 @@ Build on a departure only once approved.
 ### Discovery bar
 
 - Draw the skill bar's art at 158 px: the rank bar template distorted at this width.
+- Draw the background and frame atlases as their left and right halves at the atlas's own size, one texel to a pixel as the template draws them (`Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRankBar.xml`, `Background` and `Border`), meeting past the 3 px clipped corners where the art is even (Deck). The frame snaps its texels as the template's `Border` does (`texelSnappingBias="1.0"`); the background sets nothing, as the template's. A stretched middle slice drew the frame darker, thicker and softer than the window's rank bar (Mac, owner's screenshot); which of the stretch and the missing snapping caused it is not proven.
 
 ### Ranks
 
@@ -268,6 +269,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - On the Deck, open Map Pin's list with more than 8 places: does down past the last shown place bring the next into view, does the right stick scroll the list, does B close it, and does a pressed place pin its own spot? With Open Map With Pin on, scroll by the right stick and press A: does the map open, and once its place has scrolled out of view, does the cursor move to the nearest place in view without a hop, drawn inside the list, does A there open the map at that place, does the stick's scroll continue unbroken across the move, with navigation left clean, and does down onto a place wholly out of view still scroll it in and open the map on A?
 - On the Deck, with Open Map With Pin on, put the cursor on a place and close the list by B, by a pick of another recipe with the mouse, and by starting a fight: does the cursor land on Map Pin, drawn there, with the d-pad and A working from it, and does no press reach a hidden place? Press a place to open the map, then close the map: where is the cursor?
 - On the Mac, open the same list: does the wheel scroll it over a place and over its edges, does a click just above or below the list pin nothing, and does a place cut by the view pin only from its shown part?
+- On the Mac and the Deck, take a screenshot of the discovery bar beside the window's rank bar: is its frame the same light grey and as thin and sharp?
 - On the Mac, click the filter arrow, tick and untick each box, then close the list by Escape, a click outside and the arrow: does the list open under the arrow in Blizzard's menu art, each box's tick drawn as a filter dropdown's, the list hidden or shown as its box says, with the open and close sounds? Take a screenshot of the arrow beside the discovery bar: is its middle level with the bar's visible middle, clear of the X?
 - On the Deck under the Gamepad UI, move up from the list's first row: does the cursor reach the arrow, then the X? Press A on the arrow, walk the boxes, press A on one, then close the list by B, by the arrow and by starting a fight: does the cursor land on the arrow each time, with no blocked-action message?
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).

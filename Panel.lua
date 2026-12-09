@@ -15,7 +15,6 @@ local PORTRAIT_ICON = "Interface\\Icons\\INV_Gizmo_01"
 local TAB_TOP_OFFSET = 60
 -- RecipeList's top in Blizzard_ProfessionsCrafting.xml; the window's own is read when shown.
 local LIST_TOP_DEFAULT = 72
-local BAR_CAP = 16 -- each end kept whole: past its 3 px clipped corners the art is even
 local BAR_FILL_LEFT, BAR_FILL_TOP, BAR_FILL_INSET = 5, 3, 12 -- the fill at 5, -3, 441 of 453 (Blizzard_ProfessionsRankBar.xml)
 local RANK_BAR_HEIGHT = 18 -- the window's rank bar, whose line ours keeps
 -- The window's portrait hangs 5 left of and 7 above its corner (SharedUIPanelTemplates.xml).
@@ -574,15 +573,16 @@ function ns.PanelMixin:Init()
 	listArea:SetPoint("TOPLEFT", self, "TOPLEFT", FRAME_INSET, -LIST_TOP_DEFAULT)
 	listArea:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -FRAME_INSET, FRAME_INSET)
 
-	-- The window's skill bar art, sliced past its 3 px clipped corners (measured on the Deck)
-	-- to keep its edges at our width. The fill is the reputation bar's still green, since the
-	-- template's fills are each profession's animated art, which its code recolors.
+	-- The window's skill bar art (453 wide in Blizzard_ProfessionsRankBar.xml) at our width: its left and right halves at
+	-- the atlas's own size, one texel to a pixel as the template draws it, meeting where the art is even past its 3 px
+	-- clipped corners (measured on the Deck). A stretched middle or the engine's slice margins resample it. The fill is
+	-- the reputation bar's still green, since the template's fills are each profession's animated art, which its code recolors.
 	local rankBar = CreateFrame("Frame", nil, self)
 	Mixin(rankBar, DiscoveryBarMixin)
 	self.DiscoveryBar = rankBar
 	rankBar.panel, rankBar.shownKey = self, false
 	rankBar:SetSize(BAR_WIDTH, RANK_BAR_HEIGHT)
-	-- Three pieces each, cut in the atlas's own pixels: the engine's slice margins would clip the ends.
+	local leftWidth = math.floor(BAR_WIDTH / 2)
 	for key, atlas in pairs({ Background = "Professions-skillbar-bg", Border = "Professions-skillbar-frame" }) do
 		local info = C_Texture.GetAtlasInfo(atlas)
 		local holder = CreateFrame("Frame", nil, rankBar)
@@ -591,31 +591,22 @@ function ns.PanelMixin:Init()
 		holder:SetFrameLevel(rankBar:GetFrameLevel() + (key == "Background" and 0 or 2))
 		if info then
 			local layer = key == "Background" and "BACKGROUND" or "OVERLAY"
-			local span = info.rightTexCoord - info.leftTexCoord
-			local capShare = BAR_CAP / info.width
+			local perPoint = (info.rightTexCoord - info.leftTexCoord) / info.width
 			local pieces = {
-				{ "LEFT", info.leftTexCoord, info.leftTexCoord + span * capShare, BAR_CAP },
-				{ "MIDDLE", info.leftTexCoord + span * capShare, info.rightTexCoord - span * capShare },
-				{ "RIGHT", info.rightTexCoord - span * capShare, info.rightTexCoord, BAR_CAP },
+				{ "LEFT", info.leftTexCoord, info.leftTexCoord + perPoint * leftWidth, leftWidth },
+				{ "RIGHT", info.rightTexCoord - perPoint * (BAR_WIDTH - leftWidth), info.rightTexCoord, BAR_WIDTH - leftWidth },
 			}
-			local previous
 			for _, piece in ipairs(pieces) do
 				local texture = holder:CreateTexture(nil, layer)
 				texture:SetTexture(info.file)
 				texture:SetTexCoord(piece[2], piece[3], info.topTexCoord, info.bottomTexCoord)
-				texture:SetPoint("TOP")
-				texture:SetPoint("BOTTOM")
-				if piece[1] == "LEFT" then
-					texture:SetPoint("LEFT")
-					texture:SetWidth(piece[4])
-				elseif piece[1] == "RIGHT" then
-					texture:SetPoint("RIGHT")
-					texture:SetWidth(piece[4])
-					previous:SetPoint("RIGHT", texture, "LEFT")
-				else
-					texture:SetPoint("LEFT", previous, "RIGHT")
+				texture:SetSize(piece[4], info.height)
+				texture:SetPoint("TOP" .. piece[1])
+				-- The template's frame snaps its texels (texelSnappingBias="1.0" on Border); its background sets nothing.
+				if key == "Border" then
+					texture:SetSnapToPixelGrid(true)
+					texture:SetTexelSnappingBias(1)
 				end
-				previous = texture
 			end
 		end
 		rankBar[key] = holder
