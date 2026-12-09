@@ -227,6 +227,8 @@ end
 local function GroupLoot(text, looter, itemID, recipe)
 	local format, readable = MatchedFormat(text), Readable(looter)
 	if not format or (readable and looter == UnitGUID("player")) then return end
+	-- Timed up to the shape check, to decide whether these reads on every line are worth a cheaper shape.
+	local started = debugprofilestop()
 	local castSeconds, castSpell, castOf = LastCast(looter, readable)
 	local method, threshold = LootRules()
 	local kind = readable and toolkit.GUID(looter)
@@ -239,6 +241,7 @@ local function GroupLoot(text, looter, itemID, recipe)
 	-- A recipe's line is always written; other loot once a session for each shape. The looter's own last spell is the datum
 	-- the question asks for; a group member's is left out, as any of theirs can be last.
 	local looterSpell = castOf == "looter" and castSpell or "-"
+	ns.Perf("group loot reads", started)
 	if not (recipe or NewShape("group loot", instance, reason, format, looterKind, rolled, castOf, looterSpell, method, threshold)) then return end
 	toolkit:Trace(ns.module, "group loot", "item", itemID, "recipe", recipe, "instance", instance or "-", "in_instance", (IsInInstance()) and true or false,
 		"would_record", recipe and reason == "instance", "reason", reason, "format", format, "looter", looterKind,
