@@ -1,4 +1,4 @@
--- Upgrades an old save (schema 1 or 2) to the current schema and checks nothing recorded by ID is lost.
+-- Upgrades an old save (schema 1 or 2) to the current schema and checks nothing recorded by ID is lost; and a schema 20 rank record.
 -- RV_OLD_SAVE=<saved file> busted        (defaults to tests/fixtures/schema2.lua; RV_REPO defaults to .)
 local repo = os.getenv("RV_REPO") or "."
 local saved = os.getenv("RV_OLD_SAVE") or repo .. "/tests/fixtures/schema2.lua"
@@ -15,11 +15,21 @@ describe("upgrade of an old save", function()
 	local function it(name, fn) busted_it(name, real(fn)) end
 	local function setup(fn) busted_setup(real(fn)) end
 
-	local db, oldItems, oldLinks
+	local db, oldItems, oldLinks, loaded
+
+	-- One load of the addon's files a migration reads, in TOC order, then its saved variables.
+	local function Login(waiting)
+		local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end }
+		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua" }) do
+			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
+		end
+		for _, fn in ipairs(waiting) do fn() end
+		return ns
+	end
 
 	setup(function()
 		function tDeleteItem(t, v) for i = #t, 1, -1 do if t[i] == v then table.remove(t, i) end end end
-		local loaded = {}
+		loaded = {}
 		EventUtil = { ContinueOnAddOnLoaded = function(_, fn) loaded[#loaded + 1] = fn end }
 		C_AddOns = { GetAddOnMetadata = function() return "Recipe Vacuum" end }
 		GetBuildInfo = function() return "1.60.1", "71037" end
@@ -49,10 +59,7 @@ describe("upgrade of an old save", function()
 		end
 		for itemID, recipeID in pairs(RecipeVacuumDB.itemRecipe or {}) do oldLinks[itemID] = recipeID end
 
-		local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end }
-		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Finds.lua" }) do assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns) end
-		for _, fn in ipairs(loaded) do fn() end
-		db = ns.db
+		db = Login(loaded).db
 	end)
 
 	it("schema is current, old tables gone", function()
@@ -111,5 +118,17 @@ describe("upgrade of an old save", function()
 	end)
 	it("revision counter covers every observation", function()
 		assert(db.exchange.revision == count, "revision counter covers every observation")
+	end)
+
+	-- Fails if migration 21 stops moving a rank record from a child line at cap 0 to the line and band the seed names for its
+	-- spell: Journeyman Mining (2576, Mining 186, band 2) was saved at ranks[2946][0].
+	it("a schema 20 rank record on a child line at cap 0 moves to its seeded line and band", function()
+		RecipeVacuumDB = { schema = 20, ranks = { [2946] = { [0] = { spell = 2576, npcs = { [5392] = 1 }, items = {}, quests = {} } } } }
+		RecipeVacuumCharDB = nil
+		wipe(loaded)
+		local ranks = Login(loaded).db.ranks
+		local moved = ranks[186] and ranks[186][75]
+		assert(ranks[2946] == nil and moved and moved.spell == 2576 and moved.npcs[5392] == 1,
+			"the record is not at Mining's band 2: " .. tostring(ranks[2946] and "still on 2946" or "missing"))
 	end)
 end)
