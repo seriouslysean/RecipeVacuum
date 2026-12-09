@@ -15,13 +15,16 @@ local PORTRAIT_ICON = "Interface\\Icons\\INV_Gizmo_01"
 local TAB_TOP_OFFSET = 60
 -- RecipeList's top in Blizzard_ProfessionsCrafting.xml; the window's own is read when shown.
 local LIST_TOP_DEFAULT = 72
-local BAR_FILL_LEFT, BAR_FILL_TOP, BAR_FILL_INSET = 5, 3, 12 -- the fill at 5, -3, 441 of 453 (Blizzard_ProfessionsRankBar.xml)
+-- The template's fill at 5, -3, 441 wide, inside its 451 px Border art (Blizzard_ProfessionsRankBar.xml): 5 px of art each side.
+local BAR_FILL_LEFT, BAR_FILL_TOP, TEMPLATE_FILL_WIDTH, TEMPLATE_ART_WIDTH = 5, 3, 441, 451
+local BAR_FILL_INSET = TEMPLATE_ART_WIDTH - TEMPLATE_FILL_WIDTH
 local RANK_BAR_HEIGHT = 18 -- the window's rank bar, whose line ours keeps
 -- The window's portrait hangs 5 left of and 7 above its corner (SharedUIPanelTemplates.xml).
 local PORTRAIT_SIZE, PORTRAIT_LEFT = 62, 5
 local RANK_BAR_CLEARANCE = 4
 local RANK_BAR_LEFT = PORTRAIT_SIZE - PORTRAIT_LEFT + RANK_BAR_CLEARANCE
 local BAR_WIDTH = PANEL_WIDTH - 2 * RANK_BAR_LEFT
+local BAR_FILL_WIDTH = BAR_WIDTH - BAR_FILL_INSET
 local WAIT_SECONDS = 1 -- names and factions may still be loading when the window opens
 -- The window's own art, which Camelot hides: the page atlas at 3, -21 (Blizzard_ProfessionsFrame.xml)
 -- and the schematic's sliced border (Blizzard_ProfessionsRecipeSchematicForm.xml).
@@ -93,7 +96,8 @@ function DiscoveryBarMixin:UpdateDiscovery(unlearned, learned)
 	local total = learned + unlearned
 	local share = total > 0 and learned / total or 0
 	self.Fill:SetShown(share > 0)
-	self.Mask:SetWidth(math.max(BAR_WIDTH * share, 1))
+	-- Over the fill's width, so a full share ends where the fill does; the template's spans its frame (GetMaskWidth).
+	self.Mask:SetWidth(math.max(BAR_FILL_WIDTH * share, 1))
 	self.text:SetText(L["%d %s"]:format(unlearned, PROFESSIONS_CATEGORY_UNLEARNED))
 end
 
@@ -633,7 +637,7 @@ function ns.PanelMixin:Init()
 	rankBar.Fill = fillLayer:CreateTexture(nil, "ARTWORK")
 	rankBar.Fill:SetAtlas("UI-HUD-ExperienceBar-Fill-Reputation-Faction-Green")
 	rankBar.Fill:SetPoint("TOPLEFT", BAR_FILL_LEFT, -BAR_FILL_TOP)
-	rankBar.Fill:SetSize(BAR_WIDTH - BAR_FILL_INSET, RANK_BAR_HEIGHT)
+	rankBar.Fill:SetSize(BAR_FILL_WIDTH, RANK_BAR_HEIGHT)
 	rankBar.Mask = fillLayer:CreateMaskTexture()
 	local maskInfo = C_Texture.GetAtlasInfo("Professions-skillbar-mask")
 	if maskInfo then

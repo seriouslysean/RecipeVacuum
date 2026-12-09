@@ -3768,6 +3768,20 @@ describe("simulation", function()
 				pns.db.found.recipes, pns.db.met.recipes, UIParent, pns.PinShieldOf, pns.seed.learnSkill = saved.found, saved.met, saved.parent, saved.shield, saved.learnSkill
 				Relist(40)
 			end))
+			-- Fails if a full bar's fill does not end 5 px inside the art on both sides, as the template's 441 px fill sits in its
+			-- 451 px art (Blizzard_ProfessionsRankBar.xml), or if the mask stops short of the fill's end.
+			it("a full discovery bar's fill ends 5 px inside the art on both sides", function()
+				bar:UpdateDiscovery(0, 7)
+				local fill, mask = bar.Fill, bar.Mask
+				local left = rawget(fill, "points")[1][2]
+				local right = bar.width - (left + fill.width)
+				local maskRight = left + rawget(mask, "points")[1][4] + mask.width
+				bar.shownKey = false
+				pns.RequestPanel()
+				Flush()
+				assert(left == 5 and right == 5, ("the full fill leaves %s px left and %s px right"):format(left, right))
+				assert(maskRight >= left + fill.width, ("the full mask ends at %s, the fill at %s"):format(maskRight, left + fill.width))
+			end)
 			-- Fails if the arrow's middle is off the fill's, the bar's visible body, as the spell book's offsets against the bar's
 			-- frame put it; or if it is not right of the bar.
 			it("the arrow sits right of the discovery bar, its middle on the fill's", function()
