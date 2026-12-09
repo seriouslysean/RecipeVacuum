@@ -3771,14 +3771,9 @@ describe("simulation", function()
 					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button.color end
 				end
 			end
-			local function RowKnown(name)
+			local function RowOf(name)
 				for _, button in ipairs(buttons) do
-					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button.Known end
-				end
-			end
-			local function RowLabel(name)
-				for _, button in ipairs(buttons) do
-					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button.Label end
+					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button end
 				end
 			end
 			local function BandOfRow(name)
@@ -4012,14 +4007,35 @@ describe("simulation", function()
 					-- Learned in the recipe list's learned color, in reach white, out of reach grey (List.lua, NameColor).
 					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
 					for name, want in pairs(colors) do assert(RowColor(name) == want, name .. " is not drawn in its state's color") end
-					-- Fails if a known row has no check after its name, an unlearned one has one, or the check is not the tracker's.
+					-- Fails if a known row has no check in the skill-up arrow's slot, an unlearned one has one, or the check is not
+					-- the tracker's; or if a known row that could give skill or craft shows an arrow or a count, or an unlearned one
+					-- loses them.
 					local checks = { ["Known 901"] = "ui-questtracker-tracker-check", ["Plans: Near"] = false, ["Plans: Sourced"] = false }
 					for name, want in pairs(checks) do
-						local known = RowKnown(name)
+						local row = RowOf(name)
+						local known = row.Known
 						local shown = known:IsShown() and rawget(known, "atlas") or false
 						assert(shown == want, name .. " shows check " .. tostring(shown))
-						assert(not want or known.points[1][2] == RowLabel(name), name .. "'s check is not after its name")
+						assert(not want or known.points[1][2] == row.SkillUps, name .. "'s check is not in the arrow's slot")
 					end
+					local cases = {
+						{ name = "known", learned = true, arrow = false, count = false },
+						{ name = "unlearned", learned = false, arrow = true, count = true },
+					}
+					local row = RowOf("Known 901")
+					local recipe = row.recipe
+					local craftable = row.list.CraftableCount
+					row.list.CraftableCount = function() return 3 end
+					for _, case in ipairs(cases) do
+						local shownInfo = setmetatable({ learned = case.learned, canSkillUp = true,
+							relativeDifficulty = Enum.TradeskillRelativeDifficulty.Optimal }, { __index = recipe })
+						row.shownArrow, row.shownCount = nil, nil
+						row:ShowRecipe(shownInfo, nil, pns.panel.profession)
+						assert(row.SkillUps:IsShown() == case.arrow, case.name .. " row's arrow shown: " .. tostring(row.SkillUps:IsShown()))
+						assert(row.Count:IsShown() == case.count, case.name .. " row's count shown: " .. tostring(row.Count:IsShown()))
+					end
+					row.list.CraftableCount = craftable
+					row:ShowRecipe(recipe, nil, pns.panel.profession)
 					Press("available")
 					Press("unavailable")
 					assert(Listed() == "Known 901,Known 902", "learned recipes follow Already Known alone: " .. Listed())
