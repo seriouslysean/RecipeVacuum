@@ -12,7 +12,15 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Shared: `RecipeVacuumDB.shared`: finds from friends, guild and group.
 - Links: `RecipeVacuumDB.itemRecipe`, `recipeItems`: recipe item links the seed lacks, dropped at load once the seed covers them.
 - Facts: `RecipeVacuumDB.recipeFacts`: a tooltip cache, rebuilt on a new game build.
-- Scan: `RecipeVacuumDB.devScan`: written by `/recipevacuum scan` and laid over the seed for the session.
+- Development tables, from the debug blocks:
+  - `devLog`, `devLogRun`, `devLogKind`, `watch`: the toolkit's log, its run's first line, the kind of build that wrote it and whether a run is open; written by the working build and a tester build.
+  - `devScan`: `/recipevacuum scan`'s recipe items, laid over the seed for the session; `tools/seed.lua` reads it.
+  - `devLayout`: the layout records (`LayoutViews.lua`, `/recipevacuum layout`), read by `tools/layout-diff.lua`.
+  - `devAreas`: the map and area log as the player moves.
+  - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
+  - `devShareTest`: the last `/recipevacuum sharetest` run's lines.
+  - `devTaught`: what the client says about a linked recipe item's taught spell (`Sources.lua`); written by the working build and a tester build.
+  - The rest are the working build's alone: a tester build has no development commands and records no layout or areas.
 - Share My Finds (`RecipeVacuumDB.shareFinds`) is the one account option (kit decision 0103).
 - Every other `RecipeVacuumDB` key is the account's.
 - A character with no saved options starts from `RecipeVacuumDB.newCharacter`, then from the defaults.
@@ -99,12 +107,12 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Send hidden addon messages only.
 - The transport is the toolkit's share ([docs/sharing.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/sharing.md)).
 - This addon supplies the row shape in `Finds.lua`.
-- Prefixes `RecipeVacuum2` and `RecipeVacuum2D`: protocol 2.
-- Saved: `exchange.id`, `revision`, `received`, and `delivery` (`"group"`) only where a working build switched it (`setway`).
+- Prefixes `RecipeVacuum2` and `RecipeVacuum2D`: protocol 2. `RecipeVacuum2T` carries only the working build's share test (`/recipevacuum sharetest`), a whisper to yourself.
+- Saved: `exchange.id`, `revision`, `received`, `reread` (`1` once a cursor saved before it was emptied), and `delivery` (`"group"`) only where a working build switched it (`setway`).
 
 1. A probe (collection ID, revision) goes out on joining a guild or group, reconnecting, and a friend coming online. With Share My Finds off it carries `0-0`, revision 0.
 2. A peer that is behind whispers a request for everything after its revision.
-3. The owner replies with one batch of about 4 kB, and the receiver asks again, up to 64 replies.
+3. The owner replies with one message of at most 255 bytes, the most rows that fit (64 at most), and the receiver asks again, up to 64 replies.
 4. The rest follows at the next probe (toolkit decision 0087).
 
 ### Received rows
