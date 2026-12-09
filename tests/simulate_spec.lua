@@ -3767,6 +3767,19 @@ describe("simulation", function()
 				pns.db.found.recipes, pns.db.met.recipes, UIParent, pns.PinShieldOf, pns.seed.learnSkill = saved.found, saved.met, saved.parent, saved.shield, saved.learnSkill
 				Relist(40)
 			end))
+			-- Fails if the arrow's middle is off the fill's, the bar's visible body, as the spell book's offsets against the bar's
+			-- frame put it; or if it is not right of the bar.
+			it("the arrow sits right of the discovery bar, its middle on the fill's", function()
+				local function Point(frame) return rawget(frame, "points")[1] end
+				-- A point's height below the bar's top: TOP points from the top, LEFT, RIGHT and CENTER from the middle.
+				local function BelowTop(relPoint, y) return (relPoint:find("TOP") and 0 or bar.height / 2) - y end
+				local fill = Point(bar.Fill)
+				local fillMiddle = -fill[3] + bar.Fill.height / 2
+				local arrow = Point(Filters().arrow)
+				assert(arrow[1] == "LEFT" and arrow[2] == bar and arrow[3]:find("RIGHT") and arrow[4] > 0, "the arrow is right of the bar")
+				local arrowMiddle = BelowTop(arrow[3], arrow[5])
+				assert(arrowMiddle == fillMiddle, ("the arrow's middle %s below the bar's top, the fill's %s"):format(arrowMiddle, fillMiddle))
+			end)
 			-- Fails if a box is labelled other than in the trainer's or the source marks' words, in another order, or starts other than
 			-- ticked but Already Known; if a box does not hide what it names (a recipe of two source types shows while either is
 			-- ticked, one with no source follows Unknown); if ticking it again does not bring the list back and save nothing; if a

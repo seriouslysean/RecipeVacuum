@@ -46,9 +46,9 @@ local TOGGLE_GAP = 4 -- space after the link button, or after the rank bar where
 -- (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:2336): the icon at its atlas size, the same atlas added at 0.4
 -- as the highlight, nudged 1 right and 1 down while pressed (SharedUIPanelTemplates.lua, UIPanelIconDropdownButtonMixin).
 local ARROW_WIDTH, ARROW_HEIGHT, ARROW_ATLAS, ARROW_HIGHLIGHT_ALPHA = 15, 16, "common-dropdown-a-button", 0.4
--- The spell book's search box ends 5 left of the arrow, its middle 4 above the arrow's (Blizzard_SpellBookTemplates.xml:74,
--- SpellBookSearchBoxTemplate); the discovery bar stands where the box does.
-local ARROW_GAP, ARROW_DROP = 5, 4
+-- The spell book's search box ends 5 left of the arrow (Blizzard_SpellBookTemplates.xml:74, SpellBookSearchBoxTemplate);
+-- the discovery bar stands where the box does.
+local ARROW_GAP = 5
 
 local panel -- made on the window's first page
 local waitingInit = false -- that page's info, when it came in combat
@@ -115,7 +115,9 @@ function FiltersMixin:Init(host, bar)
 	Mixin(arrow, ns.NavStopMixin)
 	arrow.navKind = "arrow"
 	arrow:SetSize(ARROW_WIDTH, ARROW_HEIGHT)
-	arrow:SetPoint("LEFT", bar, "RIGHT", ARROW_GAP, -ARROW_DROP)
+	-- Its middle on the fill's, as the rank bar's own dropdown sits 3 below the bar's middle (Blizzard_ProfessionsRankBar.xml,
+	-- ExpansionDropdownButton): the bar's visible body is the fill, BAR_FILL_TOP under the frame's top.
+	arrow:SetPoint("LEFT", bar, "TOPRIGHT", ARROW_GAP, -(BAR_FILL_TOP + RANK_BAR_HEIGHT / 2))
 	arrow.Icon = arrow:CreateTexture(nil, "ARTWORK")
 	arrow.Icon:SetAtlas(ARROW_ATLAS, TextureKitConstants.UseAtlasSize)
 	arrow.Icon:SetPoint("CENTER")
