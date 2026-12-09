@@ -826,6 +826,24 @@ describe("simulation", function()
 			assert(first == nil and afterFailure == 0 and told == 1 and lock == "Requires Goblin Engineer",
 				("told %d times after a failure, %d after the load; the lock then reads %s"):format(afterFailure, told, tostring(lock)))
 		end)
+		-- Fails if a lock whose loaded item's tooltip came back empty is never asked again, so a filtered list keeps it in the
+		-- wrong reach until the summaries clear; or if the filters' lookup reads an item for a recipe not in that state.
+		it("a lock whose tooltip came back empty is asked again by the filters' lookup, and only it", function()
+			local tooltip, empty = C_TooltipInfo.GetItemByID, true
+			C_TooltipInfo.GetItemByID = function(id) if empty and id == MADE + 10 then return { lines = {} } end return tooltip(id) end
+			requirements[10] = { { "Requires Goblin Engineer", red } }
+			itemLoaded[MADE + 10] = true
+			local first = a.GetRecipeLock(10)
+			a.ClearRecipeLocks(true) -- a skill change: recipe 2's item is loaded and its lock no longer read
+			local reads = itemReads
+			local unread = a.KnownRecipeLock(2)
+			local readsForUnread = itemReads - reads
+			empty = false
+			local lock = a.KnownRecipeLock(10)
+			C_TooltipInfo.GetItemByID, requirements[10] = tooltip, nil
+			assert(first == nil and unread == nil and readsForUnread == 0 and lock == "Requires Goblin Engineer",
+				("first %s, the lookup read %d items for an unread recipe, then %s"):format(tostring(first), readsForUnread, tostring(lock)))
+		end)
 		-- Fails if a failed load of a made item asks again from its own answer, which asked forever; or if it is never asked again, so
 		-- an item that loads later never shows its lock.
 		it("a made item whose load fails is asked again only by the next read, and its lock shows once it loads", function()
@@ -2784,7 +2802,7 @@ describe("simulation", function()
 			setup(function()
 				saved = { rows = pns.SourceRows, map = pns.ShowOnMap, parent = UIParent }
 				pins = pns.panel.Details.Pins
-				UIParent = { GetTop = function() return screen.screenTop end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
+				UIParent = { GetTop = function() return screen.screenTop end, GetWidth = function() return 1600 end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
 				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession) -- makes Map Pin's controls
 				local more = pins.mapMore
 				more.GetBottom, more.GetTop = function() return screen.bottom end, function() return screen.top end
@@ -3700,7 +3718,7 @@ describe("simulation", function()
 			end
 			setup(function()
 				saved = { found = pns.db.found.recipes, met = pns.db.met.recipes, parent = UIParent, shield = pns.PinShieldOf, learnSkill = pns.seed.learnSkill }
-				UIParent = { GetTop = function() return 1200 end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
+				UIParent = { GetTop = function() return 1200 end, GetWidth = function() return 1600 end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
 				pns.PinShieldOf = function() end -- RecipePanel.lua's: no entry of this list has a secure button
 				-- The stand-in's IsShown reads the parents, as the game's IsVisible does.
 				Filters().arrow.IsVisible = function(arrow) local parent = arrow:GetParent(); return rawget(arrow, "shown") ~= false and parent:IsShown() end
@@ -3877,7 +3895,7 @@ describe("simulation", function()
 					boxes[8].scripts.OnClick(boxes[8])
 					Flush()
 					list.Rebuild = rebuild
-					assert(#held == 2 and held[1] and held[2], "a box's press drops the open list's jumps while the list rebuilds")
+					assert(#held == 2 and held[1] and held[2], "the open list's jumps were gone while a box's press rebuilt the list")
 					filters:Close()
 					for _, case in ipairs({
 						{ name = "Escape", close = function() filters.menu.scripts.OnKeyDown(filters.menu, "ESCAPE") end },
@@ -3951,7 +3969,13 @@ describe("simulation", function()
 					UIParent.GetTop = function() return 250 end
 					filters.menu.scroll.ScrollBar.GetWidth = function() return BAR end
 					local scrolled = Width("learned")
+					-- A screen narrower than the list: the list is no wider than it.
+					local screenWidth = UIParent.GetWidth
+					UIParent.GetWidth = function() return 50 end
+					local capped = Width("learned")
+					UIParent.GetWidth = screenWidth
 					arrow.GetBottom, arrow.GetTop, arrow.GetEffectiveScale, UIParent.GetTop = nil, nil, nil, top
+					assert(capped == 50, "on a screen 50 wide the list is " .. tostring(capped))
 					assert(scrolled - wide == 10 + BAR, ("a scrolling list gives the bar %d, not %d"):format(scrolled - wide, 10 + BAR))
 				end)
 				filters:Close()
@@ -4004,6 +4028,32 @@ describe("simulation", function()
 				Filters():Close()
 				pns.options.listFilters = nil
 				pns.GetRecipeLock, pns.KnownRecipeLock = kept.get, kept.known
+				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if a read whose job a specialization change cleared while it ran caches the summary of the read it wiped, so the
+			-- profession is not read again for the new pick.
+			it("a read cleared while it runs caches nothing, and the profession is read again", function()
+				local kept, changed = pns.GetRecipeLock, false
+				pns.GetRecipeLock = function()
+					if not changed then
+						changed = true
+						pns.ForgetSpecialization() -- the read found the pick changed
+					end
+					return false
+				end
+				local function ClientReads()
+					local seen = 0
+					for _, line in ipairs(traces) do if line:find("known ", 1, true) then seen = seen + 1 end end
+					return seen
+				end
+				local readsBefore = ClientReads()
+				local ok, err = pcall(function()
+					Relist(20)
+					assert(changed and ClientReads() - readsBefore == 2, "the client was read " .. (ClientReads() - readsBefore) .. " times")
+					assert(Listed() == ALL, "the list after the reread: " .. Listed())
+				end)
+				pns.GetRecipeLock = kept
 				Relist(20)
 				assert(ok, err)
 			end)

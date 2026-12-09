@@ -294,7 +294,8 @@ local function Read(professionID, job, withLearned)
 		if skillComplete then read.skillChanges = skillChanges end
 	end
 	-- Learned rows draw their skill-up arrows too, so theirs are read again once they are listed. One still loading keeps
-	-- its last arrow and holds nothing back: the unlearned list is whole without it, and the next read asks again.
+	-- its last arrow and holds nothing back: the unlearned list is whole without it. The stamp stays, so the read after the
+	-- summaries next clear (a skill change, a learned recipe, a new source) asks again.
 	if withLearned and read.learnedSkillChanges ~= skillChanges then
 		Stage(job, "difficulty")
 		if RefreshSkill(professionID, read.learnedRecipes, job) then read.learnedSkillChanges = skillChanges end
@@ -330,6 +331,8 @@ local function Slice(professionID, job)
 		return true
 	end
 	if coroutine.status(job.co) ~= "dead" then return false end
+	-- Cleared while it ran (a specialization the read found changed): its summary is of the read it wiped.
+	if jobs[professionID] ~= job then return true end
 	jobs[professionID] = nil
 	if complete then
 		cache[professionID], partial[professionID] = summary, nil

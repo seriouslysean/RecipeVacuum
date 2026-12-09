@@ -216,6 +216,9 @@ function ns.OpenDropList(menu, opener, offsetX, offsetY, width, entries, count, 
 		local bar = scrolls and (barRoom + (menu.scroll.ScrollBar:GetWidth() or 0)) or 0
 		width = math.max(width, inset.left + inset.right + widest + bar)
 	end
+	-- No wider than the screen, so the clamp a caller sets can hold it on screen.
+	local screenWidth, scale = UIParent:GetWidth(), opener:GetEffectiveScale()
+	if screenWidth and scale and width then width = math.min(width, screenWidth * UIParent:GetEffectiveScale() / scale) end
 	menu:SetSize(width, extent + inset.top + inset.bottom)
 	for index = count + 1, #entries do entries[index]:Hide() end
 	menu:ClearAllPoints()

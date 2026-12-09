@@ -862,6 +862,9 @@ local function IsUnmet(color)
 end
 
 local loadingItems = {}
+-- [recipeID] = true while its made item is loaded but its tooltip came back without lines: no load is left to answer,
+-- so the list's filters ask these again (ns.KnownRecipeLock).
+local unfilled = {}
 
 -- recipeSpecs: false for no specialization requirement, MET, or the requirement text when unmet.
 -- specialized: [profession] = a recipe whose made item's line the character meets, the only sign of a picked
@@ -922,6 +925,7 @@ function ns.ReadSpecialization(recipeID)
 		return nil
 	end
 	local lines = TooltipLines(C_TooltipInfo.GetItemByID(itemID))
+	unfilled[recipeID] = not lines or nil
 	if not lines then
 		return nil
 	end
@@ -971,9 +975,10 @@ function ns.GetRecipeLock(recipeID)
 	return Lock(recipeID, ns.ReadSpecialization(recipeID))
 end
 
--- The lock as last read, reading nothing: nil when not read since the last clear. The list's filters run in one call and
--- read no item (docs/design.md, "Filter arrow").
+-- The lock as last read: nil when not read since the last clear. The list's filters run in one call, so this reads an item
+-- only for a recipe whose loaded item's tooltip came back empty (docs/design.md, "Filter arrow").
 function ns.KnownRecipeLock(recipeID)
+	if recipeSpecs[recipeID] == nil and unfilled[recipeID] then return ns.GetRecipeLock(recipeID) end
 	return Lock(recipeID, recipeSpecs[recipeID])
 end
 
