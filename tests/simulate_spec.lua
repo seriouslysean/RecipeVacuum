@@ -3771,6 +3771,16 @@ describe("simulation", function()
 					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button.color end
 				end
 			end
+			local function RowKnown(name)
+				for _, button in ipairs(buttons) do
+					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button.Known end
+				end
+			end
+			local function RowLabel(name)
+				for _, button in ipairs(buttons) do
+					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button.Label end
+				end
+			end
 			local function BandOfRow(name)
 				local band
 				for _, item in ipairs(pns.panel.List.items) do
@@ -4002,6 +4012,14 @@ describe("simulation", function()
 					-- Learned in the recipe list's learned color, in reach white, out of reach grey (List.lua, NameColor).
 					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
 					for name, want in pairs(colors) do assert(RowColor(name) == want, name .. " is not drawn in its state's color") end
+					-- Fails if a known row has no check after its name, an unlearned one has one, or the check is not the tracker's.
+					local checks = { ["Known 901"] = "ui-questtracker-tracker-check", ["Plans: Near"] = false, ["Plans: Sourced"] = false }
+					for name, want in pairs(checks) do
+						local known = RowKnown(name)
+						local shown = known:IsShown() and rawget(known, "atlas") or false
+						assert(shown == want, name .. " shows check " .. tostring(shown))
+						assert(not want or known.points[1][2] == RowLabel(name), name .. "'s check is not after its name")
+					end
 					Press("available")
 					Press("unavailable")
 					assert(Listed() == "Known 901,Known 902", "learned recipes follow Already Known alone: " .. Listed())
@@ -5061,7 +5079,7 @@ describe("simulation", function()
 				Flush()
 			end)
 			-- Fails if a reached rank shows with Already Known off, or reads its spell then (the box off reads only the ranks it
-			-- lists); if with the box on a reached rank is not the first row under its band in the learned color, the unreached
+			-- lists); if with the box on a reached rank is not the first row under its band in the learned color with the known check, the unreached
 			-- rows change, or the box off again keeps them (the kept rows tell the two states apart); if a learned rank cannot be
 			-- chosen with its sources and Map Pin; if a list of only rank rows opens on a reached one while one is not reached; or
 			-- if showing them moves the discovery bar's count.
@@ -5082,7 +5100,8 @@ describe("simulation", function()
 						if recipe and recipe.isRank then
 							local above = Shown()[index - 1]
 							assert(above and not rawget(above, "recipe") and above.band == recipe.band, ("band %d's rank is not first under its heading"):format(recipe.band))
-							shown[#shown + 1] = recipe.band .. (frame.color == PROFESSION_RECIPE_COLOR and "L" or "")
+							-- K: the known check shows after the name.
+							shown[#shown + 1] = recipe.band .. (frame.color == PROFESSION_RECIPE_COLOR and "L" or "") .. (frame.Known:IsShown() and "K" or "")
 						end
 					end
 					return table.concat(shown, ",")
@@ -5095,7 +5114,7 @@ describe("simulation", function()
 					assert(RankBands() == "3,4", "the box off lists ranks " .. RankBands())
 					assert(not (read[2018] or read[3100]), "the box off reads a reached rank's spell")
 					Box(true)
-					assert(RankBands() == "1L,2L,3,4", "the box on lists ranks " .. RankBands())
+					assert(RankBands() == "1LK,2LK,3,4", "the box on lists ranks " .. RankBands())
 					assert(bar.text.text == counted, "the reached ranks moved the discovery bar: " .. bar.text.text)
 					local row = RankRow(2)
 					row.scripts.OnClick(row, "LeftButton")
@@ -5108,7 +5127,7 @@ describe("simulation", function()
 					pns.options.listFilters = { learned = true, trainer = false, vendor = false, quest = false, drop = false, unknown = false }
 					pns.RequestPanel()
 					Flush()
-					assert(RankBands() == "1L,2L,3,4", "with only rank rows the list shows " .. RankBands())
+					assert(RankBands() == "1LK,2LK,3,4", "with only rank rows the list shows " .. RankBands())
 					assert(details.Name.text == NAMES[3], "with only rank rows the list opens on " .. tostring(details.Name.text))
 					panel.lastPick[164], panel.selected = nil, false
 					Box(false)

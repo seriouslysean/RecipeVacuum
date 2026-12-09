@@ -52,8 +52,13 @@ local SKILL_UP_ATLAS = {
 	[Enum.TradeskillRelativeDifficulty.Easy] = "Professions-Icon-Skill-Low",
 }
 local SKILL_WIDTH = 26
+local SKILL_HEIGHT = 15
 local SKILL_X = -9
 local LABEL_GAP = 4
+-- A known row's check: the Professions tracker's check for a met reagent
+-- (Blizzard_ObjectiveTracker/Blizzard_ProfessionsRecipeTracker.lua:193), at the SkillUps slot's height.
+local KNOWN_ATLAS = "ui-questtracker-tracker-check"
+local KNOWN_GAP = 2
 -- Computed: GetLeft on a just-anchored row forces a layout pass over the whole list.
 local LABEL_ROOM = LIST_WIDTH - ROW_INDENT - LIST_PAD - (SKILL_X + SKILL_WIDTH + LABEL_GAP) - 2 * ROW_PAD
 local MAX_MARKS = 1 + #ns.sourceOrder + 1 -- a lock, every source type, or the unknown mark
@@ -220,6 +225,10 @@ function ns.RowMixin:Setup()
 	self.Label:ClearAllPoints()
 	self.Label:SetPoint("LEFT", self.SkillUps, "RIGHT", LABEL_GAP, 0)
 	self.Label:SetWordWrap(false)
+	self.Known = self:CreateTexture(nil, "ARTWORK")
+	self.Known:SetAtlas(KNOWN_ATLAS, false)
+	self.Known:SetSize(SKILL_HEIGHT, SKILL_HEIGHT)
+	self.Known:Hide()
 
 	-- Marks stack from the right edge, in display order from the left.
 	local marks = {}
@@ -395,10 +404,18 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		nameWidth = self.Label:GetStringWidth()
 		widths.names[name] = nameWidth
 	end
-	local width = math.min(LABEL_ROOM - marksWidth - countWidth, nameWidth)
+	-- After the name and count, as Blizzard marks a tracked appearance's name (Blizzard_FrameXMLUtil/CollectionsUtil.lua:352):
+	-- not in the arrow's place, as a learned recipe can still give skill.
+	local known = recipeInfo.learned or false
+	local width = math.min(LABEL_ROOM - marksWidth - countWidth - (known and KNOWN_GAP + SKILL_HEIGHT or 0), nameWidth)
 	if self.shownWidth ~= width then
 		self.shownWidth = width
 		self.Label:SetWidth(width)
+	end
+	self.Known:SetShown(known)
+	if known then
+		self.Known:ClearAllPoints()
+		self.Known:SetPoint("LEFT", self.Label, "RIGHT", countWidth + KNOWN_GAP, 0)
 	end
 end
 

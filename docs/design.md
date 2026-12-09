@@ -100,6 +100,7 @@ Build on a departure only once approved.
 - Never blank a shown list for its own profession: each craft blanked it 0.25 s (Deck, 2026-11-27).
 - Place rows in 4 ms turns behind a transparent list: the prototype froze the window 6 s on 518 rows.
 - Color a row's name by its state, a rank row's too: learned in `PROFESSION_RECIPE_COLOR` and out of reach in `DISABLED_FONT_COLOR`, the colors Blizzard's recipe list gives a learned and an unlearned recipe (`Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250`, `GetLabelColor`); in reach, learnable now, in `HIGHLIGHT_FONT_COLOR` white, set apart from grey as the mount journal's one-line rows set what can be used apart from what cannot (`Blizzard_Collections/Mainline/Blizzard_MountCollection.lua:302-321`). Not the journal's gold: tried and taken out, as gold rows under the recipe list's gold headings read as one (Deck, 46e4c79, 2026-12-09). White under the cursor, as the recipe list's (`Blizzard_ProfessionsRecipeList.lua:384`, `HIGHLIGHT_FONT_COLOR`). A rank row is in reach while the skill and level a trainer recorded for it are met, or nothing is recorded. The filter list's reach labels keep the trainer's green, red and grey.
+- Mark a known row, a reached rank's too, with the Professions tracker's check for a met reagent (`Blizzard_ObjectiveTracker/Blizzard_ProfessionsRecipeTracker.lua:193`, `ui-questtracker-tracker-check`, loaded on this client), at the SkillUps slot's 15 px height, 2 px after its name and count, as Blizzard puts a check after a tracked appearance's name (`Blizzard_FrameXMLUtil/CollectionsUtil.lua:352`): `PROFESSION_RECIPE_COLOR` and white read the same. Not in the skill-up arrow's place: a learned recipe can still give skill and carries the arrow. The label gives up the check's room.
 
 ### Tooltips
 
@@ -305,6 +306,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Use a rank book, to see whether the cap rises within 5 s and the rank is recorded.
 - Visit a trainer the character has outgrown, and note which rank it records.
 - Turn in a rank quest, such as Nat Pagle's Artisan Fishing (6607): is the rank recorded?
+- On the Deck and the Mac, with Already Known ticked, look at a known row: does the check read at 15 px, sit level with the name, and stay clear of the marks on a long name?
 
 ### Loot and names
 
