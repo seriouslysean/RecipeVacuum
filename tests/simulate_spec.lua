@@ -4376,7 +4376,7 @@ describe("simulation", function()
 			-- if B's close handler leaves it open or is not taken as handled; if it is a popup when opened with the gamepad's focus
 			-- off the windows, or opened or let go while the combat restriction is active; if the restriction's start leaves it
 			-- open, or one hidden under the restriction is never let go; if focus moved to another window or off the windows leaves
-			-- it open; if it carries a field the manager reads outside its taint barrier (dismissOnUnfocus,
+			-- it open; if one hidden with the panel is never let go or shows again with it; if it carries a field the manager reads outside its taint barrier (dismissOnUnfocus,
 			-- FrameControlsManager.lua:672); or if a move of ours takes the cursor out of it (Details.lua, ns.MakeDropList).
 			it("an open list is a popup of Blizzard's frame manager: B closes it, and the cursor stays in it", function()
 				local filters = Filters()
@@ -4403,13 +4403,17 @@ describe("simulation", function()
 					-- The engine runs OnShow and OnHide as the shown state changes.
 					local menu = filters.menu
 					assert(rawget(menu, "dismissOnUnfocus") == nil, "the list sets dismissOnUnfocus, which the manager reads unwrapped")
+					-- The game's IsShown is the list's own flag, IsVisible its parent's too; the scripts run as seen changes.
+					local parentUp = true
+					menu.IsShown = function(own) return rawget(own, "shown") == true end
+					menu.IsVisible = function(own) return parentUp and own:IsShown() end
 					menu.Show = function(own)
-						local was = own:IsShown()
+						local was = own:IsVisible()
 						own.shown = true
-						if not was then own.scripts.OnShow(own) end
+						if not was and own:IsVisible() then own.scripts.OnShow(own) end
 					end
 					menu.Hide = function(own)
-						local was = own:IsShown()
+						local was = own:IsVisible()
 						own.shown = false
 						if was then own.scripts.OnHide(own) end
 					end
@@ -4435,6 +4439,12 @@ describe("simulation", function()
 							manager.active = ProfessionsFrame
 							menu.UnfocusGamepad()
 							Flush() -- a frame later
+						end },
+						{ name = "the panel hidden by its window or page", calls = "shown,hide", act = function()
+							parentUp = false
+							menu.scripts.OnHide(menu) -- the list's own flag still set
+							pns.panel:Hidden()
+							parentUp = true -- the window again: the list stays closed
 						end },
 						{ name = "the gamepad's focus left the windows", calls = "shown,hide", act = function()
 							manager.isUIFocused = false -- the list stays the manager's focused frame
@@ -4471,7 +4481,7 @@ describe("simulation", function()
 					assert(pns.Retarget(entries[2]) and moved[1] == entries[2], "a move of ours to the list's own entry is refused")
 					SmartNavigation = kept[5]
 					filters:Close()
-					menu.Show, menu.Hide = nil, nil
+					menu.Show, menu.Hide, menu.IsShown, menu.IsVisible = nil, nil, nil, nil
 				end)
 				GamepadMode, C_RestrictedActions, SmartNavigation = kept[1], kept[2], kept[5]
 				Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = kept[3], kept[4]

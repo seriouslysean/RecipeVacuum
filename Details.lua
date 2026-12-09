@@ -109,12 +109,13 @@ local function FrameManager()
 	return manager and manager.HandlePopupShown and manager.HandlePopupHide and manager or nil
 end
 
--- A list closed while the restriction held is let go once it ends.
+-- A list closed while the restriction held is let go once it ends. Not seen is enough: a list hidden with the panel, by
+-- the window or the page, keeps its own shown flag, and the panel's Hidden then hides it unseen, which runs no OnHide.
 function ns.ReleaseDropLists()
 	local manager = FrameManager()
 	if not manager or ns.CombatRestricted() then return end
 	for _, menu in ipairs(dropLists) do
-		if menu.popup and not menu:IsShown() then
+		if menu.popup and not menu:IsVisible() then
 			menu.popup = false
 			manager:HandlePopupHide(menu)
 		end
