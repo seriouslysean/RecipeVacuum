@@ -126,6 +126,10 @@ local MERGED_FIELDS = {
 	giverItem = "gi", map = "m", x = "x", y = "y", area = "a", instance = "di", count = "cn",
 }
 
+-- The kinds whose own rows hold a map (Record.lua): a drop's place and a quest's giving. A trainer's or vendor's m is only
+-- its NPC's position.
+local HOLDS_MAP = { drop = true, quest = true }
+
 -- The toolkit skips the rest.
 local KNOWN_KINDS = { trainer = true, vendor = true, quest = true, drop = true }
 -- A peer's rows cannot be checked against the game, so they cannot grow a recipe without end.
@@ -191,7 +195,7 @@ local function MergeFinds(rows)
 			local seen = row.s or 0
 			for name, key in pairs(MERGED_FIELDS) do
 				local incoming = row[key]
-				if incoming ~= nil and name ~= "x" and name ~= "y" then
+				if incoming ~= nil and name ~= "x" and name ~= "y" and (name ~= "map" or HOLDS_MAP[row.k]) then
 					local current, learned = observation[name], at[name]
 					-- Equal times: the higher value wins, so every player settles on the same one.
 					local tie = seen == learned and incoming ~= current and tostring(incoming) > tostring(current)

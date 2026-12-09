@@ -1675,6 +1675,24 @@ describe("simulation", function()
 		assert(merged == true and m.db.shared.items[1000] ~= nil
 			and m.db.shared.recipes[3464] == nil, "a row of an unknown kind is skipped and the rest merge")
 	end)
+	-- Fails if a peer's row keeps a map its kind never holds: own trainer and vendor rows have none (Record.lua, Save), and
+	-- the row's m is only their NPC's position; drops and quests keep theirs.
+	it("a shared row keeps a map only for a kind that holds one", function()
+		local m = boot(nil)
+		m.share:Merge({ { k = "trainer", r = 7003, n = 9003, m = 1429, x = 0.5, y = 0.5, s = 500 },
+			{ k = "vendor", i = 1001, n = 9004, m = 1429, x = 0.5, y = 0.5, s = 500 },
+			{ k = "quest", i = 1002, q = 9005, m = 1429, s = 500 },
+			{ k = "drop", i = 1003, n = 9006, m = 1429, x = 0.5, y = 0.5, s = 500 } }, 4)
+		local shared, wrong = m.db.shared, {}
+		for _, case in ipairs({ { "trainer", shared.recipes[7003], nil }, { "vendor", shared.items[1001], nil },
+			{ "quest", shared.items[1002], 1429 }, { "drop", shared.items[1003], 1429 } }) do
+			local observation = case[2] and case[2][1]
+			if not observation or observation.map ~= case[3] or (observation.at and observation.at.map ~= nil) ~= (case[3] ~= nil) then
+				wrong[#wrong + 1] = ("%s: map %s"):format(case[1], tostring(observation and observation.map))
+			end
+		end
+		assert(#wrong == 0, table.concat(wrong, "; "))
+	end)
 	-- Fails if two same-second reports of one drop merge into a spot neither stood at, or a drop without its
 	-- own spot takes the creature's position on another map.
 	describe("same-second drop reports", function()
