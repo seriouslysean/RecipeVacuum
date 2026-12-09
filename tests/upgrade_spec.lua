@@ -63,7 +63,7 @@ describe("upgrade of an old save", function()
 	end)
 
 	it("schema is current, old tables gone", function()
-		assert(db.schema == 21 and db.sources == nil and db.found.trainerNames == nil, "schema is current, old tables gone")
+		assert(db.schema == 22 and db.sources == nil and db.found.trainerNames == nil, "schema is current, old tables gone")
 	end)
 
 	it("every recipe item recorded by ID is kept", function()
@@ -118,6 +118,31 @@ describe("upgrade of an old save", function()
 	end)
 	it("revision counter covers every observation", function()
 		assert(db.exchange.revision == count, "revision counter covers every observation")
+	end)
+
+	-- Fails if schema 22 keeps a character mark (a find's by, metBy, a character's fromBefore), or drops or alters a find.
+	it("a schema 21 save loses its character marks and keeps every find as it was", function()
+		local function Finds()
+			return { recipes = { [7001] = { { kind = "trainer", npc = 9001, skill = 50, seen = 100, rev = 1 } } },
+				items = { [5000] = { { kind = "vendor", npc = 201, price = 500, seen = 200, rev = 2 },
+					{ kind = "drop", npc = 77, map = 1429, x = 0.5, y = 0.25, area = 40, count = 3, seen = 300, rev = 3 } } } }
+		end
+		local found = Finds()
+		found.recipes[7001][1].by = { [0] = true }
+		found.items[5000][1].by = { [1] = true, [2] = true }
+		RecipeVacuumDB = { schema = 21, found = found, met = { recipes = { [7002] = 1 }, items = {} },
+			metBy = { recipes = { [7002] = { [1] = true } }, items = {} }, exchange = { revision = 3 } }
+		RecipeVacuumCharDB = { schema = 21, character = 1, sourceLevel = 1, fromBefore = true }
+		wipe(loaded)
+		local ns = Login(loaded)
+		local function Same(a, b)
+			if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+			for key, value in pairs(a) do if not Same(value, b[key]) then return false end end
+			for key in pairs(b) do if a[key] == nil then return false end end
+			return true
+		end
+		assert(ns.db.metBy == nil and ns.options.fromBefore == nil, "a character mark survived the upgrade")
+		assert(Same(ns.db.found, Finds()), "a find was dropped or altered, or kept its character")
 	end)
 
 	-- Fails if migration 21 stops moving a rank record from a child line at cap 0 to the line and band the seed names for its

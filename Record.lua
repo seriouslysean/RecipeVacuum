@@ -105,7 +105,6 @@ local function Save(bucket, id, kind, npc, details)
 	if isNew and ns.Traces(bucket, id, observation, ns.db.found) then located[kind] = (located[kind] or 0) + 1 end
 	-- Nothing is deleted on absence: a visit only refreshes seen time and build.
 	observation.seen, observation.build = npc.seen, BUILD
-	ns.MarkMine(observation, "by") -- not a change: it is never sent
 	if changed then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
 	end

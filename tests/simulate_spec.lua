@@ -152,13 +152,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 21", function()
+	it("schema is 22", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 21, "schema is 21")
+		assert(db.schema == 22, "schema is 22")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -1017,13 +1017,13 @@ describe("simulation", function()
 
 	-- 5. Sharing: every new kind round-trips, re-merge is a no-op
 	local rows, b, bFrames, s, sq, badFaction
-	-- Fails if a find loses its character (the mark a level for one character alone would need), or a shared row carries it.
-	it("a find keeps its character, and never sends it", function()
+	-- Fails if a find loses its finder's facts, keeps which character found it, or a shared row carries a character.
+	it("a find says its finder, never which character, and never sends one", function()
 		local kept
 		for _, o in ipairs(a.db.found.items[1000]) do
-			if o.by and o.by[a.Me()] then kept = o end
+			if o.finderClass then kept = o end
 		end
-		assert(kept and a.Me() == 1, "the find keeps the character, as its number")
+		assert(kept and kept.by == nil, "the find keeps no character")
 		assert(kept.finderClass == 1 and kept.finderRace == 7 and kept.finderLevel == 1, "the find says its finder's class, race and level")
 		for _, row in ipairs(a.share:Since(0, math.huge)) do
 			for key, value in pairs(row) do
@@ -5681,7 +5681,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 21 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 22 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
@@ -5754,7 +5754,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is 21", c.db.schema == 21 },
+			{ "the schema is current", c.db.schema == 22 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

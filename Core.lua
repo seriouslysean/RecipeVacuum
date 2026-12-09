@@ -7,44 +7,22 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 21
+local SCHEMA = 22
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
 -- How far the player listens for sources; each level includes the ones before it.
 ns.LEVEL = toolkit.SOURCE_LEVEL
 
--- Below Self Found: only what this character found or came across.
+-- Below Self Found: not offered, so a character saved on it loads on Self Found.
 local LEVEL_SOLO = toolkit.SOURCE_LEVEL.SOLO
 
--- This character's number on the account, kept with its own finds and sightings.
+-- This character's number on the account, which keys what is kept per character.
 -- Never a GUID, and never in a shared row or an export, so the saved file names no character.
 local function Me()
 	return toolkit:Character(ns.module)
 end
 ns.Me = Me
-
-function ns.MarkMine(marks, id)
-	local guid = Me()
-	if not guid then return end
-	local by = marks[id]
-	if not by then
-		by = {}
-		marks[id] = by
-	end
-	by[guid] = true
-end
-
--- Marks a find from before characters were told apart: it counts for every character that existed then.
-ns.BEFORE_MARKS = 0
-
-function ns.IsMine(marks, id)
-	local by = marks[id]
-	if not by then return false end
-	if by[ns.BEFORE_MARKS] and ns.options and ns.options.fromBefore then return true end
-	local number = Me()
-	return number ~= nil and number ~= false and by[number] == true
-end
 
 function ns.NewLayer()
 	return { recipes = {}, items = {} }
@@ -61,7 +39,6 @@ ns.ALERT = { SOURCES = 1, SIGHTINGS = 2, ALL = 3 }
 
 local defaults = {
 	met = { recipes = {}, items = {} }, -- come across without a source: [recipeID or recipe itemID] = ns.LEVEL
-	metBy = { recipes = {}, items = {} }, -- [recipeID or recipe itemID] = { [character number] = true }
 	npcs = {},
 	objects = {},
 	-- Profession rank sources: [skill line][cap it raises from] = { npcs = { [npcID] = seen },
@@ -305,7 +282,7 @@ migrations[14] = function(db)
 end
 
 -- Schema 16 keys everything kept for one character by its number, and drops what was kept by GUID:
--- every trainer is read again once, and a character's own marks start from its next finds.
+-- every trainer is read again once, and the marks kept by GUID are dropped.
 migrations[16] = function(db)
 	db.unsourcedKnown, db.learnedReads, db.metBy, db.testerCharacters = {}, {}, { recipes = {}, items = {} }, nil
 	for _, bucket in pairs(db.found or {}) do
@@ -325,13 +302,12 @@ migrations[15] = function(db)
 	end
 end
 
--- Schema 17 marks what was found or come across before characters were told apart,
--- so a level for one character alone keeps it for the characters that existed then.
+-- Schema 17 marks what was found or come across before characters were told apart; schema 22 removes the marks.
 migrations[17] = function(db)
 	for _, bucket in pairs(db.found or {}) do
 		for _, observations in pairs(bucket) do
 			for _, observation in pairs(observations) do
-				if not observation.by then observation.by = { [ns.BEFORE_MARKS] = true } end
+				if not observation.by then observation.by = { [0] = true } end
 			end
 		end
 	end
@@ -340,7 +316,7 @@ migrations[17] = function(db)
 		db.metBy[bucket] = db.metBy[bucket] or {}
 		for id in pairs(met) do
 			db.metBy[bucket][id] = db.metBy[bucket][id] or {}
-			db.metBy[bucket][id][ns.BEFORE_MARKS] = true
+			db.metBy[bucket][id][0] = true
 		end
 	end
 end
@@ -434,21 +410,32 @@ migrations[21] = function(db)
 	db.ranks = ranks
 end
 
+-- Schema 22 removes the per-character marks on finds and sightings: Solo Self Found, the level they served, is not offered.
+migrations[22] = function(db)
+	for _, bucket in pairs(db.found or {}) do
+		for _, observations in pairs(bucket) do
+			for _, observation in pairs(observations) do observation.by = nil end
+		end
+	end
+	db.metBy = nil
+end
+
+-- Each character's own table comes up to the schema on that character's login.
+local characterMigrations = {
+	[22] = function(character) character.fromBefore = nil end,
+}
+
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	-- A character with no saved table yet starts from the account's options;
 	-- the migration alone would serve only the first character to log in.
 	local character = _G[addonName .. "CharDB"]
 	local firstLoad = character == nil
-	-- A character saved before schema 17 existed before
-	-- finds were marked: the older finds count as its own.
-	local fromBefore = type(character) == "table" and (character.fromBefore or (character.schema or 0) < 17)
 	local db, options = toolkit:LoadSaved(ns.module, addonName .. "DB", { schema = SCHEMA, migrations = migrations,
 		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
-		character = addonName .. "CharDB", characterDefaults = optionDefaults })
+		character = addonName .. "CharDB", characterDefaults = optionDefaults, characterMigrations = characterMigrations })
 	if firstLoad then
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
-	options.fromBefore = fromBefore or nil
 	-- Solo Self Found is not offered: a character saved on it is on Self Found.
 	if options.sourceLevel == LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
 	-- Only a new character of a new install chooses in the panel.
