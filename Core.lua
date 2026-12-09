@@ -65,7 +65,8 @@ local defaults = {
 	npcs = {},
 	objects = {},
 	-- Profession rank sources: [skill line][cap it raises from] = { npcs = { [npcID] = seen },
-	-- items = { [book itemID] = seen }, quests = { [questID] = giver npcID }, spell = rank spell }
+	-- items = { [book itemID] = seen }, quests = { [questID] = giver npcID }, spell = rank spell,
+	-- level = trainer's required level, skill = trainer's required skill }
 	ranks = {},
 	-- Links made in play, only for recipe items the seed does not have:
 	itemRecipe = {},       -- [recipe itemID] = recipeID
