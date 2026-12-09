@@ -101,6 +101,7 @@ function ns.MakeDropList(parent, close)
 	menu:EnableMouse(true)
 	menu:Hide()
 	menu.opener = false
+	menu.uncapped = false
 	local bg = menu:CreateTexture(nil, "BACKGROUND")
 	bg:SetAtlas(art.bg)
 	bg:SetPoint("TOPLEFT", unpack(art.bgTopLeft))
@@ -182,13 +183,15 @@ end
 -- Down from the opener, or above it when the screen has no room below and more above: the flip is Menu.lua's
 -- FlipPositionIfOffscreen, the room comparison ours (docs/design.md, "Map Pin's list of places"); past the cap or the
 -- room on that side it scrolls, in whole entries. fill(entry, index) dresses each of count entries, pooled in entries
--- with a new one from make(host), and may return the width the entry asks for: the list is at least width, else as wide
+-- with a new one from make(host), and may return the width the entry asks for, and true to leave its slot to a frame
+-- of the caller's at ns.DropSlotTop(index): the list is at least width, else as wide
 -- as its widest entry with the insets, and the bar's room while it scrolls. It opens at its first entry, as Blizzard's
 -- menus do.
 function ns.OpenDropList(menu, opener, offsetX, offsetY, width, entries, count, make, host, fill)
 	local inset = MenuArt().inset
 	local full = count * DROP_ENTRY_HEIGHT
-	local extent = math.min(full, DROP_SCROLL_EXTENT)
+	-- A list made with no cap (menu.uncapped) scrolls only when the screen has no room for it.
+	local extent = menu.uncapped and full or math.min(full, DROP_SCROLL_EXTENT)
 	local flip = false
 	local bottom, top, screenTop = opener:GetBottom(), opener:GetTop(), UIParent:GetTop()
 	if bottom and top and screenTop then
@@ -209,8 +212,9 @@ function ns.OpenDropList(menu, opener, offsetX, offsetY, width, entries, count, 
 		button:ClearAllPoints()
 		button:SetPoint("TOPLEFT", menu.content, "TOPLEFT", 0, -(index - 1) * DROP_ENTRY_HEIGHT)
 		button:SetPoint("RIGHT", menu.content, "RIGHT", -barRoom, 0)
-		widest = math.max(widest, fill(button, index) or 0)
-		button:Show()
+		local asked, skip = fill(button, index)
+		widest = math.max(widest, asked or 0)
+		button:SetShown(not skip)
 	end
 	if widest > 0 then
 		local bar = scrolls and (barRoom + (menu.scroll.ScrollBar:GetWidth() or 0)) or 0
@@ -230,6 +234,11 @@ function ns.OpenDropList(menu, opener, offsetX, offsetY, width, entries, count, 
 	menu.opener = opener
 	if not menu:IsShown() then menu.scroll:SetVerticalScroll(0) end
 	menu:Show()
+end
+
+-- A slot's top in a dropped list's content, for a frame of the caller's in an entry's place.
+function ns.DropSlotTop(index)
+	return -(index - 1) * DROP_ENTRY_HEIGHT
 end
 
 -- The cursor on one of a list's entries, or on an entry's secure button (RecipePanel.lua): a list closed under it

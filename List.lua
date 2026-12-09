@@ -70,19 +70,22 @@ local WARM_MARGIN, WARM_HEADINGS, WARM_VIEW = 4, 5, 400
 local EMPTY_TOP, EMPTY_WIDTH, EMPTY_GAP = 60, 200, 12
 
 -- The list's filters, in the order the filter arrow's list shows them (Panel.lua), each ticked to show: key, label,
--- the label's color, and the value a character starts with. Reach in the trainer window's own words and colors
--- (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265), then the source marks' labels (Sources.lua), then
--- recipes with no source recorded, which the unknown mark stands for; mark names the row mark each source box shows.
--- The choice is kept per character (docs/data.md, "Layers").
+-- the label's color, the row mark a source box shows, its section and the value a character starts with. Reach first, in
+-- the trainer filter's words, colors and order (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265). Then the
+-- sources under SOURCES, in the order the Professions window's Sources filter lists them, by source index
+-- (Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272, BATTLE_PET_SOURCE_1 to _4): Drop, Quest, Vendor,
+-- then Trainer where Profession stands; Unknown, for recipes with no source recorded, last. The choice is kept per
+-- character (docs/data.md, "Layers").
 local FILTERS = {
 	{ key = "available", label = AVAILABLE, color = GREEN_FONT_COLOR, default = true },
 	{ key = "unavailable", label = UNAVAILABLE, color = RED_FONT_COLOR, default = true },
 	{ key = "learned", label = USED, color = GRAY_FONT_COLOR, default = false },
+	{ key = "drop", label = ns.sourceTypes.drop.label, mark = "drop", section = SOURCES, default = true },
+	{ key = "quest", label = ns.sourceTypes.quest.label, mark = "quest", section = SOURCES, default = true },
+	{ key = "vendor", label = ns.sourceTypes.vendor.label, mark = "vendor", section = SOURCES, default = true },
+	{ key = "trainer", label = ns.sourceTypes.trainer.label, mark = "trainer", section = SOURCES, default = true },
+	{ key = "unknown", label = UNKNOWN, mark = "unknown", section = SOURCES, default = true },
 }
-for _, kind in ipairs(ns.sourceOrder) do
-	FILTERS[#FILTERS + 1] = { key = kind, label = ns.sourceTypes[kind].label, mark = kind, default = true }
-end
-FILTERS[#FILTERS + 1] = { key = "unknown", label = UNKNOWN, mark = "unknown", default = true }
 ns.LIST_FILTERS = FILTERS
 
 -- A choice left unset is the filter's default, so it needs no schema step.

@@ -63,6 +63,23 @@ local ARROW_ART_DROP = 2
 -- A source box's row mark sits in a column at the entry's right, its label at the box's usual place, as the minimap's tracking menu
 -- draws a checkbox's icon (Blizzard_Minimap/Mainline/Minimap.lua:784-818, CreateCheckboxWithIcon).
 local FILTER_MARK_GAP = 8 -- between the widest label and the marks' column, set by eye
+-- A section of Blizzard's menus: a divider, then a title (Blizzard_Menu/MenuVariants.lua:22-29, CreateDivider: the tooltip
+-- divider, 13 high across the entry; MenuTemplates.lua:294-303, CreateTitle: GameFontHighlight at the left).
+local SECTION_DIVIDER, SECTION_DIVIDER_HEIGHT = "Interface\\Common\\UI-TooltipDivider-Transparent", 13
+
+-- The list's slots: each filter, and before a section's first filter its divider and title (List.lua, LIST_FILTERS).
+local function FilterSlots()
+	local slots, section = {}, nil
+	for _, filter in ipairs(ns.LIST_FILTERS) do
+		if filter.section ~= section then
+			section = filter.section
+			slots[#slots + 1] = { divider = true }
+			slots[#slots + 1] = { title = section }
+		end
+		slots[#slots + 1] = { filter = filter }
+	end
+	return slots
+end
 
 local panel -- made on the window's first page
 local waitingInit = false -- that page's info, when it came in combat
@@ -187,16 +204,21 @@ function FiltersMixin:Update()
 	if not self.menu then
 		self.menu = ns.MakeDropList(self.panel, function() self:Close() end)
 		self.menu:SetClampedToScreen(true)
+		-- Blizzard's filter menus set no scroll mode (Blizzard_Professions.lua, Blizzard_TrainerUI.lua): no 8-entry cap.
+		self.menu.uncapped = true
 	end
-	local filters = ns.LIST_FILTERS
+	self.slots = self.slots or FilterSlots()
+	local slots = self.slots
 	-- The marks' column: as wide as the widest, each mark centred in it, so marks of different widths share a centre line.
 	local column = 0
-	for _, filter in ipairs(filters) do
+	for _, filter in ipairs(ns.LIST_FILTERS) do
 		if filter.mark then column = math.max(column, ns.MarkWidth(filter.mark)) end
 	end
-	ns.OpenDropList(self.menu, self.arrow, 0, 0, 0, self.entries, #filters, self.MakeEntry, self, function(entry, index)
-		local filter = filters[index]
-		entry.filter = filter
+	ns.OpenDropList(self.menu, self.arrow, 0, 0, 0, self.entries, #slots, self.MakeEntry, self, function(entry, index)
+		local slot = slots[index]
+		local filter = slot.filter
+		entry.filter = filter or false
+		if not filter then return self:SectionPart(index, slot), true end
 		entry:SetText(filter.color and filter.color:WrapTextInColorCode(filter.label) or filter.label)
 		ns.SetDropCheck(entry, ns.ListFilter(filter.key))
 		local mark = filter.mark
@@ -209,6 +231,31 @@ function FiltersMixin:Update()
 		return ns.DropCheckWidth(entry) + FILTER_MARK_GAP + column
 	end)
 	self.panel.Nav:Sync()
+end
+
+-- A section's divider or title in an entry's slot: no Button, so the cursor never stops on it. Returns the width it asks.
+function FiltersMixin:SectionPart(index, slot)
+	self.parts = self.parts or {}
+	local part = self.parts[index]
+	if not part then
+		part = CreateFrame("Frame", nil, self.menu.content)
+		part:SetPoint("TOPLEFT", self.menu.content, "TOPLEFT", 0, ns.DropSlotTop(index))
+		part:SetPoint("BOTTOMRIGHT", self.menu.content, "TOPRIGHT", 0, ns.DropSlotTop(index + 1))
+		part.Text = false
+		if slot.divider then
+			local divider = part:CreateTexture(nil, "ARTWORK")
+			divider:SetTexture(SECTION_DIVIDER)
+			divider:SetPoint("LEFT")
+			divider:SetPoint("RIGHT")
+			divider:SetHeight(SECTION_DIVIDER_HEIGHT)
+		else
+			part.Text = part:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+			part.Text:SetPoint("LEFT")
+			part.Text:SetText(slot.title)
+		end
+		self.parts[index] = part
+	end
+	return part.Text and part.Text:GetUnboundedStringWidth() or 0
 end
 
 function FiltersMixin:Close()

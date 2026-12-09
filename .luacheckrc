@@ -22,7 +22,7 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 	"GetNumQuestChoices", "GetNumQuestRewards", "GetNumTrainerServices", "GetQuestID",
 	"GetQuestItemInfo", "GetServerTime", "GetTime", "GetTrainerServiceCost",
 	"GetTrainerServiceInfo", "GetTrainerServiceSkillReq", "GetTrainerServiceStepIndex",
-	"GetTrainerServiceTypeFilter", "GRAY_FONT_COLOR", "HIGHLIGHT_FONT_COLOR", "hooksecurefunc", "IsFishingLoot", "IsInInstance", "issecretvalue", "IsTradeskillTrainer", "Item", "LibStub", "MISCELLANEOUS", "PROFESSIONS_CATEGORY_UNLEARNED", "PROFESSION_RECIPE_COLOR", "AVAILABLE", "UNAVAILABLE", "USED", "GREEN_FONT_COLOR", "NORMAL_FONT_COLOR",
+	"GetTrainerServiceTypeFilter", "GRAY_FONT_COLOR", "HIGHLIGHT_FONT_COLOR", "hooksecurefunc", "IsFishingLoot", "IsInInstance", "issecretvalue", "IsTradeskillTrainer", "Item", "LibStub", "MISCELLANEOUS", "PROFESSIONS_CATEGORY_UNLEARNED", "PROFESSION_RECIPE_COLOR", "AVAILABLE", "UNAVAILABLE", "USED", "SOURCES", "GREEN_FONT_COLOR", "NORMAL_FONT_COLOR",
 	"Professions", "ProfessionsFrame", "QUEST", "RAID_CLASS_COLORS", "REQUIRES_LABEL",
 	"SetTrainerServiceTypeFilter", "GetTrainerSelectionIndex", "ClassTrainerFrame", "FRIENDS", "CALENDAR_COPY_EVENT", "GetProfessions", "GetProfessionInfo", "C_Container", "SOURCE", "strcmputf8i", "strjoin", "strsplit",
 	"tContains", "tDeleteItem", "tostringall", "UiMapPoint",

@@ -2524,6 +2524,7 @@ describe("simulation", function()
 			RED_FONT_COLOR, GameTooltip_Hide = HIGHLIGHT_FONT_COLOR, function() end
 			-- The trainer filter's words and colors (Blizzard_TrainerUI.lua:263-265), and a learned recipe's color, each its own.
 			AVAILABLE, UNAVAILABLE, USED = "Available", "Unavailable", "Already Known"
+			SOURCES = "Sources" -- the Professions filter's Sources title (Blizzard_Professions.lua:1264)
 			GREEN_FONT_COLOR, GRAY_FONT_COLOR, PROFESSION_RECIPE_COLOR = Color(0, 1, 0), Color(0.6, 0.6, 0.6), Color(1, 0.82, 0)
 			Enum.CraftingReagentType = { Basic = 1 }
 			WowStyle1FilterDropdownStateEnabled = "classic"
@@ -3806,6 +3807,24 @@ describe("simulation", function()
 				local visible = artMiddle - 2
 				assert(visible == 13, ("the arrow's visible box is centred %s below the bar's top, not 13"):format(visible))
 			end)
+			-- Fails if the sources are not set off from the reach boxes as a section of Blizzard's menus, a divider then the SOURCES
+			-- title (Blizzard_Menu/MenuTemplates.lua:294-303, :568-575), or if either is a box the cursor can stop on.
+			it("the source boxes follow a divider and the Sources title, neither a stop", function()
+				local filters = Filters()
+				Open()
+				local slots, wrong = {}, {}
+				for index = 1, #filters.slots do
+					local entry, part = filters.entries[index], filters.parts and filters.parts[index]
+					if entry:IsShown() then
+						slots[#slots + 1] = entry.filter.key
+					elseif part then
+						slots[#slots + 1] = part.Text and ("title:" .. tostring(part.Text.text)) or "divider"
+					end
+				end
+				Filters():Close()
+				local want = "available,unavailable,learned,divider,title:Sources,drop,quest,vendor,trainer,unknown"
+				assert(table.concat(slots, ",") == want, "the list's slots: " .. table.concat(slots, ","))
+			end)
 			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one; or if
 			-- the marks, of different widths, are not centred on one line in a column of the widest mark's width at the entries' right.
 			it("each source box shows its rows' mark, the reach boxes none, centred in one column", function()
@@ -3839,17 +3858,17 @@ describe("simulation", function()
 				local ok, err = pcall(function()
 					local labels = {}
 					for _, entry in ipairs(Open()) do labels[#labels + 1] = entry.text end
-					assert(table.concat(labels, ",") == "Available,Unavailable,Already Known,Trainer,Vendor,Quest,Drop,Unknown", "labels: " .. table.concat(labels, ","))
+					assert(table.concat(labels, ",") == "Available,Unavailable,Already Known,Drop,Quest,Vendor,Trainer,Unknown", "labels: " .. table.concat(labels, ","))
 					assert(Ticks() == "xx-xxxxx", "ticks: " .. Ticks())
 					assert(Listed() == ALL, "the defaults list: " .. Listed())
 					local counted = bar.text.text
 					for _, case in ipairs({
 						{ off = { "available" }, shows = "Plans: Sourced", ticks = "-x-xxxxx" },
 						{ off = { "unavailable" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "x--xxxxx" },
-						{ off = { "trainer" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "xx--xxxx" },
-						{ off = { "vendor" }, shows = ALL, ticks = "xx-x-xxx" },
-						{ off = { "vendor", "drop" }, shows = "Plans: High,Plans: Near,Plans: Sourced", ticks = "xx-x-x-x" },
-						{ off = { "quest" }, shows = "Plans: Near,Plans: Sourced,Plans: Unseen", ticks = "xx-xx-xx" },
+						{ off = { "trainer" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "xx-xxx-x" },
+						{ off = { "vendor" }, shows = ALL, ticks = "xx-xx-xx" },
+						{ off = { "vendor", "drop" }, shows = "Plans: High,Plans: Near,Plans: Sourced", ticks = "xx--x-xx" },
+						{ off = { "quest" }, shows = "Plans: Near,Plans: Sourced,Plans: Unseen", ticks = "xx-x-xxx" },
 						{ off = { "unknown" }, shows = "Plans: High,Plans: Sourced,Plans: Unseen", ticks = "xx-xxxx-" },
 					}) do
 						local name = table.concat(case.off, "+") .. " off"
@@ -3864,7 +3883,7 @@ describe("simulation", function()
 					pns.options.listFilters = { quest = false } -- a character's saved choice, read by the next page
 					init(20)
 					Flush()
-					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-xx-xx", "the saved choice is read: " .. Listed())
+					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-x-xxx", "the saved choice is read: " .. Listed())
 				end)
 				Filters():Close()
 				pns.options.listFilters = nil
