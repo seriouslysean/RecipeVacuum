@@ -3302,7 +3302,7 @@ describe("simulation", function()
 		end)
 		-- Fails if the toggle's square does not follow the link button's states (Blizzard_ProfessionsCrafting.lua:31-51), the
 		-- mouse or the gamepad cursor on it (both run OnEnter), or if an open panel does not hold the pressed square, with the
-		-- order the link button and a dropdown's open state use: pressed over hover over open (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17).
+		-- order a dropdown's states use: pressed over hover, hover, held down off it, open (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17).
 		it("the toggle draws the link button's square by state, held pressed while the panel is open", function()
 			local toggle = pns.panel.Toggle
 			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine }
@@ -3312,6 +3312,7 @@ describe("simulation", function()
 				{ name = "closed", closed = true, steps = {}, atlas = "common-button-tertiary-square-normal" },
 				{ name = "closed, hovered", closed = true, steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },
 				{ name = "closed, pressed", closed = true, steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "closed, held off it", closed = true, steps = { "OnEnter", "OnMouseDown", "OnLeave" }, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "closed, released", closed = true, steps = { "OnEnter", "OnMouseDown", "OnMouseUp" }, atlas = "common-button-tertiary-square-hover" },
 				{ name = "open", steps = {}, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "open, hovered", steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },

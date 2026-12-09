@@ -402,9 +402,9 @@ function ns.PanelMixin:UpdateVisibility()
 	self:UpdateToggle()
 end
 
--- The link button's states (Blizzard_ProfessionsCrafting.lua:31-51), with a dropdown's held open state after hover and
--- before normal (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17, GetWowStyle1ArrowButtonState). The square family has no
--- open atlas, so open holds the pressed one. Over is set by OnEnter, which the gamepad cursor runs too (FocusEnter,
+-- The link button's atlases (Blizzard_ProfessionsCrafting.lua:31-51) in a dropdown's order: pressed over hover, hover,
+-- held down off the button, then open, then normal (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17,
+-- GetWowStyle1ArrowButtonState). The square family has no open atlas, so open holds the pressed one. Over is set by OnEnter, which the gamepad cursor runs too (FocusEnter,
 -- SmartNavigation.lua:747-751).
 local function ToggleLook(toggle)
 	local atlas = TOGGLE_NORMAL
@@ -412,7 +412,7 @@ local function ToggleLook(toggle)
 		atlas = TOGGLE_PRESSED
 	elseif toggle.over then
 		atlas = TOGGLE_HOVER
-	elseif not Closed() then
+	elseif toggle.down or not Closed() then
 		atlas = TOGGLE_PRESSED
 	end
 	toggle.Background:SetAtlas(atlas, TextureKitConstants.UseAtlasSize)
