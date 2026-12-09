@@ -58,7 +58,6 @@ describe("simulation", function()
 		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {} }
 		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end,
 			GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end }
-		C_SpellBook = { IsSpellKnown = function() return false end }
 		IsInInstance = function() return place.instance ~= nil, place.instance and "party" or "none" end
 		GetInstanceInfo = function() return "Dungeon", "party", 1, "", 5, 0, false, place.instance end
 		C_MapExplorationInfo = { GetExploredAreaIDsAtPosition = function() return place.area and { place.area } or nil end }
