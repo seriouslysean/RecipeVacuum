@@ -129,8 +129,8 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 })
 
--- The rank rows of the list (docs/design.md, "Ranks"): [the page's professionID] = { cap, ranks }: the ranks the character's cap (ns.RankCap) has not reached,
--- by band. Each is shaped as a recipe for the list, its details and the source lookups, keyed by -band: recipe IDs are
+-- The rank rows of the list (docs/design.md, "Ranks"): [the page's professionID][withLearned] = { cap, ranks }: the ranks the
+-- character's cap (ns.RankCap) has not reached, by band, and with Already Known ticked the reached ones too. Each is shaped as a recipe for the list, its details and the source lookups, keyed by -band: recipe IDs are
 -- spell IDs, all positive, so the key never equals one, and a profession has one rank a band.
 -- Read when the list is laid out and kept until a cap, a recorded rank, a source, an NPC's faction or a rank's name changes.
 local bandRanks = {}
@@ -178,7 +178,7 @@ local function RankName(profession, band, spellID)
 	return ns.BandTitle(profession, band)
 end
 
-local function MakeRank(profession, band, recorded, spellID)
+local function MakeRank(profession, band, recorded, spellID, learned)
 	local entries = RankEntries(recorded)
 	local types
 	for _, observation in ipairs(entries) do
@@ -186,21 +186,25 @@ local function MakeRank(profession, band, recorded, spellID)
 		types[observation.kind] = true
 	end
 	local name = RankName(profession, band, spellID)
-	return { recipeID = -band, isRank = true, band = band, name = name, searchName = CaseAccentInsensitiveParse(name),
+	return { recipeID = -band, isRank = true, band = band, learned = learned, name = name, searchName = CaseAccentInsensitiveParse(name),
 		spellID = spellID or false, icon = spellID and C_Spell.GetSpellTexture(spellID) or QUESTION_MARK_ICON,
 		entries = #entries > 0 and entries or nil, sourceTypes = types }
 end
 
--- The ranks of a profession the game or the records know, whose cap the character has not reached, in band order.
+-- The ranks of a profession the game or the records know, whose cap the character has not reached, in band order; with
+-- withLearned, the reached ones too, marked learned. Only the rows asked for are read.
 -- Records are kept by the cap at the time (NoteTrainerRank, CreditRise): each is the rank of the band that cap learns next.
 -- The cap is the client's for the rank line, else the open page's own; with neither, no rank is listed.
-function ns.BandRanks(profession)
+function ns.BandRanks(profession, withLearned)
+	withLearned = withLearned and true or false
 	local cap = ns.RankCap(profession)
-	local kept = bandRanks[profession.professionID]
+	local byState = bandRanks[profession.professionID] or {}
+	bandRanks[profession.professionID] = byState
+	local kept = byState[withLearned]
 	-- A cap seen only on the page moves no cap of the skill event's, so the rows hold to the cap they were built from.
 	if kept and kept.cap == cap then return kept.ranks end
 	local ranks = {}
-	bandRanks[profession.professionID] = { cap = cap, ranks = ranks }
+	byState[withLearned] = { cap = cap, ranks = ranks }
 	local skillLine = ns.RankLine(profession)
 	if not cap then return ranks end
 	local byBand = {} -- [band] = the records of its rank
@@ -217,10 +221,10 @@ function ns.BandRanks(profession)
 	for band in pairs(byBand) do bands[band] = true end
 	local first = ns.NextBand(cap)
 	for band in pairs(bands) do
-		if band >= first then
+		if withLearned or band >= first then
 			local recorded, named = byBand[band] or {}, spells[band]
 			for _, sources in ipairs(recorded) do named = named or sources.spell end
-			ranks[#ranks + 1] = MakeRank(profession, band, recorded, named)
+			ranks[#ranks + 1] = MakeRank(profession, band, recorded, named, band < first)
 		end
 	end
 	table.sort(ranks, function(left, right) return left.band < right.band end)

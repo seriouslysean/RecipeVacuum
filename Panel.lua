@@ -328,7 +328,7 @@ function ns.PanelMixin:Update()
 		end
 	end
 	local found, search = self.List:CollectRecipes(list)
-	local ranks = self.List:CollectRanks(ns.BandRanks(self.profession), search)
+	local ranks = self.List:CollectRanks(ns.BandRanks(self.profession, withLearned), search)
 	-- A ready list shows, empty or not: a panel that goes away with nothing found yet reads as broken. A list the
 	-- filters empty says the window's sentence for its own filters.
 	self.nothingFound = #list == 0

@@ -4842,6 +4842,59 @@ describe("simulation", function()
 				pns.RanksChanged()
 				Flush()
 			end)
+			-- Fails if a reached rank shows with Already Known off, or reads its spell then (the box off reads only the ranks it
+			-- lists); if with the box on a reached rank is not the first row under its band in the learned color, the unreached
+			-- rows change, or the box off again keeps them (the kept rows tell the two states apart); if a learned rank cannot be
+			-- chosen with its sources and Map Pin; or if showing them moves the discovery bar's count.
+			it("with Already Known ticked the reached ranks show first under their bands in the learned color", function()
+				local panel, details = pns.panel, pns.panel.Details
+				local bar = panel.DiscoveryBar
+				local texture, read = C_Spell.GetSpellTexture, {}
+				C_Spell.GetSpellTexture = function(id) read[id] = true; return texture(id) end
+				local function Box(on)
+					pns.options.listFilters = on and { learned = true } or nil
+					pns.RequestPanel()
+					Flush()
+				end
+				local function RankBands()
+					local shown = {}
+					for index, frame in ipairs(Shown()) do
+						local recipe = rawget(frame, "recipe")
+						if recipe and recipe.isRank then
+							local above = Shown()[index - 1]
+							assert(above and not rawget(above, "recipe") and above.band == recipe.band, ("band %d's rank is not first under its heading"):format(recipe.band))
+							shown[#shown + 1] = recipe.band .. (frame.color == PROFESSION_RECIPE_COLOR and "L" or "")
+						end
+					end
+					return table.concat(shown, ",")
+				end
+				local ok, err = pcall(function()
+					Cap(150)
+					wipe(read)
+					Records({ [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } })
+					local counted = bar.text.text
+					assert(RankBands() == "3,4", "the box off lists ranks " .. RankBands())
+					assert(not (read[2018] or read[3100]), "the box off reads a reached rank's spell")
+					Box(true)
+					assert(RankBands() == "1L,2L,3,4", "the box on lists ranks " .. RankBands())
+					assert(bar.text.text == counted, "the reached ranks moved the discovery bar: " .. bar.text.text)
+					local row = RankRow(2)
+					row.scripts.OnClick(row, "LeftButton")
+					Flush()
+					local single = details.Pins.mapButton.single
+					assert(details.Name.text == NAMES[2], "a learned rank's details name " .. tostring(details.Name.text))
+					assert(single and single.label == "Trainer, Trainer", "a learned rank's Map Pin is at " .. tostring(single and single.label))
+					Box(false)
+					assert(RankBands() == "3,4", "the box off again lists ranks " .. RankBands())
+					assert(bar.text.text == counted, "the box off again moved the discovery bar: " .. bar.text.text)
+				end)
+				C_Spell.GetSpellTexture = texture
+				pns.options.listFilters = nil
+				panel.lastPick[164], panel.selected = nil, false
+				Records(nil)
+				Cap(75)
+				assert(ok, err)
+			end)
 			-- Fails if the list opens on a rank row while it holds a recipe, if a pick of it is not kept as the profession's last pick, the
 			-- way back from the details or through its band closing, if its key is shared with a recipe (both keyed rows would look
 			-- chosen), or if its details show reagents, lose its sources and Map Pin (a trainer's, a quest's giver's), or say nothing of
@@ -4931,7 +4984,8 @@ describe("simulation", function()
 				assert(Ranks() == "", "a search for recipes shows rank rows " .. Ranks())
 				Search("")
 			end)
-			-- Fails if a rank row, which is no recipe, is hidden by a box of the filter arrow's list (List.lua, LIST_FILTERS).
+			-- Fails if a rank row, which is no recipe, is hidden by a box of the filter arrow's list (List.lua, LIST_FILTERS). Every box
+			-- turned ticks Already Known, which adds the reached Apprentice rank to the three not reached at cap 75.
 			it("a rank row ignores every filter", function()
 				pns.options.listFilters = {}
 				for _, filter in ipairs(pns.LIST_FILTERS) do pns.options.listFilters[filter.key] = not filter.default end
@@ -4942,7 +4996,7 @@ describe("simulation", function()
 				end
 				pns.options.listFilters = nil
 				Reread()
-				assert(ranks == 3 and recipes == 0, ("every box turned shows %d rank rows and %d recipes"):format(ranks, recipes))
+				assert(ranks == 4 and recipes == 0, ("every box turned shows %d rank rows and %d recipes"):format(ranks, recipes))
 			end)
 			-- Fails if a cap the character's professions do not list, read from the page, leaves the rank rows of the cap they were
 			-- built from: the skill event compares only the professions' caps.
