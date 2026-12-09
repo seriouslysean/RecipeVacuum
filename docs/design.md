@@ -165,6 +165,8 @@ Build on a departure only once approved.
 ### Ranks
 
 - Record each rank's sources (trainers, book use, quest turn-ins).
+- File a trainer's rank by its spell where the seed names it (`ns.SeededRank`, the seed's `rankSpell`): on the seed's line, at the cap its band is learned from (`ns.BandCap`). The client gave Journeyman Mining's line as child line 2946 with no parent, whose cap the caps lack, and it was filed at `ranks[2946][0]` (a saved account); a purchase restarts the scan on the next rank, which the caps may not have risen for. A spell the seed does not name is filed on the client's line at the cap read, and not where that cap already holds another spell: one cap learns one rank.
+- Credit no cap rise of a line the last caps lacked: its cap before is not known. A save held Mining's first rank credited to an unrelated quest at cap 0.
 - Show each rank the character's cap has not reached as a row of the list, the first under its band's heading: a rank is a spell learned as a recipe is, and the trainer draws the profession's next rank on a service button of the list rows' own template, pinned first (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:462-468`, the step left out of the list; `:500-512`, drawn on `skillStepButton`; `:545-547`, selected by the same index map as the list's rows; `Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.xml:265`, `ClassTrainerSkillButtonTemplate`). The trainer pins it above its whole list; ours sits under the band the rank opens. Not a mark beside the link button or an icon on a band heading: both were tried and removed.
 - With Already Known ticked, show the ranks the cap has reached too, the same way, first under their bands, Apprentice's included when the seed or the records know it, drawn as learned recipes are (`PROFESSION_RECIPE_COLOR`) and chosen with their sources and Map Pin as the others. With it off, build and read only the ranks not reached.
 - Take the rank a cap learns next as that of the first band whose top the cap has not reached (`ns.NextBand`): cap 75 learns band 2's, Journeyman, and a cap of 90 or 165 still names band 2's or band 3's. A band is reached once the cap reaches its top. File each record, kept by the cap when it was made (docs/data.md, "Ranks"), under the band that cap learns next, so no saved key needs to be a multiple of 75. Such a cap is not known to occur: this client shows a skill bonus apart from the cap (`Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRankBar.lua`, `GenerateRankText`).
@@ -264,6 +266,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
 - A shared row the client cannot check is refused and never asked for again: a player whose client later knows the recipe meets it, and it matters on a report of a missing source.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
+- A rank spell the seed does not name, at a trainer that gives a child line with no parent, is filed on the child line, which the list does not read: a player on a build newer than the seed can meet it, and it matters once the seed lags a build that adds rank spells.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 
 ## Not seen or measured
@@ -309,6 +312,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Open a profession another player links: does the `shown profession` line's `learned` count match what that player knows?
 - Use a rank book, to see whether the cap rises within 5 s and the rank is recorded.
 - Visit a trainer the character has outgrown, and note which rank it records.
+- At a profession trainer, buy the next rank and stay: does the rank after it show under its own band, its trainer's skill and level with it, and the bought one stay under its band?
 - Turn in a rank quest, such as Nat Pagle's Artisan Fishing (6607): is the rank recorded?
 - On the Deck and the Mac, with Already Known ticked, look at a known row beside an unlearned one with an arrow: does the check read at 15 px and sit where the arrows sit?
 

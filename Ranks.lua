@@ -36,12 +36,29 @@ function ns.NoteTrainerRank(npcID)
 	end
 	local tooltip = C_TooltipInfo.GetTrainerService(step)
 	local spellID = tooltip and tooltip.type == Enum.TooltipDataType.Spell and tooltip.id
-	local skillLine = spellID and ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
-	if not skillLine then
+	if not spellID then
 		return false
 	end
-	-- A profession the character lacks has no cap: its next rank is the first, from 0.
-	local sources = RankSources(skillLine, ns.GetProfessionCaps()[skillLine] or 0)
+	local skillLine, cap
+	local seeded = ns.SeededRank(spellID)
+	if seeded then
+		-- The seed names the rank's line and band: the client can give a child line with no parent, whose cap is not
+		-- among the caps, and a purchase restarts the scan on the next rank before the caps may have risen.
+		skillLine, cap = seeded.line, ns.BandCap(seeded.band)
+	else
+		skillLine = ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
+		if not skillLine then
+			return false
+		end
+		-- A profession the character lacks has no cap: its next rank is the first, from 0.
+		cap = ns.GetProfessionCaps()[skillLine] or 0
+		-- One cap learns one rank: a record at this cap naming another spell is a cap not yet risen after a purchase.
+		local kept = ns.db.ranks[skillLine] and ns.db.ranks[skillLine][cap]
+		if kept and kept.spell and kept.spell ~= spellID then
+			return false
+		end
+	end
+	local sources = RankSources(skillLine, cap)
 	sources.npcs[npcID] = GetServerTime()
 	sources.spell = spellID -- names the rank
 	-- What the trainer requires for it, as its own line reads them (Blizzard_TrainerUI.lua:618-645): a level above 1, a
@@ -120,14 +137,16 @@ ns.toolkit:EventFrame(ns.module, {
 		for skillLine in pairs(knownCaps) do moved = moved or caps[skillLine] == nil end
 		if moved then ns.RanksChanged() end
 		for skillLine, cap in pairs(caps) do
-			local before = knownCaps[skillLine] or 0 -- a profession just learned rose from 0
-			if cap > before then
+			-- A line the last read lacked rose from a cap not known: the caps of a profession just learned, or of one
+			-- the last read missed, so it counts as a rise but is never credited.
+			local before = knownCaps[skillLine]
+			if cap > (before or 0) then
 				rises, line, from = rises + 1, skillLine, before
 			end
 		end
-		if rises == 1 then
+		if rises == 1 and from then
 			CreditRise(line, from)
-		elseif rises > 1 then
+		elseif rises > 0 then
 			recentBook, recentQuest = nil, nil
 		end
 		knownCaps = caps

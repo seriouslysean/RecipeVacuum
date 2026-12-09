@@ -378,6 +378,33 @@ function ns.GetProfessionCaps()
 	return caps
 end
 
+-- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75. Kept here for the migrations, which file rank records by band.
+ns.RANK_BAND = 75
+
+-- The band whose rank a character learns next at this cap: the first band whose top the cap has not reached. Cap 75
+-- learns band 2's, Journeyman; a cap that is no multiple of 75 still names the band of its next rank.
+function ns.NextBand(cap)
+	return math.floor(cap / ns.RANK_BAND) + 1
+end
+
+-- The cap a band's rank is learned from, the key its records are kept by: band 2's, Journeyman, is learned at 75.
+function ns.BandCap(band)
+	return (band - 1) * ns.RANK_BAND
+end
+
+-- [rank spell] = { line, band } from the seed's rank spells, each spell under one line; read once, at first use.
+local seededRanks
+function ns.SeededRank(spellID)
+	if not seededRanks then
+		if not (ns.seed and ns.seed.rankSpell) then return nil end
+		seededRanks = {}
+		for line, bands in pairs(ns.seed.rankSpell) do
+			for band, spell in pairs(bands) do seededRanks[spell] = { line = line, band = band } end
+		end
+	end
+	return seededRanks[spellID]
+end
+
 -- caps from ns.GetProfessionCaps, read once by a caller that asks for many recipes.
 function ns.HasProfession(recipeID, caps)
 	return (caps or ns.GetProfessionCaps())[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil

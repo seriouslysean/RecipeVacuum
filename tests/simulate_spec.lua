@@ -152,13 +152,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 20", function()
+	it("schema is 21", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 20, "schema is 20")
+		assert(db.schema == 21, "schema is 21")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -433,6 +433,74 @@ describe("simulation", function()
 			-- Fails if the trainer's level and skill for the rank are not kept with it (Blizzard_TrainerUI.lua:618-645).
 			local kept = db.ranks[186][150]
 			assert(kept.level == 10 and kept.skill == 50, ("the rank keeps level %s, skill %s"):format(tostring(kept.level), tostring(kept.skill)))
+		end)
+		-- Fails if a trainer's rank is filed by a line or cap the client reads instead of the seed's line and band for its
+		-- spell: Journeyman Mining was saved at ranks[2946][0], the client giving child line 2946 with no parent, whose cap
+		-- the caps lack. Also if the scan a purchase restarts files the next rank under the cap not yet risen, or, for a spell
+		-- the seed does not name, overwrites the rank already kept at that cap.
+		it("a trainer's rank is filed by the seed's line and band, whatever line and cap the client reads", function()
+			local saved = { a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe }
+			a.seed = { rankSpell = { [186] = { [1] = 2575, [2] = 2576, [3] = 3564 } } }
+			local held, order = {}, { 186, 202 }
+			GetProfessions = function() return 1, 2 end
+			GetProfessionInfo = function(index) return "", 0, 1, held[order[index]], 0, 0, order[index] end
+			C_TradeSkillUI.GetTradeSkillLineForRecipe = function(spell)
+				if spell == 2576 or spell == 3564 then return 2946, "Mining", nil end
+				return 202, "Engineering", nil
+			end
+			stepType = "unavailable"
+			local cases = {
+				{ name = "a child line with no parent", caps = { [186] = 75 }, spell = 2576, line = 186, cap = 75 },
+				{ name = "the next rank before the cap rose", caps = { [186] = 75 }, spell = 3564, line = 186, cap = 150,
+					before = { [186] = { [75] = { spell = 2576 } } } },
+				{ name = "an unseeded rank at its cap", caps = { [202] = 75 }, spell = 4037, line = 202, cap = 75 },
+				{ name = "an unseeded rank before the cap rose", caps = { [202] = 75 }, spell = 4038, line = 202, cap = 75,
+					before = { [202] = { [75] = { spell = 4037 } } }, kept = 4037 },
+			}
+			local wrong = {}
+			for _, case in ipairs(cases) do
+				db.ranks = {}
+				for line, byCap in pairs(case.before or {}) do
+					db.ranks[line] = {}
+					for cap, record in pairs(byCap) do db.ranks[line][cap] = { spell = record.spell, npcs = {}, items = {}, quests = {} } end
+				end
+				held, stepSpell = case.caps, case.spell
+				a.NoteTrainerRank(5392)
+				local record = db.ranks[case.line] and db.ranks[case.line][case.cap]
+				local want = case.kept or case.spell
+				local lines = 0
+				for _ in pairs(db.ranks) do lines = lines + 1 end
+				if not (record and record.spell == want and lines == 1) then
+					wrong[#wrong + 1] = ("%s: %s at %d/%d, %d lines"):format(case.name, tostring(record and record.spell), case.line, case.cap, lines)
+				end
+				if case.before then
+					local line, byCap = next(case.before)
+					local cap, earlier = next(byCap)
+					if db.ranks[line][cap].spell ~= earlier.spell then wrong[#wrong + 1] = case.name .. ": the earlier rank was overwritten" end
+				end
+			end
+			a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe = unpack(saved)
+			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
+		-- Fails if a cap rise of a line the last read lacked is credited: its cap before is not known (a save held Mining's
+		-- first rank credited to an unrelated quest, at cap 0), or if its cause is kept for a later rise.
+		it("a rise of a line the last caps lacked is credited to nothing", function()
+			local saved = { GetProfessions, GetProfessionInfo }
+			local held, order = { [185] = 75 }, { 185, 186 }
+			GetProfessions = function() return 1, held[186] and 2 or nil end
+			GetProfessionInfo = function(index) return "", 0, 1, held[order[index]], 0, 0, order[index] end
+			a.GetTaughtRecipe = function() return false end
+			db.ranks = {}
+			rankFrame.script(rankFrame, "PLAYER_LOGIN")
+			hooks.UseContainerItem(0, 1)
+			held[186] = 75
+			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
+			held[185] = 150
+			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
+			a.GetTaughtRecipe = taught
+			GetProfessions, GetProfessionInfo = unpack(saved)
+			assert(db.ranks[186] == nil, "a rise from a cap not known was credited")
+			assert(db.ranks[185] == nil, "the cause of a rise credited to nothing was kept for the next")
 		end)
 	end)
 
@@ -5553,7 +5621,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 20 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 21 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
@@ -5590,6 +5658,46 @@ describe("simulation", function()
 			"a name the player read was lost")
 		assert(npcs[9902].name == nil and npcs[9903].name == nil and npcs[9903].peer == nil and objects[9912].name == nil,
 			"a peer's name survived the upgrade")
+	end)
+	-- Fails if a rank record from before schema 21 stays where a trainer's child line or a cap the caps lacked put it
+	-- (Journeyman Mining at ranks[2946][0]) instead of under the seed's line and band for its spell, merged with the
+	-- record already there, the later meeting and the lowest requirement kept; if a book or quest credit at cap 0, a rise from a cap not known, survives; or if a record
+	-- the seed cannot place, or one filed right, is changed.
+	it("an upgrade from schema 20 files each rank record by its seeded spell", function()
+		local function Record(spell, npcs, extra)
+			local record = { spell = spell, npcs = npcs or {}, items = {}, quests = {} }
+			for key, value in pairs(extra or {}) do record[key] = value end
+			return record
+		end
+		local savedDB = a.db
+		savedDB.schema = 20
+		savedDB.ranks = {
+			[2946] = { [0] = Record(2576, { [5392] = 100, [4254] = 300 }, { level = 10, skill = 50 }) },
+			[186] = { [0] = Record(nil, nil, { quests = { [6395] = 1661 } }), [75] = Record(2576, { [5392] = 200 }, { skill = 75 }) },
+			[182] = { [0] = Record(2366, { [2114] = 1 }, { items = { [77] = 1 }, quests = { [5] = 6 } }) },
+			[185] = { [150] = Record(3102, { [5159] = 1 }), [225] = Record(nil, nil, { items = { [2000] = 5 } }) },
+			[999] = { [75] = Record(123456, { [1] = 1 }) },
+		}
+		RecipeVacuumDB = savedDB; loaded = {}
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
+		local ranks, wrong = c.db.ranks, {}
+		local mining = ranks[186] and ranks[186][75]
+		local checks = {
+			{ "the child line's record is gone", ranks[2946] == nil },
+			{ "the child line's record merged into Mining's at 75", mining and mining.spell == 2576 and mining.npcs[5392] == 200
+				and mining.npcs[4254] == 300 and mining.level == 10 and mining.skill == 50 },
+			{ "a quest credit at cap 0 is dropped with its empty record", ranks[186] and ranks[186][0] == nil },
+			{ "a trainer record at 0 keeps its trainer and loses its credits", ranks[182] and ranks[182][0] and ranks[182][0].npcs[2114] == 1
+				and next(ranks[182][0].items) == nil and next(ranks[182][0].quests) == nil },
+			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
+			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
+			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
+			{ "the schema is 21", c.db.schema == 21 },
+		}
+		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
+		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
 	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.
 	it("a character save that is not a table loads", function()

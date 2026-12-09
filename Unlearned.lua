@@ -409,17 +409,10 @@ function ns.GetListedRecipes(professionInfo, withLearned)
 	return entry.list, complete, entry.learned, entry.unlearned
 end
 
--- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75.
-local RANK_BAND = 75
+local RANK_BAND = ns.RANK_BAND
 
 function ns.BandOf(skill)
 	return math.max(1, math.ceil(skill / RANK_BAND))
-end
-
--- The band whose rank a character learns next at this cap: the first band whose top the cap has not reached. Cap 75
--- learns band 2's, Journeyman; a cap that is no multiple of 75 still names the band of its next rank.
-function ns.NextBand(cap)
-	return math.floor(cap / RANK_BAND) + 1
 end
 
 -- The profession's line as caps and recorded ranks are kept: the parent's where the client gives one.

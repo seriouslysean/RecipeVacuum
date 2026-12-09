@@ -78,7 +78,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Ranks
 
-- `ranks[skill line][cap]`: a rank and its sources (trainer, book or quest), the cap it raises from; `spell`, and from a trainer offering it `level` (above 1) and `skill` (above 0), what it requires. Saves without them read as unknown.
+- `ranks[skill line][cap]`: a rank and its sources (trainer, book or quest), the cap it raises from; a trainer's rank whose spell the seed names is kept on the seed's line at its band's cap; `spell`, and from a trainer offering it `level` (above 1) and `skill` (above 0), what it requires. Saves without them read as unknown.
 - Kept per account and never sent.
 
 ## Trainer spells
@@ -165,3 +165,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 18 | Share My Finds is the account's; `newCharacter.shareFinds` taken back, off winning |
 | 19 | Every peer's cursor (`exchange.received`) emptied, so each is asked again from the start |
 | 20 | Names a peer sent dropped; a name is this client's own reading from here on |
+| 21 | Rank records whose spell the seed names moved to its line and band, merged with the record there; book and quest credits at cap 0 dropped |
