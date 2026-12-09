@@ -236,8 +236,10 @@ local function GroupLoot(text, looter, itemID, recipe)
 	local rolled = rolledAt[itemID] ~= nil and GetTime() - rolledAt[itemID] < GROUP_LOOT_WINDOW
 	local reason = not instance and "not_instance" or not LOOT_FORMATS[format] and "format" or looterKind ~= "Player" and "looter_unknown"
 		or rolled and "rolled" or "instance"
-	-- A recipe's line is always written; other loot once a session for each shape, the cast's spell left out as any spell can be last.
-	if not (recipe or NewShape("group loot", instance, reason, format, looterKind, rolled, castOf, method, threshold)) then return end
+	-- A recipe's line is always written; other loot once a session for each shape. The looter's own last spell is the datum
+	-- the question asks for; a group member's is left out, as any of theirs can be last.
+	local looterSpell = castOf == "looter" and castSpell or "-"
+	if not (recipe or NewShape("group loot", instance, reason, format, looterKind, rolled, castOf, looterSpell, method, threshold)) then return end
 	toolkit:Trace(ns.module, "group loot", "item", itemID, "recipe", recipe, "instance", instance or "-", "in_instance", (IsInInstance()) and true or false,
 		"would_record", recipe and reason == "instance", "reason", reason, "format", format, "looter", looterKind,
 		"after_roll", rolled, "roll_s", SecondsSince(rolledAt[itemID]),
