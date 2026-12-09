@@ -582,7 +582,10 @@ function ns.NavigationMixin:Sync()
 	--@debug@
 	ns.Perf("panel nav sync whole", navStarted)
 	--@end-debug@
-	ns.toolkit:Trace(ns.module, "nav set", "rows", rowCount, "controls_back", backCount)
+	if rowCount ~= self.navSetRows or backCount ~= self.navSetBack then
+		self.navSetRows, self.navSetBack = rowCount, backCount
+		ns.toolkit:Trace(ns.module, "nav set", "rows", rowCount, "controls_back", backCount)
+	end
 end
 
 -- The panel's own FrameGlow, from PortraitFrameTemplate, shows while the Professions window's does,
