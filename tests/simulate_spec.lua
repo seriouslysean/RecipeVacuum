@@ -2589,12 +2589,12 @@ describe("simulation", function()
 			local ok, err = pcall(function()
 				-- Fails if a rank the client has not spellLoaded yet stays on the fallback (Deck, 2026-11-26: only Apprentice showed).
 				local filled
-				assert(pns.BandTitle(164, 2, function() filled = pns.BandTitle(164, 2) end) == "Skill 76 to 150", "not spellLoaded yet")
+				assert(pns.BandTitle({ professionID = 164 }, 2, function() filled = pns.BandTitle({ professionID = 164 }, 2) end) == "Skill 76 to 150", "not spellLoaded yet")
 				spellLoaded = true
 				waiting()
 				assert(filled == "Journeyman", "the rank spell's subtext once spellLoaded")
-				assert(pns.BandTitle(164, 3) == "Skill 151 to 225", "a step with no spell")
-				assert(pns.BandTitle(999, 2) == "Skill 76 to 150", "a profession with no spells")
+				assert(pns.BandTitle({ professionID = 164 }, 3) == "Skill 151 to 225", "a step with no spell")
+				assert(pns.BandTitle({ professionID = 999 }, 2) == "Skill 76 to 150", "a profession with no spells")
 			end)
 			pns.seed, C_Spell, Spell = seed, spells, spellMixin
 			assert(ok, err)
@@ -4060,31 +4060,59 @@ describe("simulation", function()
 			end)
 		end)
 		-- The list's rank rows (Ranks.lua, ns.BandRanks; docs/design.md, "Ranks"). Blacksmithing's rank spells stand in for the seed's,
-		-- the cap is the profession's max rank, and two recipes are keyed as a rank could be: by its band (2) and by its spell (3100).
+		-- with a child line (2937) of spells of its own; the cap is the client's max rank for line 164. Two recipes are keyed as a rank
+		-- could be: by its band (2) and by its spell (3100).
 		describe("rank rows", function()
 			local saved, cap
-			local RANK_NAMES = { [3100] = "Journeyman", [3538] = "Expert", [9785] = "Artisan" }
+			local SPELLS = { [2018] = "Apprentice", [5101] = "Child Apprentice", [3100] = "Journeyman", [3538] = "Expert", [9785] = "Artisan", [5102] = "Child Journeyman", [5103] = "Child Expert", [5104] = "Child Artisan" }
+			local NAMES = { [2] = "Blacksmithing (Journeyman)", [3] = "Blacksmithing (Expert)", [4] = "Blacksmithing (Artisan)" }
 			local KEYS = { 2, 3100 }
-			local TRAINER, RIVAL, VENDOR, BOOK = 91001, 91002, 91003, 16072
-			local function Redraw()
-				pns.RanksChanged()
+			local TRAINER, RIVAL, VENDOR, BOOK, QUEST = 91001, 91002, 91003, 16072, 6607
+			local uncached, subtexts, waits = {}, {}, {}
+			-- Every stand-in frame's handler for the event, as the client sends it.
+			local function Fire(event, ...)
+				for _, frame in ipairs(made) do
+					local scripts = rawget(frame, "scripts")
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, event, ...) end
+				end
 				Flush()
 			end
 			local function Reread()
-				for _, frame in ipairs(made) do
-					local scripts = rawget(frame, "scripts")
-					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "NEW_RECIPE_LEARNED") end
-				end
+				Fire("NEW_RECIPE_LEARNED")
 				pns.ClearUnlearnedCache()
 				init(300)
 				Flush()
 			end
-			local function RankRow(band)
+			-- The client's cap moves: the skill event is the only news of it.
+			local function Cap(value)
+				cap = value
+				Fire("SKILL_LINES_CHANGED")
+			end
+			-- Saved records as a reload brings them; nothing in play writes them this way.
+			local function Records(ranks)
+				pns.db.ranks[164] = ranks
+				pns.RanksChanged()
+				Flush()
+			end
+			-- What the list shows, top to bottom: a heading's band, a row's text.
+			local function Shown()
+				local shownFrames = {}
 				for _, button in ipairs(buttons) do
-					local recipe = rawget(button, "recipe")
-					if button:IsShown() and recipe and recipe.isRank and recipe.band == band then return button end
+					if button:IsShown() and (rawget(button, "recipe") or rawget(button, "band")) and rawget(button, "points") then shownFrames[#shownFrames + 1] = button end
+				end
+				table.sort(shownFrames, function(left, right) return left.points[1][5] > right.points[1][5] end)
+				return shownFrames
+			end
+			local function RankRow(band)
+				for _, frame in ipairs(Shown()) do
+					local recipe = rawget(frame, "recipe")
+					if recipe and frame.Label.text == NAMES[band] then return frame end
 				end
 			end
+			local function Heading(band)
+				for _, frame in ipairs(Shown()) do if not rawget(frame, "recipe") and frame.band == band then return frame end end
+			end
+			local function Marks(row) return table.concat(row.markNames, ",") end
 			local function Search(text)
 				local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
 				box:SetText(text)
@@ -4092,15 +4120,22 @@ describe("simulation", function()
 				Flush()
 			end
 			setup(function()
-				saved = { spell = C_Spell, info = GetProfessionInfo, parens = PARENS_TEMPLATE, icon = QUESTION_MARK_ICON, markup = CreateAtlasMarkup,
-					all = C_TradeSkillUI.GetAllRecipeIDs, recipe = C_TradeSkillUI.GetRecipeInfo, rows = pns.SourceRows, waypoint = C_Map.CanSetUserWaypointOnMap }
-				pns.seed.rankSpell = { [164] = { [1] = 2018, [2] = 3100, [3] = 3538, [4] = 9785 } }
-				C_Spell = { IsSpellDataCached = function() return true end, GetSpellName = function() return "Blacksmithing" end,
-					GetSpellSubtext = function(id) return RANK_NAMES[id] or "" end, GetSpellTexture = function(id) return id end }
+				saved = { spell = C_Spell, spellMixin = Spell, info = GetProfessionInfo, parens = PARENS_TEMPLATE, icon = QUESTION_MARK_ICON, markup = CreateAtlasMarkup,
+					all = C_TradeSkillUI.GetAllRecipeIDs, recipe = C_TradeSkillUI.GetRecipeInfo, rankRows = pns.SourceRows, waypoint = C_Map.CanSetUserWaypointOnMap,
+					step = GetTrainerServiceStepIndex, service = GetTrainerServiceInfo, tooltip = C_TooltipInfo }
+				pns.seed.rankSpell = { [164] = { [1] = 2018, [2] = 3100, [3] = 3538, [4] = 9785 }, [2937] = { [1] = 5101, [2] = 5102, [3] = 5103, [4] = 5104 } }
+				-- A spell's text is empty until its data loads, as the client's.
+				C_Spell = { IsSpellDataCached = function(id) return not uncached[id] end, GetSpellName = function() return "Blacksmithing" end,
+					GetSpellSubtext = function(id) return not uncached[id] and (subtexts[id] or SPELLS[id]) or "" end, GetSpellTexture = function(id) return id end }
+				Spell = { CreateFromSpellID = function(_, id) return { ContinueOnSpellLoad = function(_, fn) waits[#waits + 1] = { id, fn } end } end }
 				PARENS_TEMPLATE, QUESTION_MARK_ICON = "(%s)", "question mark"
 				CreateAtlasMarkup = function(atlas) return atlas end
 				cap = 75
 				GetProfessionInfo = function() return "Blacksmithing", 0, 40, cap, 0, 0, 164 end
+				-- A trainer offering the next rank's spell.
+				GetTrainerServiceStepIndex = function() return 1 end
+				GetTrainerServiceInfo = function() return "Blacksmithing", "available" end
+				C_TooltipInfo = { GetTrainerService = function() return { type = Enum.TooltipDataType.Spell, id = pns.seed.rankSpell[164][pns.NextBand(cap)] } end }
 				C_TradeSkillUI.GetAllRecipeIDs = function()
 					local ids = saved.all()
 					for _, id in ipairs(KEYS) do ids[#ids + 1] = id end
@@ -4120,103 +4155,180 @@ describe("simulation", function()
 				pns.db.npcs[TRAINER] = { name = "Trainer", positions = { [1429] = { x = 0.5, y = 0.5, seen = 1 } } }
 				pns.db.npcs[RIVAL] = { name = "Rival", faction = "Horde", positions = { [1429] = { x = 0.5, y = 0.5, seen = 1 } } }
 				pns.db.found.items[BOOK] = { { kind = "vendor", npc = VENDOR, seen = 1 } }
+				Fire("PLAYER_LOGIN") -- the caps the skill event compares with
+				Records(nil)
 				Reread()
+				for _, button in ipairs(buttons) do button.SetHeaderText = function(self, text) self.title = text end end
 			end)
 			teardown(real(function()
-				C_Spell, GetProfessionInfo, PARENS_TEMPLATE, QUESTION_MARK_ICON, CreateAtlasMarkup = saved.spell, saved.info, saved.parens, saved.icon, saved.markup
-				C_TradeSkillUI.GetAllRecipeIDs, C_TradeSkillUI.GetRecipeInfo, pns.SourceRows = saved.all, saved.recipe, saved.rows
-				C_Map.CanSetUserWaypointOnMap = saved.waypoint
+				C_Spell, Spell, GetProfessionInfo, PARENS_TEMPLATE, QUESTION_MARK_ICON, CreateAtlasMarkup = saved.spell, saved.spellMixin, saved.info, saved.parens, saved.icon, saved.markup
+				C_TradeSkillUI.GetAllRecipeIDs, C_TradeSkillUI.GetRecipeInfo, pns.SourceRows = saved.all, saved.recipe, saved.rankRows
+				C_Map.CanSetUserWaypointOnMap, GetTrainerServiceStepIndex, GetTrainerServiceInfo, C_TooltipInfo = saved.waypoint, saved.step, saved.service, saved.tooltip
 				pns.seed.rankSpell, pns.db.ranks[164], pns.db.found.items[BOOK] = nil, nil, nil
 				for _, id in ipairs(KEYS) do pns.db.found.recipes[id] = nil end
 				pns.db.npcs[TRAINER], pns.db.npcs[RIVAL] = nil, nil
 				pns.panel.lastPick[164] = nil
+				Search("")
 				Reread()
 				pns.RanksChanged()
 				Flush()
 			end))
-			-- Fails if a rank shows once its cap is reached, if one not reached is not the first row under its band's heading, if a band
-			-- that holds only its rank row is left out, or if the row is not named as the trainer names a rank: the spell's name, its rank
-			-- in parentheses (Blizzard_TrainerUI.lua, ClassTrainerFrame_InitServiceButton).
-			it("a rank not reached is the first row under its band, named as the trainer names it, and a rank reached has none", function()
+			-- Fails if a rank shows once its cap is reached or hides before; if one not reached is not the first row under its band's
+			-- heading; if a band that holds only its rank row is left out; if a cap that is no multiple of 75 (90, 165) loses its rank
+			-- or the source recorded at it; if the cap's own event or a trainer's record does not redraw the rows; or if the row is not
+			-- named as the trainer names a rank: the spell's name, its rank in parentheses (Blizzard_TrainerUI.lua, ClassTrainerFrame_InitServiceButton).
+			it("a rank not reached is the first row under its band, whatever the cap, with what a trainer recorded at it", function()
 				-- No recipe here is in band 4: its heading shows only with its rank row.
-				local cases = { { cap = 75, ranks = { 2, 3, 4 } }, { cap = 150, ranks = { 3, 4 } }, { cap = 300, ranks = {} } }
+				local cases = { { cap = 75, ranks = { 2, 3, 4 } }, { cap = 90, ranks = { 2, 3, 4 } }, { cap = 150, ranks = { 3, 4 } },
+					{ cap = 165, ranks = { 3, 4 } }, { cap = 300, ranks = {} } }
 				for _, case in ipairs(cases) do
-					cap = case.cap
-					Redraw()
-					local items, shown, lastBand = pns.panel.List.items, {}, 0
-					for index, item in ipairs(items) do
-						lastBand = item.band or lastBand
-						if item.recipe and item.recipe.isRank then
-							shown[#shown + 1] = item.recipe.band
-							assert(items[index - 1].band == item.recipe.band, ("cap %d: band %d's rank is not first under its heading"):format(case.cap, item.recipe.band))
+					Records(nil)
+					Cap(case.cap)
+					local shownFrames, shown = Shown(), {}
+					for index, frame in ipairs(shownFrames) do
+						for band, name in pairs(NAMES) do
+							if rawget(frame, "recipe") and frame.Label.text == name then
+								shown[#shown + 1] = band
+								local above = shownFrames[index - 1]
+								assert(above and not rawget(above, "recipe") and above.band == band, ("cap %d: %s is not first under its heading"):format(case.cap, name))
+							end
 						end
 					end
 					assert(table.concat(shown, ",") == table.concat(case.ranks, ","), ("cap %d: rank rows for bands %s"):format(case.cap, table.concat(shown, ",")))
-					assert((lastBand == 4) == (tContains(case.ranks, 4) and true or false), ("cap %d: the last heading is band %d"):format(case.cap, lastBand))
+					assert((Heading(4) ~= nil) == (tContains(case.ranks, 4) and true or false), ("cap %d: band 4's heading"):format(case.cap))
+					if case.ranks[1] then
+						local next = case.ranks[1]
+						assert(Marks(RankRow(next)) == "unknown", ("cap %d: a rank with no record shows %s"):format(case.cap, Marks(RankRow(next))))
+						assert(pns.NoteTrainerRank(TRAINER), ("cap %d: the trainer's rank is not recorded"):format(case.cap))
+						Flush()
+						assert(Marks(RankRow(next)) == "trainer", ("cap %d: the trainer recorded at it shows %s"):format(case.cap, Marks(RankRow(next))))
+					end
 				end
-				cap = 75
-				Redraw()
-				assert(RankRow(2).Label.text == "Blacksmithing (Journeyman)", "the rank row says " .. tostring(RankRow(2).Label.text))
+				Records(nil)
+				Cap(75)
+			end)
+			-- Fails if a child line's page reads headings and rank rows from different lines, or, with no parent given, reads its cap as 0
+			-- and lists every rank, Apprentice included.
+			it("a child line's headings and rank rows read one line, and its own cap without a parent", function()
+				local page = ProfessionsFrame.CraftingPage
+				local cases = {
+					{ name = "with its parent", id = 2938, parent = 164, title = "Journeyman", first = 2 },
+					{ name = "without a parent", id = 2937, title = "Child Journeyman", first = 2 },
+				}
+				for _, case in ipairs(cases) do
+					page.Init(page, { professionID = case.id, parentProfessionID = case.parent, professionName = "Blacksmithing", skillLevel = 40, maxSkillLevel = 75 })
+					Flush()
+					local heading, rankRows = Heading(case.first), {}
+					for _, frame in ipairs(Shown()) do
+						local recipe = rawget(frame, "recipe")
+						if recipe and frame.Label.text:find("(", 1, true) then rankRows[#rankRows + 1] = frame.Label.text end
+					end
+					assert(heading and heading.title == case.title, ("%s: band 2's heading says %s"):format(case.name, tostring(heading and heading.title)))
+					assert(rankRows[1] == ("Blacksmithing (%s)"):format(case.title), ("%s: band 2's rank row says %s"):format(case.name, tostring(rankRows[1])))
+					assert(#rankRows == 3, ("%s: %d rank rows at cap 75"):format(case.name, #rankRows))
+				end
+				init(300)
+				Flush()
 			end)
 			-- Fails if a rank row's mark is not the type of what was recorded for it (a trainer, a book's own sellers, a quest), the unknown
-			-- mark with nothing recorded or only the other faction's, or if it shows a recipe's skill-up arrow or craftable count.
+			-- mark with nothing recorded or only the other faction's, if an NPC's faction learned later leaves its mark, or if it shows a
+			-- recipe's skill-up arrow or craftable count.
 			it("a rank row carries its sources' marks, else the unknown mark, and no arrow or count", function()
 				local function Sources(npcs, items, quests) return { [75] = { npcs = npcs or {}, items = items or {}, quests = quests or {} } } end
 				local cases = {
 					{ name = "a trainer", ranks = Sources({ [TRAINER] = 1 }), marks = "trainer" },
 					{ name = "a book a vendor sells", ranks = Sources(nil, { [BOOK] = 1 }), marks = "vendor" },
-					{ name = "a quest", ranks = Sources(nil, nil, { [6607] = TRAINER }), marks = "quest" },
+					{ name = "a quest", ranks = Sources(nil, nil, { [QUEST] = TRAINER }), marks = "quest" },
 					{ name = "a trainer and a book", ranks = Sources({ [TRAINER] = 1 }, { [BOOK] = 1 }), marks = "trainer,vendor" },
 					{ name = "the other faction's trainer", ranks = Sources({ [RIVAL] = 1 }), marks = "unknown" },
 					{ name = "nothing recorded", marks = "unknown" },
 				}
 				for _, case in ipairs(cases) do
-					pns.db.ranks[164] = case.ranks
-					Redraw()
+					Records(case.ranks)
 					local row = RankRow(2)
-					assert(table.concat(row.markNames, ",") == case.marks, ("%s: marks %s"):format(case.name, table.concat(row.markNames, ",")))
+					assert(Marks(row) == case.marks, ("%s: marks %s"):format(case.name, Marks(row)))
 					assert(not row.SkillUps:IsShown() and not row.Count:IsShown(), case.name .. ": a rank row shows an arrow or a count")
 				end
+				Records(Sources({ [TRAINER] = 1 }))
+				pns.NoteNPCFaction(TRAINER, "Horde")
+				Flush()
+				assert(Marks(RankRow(2)) == "unknown", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
+				pns.db.npcs[TRAINER].faction = nil
+				Records(nil)
 			end)
-			-- Fails if the list opens on a rank row while it holds a recipe, if a pick of it is not kept as the profession's last pick or
-			-- the way back from the details, if its key is shared with a recipe (both keyed rows would look chosen), or if its details show
-			-- reagents, lose its sources and Map Pin, or say nothing of a rank with no source.
+			-- Fails if a rank's name stays on the band's title once its spell loads, or, with no rank in the spell's data, reads as the bare
+			-- profession name on every band.
+			it("a rank row is named once its spell loads, and by its band's title while the spell gives no rank", function()
+				uncached[3100] = true
+				wipe(waits)
+				pns.RanksChanged()
+				Flush()
+				assert(RankRow(2) == nil and Heading(2), "a rank whose spell has not loaded is named before it loads")
+				local fallback
+				for _, frame in ipairs(Shown()) do if rawget(frame, "recipe") and frame.Label.text == pns.BandTitle(pns.panel.profession, 2) then fallback = frame end end
+				assert(fallback and fallback.Label.text == "Skill 76 to 150", "the waiting rank row says " .. tostring(fallback and fallback.Label.text))
+				uncached[3100] = nil
+				for _, wait in ipairs(waits) do wait[2]() end
+				Flush()
+				assert(RankRow(2), "the rank row is not named once its spell loads")
+				subtexts[3538] = ""
+				pns.RanksChanged()
+				Flush()
+				local expert
+				for _, frame in ipairs(Shown()) do if rawget(frame, "recipe") and frame.Label.text == "Skill 151 to 225" then expert = frame end end
+				assert(expert and RankRow(3) == nil, "a spell with no rank names the row " .. tostring(expert and expert.Label.text))
+				subtexts[3538] = nil
+				pns.RanksChanged()
+				Flush()
+			end)
+			-- Fails if the list opens on a rank row while it holds a recipe, if a pick of it is not kept as the profession's last pick, the
+			-- way back from the details or through its band closing, if its key is shared with a recipe (both keyed rows would look
+			-- chosen), or if its details show reagents, lose its sources and Map Pin (a trainer's, a quest's giver's), or say nothing of
+			-- a rank with no source.
 			it("a rank row is chosen only as the player's pick, keyed apart from every recipe, and its details show its sources and no reagents", function()
-				local panel, page = pns.panel, ProfessionsFrame.CraftingPage
+				local panel, page, details = pns.panel, ProfessionsFrame.CraftingPage, pns.panel.Details
 				local schematic = C_TradeSkillUI.GetRecipeSchematic
 				-- Every recipe needs two reagents.
 				local reagents = { { reagentType = 1, quantityRequired = 1, reagents = { { itemID = 1 } } }, { reagentType = 1, quantityRequired = 1, reagents = { { itemID = 2 } } } }
 				C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = reagents } end
-				pns.db.ranks[164] = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } }
+				Records({ [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } })
 				-- With band 1 closed, band 2's rank row is the list's first row.
 				panel.List.toggled["164:1"] = false
 				panel.lastPick[164], panel.selected = nil, false
-				Redraw()
-				assert(panel.selected and not panel.selected.isRank, "the list opened on a rank row")
+				pns.RanksChanged()
+				Flush()
+				assert(details.Name.text ~= NAMES[2], "the list opened on a rank row")
 				panel.List.toggled["164:1"] = nil
-				Redraw()
+				pns.RanksChanged()
+				Flush()
 				local chosen = {}
 				for _, button in ipairs(buttons) do button.SetSelected = function(self, on) chosen[self] = on end end
 				local row = RankRow(2)
 				row.scripts.OnClick(row, "LeftButton")
 				Flush()
-				assert(panel.selected == row.recipe and panel.lastPick[164] == row.recipe.recipeID, "the rank row is not the pick")
-				assert(panel.Nav:BackFrame() == row, "the way back from the details is not the rank row")
-				Redraw()
-				row = RankRow(2)
-				assert(panel.selected == row.recipe, "the rank pick did not stay through a redraw")
-				for _, button in ipairs(buttons) do
-					if button:IsShown() and rawget(button, "recipe") then
-						assert((chosen[button] == true) == (button == row), button.Label.text .. " looks chosen with the rank row")
-					end
+				for _, frame in ipairs(Shown()) do
+					if rawget(frame, "recipe") then assert((chosen[frame] == true) == (frame == row), frame.Label.text .. " looks chosen with the rank row") end
 				end
-				local details = panel.Details
-				assert(details.Name.text == "Blacksmithing (Journeyman)", "the details name " .. tostring(details.Name.text))
+				assert(panel.Nav:BackFrame() == row, "the way back from the details is not the rank row")
+				assert(details.Name.text == NAMES[2], "the details name " .. tostring(details.Name.text))
 				assert(not details.ReagentsLabel:IsShown(), "the details show reagents")
 				for _, button in ipairs(details.reagentRows) do assert(not button:IsShown(), "a reagent row shows") end
 				local single = details.Pins.mapButton.single
-				assert(single and single.target.mapID == 1429 and single.label:find("Trainer", 1, true), "Map Pin is not at the rank's trainer")
+				assert(single and single.target.mapID == 1429 and single.label == "Trainer, Trainer", "Map Pin is at " .. tostring(single and single.label))
 				assert(not details.Sub:IsShown(), "a rank with a source says it has none")
+				-- Its band closed and opened again: the pick and its details stay.
+				local heading = Heading(2)
+				heading.scripts.OnClick(heading)
+				Flush()
+				assert(details.Name.text == NAMES[2], "closing the rank's band moved the details to " .. tostring(details.Name.text))
+				heading = Heading(2)
+				heading.scripts.OnClick(heading)
+				Flush()
+				assert(details.Name.text == NAMES[2] and chosen[RankRow(2)] == true, "opening the rank's band lost the pick")
+				-- A quest's giver is its place on the map.
+				Records({ [75] = { npcs = {}, items = {}, quests = { [QUEST] = TRAINER } } })
+				single = details.Pins.mapButton.single
+				assert(single and single.target.mapID == 1429 and single.label == "Quest Title 6607, Quest", "Map Pin for a quest is at " .. tostring(single and single.label))
 				local unsourced = RankRow(3)
 				unsourced.scripts.OnClick(unsourced, "LeftButton")
 				Flush()
@@ -4227,12 +4339,13 @@ describe("simulation", function()
 				-- Another profession, then this one again: its pick comes back, a row to return to.
 				page.Init(page, { professionID = 165, professionName = "Other", skillLevel = 40, maxSkillLevel = 75 })
 				Flush()
-				assert(not (panel.selected and panel.selected.isRank), "another profession opened on a rank row")
+				assert(details.Name.text ~= NAMES[2], "another profession opened on a rank row")
 				init(300)
 				Flush()
-				assert(panel.selected and panel.selected.isRank and panel.selected.band == 2, "the rank pick did not come back with its profession")
+				assert(details.Name.text == NAMES[2], "the rank pick did not come back with its profession: " .. tostring(details.Name.text))
 				assert(panel.Nav.rowFocused, "the restored rank pick is no row to return to")
 				C_TradeSkillUI.GetRecipeSchematic = schematic
+				Records(nil)
 			end)
 			-- Fails if a rank row ignores the search the list follows, if the list holding only rank rows chooses none, or if a rank is
 			-- counted as a recipe on the discovery bar.
@@ -4241,22 +4354,18 @@ describe("simulation", function()
 				for _, frame in ipairs(made) do if rawget(frame, "Fill") and rawget(frame, "text") then bar = frame end end
 				local function Ranks()
 					local bands = {}
-					for _, item in ipairs(panel.List.items) do if item.recipe and item.recipe.isRank then bands[#bands + 1] = item.recipe.band end end
+					for band = 2, 4 do if RankRow(band) then bands[#bands + 1] = band end end
 					return table.concat(bands, ",")
 				end
 				Search("")
 				local list = pns.GetListedRecipes(panel.profession)
 				assert(Ranks() == "2,3,4" and bar.text.text == ("%d Unlearned"):format(#list), "the bar says " .. bar.text.text .. " with rank rows")
 				local recipeRow
-				for _, button in ipairs(buttons) do
-					local recipe = rawget(button, "recipe")
-					if button:IsShown() and recipe and not recipe.isRank then recipeRow = recipeRow or button end
-				end
+				for _, frame in ipairs(Shown()) do if rawget(frame, "recipe") and frame.Label.text:find("Plans", 1, true) then recipeRow = recipeRow or frame end end
 				recipeRow.scripts.OnClick(recipeRow, "LeftButton")
 				Search("journeyman")
-				assert(Ranks() == "2", "a search for its rank shows rank rows " .. Ranks())
-				assert(#panel.List.items == 2, "a search for its rank shows " .. #panel.List.items .. " items")
-				assert(panel.selected and panel.selected.isRank, "a list of only a rank row chose none")
+				assert(Ranks() == "2" and #Shown() == 2, "a search for its rank shows " .. #Shown() .. " shownFrames, rank rows " .. Ranks())
+				assert(panel.Details.Name.text == NAMES[2], "a list of only a rank row chose " .. tostring(panel.Details.Name.text))
 				Search("plans")
 				assert(Ranks() == "", "a search for recipes shows rank rows " .. Ranks())
 				Search("")
