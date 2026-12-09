@@ -349,17 +349,24 @@ function ns.PanelMixin:Update()
 	--@end-debug@
 	-- A recipe is always chosen while the list has one, as the window opens on one: the last one chosen
 	-- in this profession, else the first. The details then never open or close under the cursor. A rank row
-	-- is chosen only as the last pick, or when the list holds nothing else (docs/design.md, "Ranks").
+	-- is chosen only as the last pick, or when the list holds nothing else, a rank not reached before one reached
+	-- (docs/design.md, "Ranks").
 	if not self.selected then
-		local first, firstRank, last
+		local first, firstRank, firstReached, last
 		for _, item in ipairs(newItems) do
 			local recipe = item.recipe
 			if recipe then
-				if recipe.isRank then firstRank = firstRank or recipe else first = first or recipe end
+				if not recipe.isRank then
+					first = first or recipe
+				elseif recipe.learned then
+					firstReached = firstReached or recipe
+				else
+					firstRank = firstRank or recipe
+				end
 				if recipe.recipeID == self.lastPick[self.profession.professionID] then last = recipe end
 			end
 		end
-		self.selected = last or first or firstRank or false
+		self.selected = last or first or firstRank or firstReached or false
 	end
 	self:ShowDetails()
 	--@debug@

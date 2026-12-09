@@ -4859,7 +4859,8 @@ describe("simulation", function()
 			-- Fails if a reached rank shows with Already Known off, or reads its spell then (the box off reads only the ranks it
 			-- lists); if with the box on a reached rank is not the first row under its band in the learned color, the unreached
 			-- rows change, or the box off again keeps them (the kept rows tell the two states apart); if a learned rank cannot be
-			-- chosen with its sources and Map Pin; or if showing them moves the discovery bar's count.
+			-- chosen with its sources and Map Pin; if a list of only rank rows opens on a reached one while one is not reached; or
+			-- if showing them moves the discovery bar's count.
 			it("with Already Known ticked the reached ranks show first under their bands in the learned color", function()
 				local panel, details = pns.panel, pns.panel.Details
 				local bar = panel.DiscoveryBar
@@ -4898,6 +4899,14 @@ describe("simulation", function()
 					local single = details.Pins.mapButton.single
 					assert(details.Name.text == NAMES[2], "a learned rank's details name " .. tostring(details.Name.text))
 					assert(single and single.label == "Trainer, Trainer", "a learned rank's Map Pin is at " .. tostring(single and single.label))
+					-- Every source box off: only rank rows, and the list opens on the first not reached.
+					panel.lastPick[164], panel.selected = nil, false
+					pns.options.listFilters = { learned = true, trainer = false, vendor = false, quest = false, drop = false, unknown = false }
+					pns.RequestPanel()
+					Flush()
+					assert(RankBands() == "1L,2L,3,4", "with only rank rows the list shows " .. RankBands())
+					assert(details.Name.text == NAMES[3], "with only rank rows the list opens on " .. tostring(details.Name.text))
+					panel.lastPick[164], panel.selected = nil, false
 					Box(false)
 					assert(RankBands() == "3,4", "the box off again lists ranks " .. RankBands())
 					assert(bar.text.text == counted, "the box off again moved the discovery bar: " .. bar.text.text)
