@@ -4040,8 +4040,9 @@ describe("simulation", function()
 					assert(Jump(first, UP) == arrow, "up from the list's first item is not the arrow")
 					assert(Jump(arrow, UP) == close, "up from the arrow is not the close button")
 					-- Down from the closed arrow goes back into the list, never to the details while the list has a stop in view
-					-- (Deck, 2026-12-08: down from the arrow went to the details): the stop last on if in view, else the first in
-					-- view; with none in view no jump of ours, so the search finds the details or the empty list's reason. Right stays.
+					-- (Deck, 2026-12-08: down from the arrow went to the details): to the stop the cursor left for the arrow if it
+					-- still shows its row in view, else the first in view, read as the cursor enters the arrow; with none in view no
+					-- jump of ours, so the search finds the details or the empty list's reason. Right stays.
 					local list = pns.panel.List
 					local RIGHT, VIEW_TOP, VIEW_BOTTOM, PITCH = 4, 1000, 800, 40
 					local function Place(offset)
@@ -4050,26 +4051,53 @@ describe("simulation", function()
 							frame.GetTop, frame.GetBottom = function() return top end, function() return top - PITCH end
 						end
 					end
+					local function On(frame) game:SetTargetButtonForFrame(ProfessionsFrame, frame) end
+					local function Name(frame) return frame and tostring(frame.index or frame.navKind) or "the search" end
 					list.scroll.GetTop, list.scroll.GetBottom = function() return VIEW_TOP end, function() return VIEW_BOTTOM end
-					local downCases = {
-						{ name = "the stop last on, in view", offset = 0, last = 3, want = 3 },
-						{ name = "the stop last on, scrolled away", offset = 2 * PITCH, last = 1, want = 3 },
-						{ name = "no stop last on", offset = 0, want = 1 },
-						{ name = "no stop in view", offset = 100 * PITCH },
-					}
-					for _, case in ipairs(downCases) do
-						Place(case.offset)
-						nav.lastFocused = case.last or false
-						nav:Sync()
-						local down = Jump(arrow, DOWN)
-						local want = case.want and list.frames[case.want]
-						assert(down == want, ("%s: down from the arrow is %s"):format(case.name, down and tostring(down.index) or "the search"))
-						assert(Jump(arrow, RIGHT) == arrow, case.name .. ": right from the arrow leaves it")
-						assert(Jump(first, UP) == arrow, case.name .. ": up from the list's first item is not the arrow")
+					Place(0)
+					nav:Sync()
+					-- A on a lower row, then up the list to its first item and up to the arrow: down is that first item.
+					local lower
+					for index = 5, list.high do
+						local frame = list.frames[index]
+						if frame and frame:IsShown() and frame.recipe then lower = frame break end
 					end
+					On(lower)
+					lower.scripts.OnClick(lower, "LeftButton")
+					Flush()
+					local climbed, steps = lower, 0
+					while climbed ~= arrow and steps < 30 do
+						climbed, steps = Jump(climbed, UP), steps + 1
+						On(climbed)
+					end
+					assert(climbed == arrow, "up from the lower row never reached the arrow")
+					assert(Jump(arrow, DOWN) == first, "after walking up from a lower row, down from the arrow is " .. Name(Jump(arrow, DOWN)))
+					assert(Jump(arrow, RIGHT) == arrow, "right from the arrow leaves it")
+					-- The stop left for the arrow scrolled out of view inside the window of frames: down is the first in view.
+					On(list.frames[3])
+					Place(3 * PITCH)
+					On(arrow)
+					assert(Jump(arrow, DOWN) == list.frames[4], "with the stop left out of view, down from the arrow is " .. Name(Jump(arrow, DOWN)))
+					Place(0)
+					-- A filter change rebuilds the list under the cursor on the arrow: the frame left shows another row now.
+					On(list.frames[4])
+					On(arrow)
+					pns.options.listFilters = { quest = false }
+					pns.RequestPanel()
+					Flush()
+					Place(0)
+					nav:Sync()
+					assert(Jump(arrow, DOWN) == list.frames[1], "after a filter change, down from the arrow is " .. Name(Jump(arrow, DOWN)))
+					pns.options.listFilters = nil
+					pns.RequestPanel()
+					Flush()
+					-- Nothing in view: no jump of ours.
+					Place(100 * PITCH)
+					On(arrow)
+					assert(not Jump(arrow, DOWN), "with no stop in view, down from the arrow is " .. Name(Jump(arrow, DOWN)))
 					list.scroll.GetTop, list.scroll.GetBottom = nil, nil
 					for _, frame in pairs(list.frames) do frame.GetTop, frame.GetBottom = nil, nil end
-					nav.lastFocused = false
+					nav.lastFocused, nav.arrowFrom, pns.panel.selected = false, false, false
 					nav:Sync()
 					nav.zone = "outside"
 					nav:ApplyIgnore()

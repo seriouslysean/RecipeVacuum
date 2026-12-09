@@ -27,6 +27,8 @@ function ns.NavigationMixin:Init(parent)
 	self.hints = {} -- [list or details] = the right-stick hint on that scroll bar's thumb
 	self.created = false -- frames were adopted since Blizzard's button list was read
 	self.refreshedAt, self.refreshMs = false, 0
+	self.at = false -- the stop the cursor is on, as it last entered one of ours
+	self.arrowFrom = false -- the list stop the cursor left for the arrow: { frame, recipe, band }; a pooled frame may show another row
 	self.RunSync = function() self:Sync() end
 	self.RunEvaluate = function() self:Evaluate() end
 end
@@ -304,6 +306,13 @@ function ns.NavigationMixin:Evaluate()
 end
 
 function ns.NavigationMixin:Entered(frame)
+	local left = self.at
+	self.at = frame
+	local filters = self.panel.Filters
+	if filters and frame == filters.arrow then
+		self.arrowFrom = left and left.list == self.panel.List and { frame = left, recipe = left.recipe, band = left.band } or false
+		if not self:Deferred() and NavAvailable() then self:ArrowDown() end
+	end
 	local from, kind = self.zone, frame.navKind
 	self.zone = (kind == "toggle" and "outside") or (kind == "place" and "places") or (kind == "filter" and "filters") or (kind and "details") or "list"
 	self:ApplyIgnore()
@@ -363,32 +372,38 @@ function ns.NavigationMixin:FilterJumps()
 	return filters.arrow
 end
 
--- Down from the closed filter arrow goes back into the list: to the stop the cursor last had there if in view, else the
--- first in view. Left to itself the search looks down from the panel's right edge, where the details' made item is
+-- Down from the closed filter arrow goes back into the list: to the list stop the cursor left for the arrow if it still
+-- shows the same row (a rebuild or a scroll hands frames to other rows) in view, else the first stop in view, read when the cursor enters the arrow and again at each Sync
+-- while it is there. Left to itself the search looks down from the panel's right edge, where the details' made item is
 -- nearer than any row. Nothing lies right of the arrow (the panel is the rightmost window). With no list stop in view,
 -- the search finds the details or the empty list's reason.
-function ns.NavigationMixin:ArrowDown(top)
-	local filters = self.panel.Filters
-	if top ~= filters.arrow then return end
-	self:Set(top, SMART_NAV_INPUT_DIRECTION.RIGHT, top)
-	if filters.menu and filters.menu:IsShown() then return end
+function ns.NavigationMixin:ArrowTarget()
 	local list = self.panel.List
-	local scroll = list.scroll
-	local viewTop, viewBottom = scroll:GetTop(), scroll:GetBottom()
+	local viewTop, viewBottom = list.scroll:GetTop(), list.scroll:GetBottom()
 	if not (viewTop and viewBottom) then return end
-	local frames = list.frames
-	local target = self.lastFocused and frames[self.lastFocused]
-	if not (target and InView(target, viewTop, viewBottom)) then
-		target = nil
-		for index = list.low, list.high do
-			local frame = frames[index]
-			if frame and InView(frame, viewTop, viewBottom) then
-				target = frame
-				break
-			end
-		end
+	local from = self.arrowFrom
+	if from and from.frame.recipe == from.recipe and from.frame.band == from.band and InView(from.frame, viewTop, viewBottom) then
+		return from.frame
 	end
-	if target then self:Set(top, SMART_NAV_INPUT_DIRECTION.DOWN, target) end
+	for index = list.low, list.high do
+		local frame = list.frames[index]
+		if frame and InView(frame, viewTop, viewBottom) then return frame end
+	end
+end
+
+function ns.NavigationMixin:ArrowDown()
+	local filters = self.panel.Filters
+	local arrow = filters.arrow
+	if not arrow:IsVisible() then return end
+	self:Set(arrow, SMART_NAV_INPUT_DIRECTION.RIGHT, arrow)
+	if filters.menu and filters.menu:IsShown() then return end -- down walks the open list (FilterJumps)
+	local target = self:ArrowTarget()
+	if target then
+		self:Set(arrow, SMART_NAV_INPUT_DIRECTION.DOWN, target)
+	elseif self.set[arrow] and self.set[arrow][SMART_NAV_INPUT_DIRECTION.DOWN] then
+		SmartNavigation_ClearJumpNavigationOverridesInDirection(arrow, SMART_NAV_INPUT_DIRECTION.DOWN)
+		self.set[arrow][SMART_NAV_INPUT_DIRECTION.DOWN] = nil
+	end
 end
 
 -- A rebuild clears every jump for the fill to set again across frames; the open filter list keeps its own meanwhile, so a
@@ -434,7 +449,7 @@ function ns.NavigationMixin:Collect()
 	end
 	-- Down from the window's last frame stays in the list; right is the way to the details.
 	if previous then self:Set(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous) end
-	self:ArrowDown(top)
+	if top == self.panel.Filters.arrow then self:ArrowDown() end
 	if not self.panel.selected then return 0, 0 end
 	local into = details.Output
 	local first, rowCount = nil, 0
