@@ -227,8 +227,9 @@ function ns.RowMixin:Setup()
 	self.Known = self:CreateTexture(nil, "ARTWORK")
 	self.Known:SetAtlas(KNOWN_ATLAS, false)
 	self.Known:SetSize(SKILL_HEIGHT, SKILL_HEIGHT)
-	-- Where the slot's arrow sits (Blizzard_ProfessionsRecipeList.xml, the SkillUps Icon's anchor).
-	self.Known:SetPoint("RIGHT", self.SkillUps, "RIGHT", 0, -1)
+	-- Where the slot's arrow sits (Blizzard_ProfessionsRecipeList.xml, the SkillUps Icon's anchor), from the row and not the
+	-- slot, which an Optimal arrow lifts a pixel and a recycled row keeps.
+	self.Known:SetPoint("RIGHT", self, "LEFT", SKILL_X + SKILL_WIDTH, -1)
 	self.Known:Hide()
 
 	-- Marks stack from the right edge, in display order from the left.

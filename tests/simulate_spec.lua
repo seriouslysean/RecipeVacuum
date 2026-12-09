@@ -4151,7 +4151,7 @@ describe("simulation", function()
 					-- Learned in the recipe list's learned color, in reach white, out of reach grey (List.lua, NameColor).
 					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
 					for name, want in pairs(colors) do assert(RowColor(name) == want, name .. " is not drawn in its state's color") end
-					-- Fails if a known row has no check in the skill-up arrow's slot, an unlearned one has one, or the check is not
+					-- Fails if a known row has no check in the skill-up arrow's slot (fixed, not moved by a recycled row's Optimal lift), an unlearned one has one, or the check is not
 					-- the tracker's; or if a known row that could give skill shows an arrow, or either row loses its count.
 					local checks = { ["Known 901"] = "ui-questtracker-tracker-check", ["Plans: Near"] = false, ["Plans: Sourced"] = false }
 					for name, want in pairs(checks) do
@@ -4159,7 +4159,9 @@ describe("simulation", function()
 						local known = row.Known
 						local shown = known:IsShown() and rawget(known, "atlas") or false
 						assert(shown == want, name .. " shows check " .. tostring(shown))
-						assert(not want or known.points[1][2] == row.SkillUps, name .. "'s check is not in the arrow's slot")
+						-- Anchored to the row at the slot's right (SKILL_X -9 + SKILL_WIDTH 26), never to the slot an Optimal arrow lifts.
+						local at = known.points[1]
+						assert(not want or (at[2] == row and at[3] == "LEFT" and at[4] == 17 and at[5] == -1), name .. "'s check is not fixed in the arrow's slot")
 					end
 					local cases = {
 						{ name = "known", learned = true, arrow = false, count = true },
