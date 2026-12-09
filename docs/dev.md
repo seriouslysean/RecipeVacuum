@@ -34,7 +34,9 @@
 
 - Code between `--@debug@` and `--@end-debug@` exists in a checkout, and every file still compiles without it.
 - The release workflow renames the markers, so every tagged build is a tester build (kit standards, "Tester build").
-- A tester build changes no setting, runs only `testerWatch` handlers, keeps only `testerKeep` lines, and touches no navigation, hook or row timing (`ns.tester`).
+- A tester build changes no setting and touches no navigation, hook or row timing (`ns.tester`).
+- An alpha or beta tag runs only `testerWatch` handlers and keeps only `testerKeep` lines and the kit's own kept lines, `saved held` and `saved repaired` among them.
+- A release tag, a version with neither word, keeps only the kit's release lines: this addon lists no `releaseWatch` or `releaseKeep`, so it runs none of its watch handlers, writes none of its own lines and keeps no timings.
 - A checkout build adds `perf`, `scan`, `layout` and `sharetest`, writes `PERF` lines at logout, and turns on `scriptErrors`.
 - `sharetest` builds, decodes, merges and whispers every reply to the same character.
 - `way` shows how this account sends shared finds, and `setway group` or `setway whisper` switches it; with no word it switches to the other (kit `docs/sharing.md`, "Group delivery").

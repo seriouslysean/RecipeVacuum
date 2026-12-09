@@ -116,6 +116,7 @@ SlashCmdList = {}
 UISpecialFrames = {}
 NORMAL_FONT_COLOR = { WrapTextInColorCode = function(_, text) return text end }
 HIGHLIGHT_FONT_COLOR = NORMAL_FONT_COLOR
+RED_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cffff2020" .. text .. "|r" end }
 GRAY_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cff808080" .. text .. "|r" end }
 LIGHTGRAY_FONT_COLOR = { r = 0.75, g = 0.75, b = 0.75 }
 -- Class colors are color objects in the client, so addon code may call their methods.
@@ -233,6 +234,65 @@ function client.Fire(event, ...)
 	end
 end
 
+-- Settings: the add-on setting's inbound call refuses function values in any argument
+-- (Blizzard_SettingsInbound.lua, ErrorIfFunctionArgs). The proxy setting's takes them, but ProxySettingMixin:Init calls a
+-- function default or name unprotected (Blizzard_Setting.lua, ErrorIfInvalidSettingArguments), so one from addon code
+-- taints the SettingsPanel.settings entry that an action button's click walks; the stand-in refuses it. A setting reads,
+-- writes and resets as Blizzard's SettingMixin does: a write the derived setter ignores still announces the value.
+-- client.settings holds each setting by its key (add-on) or variable (proxy).
+client.settings = {}
+client.PROXY_FUNCTION = "a proxy setting's default or name is a function: Blizzard calls it unprotected at creation "
+	.. "(ProxySettingMixin:Init), tainting SettingsPanel.settings and with it every action button's click"
+-- The setting a registration returns belongs to Blizzard: a field written on it is a write into its object, so the
+-- stand-in hands back a view that refuses writes and runs each method on the real one.
+local function ReadOnly(setting)
+	return setmetatable({}, {
+		__index = function(_, field)
+			local value = setting[field]
+			if type(value) == "function" then return function(_, ...) return value(setting, ...) end end
+			return value
+		end,
+		__newindex = function(_, field) error("a field was written on a setting Blizzard owns: " .. tostring(field), 2) end,
+	})
+end
+function client.NewSetting(kind, _, ...)
+	local arguments, count = { ... }, select("#", ...)
+	if kind == "addon" then
+		for index = 1, count do
+			assert(type(arguments[index]) ~= "function", "Function values are not allowed for settings APIs")
+		end
+	else
+		assert(type(arguments[3]) ~= "function" and type(arguments[4]) ~= "function", client.PROXY_FUNCTION)
+	end
+	local setting
+	if kind == "addon" then
+		local variable, key, store, _, label, default = ...
+		if store[key] == nil then store[key] = default end -- AddOnSettingMixin:Init writes the default where none is saved
+		setting = { variable = variable, key = key, label = label }
+		function setting:GetValueDerived() if store[key] == nil then return default end return store[key] end
+		function setting:SetValueDerived(value) store[key] = value end
+		function setting:GetDefaultValueDerived() return default end
+	else
+		-- Settings.RegisterProxySetting(category, variable, varType, name, default, getValue, setValue)
+		local variable, _, label, default, getValue, setValue = ...
+		setting = { variable = variable, key = variable, label = label }
+		function setting:GetValueDerived() return getValue() end
+		function setting:SetValueDerived(value) setValue(value) end
+		function setting:GetDefaultValueDerived() return default end
+	end
+	function setting:GetValue() return self:GetValueDerived() end
+	function setting:GetDefaultValue() return self:GetDefaultValueDerived() end
+	function setting:SetValue(value)
+		if self:GetValueDerived() ~= value then self:SetValueDerived(value) end
+		if self.callback then self.callback(self, value) end
+	end
+	function setting:SetValueToDefault() self:SetValue(self:GetDefaultValueDerived()) end -- ignores a modify predicate
+	function setting:SetValueChangedCallback(callback) self.callback = callback end
+	local view = ReadOnly(setting)
+	client.settings[setting.key] = view
+	return view
+end
+
 -- Settings: every row the kit adds is recorded in order.
 client.rows = {}
 local function Category()
@@ -242,21 +302,14 @@ end
 Settings = setmetatable({
 	RegisterVerticalLayoutCategory = Category,
 	RegisterVerticalLayoutSubcategory = Category,
-	-- The value lives in the addon's own table, the default written there when the key is nil
-	-- (AddOnSettingMixin:Init, Blizzard_Settings_Shared/Blizzard_Setting.lua).
-	RegisterAddOnSetting = function(_, variable, key, db, _, label, default)
-		if db[key] == nil then db[key] = default end
-		local setting = { variable = variable, key = key, label = label }
-		function setting:GetValue() return db[key] end
-		function setting:SetValue(value) db[key] = value end
-		function setting:SetValueChangedCallback() end
-		return setting
-	end,
+	RegisterAddOnSetting = function(...) return client.NewSetting("addon", ...) end,
+	RegisterProxySetting = function(...) return client.NewSetting("proxy", ...) end,
 	CreateCheckbox = function(_, setting, tooltip)
 		local row = { checkbox = setting.label, tooltip = tooltip }
 		function row:Indent() end
 		function row:AddModifyPredicate() end
 		function row:AddEvaluateStateCVar() end
+		function row:AddEvaluateStateFrameEvent() end
 		table.insert(client.rows, row)
 		return row
 	end,
@@ -270,6 +323,7 @@ Settings = setmetatable({
 		function row:Indent() end
 		function row:AddModifyPredicate() end
 		function row:AddEvaluateStateCVar() end
+		function row:AddEvaluateStateFrameEvent() end
 		table.insert(client.rows, row)
 		return row
 	end,

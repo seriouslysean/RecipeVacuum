@@ -104,7 +104,7 @@ describe("options per character", function()
 		assert(first.toolkit:SharesFinds(first.module) == false, "off on the character that chose it")
 		local second = login(account, { schema = 17, sourceLevel = 2, shareFinds = true })
 		assert(second.toolkit:SharesFinds(second.module) == false and account.shareFinds == false, "and off on another, whatever that one held")
-		assert(second.share:Offer("O"):find(" 0%-0 0$"), "so a peer is offered no collection and no revision")
+		assert(second.share:Offer("O"):find(" 0%-0 A+ 0$"), "so a peer is offered no collection, no generation and no revision")
 	end)
 
 	-- Fails if the start value an older schema set aside for new characters can switch the account's answer back.
@@ -115,7 +115,7 @@ describe("options per character", function()
 		assert(account.newCharacter.shareFinds == nil and account.shareFinds == false, "the old start value is taken back once, off winning")
 		account.shareFinds = true -- the options' answer, given after
 		local later = login(account, nil)
-		assert(later.toolkit:SharesFinds(later.module) and not later.share:Offer("O"):find(" 0%-0 0$"),
+		assert(later.toolkit:SharesFinds(later.module) and not later.share:Offer("O"):find(" 0%-0 A+ 0$"),
 			"and a character made later leaves the account's answer alone: its finds are offered")
 		assert(new ~= nil)
 	end)
