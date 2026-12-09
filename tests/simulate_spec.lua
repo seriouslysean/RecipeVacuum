@@ -3803,6 +3803,15 @@ describe("simulation", function()
 				local visible = artMiddle - 2
 				assert(visible == 13, ("the arrow's visible box is centred %s below the bar's top, not 13"):format(visible))
 			end)
+			-- Fails if the reset mark is not the 23 px template mark scaled from a 22 px tall dropdown button to the arrow's 16
+			-- (17 px, its middle 2 px in from the arrow's top right corner): at 23 it covered the arrow (Deck, 60c09e8, 2026-12-08).
+			it("the reset mark covers the arrow's corner at the arrow's scale", function()
+				local filters = Filters()
+				local reset, point = filters.resetButton, rawget(filters.resetButton, "points")[1]
+				assert(reset.width == 17 and reset.height == 17, ("the mark is %s by %s"):format(tostring(reset.width), tostring(reset.height)))
+				assert(point[1] == "CENTER" and point[2] == filters.arrow and point[3] == "TOPRIGHT" and point[4] == -2 and point[5] == 0,
+					("the mark's middle is at %s %s, %s"):format(tostring(point[3]), tostring(point[4]), tostring(point[5])))
+			end)
 			-- Fails if the reset mark or the list's reset entry shows with every box at its default, or not once one is away from it;
 			-- if a press of either leaves a box away from its default, saved, rebuilds the list other than once or leaves the list
 			-- open; or if the mark works in combat, where the arrow does not.

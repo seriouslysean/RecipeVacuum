@@ -60,11 +60,15 @@ local ARROW_ART_DROP = 2
 -- A source box's row mark sits in a column at the entry's right, its label at the box's usual place, as the minimap's tracking menu
 -- draws a checkbox's icon (Blizzard_Minimap/Mainline/Minimap.lua:784-818, CreateCheckboxWithIcon).
 local FILTER_MARK_GAP = 8 -- between the widest label and the marks' column, set by eye
+-- The reset mark (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:867-871, UIResetButtonTemplate, 23 px) at the
+-- size it has on a 22 px tall dropdown button (SharedUIPanelTemplates.xml:879-880, UIResettableDropdownButtonTemplate, 93 by
+-- 22), scaled to the arrow's height so it covers a corner as there and the arrow stays seen; its middle on the top right
+-- corner, 3 px in, scaled the same (SharedUIPanelTemplates.lua:973-974).
+local RESET_SCALE = ARROW_HEIGHT / 22
+local RESET_SIZE, RESET_X = math.floor(23 * RESET_SCALE + 0.5), -math.floor(3 * RESET_SCALE + 0.5)
+local RESET_ATLAS, RESET_HIGHLIGHT_ALPHA = "auctionhouse-ui-filter-redx", 0.4
 -- A section of Blizzard's menus: a divider, then a title (Blizzard_Menu/MenuVariants.lua:22-29, CreateDivider: the tooltip
 -- divider, 13 high across the entry; MenuTemplates.lua:294-303, CreateTitle: GameFontHighlight at the left).
--- The filter button's reset mark (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:867-871, UIResetButtonTemplate),
--- its middle 3 px left of the button's top right corner (Blizzard_Menu/Mainline/MenuTemplates.xml:83-87, ResetButton).
-local RESET_SIZE, RESET_ATLAS, RESET_HIGHLIGHT_ALPHA, RESET_X = 23, "auctionhouse-ui-filter-redx", 0.4, -3
 local SECTION_DIVIDER, SECTION_DIVIDER_HEIGHT = "Interface\\Common\\UI-TooltipDivider-Transparent", 13
 
 -- Any box away from its default: only those are saved (List.lua, ns.SetListFilter).
