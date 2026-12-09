@@ -44,12 +44,13 @@ function ns.NoteTrainerRank(npcID)
 	if seeded then
 		-- The seed names the rank's line and band: the client can give a child line with no parent, whose cap is not
 		-- among the caps, and a purchase restarts the scan on the next rank before the caps may have risen.
-		skillLine, cap = seeded.line, ns.BandCap(seeded.band)
+		skillLine, cap = ns.EffectiveLine(seeded.line), ns.BandCap(seeded.band)
 	else
 		skillLine = ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
 		if not skillLine then
 			return false
 		end
+		skillLine = ns.EffectiveLine(skillLine)
 		-- A profession the character lacks has no cap: its next rank is the first, from 0.
 		cap = ns.GetProfessionCaps()[skillLine] or 0
 		-- One cap learns one rank: a record at this cap naming another spell is a cap not yet risen after a purchase.

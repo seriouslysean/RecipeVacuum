@@ -368,6 +368,14 @@ function ns.ProfessionLine(line, _, parent)
 	return parent and parent > 0 and parent or line
 end
 
+-- The line a child line's ranks are kept and listed under, its parent's, in Blizzard's form for the window's own line
+-- (Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1678-1681, GetEffectiveSkillLineID); the profession book
+-- reads the same call away from the window (Camelot/Blizzard_ProfessionsBook.lua:30). A line it gives no parent is its own.
+function ns.EffectiveLine(line)
+	local info = C_TradeSkillUI.GetProfessionInfoBySkillLineID(line)
+	return info and info.parentProfessionID or line
+end
+
 function ns.GetProfessionCaps()
 	local caps = {}
 	-- GetProfessions leaves nil for an empty slot, which pairs skips.

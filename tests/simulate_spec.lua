@@ -56,7 +56,8 @@ describe("simulation", function()
 		Enum = { TooltipDataType = { Item = 0, Spell = 1 }, ItemClass = { Recipe = 9 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
 		  ItemRecipeSubclass = { Tailoring = TAILORING_PATTERN },
 		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {} }
-		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end }
+		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end,
+			GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end }
 		C_SpellBook = { IsSpellKnown = function() return false end }
 		IsInInstance = function() return place.instance ~= nil, place.instance and "party" or "none" end
 		GetInstanceInfo = function() return "Dungeon", "party", 1, "", 5, 0, false, place.instance end
@@ -436,16 +437,19 @@ describe("simulation", function()
 		end)
 		-- Fails if a trainer's rank is filed by a line or cap the client reads instead of the seed's line and band for its
 		-- spell: Journeyman Mining was saved at ranks[2946][0], the client giving child line 2946 with no parent, whose cap
-		-- the caps lack. Also if the scan a purchase restarts files the next rank under the cap not yet risen, or, for a spell
+		-- the caps lack; or if a rank of a child line, the seed's or the client's, is not kept under the parent line the list
+		-- reads (Professions.GetEffectiveSkillLineID's form). Also if the scan a purchase restarts files the next rank under the cap not yet risen, or, for a spell
 		-- the seed does not name, overwrites the rank already kept at that cap.
 		it("a trainer's rank is filed by the seed's line and band, whatever line and cap the client reads", function()
-			local saved = { a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe }
-			a.seed = { rankSpell = { [186] = { [1] = 2575, [2] = 2576, [3] = 3564 } } }
+			local saved = { a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe, C_TradeSkillUI.GetProfessionInfoBySkillLineID }
+			-- 2946 is Mining's child line, with rank spells of its own in the seed.
+			a.seed = { rankSpell = { [186] = { [1] = 2575, [2] = 2576, [3] = 3564 }, [2946] = { [2] = 1240962 } } }
+			C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(line) return { professionID = line, parentProfessionID = line == 2946 and 186 or nil } end
 			local held, order = {}, { 186, 202 }
 			GetProfessions = function() return 1, 2 end
 			GetProfessionInfo = function(index) return "", 0, 1, held[order[index]], 0, 0, order[index] end
 			C_TradeSkillUI.GetTradeSkillLineForRecipe = function(spell)
-				if spell == 2576 or spell == 3564 then return 2946, "Mining", nil end
+				if spell == 2576 or spell == 3564 or spell == 1240962 or spell == 9999 then return 2946, "Mining", nil end
 				return 202, "Engineering", nil
 			end
 			stepType = "unavailable"
@@ -453,6 +457,8 @@ describe("simulation", function()
 				{ name = "a child line with no parent", caps = { [186] = 75 }, spell = 2576, line = 186, cap = 75 },
 				{ name = "the next rank before the cap rose", caps = { [186] = 75 }, spell = 3564, line = 186, cap = 150,
 					before = { [186] = { [75] = { spell = 2576 } } } },
+				{ name = "a child line's own seeded rank", caps = { [186] = 75 }, spell = 1240962, line = 186, cap = 75 },
+				{ name = "an unseeded rank on a child line with no parent", caps = { [186] = 150 }, spell = 9999, line = 186, cap = 150 },
 				{ name = "an unseeded rank at its cap", caps = { [202] = 75 }, spell = 4037, line = 202, cap = 75 },
 				{ name = "an unseeded rank before the cap rose", caps = { [202] = 75 }, spell = 4038, line = 202, cap = 75,
 					before = { [202] = { [75] = { spell = 4037 } } }, kept = 4037 },
@@ -479,7 +485,7 @@ describe("simulation", function()
 					if db.ranks[line][cap].spell ~= earlier.spell then wrong[#wrong + 1] = case.name .. ": the earlier rank was overwritten" end
 				end
 			end
-			a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe = unpack(saved)
+			a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe, C_TradeSkillUI.GetProfessionInfoBySkillLineID = unpack(saved)
 			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if a cap rise of a line the last read lacked is credited: its cap before is not known (a save held Mining's
@@ -2629,6 +2635,7 @@ describe("simulation", function()
 			inLine = { [106] = 999 } -- every other recipe is in the open skill line
 			learnedIDs = {} -- recipes the character knows, set by the discovery bar's test
 			C_TradeSkillUI = { IsTradeSkillReady = function() return true end,
+			  GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end,
 			  GetAllRecipeIDs = function()
 				  local ids = { 101, 102, 103, 104, 105, 106, 107 }
 				  for id in pairs(learnedIDs) do ids[#ids + 1] = id end
