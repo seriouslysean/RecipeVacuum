@@ -396,8 +396,9 @@ handlers.ENCOUNTER_LOOT_RECEIVED = function(encounterID, itemID, _, _, looter)
 end
 handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 	local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListKey)
-	toolkit:Trace(ns.module, "loot history", "encounter", Describe(encounterID), "key", Describe(lootListKey),
-		"item", (Describe(drop and drop.itemHyperlink)))
+	local encounter, key, item = Describe(encounterID), Describe(lootListKey), (Describe(drop and drop.itemHyperlink))
+	if not NewShape("loot history", encounter, key, item) then return end
+	toolkit:Trace(ns.module, "loot history", "encounter", encounter, "key", key, "item", item)
 end
 -- Vendors and trainers are recorded on window open, so the
 -- watch logs the visit: who and how many items or services.
