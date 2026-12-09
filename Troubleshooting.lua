@@ -689,6 +689,11 @@ toolkit:EventFrame(ns.module, {
 		-- Data of removed probes, so it does not stay in the saved file.
 		if ns.db.devScan then ns.db.devScan.ranks = nil end
 		ns.db.devHover, ns.db.devHoverLog, ns.db.devSpecLines, ns.db.devChatColors = nil, nil, nil, nil
+		ns.db.devMade, ns.db.devMadeDone, ns.db.devTaught = nil, nil, nil
+		-- Typed layout records once kept every capture, keyed with its time.
+		for key, record in pairs(ns.db.devLayout or {}) do
+			if not record.view and key:find(" @ %d+%-%d+%-%d+ %d+:%d+:%d+$") then ns.db.devLayout[key] = nil end
+		end
 	end,
 })
 
@@ -1274,10 +1279,9 @@ local function RecordLayout(view)
 	ns.db.devLayout = ns.db.devLayout or {}
 	record.recipe = parts.detail.recipeID and parts.detail.Name:GetText() or "no recipe selected"
 	record.when = date("%Y-%m-%d %H:%M:%S")
-	-- A record taken by itself is keyed by its view, so a later session's replaces the
-	-- earlier one: at most one per view. Typed records keep the key above and are all kept.
+	-- Keyed by view, or a typed record by profession and recipe, so a later record replaces the earlier one.
 	record.view = view
-	local key = view and ("view / " .. view) or (record.profession .. " / " .. record.recipe .. " @ " .. record.when)
+	local key = view and ("view / " .. view) or (record.profession .. " / " .. record.recipe)
 	ns.db.devLayout[key] = record
 	local ms = debugprofilestop() - started
 	ns.PerfMs("layout record", ms)
