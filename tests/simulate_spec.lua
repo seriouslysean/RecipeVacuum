@@ -417,7 +417,8 @@ describe("simulation", function()
 			C_TooltipInfo = C_TooltipInfo or {}
 			Enum.TooltipDataType = Enum.TooltipDataType or { Spell = 1 }
 			GetTrainerServiceStepIndex = function() return 1 end
-			GetTrainerServiceInfo = function() return "rank", stepType end
+			GetTrainerServiceInfo = function() return "rank", stepType, nil, 10 end
+			GetTrainerServiceSkillReq = function() return "Mining", 50, true end
 			C_TooltipInfo.GetTrainerService = function() return { type = Enum.TooltipDataType.Spell, id = stepSpell } end
 			C_TradeSkillUI.GetTradeSkillLineForRecipe = function(spell)
 				if spell == 2576 then return 2946, "Mining", 186 end
@@ -429,6 +430,9 @@ describe("simulation", function()
 			stepType, stepSpell = "unavailable", 2576
 			assert(a.NoteTrainerRank(5392) and db.ranks[186] and db.ranks[186][150] and db.ranks[186][150].npcs[5392] ~= nil
 				and db.ranks[2946] == nil, "a rank under a child skill line is kept under its profession, at the character's cap")
+			-- Fails if the trainer's level and skill for the rank are not kept with it (Blizzard_TrainerUI.lua:618-645).
+			local kept = db.ranks[186][150]
+			assert(kept.level == 10 and kept.skill == 50, ("the rank keeps level %s, skill %s"):format(tostring(kept.level), tostring(kept.skill)))
 		end)
 	end)
 
@@ -4820,7 +4824,7 @@ describe("simulation", function()
 			local NAMES = { [2] = "Blacksmithing (Journeyman)", [3] = "Blacksmithing (Expert)", [4] = "Blacksmithing (Artisan)" }
 			local KEYS = { 2, 3100 }
 			local TRAINER, RIVAL, VENDOR, BOOK, QUEST = 91001, 91002, 91003, 16072, 6607
-			local uncached, subtexts, waits, descriptions = {}, {}, {}, {}
+			local uncached, subtexts, waits, descriptions, learnedAt = {}, {}, {}, {}, {}
 			-- Every stand-in frame's handler for the event, as the client sends it.
 			local function Fire(event, ...)
 				for _, frame in ipairs(made) do
@@ -4874,12 +4878,14 @@ describe("simulation", function()
 			setup(function()
 				saved = { known = ITEM_SPELL_KNOWN, spell = C_Spell, spellMixin = Spell, info = GetProfessionInfo, parens = PARENS_TEMPLATE, icon = QUESTION_MARK_ICON, markup = CreateAtlasMarkup,
 					all = C_TradeSkillUI.GetAllRecipeIDs, recipe = C_TradeSkillUI.GetRecipeInfo, rankRows = pns.SourceRows, waypoint = C_Map.CanSetUserWaypointOnMap,
-					step = GetTrainerServiceStepIndex, service = GetTrainerServiceInfo, tooltip = C_TooltipInfo }
+					step = GetTrainerServiceStepIndex, service = GetTrainerServiceInfo, tooltip = C_TooltipInfo, skillReq = GetTrainerServiceSkillReq,
+					strings = { ITEM_MIN_SKILL, TRAINER_REQ_LEVEL, TRAINER_REQ_LEVEL_RED, PLAYER_LIST_DELIMITER, REQUIRES_LABEL }, level = UnitLevel }
 				pns.seed.rankSpell = { [164] = { [1] = 2018, [2] = 3100, [3] = 3538, [4] = 9785 }, [2937] = { [1] = 5101, [2] = 5102, [3] = 5103, [4] = 5104 } }
 				-- A spell's text is empty until its data loads, as the client's.
 				C_Spell = { IsSpellDataCached = function(id) return not uncached[id] end, GetSpellName = function() return "Blacksmithing" end,
 					GetSpellSubtext = function(id) return not uncached[id] and (subtexts[id] or SPELLS[id]) or "" end, GetSpellTexture = function(id) return id end,
-					GetSpellDescription = function(id) return not uncached[id] and (descriptions[id] or "Teaches " .. tostring(SPELLS[id])) or "" end }
+					GetSpellDescription = function(id) return not uncached[id] and (descriptions[id] or "Teaches " .. tostring(SPELLS[id])) or "" end,
+					GetSpellLevelLearned = function(id) return learnedAt[id] or 0 end }
 				Spell = { CreateFromSpellID = function(_, id) return { ContinueOnSpellLoad = function(_, fn) waits[#waits + 1] = { id, fn } end } end }
 				PARENS_TEMPLATE, QUESTION_MARK_ICON, ITEM_SPELL_KNOWN = "(%s)", "question mark", "Already known"
 				CreateAtlasMarkup = function(atlas) return atlas end
@@ -4888,6 +4894,7 @@ describe("simulation", function()
 				-- A trainer offering the next rank's spell.
 				GetTrainerServiceStepIndex = function() return 1 end
 				GetTrainerServiceInfo = function() return "Blacksmithing", "available" end
+				GetTrainerServiceSkillReq = function() return "Blacksmithing", 0, true end
 				C_TooltipInfo = { GetTrainerService = function() return { type = Enum.TooltipDataType.Spell, id = pns.seed.rankSpell[164][pns.NextBand(cap)] } end }
 				C_TradeSkillUI.GetAllRecipeIDs = function()
 					local ids = saved.all()
@@ -4918,6 +4925,8 @@ describe("simulation", function()
 				ITEM_SPELL_KNOWN = saved.known
 				C_TradeSkillUI.GetAllRecipeIDs, C_TradeSkillUI.GetRecipeInfo, pns.SourceRows = saved.all, saved.recipe, saved.rankRows
 				C_Map.CanSetUserWaypointOnMap, GetTrainerServiceStepIndex, GetTrainerServiceInfo, C_TooltipInfo = saved.waypoint, saved.step, saved.service, saved.tooltip
+				GetTrainerServiceSkillReq, UnitLevel = saved.skillReq, saved.level
+				ITEM_MIN_SKILL, TRAINER_REQ_LEVEL, TRAINER_REQ_LEVEL_RED, PLAYER_LIST_DELIMITER, REQUIRES_LABEL = unpack(saved.strings, 1, 5)
 				pns.seed.rankSpell, pns.db.ranks[164], pns.db.found.items[BOOK] = nil, nil, nil
 				for _, id in ipairs(KEYS) do pns.db.found.recipes[id] = nil end
 				pns.db.npcs[TRAINER], pns.db.npcs[RIVAL] = nil, nil
@@ -5177,7 +5186,18 @@ describe("simulation", function()
 					{ name = "no source and no description", cap = 75, band = 3, empty = 3538, sub = "unknown" },
 					{ name = "a reached rank with a trainer", cap = 150, band = 2, learned = true, records = trainer, description = "Teaches Journeyman",
 						sub = "Already known" },
+					{ name = "a reached rank whose trainer gave requirements", cap = 150, band = 2, learned = true, description = "Teaches Journeyman",
+						records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 50, level = 10 } }, sub = "Already known" },
+					{ name = "a trainer's requirements, met", cap = 75, band = 2, level = 20, description = "Teaches Journeyman",
+						records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 1, level = 10 } }, sub = "Blacksmithing 1, Level 10" },
+					{ name = "a trainer's requirements, unmet", cap = 75, band = 2, level = 5, description = "Teaches Journeyman",
+						records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 999, level = 10 } }, sub = "red:Blacksmithing 999, Level red 10" },
+					{ name = "the level from the rank spell alone", cap = 75, band = 2, level = 20, records = trainer, learnedAt = 10,
+						description = "Teaches Journeyman", sub = "Requires: Level 10" },
 				}
+				ITEM_MIN_SKILL, TRAINER_REQ_LEVEL, TRAINER_REQ_LEVEL_RED, PLAYER_LIST_DELIMITER, REQUIRES_LABEL = "%s %d", "Level %d", "Level red %d", ", ", "Requires:"
+				local red = RED_FONT_COLOR
+				RED_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "red:" .. text end }
 				local wrong = {}
 				local ok, err = pcall(function()
 					for _, case in ipairs(cases) do
@@ -5185,6 +5205,8 @@ describe("simulation", function()
 						pns.options.listFilters = case.learned and { learned = true } or nil
 						if case.empty then descriptions[case.empty] = "" end
 						if case.loading then uncached[case.loading] = true end
+						UnitLevel = function() return case.level or 1 end
+						learnedAt[3100] = case.learnedAt
 						wipe(waits)
 						Records(case.records)
 						local row
@@ -5211,8 +5233,10 @@ describe("simulation", function()
 				end)
 				pns.options.listFilters = nil
 				pns.panel.lastPick[164], pns.panel.selected = nil, false
+				RED_FONT_COLOR = red
 				wipe(uncached)
 				wipe(descriptions)
+				wipe(learnedAt)
 				Records(nil)
 				Cap(75)
 				assert(ok, err)

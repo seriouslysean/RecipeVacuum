@@ -78,7 +78,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Ranks
 
-- `ranks[skill line][cap]`: a rank and its sources (trainer, book or quest), the cap it raises from.
+- `ranks[skill line][cap]`: a rank and its sources (trainer, book or quest), the cap it raises from; `spell`, and from a trainer offering it `level` (above 1) and `skill` (above 0), what it requires. Saves without them read as unknown.
 - Kept per account and never sent.
 
 ## Trainer spells

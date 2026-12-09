@@ -712,6 +712,10 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	if recipeInfo.isRank and recipeInfo.spellID then data.description = C_Spell.GetSpellDescription(recipeInfo.spellID) or "" end
 	-- A rank's name and description change once its spell loads.
 	local parts = { recipeInfo.recipeID, recipeInfo.name, data.description or "" }
+	-- A rank's requirement line reads its records and the character's level.
+	if recipeInfo.isRank then
+		parts[#parts + 1] = ("%s:%s:%s:%d"):format(tostring(recipeInfo.learned), recipeInfo.skillReq or "", recipeInfo.levelReq or "", UnitLevel("player"))
+	end
 	for _, slot in ipairs(schematic and schematic.reagentSlotSchematics or {}) do
 		local reagent = slot.reagentType == Enum.CraftingReagentType.Basic and slot.reagents[1]
 		if reagent and reagent.itemID then
@@ -793,11 +797,25 @@ function ns.DetailsMixin:Fill(recipe, profession)
 		local color = (profession.skillLevel or 0) >= skill and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR
 		sub = color:WrapTextInColorCode(ITEM_MIN_SKILL:format(profession.professionName, skill))
 	elseif recipe.isRank then
-		-- The records hold no rank's level or skill requirement, only whether it is reached: a reached one says so as the
-		-- trainer's requirement line does for a used service (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:673-678).
-		-- One with no recorded source says that too, so no rank shows only its name.
+		-- A reached rank says so as the trainer's requirement line does for a used service; one not reached shows what it
+		-- requires, when known, as the trainer's line does (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:625-678):
+		-- the skill in a recipe's own form, then the trainer's level, each red while unmet. One with no recorded source says
+		-- that too, so no rank shows only its name.
 		local lines = {}
-		if recipe.learned then lines[#lines + 1] = ITEM_SPELL_KNOWN end
+		if recipe.learned then
+			lines[#lines + 1] = ITEM_SPELL_KNOWN
+		else
+			local parts = {}
+			if recipe.skillReq then
+				local color = (profession.skillLevel or 0) >= recipe.skillReq and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR
+				parts[#parts + 1] = color:WrapTextInColorCode(ITEM_MIN_SKILL:format(profession.professionName, recipe.skillReq))
+			end
+			if recipe.levelReq then
+				local level = (UnitLevel("player") >= recipe.levelReq and TRAINER_REQ_LEVEL or TRAINER_REQ_LEVEL_RED):format(recipe.levelReq)
+				parts[#parts + 1] = recipe.skillReq and level or REQUIRES_LABEL .. " " .. level
+			end
+			if #parts > 0 then lines[#lines + 1] = table.concat(parts, PLAYER_LIST_DELIMITER) end
+		end
 		if recipe.entries == nil then lines[#lines + 1] = ns.UnknownSourceText() end
 		sub = #lines > 0 and table.concat(lines, "\n") or nil
 	end

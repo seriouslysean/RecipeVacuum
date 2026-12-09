@@ -30,7 +30,7 @@ function ns.NoteTrainerRank(npcID)
 	if not step then
 		return false
 	end
-	local _, serviceType = GetTrainerServiceInfo(step)
+	local _, serviceType, _, reqLevel = GetTrainerServiceInfo(step)
 	if serviceType == "used" or serviceType == "header" then
 		return false
 	end
@@ -44,6 +44,11 @@ function ns.NoteTrainerRank(npcID)
 	local sources = RankSources(skillLine, ns.GetProfessionCaps()[skillLine] or 0)
 	sources.npcs[npcID] = GetServerTime()
 	sources.spell = spellID -- names the rank
+	-- What the trainer requires for it, as its own line reads them (Blizzard_TrainerUI.lua:618-645): a level above 1, a
+	-- skill above 0; neither is given anywhere without a trainer open.
+	local _, skillRank = GetTrainerServiceSkillReq(step)
+	if reqLevel and reqLevel > 1 then sources.level = reqLevel end
+	if skillRank and skillRank > 0 then sources.skill = skillRank end
 	ns.RanksChanged()
 	return true
 end
@@ -178,8 +183,23 @@ local function RankName(profession, band, spellID)
 	return ns.BandTitle(profession, band)
 end
 
+-- The lowest a trainer was recorded to require, else nil; the level also from the rank spell's own data.
+local function Required(recorded, key)
+	local lowest
+	for _, sources in ipairs(recorded) do
+		local value = sources[key]
+		if value and (not lowest or value < lowest) then lowest = value end
+	end
+	return lowest
+end
+
 local function MakeRank(profession, band, recorded, spellID, learned)
 	local entries = RankEntries(recorded)
+	local level = Required(recorded, "level")
+	if not level and spellID then
+		local learnedAt = C_Spell.GetSpellLevelLearned(spellID)
+		if learnedAt and learnedAt > 1 then level = learnedAt end
+	end
 	local types
 	for _, observation in ipairs(entries) do
 		types = types or {}
@@ -188,7 +208,7 @@ local function MakeRank(profession, band, recorded, spellID, learned)
 	local name = RankName(profession, band, spellID)
 	return { recipeID = -band, isRank = true, band = band, learned = learned, name = name, searchName = CaseAccentInsensitiveParse(name),
 		spellID = spellID or false, icon = spellID and C_Spell.GetSpellTexture(spellID) or QUESTION_MARK_ICON,
-		entries = #entries > 0 and entries or nil, sourceTypes = types }
+		entries = #entries > 0 and entries or nil, sourceTypes = types, skillReq = Required(recorded, "skill"), levelReq = level }
 end
 
 -- The ranks of a profession the game or the records know, whose cap the character has not reached, in band order; with
