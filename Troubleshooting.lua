@@ -739,7 +739,8 @@ table.insert(troubleshooting, { "item", label = "Item Tooltip Data", button = "S
 end, quiet = true })
 -- Rank sources for this session only, so the list's rank rows and their details can be checked without visiting
 -- trainers: Expert books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the
--- open profession's next rank. Any other rank not reached keeps the unknown mark.
+-- open profession's next rank, added over the recorded ones; running it again adds nothing more. Any other rank not
+-- reached keeps what was recorded, else the unknown mark.
 local MOCK_BOOK_VENDORS = {
 	-- item, npc, name, faction, uiMapID, x, y
 	{ 16072, 3955, "Shandrina", "Alliance", 1440, 0.494, 0.670 },
@@ -770,13 +771,14 @@ table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button
 			return list
 		end
 	end
+	wipe(mockItems)
 	for _, row in ipairs(MOCK_BOOK_VENDORS) do
 		local itemID, npcID, name, faction, mapID, x, y = unpack(row)
 		mockNPCs[npcID] = { name = name, faction = faction, positions = { [mapID] = { x = x, y = y, seen = now } } }
 		mockItems[itemID] = mockItems[itemID] or {}
 		table.insert(mockItems[itemID], { kind = "vendor", npc = npcID, faction = faction, seen = now })
 	end
-	-- A session-only overlay, so a real rank learned meanwhile is never touched.
+	-- A session-only overlay, read over the saved records (ns.BandRanks), so a real rank learned meanwhile is never touched.
 	ns.rankOverlay = {}
 	local function Add(skillLine, fromCap)
 		ns.rankOverlay[skillLine] = ns.rankOverlay[skillLine] or {}
@@ -791,11 +793,10 @@ table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button
 	mockNPCs[quest.npc] = { name = quest.name, positions = { [quest.map] = { x = quest.x, y = quest.y, seen = now } } }
 	Add(quest.skillLine, quest.fromCap).quests[quest.quest] = quest.npc
 	local profession = ns.panel and ns.panel.profession
-	local skillLine = profession and ns.ProfessionLine(profession.professionID, nil, profession.parentProfessionID)
-	local cap = skillLine and ns.GetProfessionCaps()[skillLine]
-	local spells = skillLine and ns.seed and ns.seed.rankSpell and ns.seed.rankSpell[skillLine]
+	local skillLine = profession and ns.RankLine(profession)
+	local cap = skillLine and (ns.GetProfessionCaps()[skillLine] or profession.maxSkillLevel)
 	local mapID, x, y = ns.GetPlayerLocation()
-	local trainer = cap and spells and spells[ns.BandOf(cap + 1)] and x -- a next rank the game knows
+	local trainer = cap and ns.RankSpells(profession)[ns.NextBand(cap)] and x -- a next rank the game knows
 	if trainer then
 		mockNPCs[MOCK_TRAINER] = { name = ns.sourceTypes.trainer.label, positions = { [mapID] = { x = x, y = y, seen = now } } }
 		Add(skillLine, cap).npcs[MOCK_TRAINER] = now
