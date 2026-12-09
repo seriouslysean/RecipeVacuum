@@ -37,14 +37,10 @@ local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_Professio
 local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
 local TOGGLE_NORMAL, TOGGLE_HOVER = "common-button-tertiary-square-normal", "common-button-tertiary-square-hover"
 local TOGGLE_PRESSED = "common-button-tertiary-square-pressed"
+-- The square's art draws about 28 px; the icon fills it inside its border as the chat-link icon fills the link button's,
+-- set by eye from screenshots: the source gives no size for common-icon-chatlink.
+local TOGGLE_ICON_SIZE = 20
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
--- The toggle's icon: a file at a size with its tex coords, or an atlas drawn at its own size as the link button draws
--- common-icon-chatlink (Blizzard_ProfessionsCrafting.lua:31-51, UseAtlasSize). The file's 20 px fills the square's art
--- (about 28 px) inside its border, set by eye from screenshots.
-local TOGGLE_ICON = { file = PORTRAIT_ICON, size = 20, texCoords = { ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP } }
---@debug@
-ns.TOGGLE_ICON = TOGGLE_ICON -- the icon sheet's comparison (Troubleshooting.lua)
---@end-debug@
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
 local LINK_Y = -4
@@ -568,59 +564,40 @@ local function ToggleTooltip(button)
 	GameTooltip:Show()
 end
 
--- An icon on the toggle's square, as TOGGLE_ICON describes it; height scales an atlas from its own size.
-function ns.DrawToggleIcon(texture, icon, height)
-	if icon.atlas then
-		texture:SetAtlas(icon.atlas, TextureKitConstants.UseAtlasSize)
-		local info = height and C_Texture.GetAtlasInfo(icon.atlas)
-		if info and info.height > 0 then texture:SetSize(info.width * height / info.height, height) end
-	else
-		texture:SetTexture(icon.file)
-		texture:SetTexCoord(unpack(icon.texCoords))
-		texture:SetSize(icon.size, icon.size)
-	end
-end
-
--- The toggle's square: the link button's background by pointer state, the icon centred on ARTWORK.
--- onEnter and onLeave run after its own look changes.
-function ns.MakeToggleSquare(parent, icon, height, onEnter, onLeave)
-	local toggle = CreateFrame("Button", nil, parent)
+-- A child of the window, as the panel: Blizzard's navigation looks for buttons only among the open window's
+-- descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a closed panel hides its own.
+function ns.PanelMixin:MakeToggle()
+	local toggle = CreateFrame("Button", nil, ProfessionsFrame)
+	self.Toggle = toggle
+	toggle:Hide()
 	toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
+	toggle:SetFrameLevel(TOGGLE_LEVEL)
 	toggle.Background = toggle:CreateTexture(nil, "BACKGROUND")
 	toggle.Background:SetPoint("CENTER")
-	toggle.Icon = toggle:CreateTexture(nil, "ARTWORK")
-	ns.DrawToggleIcon(toggle.Icon, icon, height)
-	toggle.Icon:SetPoint("CENTER")
+	local icon = toggle:CreateTexture(nil, "ARTWORK")
+	icon:SetTexture(PORTRAIT_ICON)
+	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+	icon:SetSize(TOGGLE_ICON_SIZE, TOGGLE_ICON_SIZE)
+	icon:SetPoint("CENTER")
 	toggle.over, toggle.down = false, false
 	-- Over and down are kept as ButtonStateBehaviorMixin keeps them (Blizzard_SharedXMLBase/ButtonStateBehavior.lua).
 	toggle:SetScript("OnShow", function(button) button.over, button.down = false, false; ToggleLook(button) end)
 	toggle:SetScript("OnMouseDown", function(button) button.down = true; ToggleLook(button) end)
 	toggle:SetScript("OnMouseUp", function(button) button.down = false; ToggleLook(button) end)
-	toggle:SetScript("OnEnter", function(button)
-		button.over = true
-		ToggleLook(button)
-		if onEnter then onEnter(button) end
-	end)
-	toggle:SetScript("OnLeave", function(button)
-		button.over = false
-		ToggleLook(button)
-		if onLeave then onLeave(button) end
-	end)
-	ToggleLook(toggle)
-	return toggle
-end
-
--- A child of the window, as the panel: Blizzard's navigation looks for buttons only among the open window's
--- descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a closed panel hides its own.
-function ns.PanelMixin:MakeToggle()
-	local toggle = ns.MakeToggleSquare(ProfessionsFrame, TOGGLE_ICON, nil, ToggleTooltip, GameTooltip_Hide)
-	self.Toggle = toggle
-	toggle:Hide()
-	toggle:SetFrameLevel(TOGGLE_LEVEL)
 	toggle:SetScript("OnClick", function(button)
 		PlaySound(Closed() and SOUNDKIT.IG_CHARACTER_INFO_OPEN or SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
 		self:SetOpen(Closed())
 		if GameTooltip:GetOwner() == button then ToggleTooltip(button) end
+	end)
+	toggle:SetScript("OnEnter", function(button)
+		button.over = true
+		ToggleLook(button)
+		ToggleTooltip(button)
+	end)
+	toggle:SetScript("OnLeave", function(button)
+		button.over = false
+		ToggleLook(button)
+		GameTooltip_Hide()
 	end)
 	Mixin(toggle, ns.NavStopMixin)
 	toggle.navKind = "toggle"
