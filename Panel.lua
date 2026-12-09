@@ -29,18 +29,13 @@ local WAIT_SECONDS = 1 -- names and factions may still be loading when the windo
 local PAGE_ATLAS, PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_RIGHT_GAP = "Profession-Background-Template2", 3, 21, 665, 5
 local PAGE_BOTTOM_GAP = 3 -- the page's 570 height in the window's 594
 local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_ProfessionsFrame.lua
--- The toggle is the character window's sidebar tab (Camelot/PaperDollFrame.xml, PaperDollSidebarTabTemplate): a CheckButton,
--- the icon under the frame atlas, the selected atlas as its checked texture, no pushed or highlight texture; drawn in the
--- link button's 23 px square (Blizzard_ProfessionsCrafting.xml) instead of the tab's 42. Its level is the character
--- window's side-pane toggle's, over the window's border (Camelot/CharacterFrame.xml).
+-- The toggle is the window's link button's form (Blizzard_ProfessionsCrafting.xml:356-382, ProfessionsLinkButtonMixin in
+-- Blizzard_ProfessionsCrafting.lua:31-51): 23 px, a square background by state on BACKGROUND, the icon centred on ARTWORK.
+-- Its level is the character window's side-pane toggle's, over the window's border (Camelot/CharacterFrame.xml).
 local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
-local TOGGLE_FRAME, TOGGLE_CHECKED = "UI-Character-Info-StatTab", "UI-Character-Info-StatTab-Selected"
--- Both atlases are 42 px; the frame's ring is opaque 3 to 5 px in from each edge, clear by 8, and its outer 3 px are clear
--- at the rounded corners (measured on the atlas, 1.60.1.71309). An item icon's square corners at the tab's full 42 show
--- past them, so the icon ends under the ring's middle, 4 px a side: 34 of 42, between the 36 by 33 this client gives
--- the portrait and titles tabs' icons in the same frame (Camelot/PaperDollFrame.lua, PaperDollFrame_OnLoad).
-local TOGGLE_ATLAS_SIZE, TOGGLE_ICON_INSET = 42, 4
-local TOGGLE_ICON_SIZE = TOGGLE_SIZE * (TOGGLE_ATLAS_SIZE - 2 * TOGGLE_ICON_INSET) / TOGGLE_ATLAS_SIZE
+local TOGGLE_NORMAL, TOGGLE_HOVER = "common-button-tertiary-square-normal", "common-button-tertiary-square-hover"
+local TOGGLE_PRESSED = "common-button-tertiary-square-pressed"
+local TOGGLE_ICON_SIZE = 15 -- inside the square's border, set by eye: the source gives no size for common-icon-chatlink
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
@@ -384,9 +379,24 @@ function ns.PanelMixin:UpdateVisibility()
 	self:UpdateToggle()
 end
 
+-- The link button's states (Blizzard_ProfessionsCrafting.lua:31-51), with a dropdown's held open state after hover and
+-- before normal (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17, GetWowStyle1ArrowButtonState). The square family has no
+-- open atlas, so open holds the pressed one. Over is set by OnEnter, which the gamepad cursor runs too (FocusEnter,
+-- SmartNavigation.lua:747-751).
+local function ToggleLook(toggle)
+	local atlas = TOGGLE_NORMAL
+	if toggle.down and toggle.over then
+		atlas = TOGGLE_PRESSED
+	elseif toggle.over then
+		atlas = TOGGLE_HOVER
+	elseif not Closed() then
+		atlas = TOGGLE_PRESSED
+	end
+	toggle.Background:SetAtlas(atlas, TextureKitConstants.UseAtlasSize)
+end
+
 -- Placed by reading the window's position only: after the link button, or in its place when it is hidden.
--- Checked while the panel is open, as a sidebar tab while its pane shows (Camelot/PaperDollFrame.lua,
--- PaperDollFrame_UpdateSidebarTabs); it follows the player's choice, not a panel stepped aside for another window.
+-- Checked while the panel is open; it follows the player's choice, not a panel stepped aside for another window.
 function ns.PanelMixin:UpdateToggle()
 	local page, toggle = ProfessionsFrame.CraftingPage, self.Toggle
 	toggle:ClearAllPoints()
@@ -396,6 +406,7 @@ function ns.PanelMixin:UpdateToggle()
 		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", TOGGLE_GAP, LINK_Y)
 	end
 	toggle:SetChecked(not Closed())
+	ToggleLook(toggle)
 	toggle:SetShown(self.wanted)
 end
 
@@ -417,22 +428,33 @@ function ns.PanelMixin:MakeToggle()
 	toggle:Hide()
 	toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
 	toggle:SetFrameLevel(TOGGLE_LEVEL)
-	local icon = toggle:CreateTexture(nil, "BACKGROUND")
+	toggle.Background = toggle:CreateTexture(nil, "BACKGROUND")
+	toggle.Background:SetPoint("CENTER")
+	local icon = toggle:CreateTexture(nil, "ARTWORK")
 	icon:SetTexture(PORTRAIT_ICON)
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
 	icon:SetSize(TOGGLE_ICON_SIZE, TOGGLE_ICON_SIZE)
 	icon:SetPoint("CENTER")
-	local frame = toggle:CreateTexture(nil, "BORDER")
-	frame:SetAtlas(TOGGLE_FRAME)
-	frame:SetAllPoints()
-	toggle:SetCheckedTexture(TOGGLE_CHECKED)
+	toggle.over, toggle.down = false, false
+	-- Over and down are kept as ButtonStateBehaviorMixin keeps them (Blizzard_SharedXMLBase/ButtonStateBehavior.lua).
+	toggle:SetScript("OnShow", function(button) button.over, button.down = false, false; ToggleLook(button) end)
+	toggle:SetScript("OnMouseDown", function(button) button.down = true; ToggleLook(button) end)
+	toggle:SetScript("OnMouseUp", function(button) button.down = false; ToggleLook(button) end)
 	toggle:SetScript("OnClick", function(button)
 		PlaySound(Closed() and SOUNDKIT.IG_CHARACTER_INFO_OPEN or SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
 		self:SetOpen(Closed())
 		if GameTooltip:GetOwner() == button then ToggleTooltip(button) end
 	end)
-	toggle:SetScript("OnEnter", ToggleTooltip)
-	toggle:SetScript("OnLeave", GameTooltip_Hide)
+	toggle:SetScript("OnEnter", function(button)
+		button.over = true
+		ToggleLook(button)
+		ToggleTooltip(button)
+	end)
+	toggle:SetScript("OnLeave", function(button)
+		button.over = false
+		ToggleLook(button)
+		GameTooltip_Hide()
+	end)
 	Mixin(toggle, ns.NavStopMixin)
 	toggle.navKind = "toggle"
 	-- The window's buttons may have been read before this frame was made; with the panel closed nothing else asks again.

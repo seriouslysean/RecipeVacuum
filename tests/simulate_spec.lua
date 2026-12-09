@@ -2390,6 +2390,7 @@ describe("simulation", function()
 				if key == "SetNormalTexture" then return function(o, file) o.normal = file end end
 				if key == "SetButtonState" then return function(o, state, locked) o.buttonState, o.buttonLocked = state, locked end end
 				if key == "SetChecked" then return function(o, checked) o.checked = checked end end
+				if key == "SetAtlas" then return function(o, atlas) o.atlas = atlas end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
@@ -3297,6 +3298,35 @@ describe("simulation", function()
 			Press()
 			assert(panel:IsShown(), "the toggle opens it")
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved)
+		end)
+		-- Fails if the toggle's square does not follow the link button's states (Blizzard_ProfessionsCrafting.lua:31-51), the
+		-- mouse or the gamepad cursor on it (both run OnEnter), or if an open panel does not hold the pressed square, with the
+		-- order the link button and a dropdown's open state use: pressed over hover over open (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17).
+		it("the toggle draws the link button's square by state, held pressed while the panel is open", function()
+			local toggle = pns.panel.Toggle
+			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine }
+			GameTooltip = { SetOwner = function() end, GetOwner = function() end, Show = function() end }
+			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function() end
+			local cases = {
+				{ name = "closed", closed = true, steps = {}, atlas = "common-button-tertiary-square-normal" },
+				{ name = "closed, hovered", closed = true, steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },
+				{ name = "closed, pressed", closed = true, steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "closed, released", closed = true, steps = { "OnEnter", "OnMouseDown", "OnMouseUp" }, atlas = "common-button-tertiary-square-hover" },
+				{ name = "open", steps = {}, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open, hovered", steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },
+			}
+			local wrong = {}
+			for _, case in ipairs(cases) do
+				toggle.scripts.OnShow(toggle)
+				pns.options.panelClosed = case.closed -- the look follows a saved close the next page reads
+				init(301)
+				Flush()
+				for _, step in ipairs(case.steps) do toggle.scripts[step](toggle) end
+				if toggle.Background.atlas ~= case.atlas then wrong[#wrong + 1] = case.name .. ": " .. tostring(toggle.Background.atlas) end
+			end
+			pns.options.panelClosed = nil
+			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine = unpack(saved)
+			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if the toggle shows where there is no list of this character's to open (the overview, another player's
 		-- profession), stays hidden on the crafting page, or is not among the window's own buttons: Blizzard's navigation
