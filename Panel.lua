@@ -40,9 +40,6 @@ local TOGGLE_PRESSED = "common-button-tertiary-square-pressed"
 -- The square's art draws about 28 px; the icon fills it inside its border as the chat-link icon fills the link button's,
 -- set by eye from screenshots: the source gives no size for common-icon-chatlink.
 local TOGGLE_ICON_SIZE = 20
--- Checked while open, as a square icon CheckButton is (Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml:356-370,
--- GearSetPopupButtonTemplate).
-local TOGGLE_CHECKED = "Interface\\Buttons\\CheckButtonHilight"
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
@@ -528,7 +525,7 @@ end
 
 -- The link button's atlases (Blizzard_ProfessionsCrafting.lua:31-51) in a dropdown's order: pressed over hover, hover,
 -- held down off the button, then normal (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17, GetWowStyle1ArrowButtonState).
--- Open is the checked texture, not a held pressed square (docs/design.md, "Toggle"). Over is set by OnEnter, which the
+-- Open or closed changes nothing on it (docs/design.md, "Toggle"). Over is set by OnEnter, which the
 -- gamepad cursor runs too (FocusEnter, SmartNavigation.lua:747-751).
 local function ToggleLook(toggle)
 	local atlas = TOGGLE_NORMAL
@@ -543,7 +540,6 @@ local function ToggleLook(toggle)
 end
 
 -- Placed by reading the window's position only: after the link button, or in its place when it is hidden.
--- Checked while the panel is open; it follows the player's choice, not a panel stepped aside for another window.
 function ns.PanelMixin:UpdateToggle()
 	local page, toggle = ProfessionsFrame.CraftingPage, self.Toggle
 	toggle:ClearAllPoints()
@@ -552,7 +548,6 @@ function ns.PanelMixin:UpdateToggle()
 	else
 		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", TOGGLE_GAP, LINK_Y)
 	end
-	toggle:SetChecked(not Closed())
 	ToggleLook(toggle)
 	toggle:SetShown(self.wanted)
 end
@@ -566,11 +561,9 @@ local function ToggleTooltip(button)
 end
 
 -- A child of the window, as the panel: Blizzard's navigation looks for buttons only among the open window's
--- descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a closed panel hides its own. A CheckButton
--- is a Button there (SmartNavigation_CanFocusFrame, IsObjectType). Its checked state is set from the saved choice only:
--- the engine's own flip on a click is overwritten by UpdateToggle.
+-- descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a closed panel hides its own.
 function ns.PanelMixin:MakeToggle()
-	local toggle = CreateFrame("CheckButton", nil, ProfessionsFrame)
+	local toggle = CreateFrame("Button", nil, ProfessionsFrame)
 	self.Toggle = toggle
 	toggle:Hide()
 	toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
@@ -582,11 +575,6 @@ function ns.PanelMixin:MakeToggle()
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
 	icon:SetSize(TOGGLE_ICON_SIZE, TOGGLE_ICON_SIZE)
 	icon:SetPoint("CENTER")
-	local checked = toggle:CreateTexture()
-	checked:SetTexture(TOGGLE_CHECKED)
-	checked:SetBlendMode("ADD")
-	checked:SetAllPoints(toggle.Background)
-	toggle:SetCheckedTexture(checked)
 	toggle.over, toggle.down = false, false
 	-- Over and down are kept as ButtonStateBehaviorMixin keeps them (Blizzard_SharedXMLBase/ButtonStateBehavior.lua).
 	toggle:SetScript("OnShow", function(button) button.over, button.down = false, false; ToggleLook(button) end)

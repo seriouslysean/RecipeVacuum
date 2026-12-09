@@ -3271,45 +3271,43 @@ describe("simulation", function()
 			assert(panel:IsShown(), "the next crafting page shows the panel")
 		end)
 		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X and the command
-		-- share, if it is not checked exactly while that choice is open (the X's close or a character's saved close included),
-		-- or if a hovered tooltip keeps the old word after a press (CharacterFrameRightPaneToggleButtonMixin refreshes it).
-		it("the toggle closes and opens the panel, its checked state and tooltip following the saved choice", function()
+		-- share (the X's close or a character's saved close included), or if a hovered tooltip keeps the old word after a press
+		-- (CharacterFrameRightPaneToggleButtonMixin refreshes it).
+		it("the toggle closes and opens the panel, its tooltip following the saved choice", function()
 			local panel, toggle = pns.panel, pns.panel.Toggle
 			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE }
 			local owner, line
 			GameTooltip = { SetOwner = function(_, frame) owner = frame end, GetOwner = function() return owner end, Show = function() end }
 			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function(_, text) line = text end
 			SHOW, HIDE = "Show", "Hide"
-			local function Checked() return toggle.checked == true end
-			-- The engine flips a CheckButton's checked state before its OnClick runs.
-			local function Press() toggle.checked = not toggle.checked; toggle.scripts.OnClick(toggle); Flush() end
+			local function Press() toggle.scripts.OnClick(toggle); Flush() end
 			init(301)
 			Flush()
-			assert(panel:IsShown() and toggle:IsShown() and Checked(), "open, the toggle is checked")
+			assert(panel:IsShown() and toggle:IsShown(), "open, the toggle shows")
 			toggle.scripts.OnEnter(toggle)
 			assert(line == "Hide", "open, the tooltip says Hide")
 			Press()
-			assert(not panel:IsShown() and pns.options.panelClosed == true and not Checked(), "the toggle closes the panel, keeps it closed and is not checked")
+			assert(not panel:IsShown() and pns.options.panelClosed == true, "the toggle closes the panel and keeps it closed")
 			assert(line == "Show", "the hovered tooltip says Show after the press")
 			Press()
-			assert(panel:IsShown() and pns.options.panelClosed == nil and Checked(), "the toggle opens the panel again")
+			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens the panel again")
 			panel.onCloseCallback(panel.CloseButton)
-			assert(not panel:IsShown() and not Checked(), "the X unchecks the toggle")
+			assert(not panel:IsShown() and pns.options.panelClosed == true, "the X keeps the panel closed")
 			Press()
 			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens a panel the X closed")
 			pns.options.panelClosed = true -- a character's saved close, read by the next page
 			init(301)
 			Flush()
-			assert(not panel:IsShown() and toggle:IsShown() and not Checked(), "a saved close keeps the panel closed and the toggle not checked")
+			assert(not panel:IsShown() and toggle:IsShown(), "a saved close keeps the panel closed, the toggle shown")
 			Press()
 			assert(panel:IsShown(), "the toggle opens it")
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved)
 		end)
 		-- Fails if the toggle's square does not follow the link button's states (Blizzard_ProfessionsCrafting.lua:31-51), the
 		-- mouse or the gamepad cursor on it (both run OnEnter), in a dropdown's order: pressed over hover, hover, held down off
-		-- it (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17); or if open is not the checked texture, CheckButtonHilight added
-		-- over the square (Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml:356-370), with the square by pointer alone.
-		it("the toggle draws the link button's square by pointer state, checked while the panel is open", function()
+		-- it (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17); or if open or closed changes anything on it (Deck, 60c09e8,
+		-- 2026-12-08: a checked glow changed its border).
+		it("the toggle draws the link button's square by pointer state alone, the same open or closed", function()
 			local toggle = pns.panel.Toggle
 			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine }
 			GameTooltip = { SetOwner = function() end, GetOwner = function() end, Show = function() end }
@@ -3325,10 +3323,7 @@ describe("simulation", function()
 				{ name = "open, pressed", steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
 			}
 			local wrong = {}
-			local checked = rawget(toggle, "checkedTexture")
-			if not (checked and rawget(checked, "file") == "Interface\\Buttons\\CheckButtonHilight" and rawget(checked, "blend") == "ADD") then
-				wrong[#wrong + 1] = "the checked texture is not CheckButtonHilight added"
-			end
+			if rawget(toggle, "checkedTexture") or rawget(toggle, "checked") ~= nil then wrong[#wrong + 1] = "the toggle has a checked look" end
 			for _, case in ipairs(cases) do
 				toggle.scripts.OnShow(toggle)
 				pns.options.panelClosed = case.closed -- the look follows a saved close the next page reads
@@ -3336,8 +3331,7 @@ describe("simulation", function()
 				Flush()
 				for _, step in ipairs(case.steps) do toggle.scripts[step](toggle) end
 				if toggle.Background.atlas ~= case.atlas then wrong[#wrong + 1] = case.name .. ": " .. tostring(toggle.Background.atlas) end
-				if (toggle.checked == true) ~= not case.closed then wrong[#wrong + 1] = case.name .. ": checked " .. tostring(toggle.checked) end
-			end
+				end
 			pns.options.panelClosed = nil
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine = unpack(saved)
 			assert(#wrong == 0, table.concat(wrong, "; "))
