@@ -394,40 +394,44 @@ end
 -- line the client gave, a child line among them, at the cap read for that line, 0 when the caps lacked it. Book and quest
 -- credits at cap 0 are dropped: they were credited to a rise from a cap the last read lacked, not known to be 0.
 migrations[21] = function(db)
-	local moved = {}
+	-- Built apart and assigned once: a step that stops partway is run again on the next load, on what it left.
+	local ranks, moved = {}, {}
+	local function File(line, cap, sources)
+		ranks[line] = ranks[line] or {}
+		local into = ranks[line][cap]
+		if not into then
+			ranks[line][cap] = sources
+			return
+		end
+		-- The later meeting of a source wins, and the lowest requirement, as Ranks.lua reads them.
+		for _, key in ipairs({ "npcs", "items" }) do
+			for id, at in pairs(sources[key]) do into[key][id] = math.max(into[key][id] or 0, at) end
+		end
+		for questID, giver in pairs(sources.quests) do into.quests[questID] = into.quests[questID] or giver end
+		into.spell = sources.spell
+		for _, key in ipairs({ "level", "skill" }) do
+			if sources[key] and not (into[key] and into[key] <= sources[key]) then into[key] = sources[key] end
+		end
+	end
 	for line, byCap in pairs(db.ranks or {}) do
-		for cap, sources in pairs(byCap) do
-			sources.npcs, sources.items, sources.quests = sources.npcs or {}, sources.items or {}, sources.quests or {}
+		for cap, saved in pairs(byCap) do
+			local sources = {}
+			for key, value in pairs(saved) do sources[key] = value end
+			for _, key in ipairs({ "npcs", "items", "quests" }) do
+				sources[key] = {}
+				for id, value in pairs(saved[key] or {}) do sources[key][id] = value end
+			end
 			local seeded = sources.spell and ns.SeededRank(sources.spell)
 			if cap == 0 then sources.items, sources.quests = {}, {} end
 			if seeded and (seeded.line ~= line or ns.NextBand(cap) ~= seeded.band) then
-				byCap[cap] = nil
 				moved[#moved + 1] = { line = seeded.line, cap = ns.BandCap(seeded.band), sources = sources }
-			elseif not (sources.spell or next(sources.npcs) or next(sources.items) or next(sources.quests)) then
-				byCap[cap] = nil
+			elseif sources.spell or next(sources.npcs) or next(sources.items) or next(sources.quests) then
+				File(line, cap, sources)
 			end
 		end
 	end
-	for _, move in ipairs(moved) do
-		db.ranks[move.line] = db.ranks[move.line] or {}
-		local into, from = db.ranks[move.line][move.cap], move.sources
-		if not into then
-			db.ranks[move.line][move.cap] = from
-		else
-			-- The later meeting of a source wins, and the lowest requirement, as Ranks.lua reads them.
-			for _, key in ipairs({ "npcs", "items" }) do
-				for id, at in pairs(from[key]) do into[key][id] = math.max(into[key][id] or 0, at) end
-			end
-			for questID, giver in pairs(from.quests) do into.quests[questID] = into.quests[questID] or giver end
-			into.spell = from.spell
-			for _, key in ipairs({ "level", "skill" }) do
-				if from[key] and not (into[key] and into[key] <= from[key]) then into[key] = from[key] end
-			end
-		end
-	end
-	for line, byCap in pairs(db.ranks or {}) do
-		if next(byCap) == nil then db.ranks[line] = nil end
-	end
+	for _, move in ipairs(moved) do File(move.line, move.cap, move.sources) end
+	db.ranks = ranks
 end
 
 EventUtil.ContinueOnAddOnLoaded(addonName, function()

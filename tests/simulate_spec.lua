@@ -5759,6 +5759,25 @@ describe("simulation", function()
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
+	-- Fails if schema 21 stopping partway loses a rank record: the kit stamps a step only when it returns, the client saves
+	-- what the step left, and the next load runs it again on that. A time that is not a number stops the merge.
+	it("schema 21 stopped partway leaves the rank records for the next load", function()
+		local savedDB = a.db
+		savedDB.schema = 20
+		savedDB.ranks = {
+			[2946] = { [0] = { spell = 2576, npcs = { [5392] = "damaged" }, items = {}, quests = {} } },
+			[186] = { [75] = { spell = 2576, npcs = { [5392] = 200 }, items = {}, quests = {} } },
+		}
+		RecipeVacuumDB = savedDB; loaded = {}
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		local ok = true
+		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok = pcall(entry[2]) end end
+		local ranks = savedDB.ranks
+		assert(not ok and savedDB.schema == 20, "the damaged time did not stop the step")
+		assert(ranks[2946] and ranks[2946][0] and ranks[2946][0].npcs[5392] == "damaged" and ranks[186][75].npcs[5392] == 200,
+			"a rank record was lost or changed by the stopped step")
+	end)
 	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.
 	it("a character save that is not a table loads", function()
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
