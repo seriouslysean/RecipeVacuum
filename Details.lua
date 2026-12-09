@@ -158,18 +158,20 @@ function ns.MakeDropList(parent, close)
 	menu.uncapped = false
 	menu.isDropList = true
 	menu.popup = false -- held by the frame manager, until let go
-	-- Read by the manager on our own frame, as it sets on a menu (FrameControlsManager.lua:254-260, :672-675).
-	menu.dismissOnUnfocus = true
+	-- Blizzard calls both only through SecureCallOptionalFunction (SmartNavigation.lua:1665, FrameControlsManager.lua:47,
+	-- :688). No dismissOnUnfocus as a menu has (:254-260): the manager reads it unwrapped (:672, GamepadRadial.lua:540),
+	-- and our value would taint the rest of its unfocus.
 	menu.SmartNavigationCloseHandler = function()
 		close()
 		return true
 	end
 	-- The triggers move focus to the next window (FrameControlsManager.lua:183-184, :309-332) and leave the list open
-	-- behind it: it closes, a frame later, so the manager has finished handing focus on.
+	-- behind it, and the gamepad's focus leaving the windows keeps it the focused frame (:660-699): it closes, a frame
+	-- later, so the manager has finished handing focus on.
 	menu.UnfocusGamepad = function()
 		RunNextFrame(function()
 			local manager = FrameManager()
-			if menu:IsShown() and manager and manager:GetActiveFrame() ~= menu then close() end
+			if menu:IsShown() and manager and (manager:GetActiveFrame() ~= menu or not manager.isUIFocused) then close() end
 		end)
 	end
 	dropLists[#dropLists + 1] = menu

@@ -4375,8 +4375,9 @@ describe("simulation", function()
 			-- Fails if an open list is no popup of Blizzard's frame manager under the Gamepad UI, so B closes the window behind it;
 			-- if B's close handler leaves it open or is not taken as handled; if it is a popup when opened with the gamepad's focus
 			-- off the windows, or opened or let go while the combat restriction is active; if the restriction's start leaves it
-			-- open, or one hidden under the restriction is never let go; if focus moved to another window leaves it open; or if a
-			-- move of ours takes the cursor out of it (Details.lua, ns.MakeDropList).
+			-- open, or one hidden under the restriction is never let go; if focus moved to another window or off the windows leaves
+			-- it open; if it carries a field the manager reads outside its taint barrier (dismissOnUnfocus,
+			-- FrameControlsManager.lua:672); or if a move of ours takes the cursor out of it (Details.lua, ns.MakeDropList).
 			it("an open list is a popup of Blizzard's frame manager: B closes it, and the cursor stays in it", function()
 				local filters = Filters()
 				local calls, restricted = {}, false
@@ -4401,6 +4402,7 @@ describe("simulation", function()
 					filters:Close()
 					-- The engine runs OnShow and OnHide as the shown state changes.
 					local menu = filters.menu
+					assert(rawget(menu, "dismissOnUnfocus") == nil, "the list sets dismissOnUnfocus, which the manager reads unwrapped")
 					menu.Show = function(own)
 						local was = own:IsShown()
 						own.shown = true
@@ -4433,6 +4435,11 @@ describe("simulation", function()
 							manager.active = ProfessionsFrame
 							menu.UnfocusGamepad()
 							Flush() -- a frame later
+						end },
+						{ name = "the gamepad's focus left the windows", calls = "shown,hide", act = function()
+							manager.isUIFocused = false -- the list stays the manager's focused frame
+							menu.UnfocusGamepad()
+							Flush()
 						end },
 					}
 					for _, case in ipairs(cases) do
