@@ -72,17 +72,17 @@ local EMPTY_TOP, EMPTY_WIDTH, EMPTY_GAP = 60, 200, 12
 -- The list's filters, in the order the filter arrow's list shows them (Panel.lua), each ticked to show: key, label,
 -- the label's color, and the value a character starts with. Reach in the trainer window's own words and colors
 -- (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265), then the source marks' labels (Sources.lua), then
--- recipes with no source recorded, which the unknown mark stands for. The choice is kept per character
--- (docs/data.md, "Layers").
+-- recipes with no source recorded, which the unknown mark stands for; mark names the row mark each source box shows.
+-- The choice is kept per character (docs/data.md, "Layers").
 local FILTERS = {
 	{ key = "available", label = AVAILABLE, color = GREEN_FONT_COLOR, default = true },
 	{ key = "unavailable", label = UNAVAILABLE, color = RED_FONT_COLOR, default = true },
 	{ key = "learned", label = USED, color = GRAY_FONT_COLOR, default = false },
 }
 for _, kind in ipairs(ns.sourceOrder) do
-	FILTERS[#FILTERS + 1] = { key = kind, label = ns.sourceTypes[kind].label, default = true }
+	FILTERS[#FILTERS + 1] = { key = kind, label = ns.sourceTypes[kind].label, mark = kind, default = true }
 end
-FILTERS[#FILTERS + 1] = { key = "unknown", label = UNKNOWN, default = true }
+FILTERS[#FILTERS + 1] = { key = "unknown", label = UNKNOWN, mark = "unknown", default = true }
 ns.LIST_FILTERS = FILTERS
 
 -- A choice left unset is the filter's default, so it needs no schema step.

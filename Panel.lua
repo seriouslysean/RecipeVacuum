@@ -48,6 +48,9 @@ local ARROW_WIDTH, ARROW_HEIGHT, ARROW_ATLAS, ARROW_HIGHLIGHT_ALPHA = 15, 16, "c
 -- The spell book's search box ends 5 left of the arrow (Blizzard_SpellBookTemplates.xml:74, SpellBookSearchBoxTemplate);
 -- the discovery bar stands where the box does.
 local ARROW_GAP = 5
+-- A source box's row mark sits at the entry's right, its label at the box's usual place, as the minimap's tracking menu
+-- draws a checkbox's icon (Blizzard_Minimap/Mainline/Minimap.lua:784-818, CreateCheckboxWithIcon).
+local FILTER_MARK_GAP = 8 -- between the widest label and the marks' column, set by eye
 
 local panel -- made on the window's first page
 local waitingInit = false -- that page's info, when it came in combat
@@ -142,6 +145,8 @@ function FiltersMixin:MakeEntry()
 	local filters = self
 	local entry, text = ns.MakeDropEntry(self.menu, "filter")
 	ns.MakeDropCheck(entry, text)
+	entry.Mark = { Texture = entry:CreateTexture(nil, "ARTWORK") }
+	entry.Mark.Texture:SetPoint("RIGHT")
 	-- Checked stays open, as Blizzard's menu checkbox (MenuTemplates.lua, CreateCheckbox: MenuResponse.Refresh).
 	entry:SetScript("OnClick", function(pressed)
 		local on = not ns.ListFilter(pressed.filter.key)
@@ -177,7 +182,13 @@ function FiltersMixin:Update()
 		entry.filter = filter
 		entry:SetText(filter.color and filter.color:WrapTextInColorCode(filter.label) or filter.label)
 		ns.SetDropCheck(entry, ns.ListFilter(filter.key))
-		return ns.DropCheckWidth(entry)
+		local mark = filter.mark
+		entry.Mark.Texture:SetShown(mark ~= nil)
+		if not mark then return ns.DropCheckWidth(entry) end
+		ns.ApplyMark(entry.Mark, mark)
+		ns.SetMarkStrength(entry.Mark, true)
+		entry.Label:SetPoint("RIGHT", entry.Mark.Texture, "LEFT", -FILTER_MARK_GAP, 0)
+		return ns.DropCheckWidth(entry) + FILTER_MARK_GAP + ns.MarkWidth(mark)
 	end)
 	self.panel.Nav:Sync()
 end

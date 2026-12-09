@@ -2391,6 +2391,7 @@ describe("simulation", function()
 				if key == "SetButtonState" then return function(o, state, locked) o.buttonState, o.buttonLocked = state, locked end end
 				if key == "SetChecked" then return function(o, checked) o.checked = checked end end
 				if key == "SetAtlas" then return function(o, atlas) o.atlas = atlas end end
+				if key == "SetTexture" then return function(o, file) o.file = file end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
@@ -3780,6 +3781,19 @@ describe("simulation", function()
 				local arrowMiddle = BelowTop(arrow[3], arrow[5])
 				assert(arrowMiddle == fillMiddle, ("the arrow's middle %s below the bar's top, the fill's %s"):format(arrowMiddle, fillMiddle))
 			end)
+			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one.
+			it("each source box shows its rows' mark, the reach boxes none", function()
+				local wrong = {}
+				for _, entry in ipairs(Open()) do
+					local key, texture = entry.filter.key, entry.Mark.Texture
+					local kind = pns.sourceTypes[key]
+					local want = kind and (kind.atlas or kind.texture) or (key == "unknown" and "common-search-magnifyingglass") or nil
+					local shown = texture:IsShown() and (rawget(texture, "atlas") or rawget(texture, "file")) or nil
+					if shown ~= want then wrong[#wrong + 1] = ("%s: %s"):format(key, tostring(shown)) end
+				end
+				Filters():Close()
+				assert(#wrong == 0, table.concat(wrong, "; "))
+			end)
 			-- Fails if a box is labelled other than in the trainer's or the source marks' words, in another order, or starts other than
 			-- ticked but Already Known; if a box does not hide what it names (a recipe of two source types shows while either is
 			-- ticked, one with no source follows Unknown); if ticking it again does not bring the list back and save nothing; if a
@@ -3990,7 +4004,8 @@ describe("simulation", function()
 				assert(ok, err)
 			end)
 			-- Fails if the list is sized from its labels as cut by the entries it is laid out in, rather than their whole text, so
-			-- the widest is clipped; or if a list that scrolls leaves its widest label no room beside the bar.
+			-- the widest is clipped; if the widest label's mark gets no room; or if a list that scrolls leaves its widest label
+			-- no room beside the bar.
 			it("the list is as wide as its widest label, with the bar's room while it scrolls", function()
 				local filters, WIDE, NARROW, BAR = Filters(), 100, 10, 8
 				local function Width(wideKey)
@@ -4004,18 +4019,20 @@ describe("simulation", function()
 					return filters.menu.width
 				end
 				local ok, err = pcall(function()
-					local narrow, wide = Width(nil), Width("learned")
+					local narrow, wide = Width(nil), Width("quest")
 					assert(wide - narrow == WIDE - NARROW, ("the widest label asks %d more, the list grows %d"):format(WIDE - NARROW, wide - narrow))
+					local unmarked = Width("learned")
+					assert(wide - unmarked > pns.MarkWidth("quest"), ("a widest label with a mark gives it room: %d more"):format(wide - unmarked))
 					-- Little room either side of the arrow: the list scrolls.
 					local arrow, top = filters.arrow, UIParent.GetTop
 					arrow.GetBottom, arrow.GetTop, arrow.GetEffectiveScale = function() return 100 end, function() return 116 end, function() return 1 end
 					UIParent.GetTop = function() return 250 end
 					filters.menu.scroll.ScrollBar.GetWidth = function() return BAR end
-					local scrolled = Width("learned")
+					local scrolled = Width("quest")
 					-- A screen narrower than the list: the list is no wider than it.
 					local screenWidth = UIParent.GetWidth
 					UIParent.GetWidth = function() return 50 end
-					local capped = Width("learned")
+					local capped = Width("quest")
 					UIParent.GetWidth = screenWidth
 					arrow.GetBottom, arrow.GetTop, arrow.GetEffectiveScale, UIParent.GetTop = nil, nil, nil, top
 					assert(capped == 50, "on a screen 50 wide the list is " .. tostring(capped))
