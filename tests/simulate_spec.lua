@@ -4472,6 +4472,11 @@ describe("simulation", function()
 							pns.panel:Hidden()
 							parentUp = true -- the window again: the list stays closed
 						end },
+						{ name = "the panel hidden before the list's OnHide runs", calls = "shown,hide", act = function()
+							parentUp = false
+							pns.panel:Hidden() -- the list unseen already, so hiding it runs no OnHide
+							parentUp = true
+						end },
 						{ name = "the gamepad's focus left the windows", calls = "shown,hide", act = function()
 							manager.isUIFocused = false -- the list stays the manager's focused frame
 							menu.UnfocusGamepad()

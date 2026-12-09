@@ -634,6 +634,8 @@ function ns.PanelMixin:Hidden()
 	local started = debugprofilestop()
 	--@end-debug@
 	self.Nav:Clear()
+	-- A list already unseen here runs no OnHide as it is hidden, and its OnHide's order against this is not seen.
+	ns.ReleaseDropLists()
 	--@debug@
 	ns.Perf("panel hidden", started)
 	--@end-debug@
