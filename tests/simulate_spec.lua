@@ -3796,9 +3796,21 @@ describe("simulation", function()
 				local arrowMiddle = BelowTop(arrow[3], arrow[5])
 				assert(arrowMiddle == fillMiddle, ("the arrow's middle %s below the bar's top, the fill's %s"):format(arrowMiddle, fillMiddle))
 			end)
-			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one.
-			it("each source box shows its rows' mark, the reach boxes none", function()
+			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one; or if
+			-- the marks, of different widths, are not centred on one line in a column of the widest mark's width at the entries' right.
+			it("each source box shows its rows' mark, the reach boxes none, centred in one column", function()
 				local wrong = {}
+				local column = 0
+				for _, filter in ipairs(pns.LIST_FILTERS) do if filter.mark then column = math.max(column, pns.MarkWidth(filter.mark)) end end
+				for _, entry in ipairs(Open()) do
+					if entry.filter.mark then
+						local points = rawget(entry.Mark.Texture, "points")
+						local point = points and points[#points]
+						if not (point and point[1] == "CENTER" and point[2] == entry and point[3] == "RIGHT" and point[4] == -column / 2) then
+							wrong[#wrong + 1] = entry.filter.key .. " is not centred in the marks' column"
+						end
+					end
+				end
 				for _, entry in ipairs(Open()) do
 					local key, texture = entry.filter.key, entry.Mark.Texture
 					local kind = pns.sourceTypes[key]

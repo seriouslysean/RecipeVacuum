@@ -51,7 +51,7 @@ local ARROW_WIDTH, ARROW_HEIGHT, ARROW_ATLAS, ARROW_HIGHLIGHT_ALPHA = 15, 16, "c
 -- The spell book's search box ends 5 left of the arrow (Blizzard_SpellBookTemplates.xml:74, SpellBookSearchBoxTemplate);
 -- the discovery bar stands where the box does.
 local ARROW_GAP = 5
--- A source box's row mark sits at the entry's right, its label at the box's usual place, as the minimap's tracking menu
+-- A source box's row mark sits in a column at the entry's right, its label at the box's usual place, as the minimap's tracking menu
 -- draws a checkbox's icon (Blizzard_Minimap/Mainline/Minimap.lua:784-818, CreateCheckboxWithIcon).
 local FILTER_MARK_GAP = 8 -- between the widest label and the marks' column, set by eye
 
@@ -150,7 +150,6 @@ function FiltersMixin:MakeEntry()
 	local entry, text = ns.MakeDropEntry(self.menu, "filter")
 	ns.MakeDropCheck(entry, text)
 	entry.Mark = { Texture = entry:CreateTexture(nil, "ARTWORK") }
-	entry.Mark.Texture:SetPoint("RIGHT")
 	-- Checked stays open, as Blizzard's menu checkbox (MenuTemplates.lua, CreateCheckbox: MenuResponse.Refresh).
 	entry:SetScript("OnClick", function(pressed)
 		local on = not ns.ListFilter(pressed.filter.key)
@@ -181,6 +180,11 @@ function FiltersMixin:Update()
 		self.menu:SetClampedToScreen(true)
 	end
 	local filters = ns.LIST_FILTERS
+	-- The marks' column: as wide as the widest, each mark centred in it, so marks of different widths share a centre line.
+	local column = 0
+	for _, filter in ipairs(filters) do
+		if filter.mark then column = math.max(column, ns.MarkWidth(filter.mark)) end
+	end
 	ns.OpenDropList(self.menu, self.arrow, 0, 0, 0, self.entries, #filters, self.MakeEntry, self, function(entry, index)
 		local filter = filters[index]
 		entry.filter = filter
@@ -191,8 +195,9 @@ function FiltersMixin:Update()
 		if not mark then return ns.DropCheckWidth(entry) end
 		ns.ApplyMark(entry.Mark, mark)
 		ns.SetMarkStrength(entry.Mark, true)
-		entry.Label:SetPoint("RIGHT", entry.Mark.Texture, "LEFT", -FILTER_MARK_GAP, 0)
-		return ns.DropCheckWidth(entry) + FILTER_MARK_GAP + ns.MarkWidth(mark)
+		entry.Mark.Texture:SetPoint("CENTER", entry, "RIGHT", -column / 2, 0)
+		entry.Label:SetPoint("RIGHT", entry, "RIGHT", -(column + FILTER_MARK_GAP), 0)
+		return ns.DropCheckWidth(entry) + FILTER_MARK_GAP + column
 	end)
 	self.panel.Nav:Sync()
 end
