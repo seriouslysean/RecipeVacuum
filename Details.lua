@@ -606,13 +606,22 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	more.places = data.places
 
 	self:Update() -- the list floats: it never takes height from the details
-	ns.toolkit:Trace(ns.module, "map controls", "sources", #data.sources, "places", #data.places, "button_shown", button:IsShown(),
+	--@debug@
+	-- Written only when it changes: each details draw calls it, most with the same controls.
+	local function Changed(...)
+		local key = strjoin("|", tostringall(...))
+		if key == self.mapControlsLine then return end
+		self.mapControlsLine = key
+		ns.toolkit:Trace(ns.module, "map controls", ...)
+	end
+	Changed("sources", #data.sources, "places", #data.places, "button_shown", button:IsShown(),
 		"button_visible", button:IsVisible(), "more_shown", more:IsShown(), "detail_visible", self.details:IsVisible(),
 		"top", button:GetTop(), "bottom", button:GetBottom(), "alpha", button:GetEffectiveAlpha(),
 		"more_visible", more:IsVisible(), "more_left", more:GetLeft(), "more_top", more:GetTop(), "more_width", more:GetWidth(),
 		"more_height", more:GetHeight(), "more_alpha", more:GetEffectiveAlpha(), "more_level", more:GetFrameLevel(),
 		"button_level", button:GetFrameLevel(), "more_atlas", more.Background:GetAtlas(),
 		"more_text_shown", more:GetFontString() and more:GetFontString():IsShown())
+	--@end-debug@
 end
 
 -- Off in combat: the secure Map Pin button cannot be placed then. Returns whether a shown one
