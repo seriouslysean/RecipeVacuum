@@ -41,6 +41,9 @@ local REAGENT_LEFT, REAGENT_PITCH = 28, 45
 local REAGENT_SIZE = 39 -- ProfessionsButtonTemplate (Blizzard_ProfessionsTemplates.xml)
 local REAGENT_TEXT_GAP = 46 - REAGENT_SIZE
 local REAGENT_NAME_WIDTH, REAGENT_NAME_HEIGHT = 108, 36 -- Blizzard_ProfessionsRecipeReagentSlotBase.xml
+-- A rank's spell description stands where a recipe's reagents start, under its requirement line, as a trainer's details
+-- show a service's description under its requirements; in white, as Blizzard adds a spell's description to a tooltip
+-- (Blizzard_PVPUI/Mainline/Blizzard_PVPUI.lua:2624, GameTooltip_AddHighlightLine).
 -- 7 above the bottom, as the window's Create button (Blizzard_ProfessionsCrafting.lua).
 local BUTTON_BOTTOM = 7
 -- The Create button's height (SharedButtonSmallTemplate).
@@ -616,6 +619,10 @@ function ns.DetailsMixin:Init(parent)
 	self.Sub:SetPoint("TOPLEFT", self.Name, "BOTTOMLEFT", 0, -OUTPUT_SUB_GAP)
 	self.Sub:SetWidth(textWidth)
 	self.Sub:SetJustifyH("LEFT")
+	self.Description = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	self.Description:SetPoint("TOPLEFT", content, "TOPLEFT", REAGENTS_LEFT, -(REAGENTS_TOP - DETAIL_SCROLL_TOP))
+	self.Description:SetWidth(DETAIL_WIDTH - REAGENTS_LEFT - FRAME_INSET - SCROLLBAR_WIDTH)
+	self.Description:SetJustifyH("LEFT")
 	self.ReagentsLabel = content:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
 	self.ReagentsLabel:SetText(PROFESSIONS_REAGENT_CONTAINER_LABEL)
 	self.ReagentsLabel:SetHeight(REAGENTS_LABEL_HEIGHT)
@@ -701,7 +708,10 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	for _, list in ipairs({ data.places, data.plain }) do
 		for _, source in ipairs(list) do data.sources[#data.sources + 1] = source end
 	end
-	local parts = { recipeInfo.recipeID, recipeInfo.name } -- a rank's name changes once its spell loads
+	-- A rank's spell text is empty until its data loads; the rank's name waits for it and redraws (Ranks.lua, RankName).
+	if recipeInfo.isRank and recipeInfo.spellID then data.description = C_Spell.GetSpellDescription(recipeInfo.spellID) or "" end
+	-- A rank's name and description change once its spell loads.
+	local parts = { recipeInfo.recipeID, recipeInfo.name, data.description or "" }
 	for _, slot in ipairs(schematic and schematic.reagentSlotSchematics or {}) do
 		local reagent = slot.reagentType == Enum.CraftingReagentType.Basic and slot.reagents[1]
 		if reagent and reagent.itemID then
@@ -732,7 +742,7 @@ end
 
 function ns.DetailsMixin:ShowEmpty()
 	self.recipeID, self.itemID, self.spellID = false, false, false
-	for _, part in ipairs({ self.Output, self.Name, self.Sub, self.ReagentsLabel, self.scroll }) do part:Hide() end
+	for _, part in ipairs({ self.Output, self.Name, self.Sub, self.Description, self.ReagentsLabel, self.scroll }) do part:Hide() end
 	for _, button in ipairs(self.reagentRows) do
 		button:Hide()
 		button.Text:Hide()
@@ -777,16 +787,25 @@ function ns.DetailsMixin:Fill(recipe, profession)
 		recipe.icon, itemID, itemID and C_Item.GetItemQualityByID(itemID) or 1)
 	self.Name:SetText(recipe.name)
 	local skill = recipe.requiredSkill
-	-- A rank with no recorded source says so where a recipe's requirement shows: the records hold no rank's requirement.
-	local unsourced = recipe.isRank and recipe.entries == nil or false
-	self.Sub:SetShown(skill ~= nil or unsourced)
+	local sub
 	if skill then
 		-- Red while the skill is short, as an item tooltip colors its requirement line.
 		local color = (profession.skillLevel or 0) >= skill and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR
-		self.Sub:SetText(color:WrapTextInColorCode(ITEM_MIN_SKILL:format(profession.professionName, skill)))
-	elseif unsourced then
-		self.Sub:SetText(ns.UnknownSourceText())
+		sub = color:WrapTextInColorCode(ITEM_MIN_SKILL:format(profession.professionName, skill))
+	elseif recipe.isRank then
+		-- The records hold no rank's level or skill requirement, only whether it is reached: a reached one says so as the
+		-- trainer's requirement line does for a used service (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:673-678).
+		-- One with no recorded source says that too, so no rank shows only its name.
+		local lines = {}
+		if recipe.learned then lines[#lines + 1] = ITEM_SPELL_KNOWN end
+		if recipe.entries == nil then lines[#lines + 1] = ns.UnknownSourceText() end
+		sub = #lines > 0 and table.concat(lines, "\n") or nil
 	end
+	self.Sub:SetShown(sub ~= nil)
+	if sub then self.Sub:SetText(sub) end
+	local description = data.description or ""
+	self.Description:SetShown(description ~= "")
+	self.Description:SetText(description)
 	self.Output:Show()
 	self.Name:Show()
 
@@ -820,7 +839,9 @@ function ns.DetailsMixin:Fill(recipe, profession)
 		reagentRows[index]:Hide()
 		reagentRows[index].Text:Hide()
 	end
-	self.child:SetHeight(#data.reagents > 0 and y - REAGENT_PITCH + REAGENT_SIZE or HEADER_BOTTOM - DETAIL_SCROLL_TOP)
+	local height = #data.reagents > 0 and y - REAGENT_PITCH + REAGENT_SIZE or HEADER_BOTTOM - DETAIL_SCROLL_TOP
+	if description ~= "" then height = math.max(height, REAGENTS_TOP - DETAIL_SCROLL_TOP + (self.Description:GetStringHeight() or 0)) end
+	self.child:SetHeight(height)
 
 	--@debug@
 	ns.PerfMs("details reagents", debugprofilestop() - part)

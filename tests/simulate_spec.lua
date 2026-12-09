@@ -4731,7 +4731,7 @@ describe("simulation", function()
 			local NAMES = { [2] = "Blacksmithing (Journeyman)", [3] = "Blacksmithing (Expert)", [4] = "Blacksmithing (Artisan)" }
 			local KEYS = { 2, 3100 }
 			local TRAINER, RIVAL, VENDOR, BOOK, QUEST = 91001, 91002, 91003, 16072, 6607
-			local uncached, subtexts, waits = {}, {}, {}
+			local uncached, subtexts, waits, descriptions = {}, {}, {}, {}
 			-- Every stand-in frame's handler for the event, as the client sends it.
 			local function Fire(event, ...)
 				for _, frame in ipairs(made) do
@@ -4783,15 +4783,16 @@ describe("simulation", function()
 				Flush()
 			end
 			setup(function()
-				saved = { spell = C_Spell, spellMixin = Spell, info = GetProfessionInfo, parens = PARENS_TEMPLATE, icon = QUESTION_MARK_ICON, markup = CreateAtlasMarkup,
+				saved = { known = ITEM_SPELL_KNOWN, spell = C_Spell, spellMixin = Spell, info = GetProfessionInfo, parens = PARENS_TEMPLATE, icon = QUESTION_MARK_ICON, markup = CreateAtlasMarkup,
 					all = C_TradeSkillUI.GetAllRecipeIDs, recipe = C_TradeSkillUI.GetRecipeInfo, rankRows = pns.SourceRows, waypoint = C_Map.CanSetUserWaypointOnMap,
 					step = GetTrainerServiceStepIndex, service = GetTrainerServiceInfo, tooltip = C_TooltipInfo }
 				pns.seed.rankSpell = { [164] = { [1] = 2018, [2] = 3100, [3] = 3538, [4] = 9785 }, [2937] = { [1] = 5101, [2] = 5102, [3] = 5103, [4] = 5104 } }
 				-- A spell's text is empty until its data loads, as the client's.
 				C_Spell = { IsSpellDataCached = function(id) return not uncached[id] end, GetSpellName = function() return "Blacksmithing" end,
-					GetSpellSubtext = function(id) return not uncached[id] and (subtexts[id] or SPELLS[id]) or "" end, GetSpellTexture = function(id) return id end }
+					GetSpellSubtext = function(id) return not uncached[id] and (subtexts[id] or SPELLS[id]) or "" end, GetSpellTexture = function(id) return id end,
+					GetSpellDescription = function(id) return not uncached[id] and (descriptions[id] or "Teaches " .. tostring(SPELLS[id])) or "" end }
 				Spell = { CreateFromSpellID = function(_, id) return { ContinueOnSpellLoad = function(_, fn) waits[#waits + 1] = { id, fn } end } end }
-				PARENS_TEMPLATE, QUESTION_MARK_ICON = "(%s)", "question mark"
+				PARENS_TEMPLATE, QUESTION_MARK_ICON, ITEM_SPELL_KNOWN = "(%s)", "question mark", "Already known"
 				CreateAtlasMarkup = function(atlas) return atlas end
 				cap = 75
 				GetProfessionInfo = function() return "Blacksmithing", 0, 40, cap, 0, 0, 164 end
@@ -4825,6 +4826,7 @@ describe("simulation", function()
 			end)
 			teardown(real(function()
 				C_Spell, Spell, GetProfessionInfo, PARENS_TEMPLATE, QUESTION_MARK_ICON, CreateAtlasMarkup = saved.spell, saved.spellMixin, saved.info, saved.parens, saved.icon, saved.markup
+				ITEM_SPELL_KNOWN = saved.known
 				C_TradeSkillUI.GetAllRecipeIDs, C_TradeSkillUI.GetRecipeInfo, pns.SourceRows = saved.all, saved.recipe, saved.rankRows
 				C_Map.CanSetUserWaypointOnMap, GetTrainerServiceStepIndex, GetTrainerServiceInfo, C_TooltipInfo = saved.waypoint, saved.step, saved.service, saved.tooltip
 				pns.seed.rankSpell, pns.db.ranks[164], pns.db.found.items[BOOK] = nil, nil, nil
@@ -5071,6 +5073,61 @@ describe("simulation", function()
 				assert(panel.Nav.rowFocused, "the restored rank pick is no row to return to")
 				C_TradeSkillUI.GetRecipeSchematic = schematic
 				Records(nil)
+			end)
+			-- Fails if a rank's details show only its name (Deck, 2026-12-08: a reached Engineering rank with a trainer showed its
+			-- name alone): if its spell's description is not under it once loaded, or shows before; if a reached rank does not say
+			-- so as the trainer's used service does; if one with no source does not say so, or one with a source does; or if any
+			-- shows only its name.
+			it("a rank's details show its spell's description, what the records hold and never only its name", function()
+				local details = pns.panel.Details
+				local trainer = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } }
+				local cases = {
+					{ name = "a rank with a trainer", cap = 75, band = 2, records = trainer, description = "Teaches Journeyman" },
+					{ name = "its spell still loading", cap = 75, band = 2, records = trainer, loading = 3100, description = "Teaches Journeyman" },
+					{ name = "a rank with no source", cap = 75, band = 3, description = "Teaches Expert", sub = "unknown" },
+					{ name = "no source and no description", cap = 75, band = 3, empty = 3538, sub = "unknown" },
+					{ name = "a reached rank with a trainer", cap = 150, band = 2, learned = true, records = trainer, description = "Teaches Journeyman",
+						sub = "Already known" },
+				}
+				local wrong = {}
+				local ok, err = pcall(function()
+					for _, case in ipairs(cases) do
+						Cap(case.cap)
+						pns.options.listFilters = case.learned and { learned = true } or nil
+						if case.empty then descriptions[case.empty] = "" end
+						if case.loading then uncached[case.loading] = true end
+						wipe(waits)
+						Records(case.records)
+						local row
+						for _, frame in ipairs(Shown()) do
+							local recipe = rawget(frame, "recipe")
+							if recipe and recipe.isRank and recipe.band == case.band then row = frame end
+						end
+						row.scripts.OnClick(row, "LeftButton")
+						Flush()
+						if case.loading then
+							if details.Description:IsShown() then wrong[#wrong + 1] = case.name .. ": a description shows before the spell loads" end
+							uncached[case.loading] = nil
+							for _, wait in ipairs(waits) do wait[2]() end
+							Flush()
+						end
+						local described = details.Description:IsShown() and details.Description.text or nil
+						if described ~= case.description then wrong[#wrong + 1] = ("%s: description %s"):format(case.name, tostring(described)) end
+						local sub = details.Sub:IsShown() and details.Sub.text or nil
+						local want = case.sub == "unknown" and pns.UnknownSourceText() or case.sub
+						if sub ~= want then wrong[#wrong + 1] = ("%s: requirement line %s"):format(case.name, tostring(sub)) end
+						if not (described or sub) then wrong[#wrong + 1] = case.name .. ": only its name" end
+						if case.empty then descriptions[case.empty] = nil end
+					end
+				end)
+				pns.options.listFilters = nil
+				pns.panel.lastPick[164], pns.panel.selected = nil, false
+				wipe(uncached)
+				wipe(descriptions)
+				Records(nil)
+				Cap(75)
+				assert(ok, err)
+				assert(#wrong == 0, table.concat(wrong, "; "))
 			end)
 			-- Fails if a rank row ignores the search the list follows, if the list holding only rank rows chooses none, or if a rank is
 			-- counted as a recipe on the discovery bar.
