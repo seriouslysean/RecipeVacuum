@@ -259,6 +259,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A shared object has no name until the player finds it: every player meets it, and it matters if an API names objects by ID.
 - A linked recipe item the seed lacks is recorded but not counted: any player can meet it, and it matters on a report.
 - A character whose own saved file alone is deleted loses its Solo marks: only that player meets it, and it matters once Solo Self Found is offered.
+- A save with an old `sources` table and no schema number loads as schema 1; one with no schema number and no `sources` loads as current, so the steps it missed do not run. No shape names the schema such a save stopped at, and guessing one below 16 would run schema 16 again and wipe every character's marks. Every save the addon writes carries its number: only a hand-edited or damaged save meets it, and it matters once a report shows one.
 - Alts' lists and counts grow account-wide: players with several characters meet it, and it matters on a report.
 - Friends' drop counts do not add up across layers, so the first layer's count shows: players at the Friends level meet it, and it matters on a report.
 - Translators cannot reorder the drop evidence line's three counts, and it matters once a translation needs it.
