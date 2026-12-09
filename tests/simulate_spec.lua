@@ -3387,22 +3387,27 @@ describe("simulation", function()
 		end)
 		-- Fails if the toggle's square does not follow the link button's states (Blizzard_ProfessionsCrafting.lua:31-51), the
 		-- mouse or the gamepad cursor on it (both run OnEnter), in a dropdown's order: pressed over hover, hover, held down off
-		-- it (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17); or if open or closed changes anything on it (Deck, 60c09e8,
-		-- 2026-12-08: a checked glow changed its border).
-		it("the toggle draws the link button's square by pointer state alone, the same open or closed", function()
+		-- it (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17); if open does not hold the hover square under hover and press, as
+		-- the window's concentration toggle checks with its highlight art (Blizzard_ProfessionsTemplates.xml:362-363), or a
+		-- press does not turn it at once; or if it takes a checked texture (Deck, 60c09e8, 2026-12-08: a glow thickened its border).
+		it("the toggle draws the link button's square by pointer state, the hover square held while open", function()
 			local toggle = pns.panel.Toggle
 			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine }
 			GameTooltip = { SetOwner = function() end, GetOwner = function() end, Show = function() end }
 			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function() end
+			local press = { "OnEnter", "OnMouseDown", "OnMouseUp", "OnClick", "OnLeave" }
 			local cases = {
 				{ name = "closed", closed = true, steps = {}, atlas = "common-button-tertiary-square-normal" },
 				{ name = "closed, hovered", closed = true, steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },
 				{ name = "closed, pressed", closed = true, steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "closed, held off it", closed = true, steps = { "OnEnter", "OnMouseDown", "OnLeave" }, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "closed, released", closed = true, steps = { "OnEnter", "OnMouseDown", "OnMouseUp" }, atlas = "common-button-tertiary-square-hover" },
-				{ name = "open", steps = {}, atlas = "common-button-tertiary-square-normal" },
+				{ name = "closed, opened by a press", closed = true, steps = press, atlas = "common-button-tertiary-square-hover" },
+				{ name = "open", steps = {}, atlas = "common-button-tertiary-square-hover" },
 				{ name = "open, hovered", steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },
 				{ name = "open, pressed", steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open, held off it", steps = { "OnEnter", "OnMouseDown", "OnLeave" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open, closed by a press", steps = press, atlas = "common-button-tertiary-square-normal" },
 			}
 			local wrong = {}
 			if rawget(toggle, "checkedTexture") or rawget(toggle, "checked") ~= nil then wrong[#wrong + 1] = "the toggle has a checked look" end
