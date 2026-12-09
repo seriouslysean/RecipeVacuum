@@ -4031,7 +4031,38 @@ describe("simulation", function()
 					local first = pns.panel.List.frames[1]
 					assert(Jump(first, UP) == arrow, "up from the list's first item is not the arrow")
 					assert(Jump(arrow, UP) == close, "up from the arrow is not the close button")
-					assert(not Jump(arrow, DOWN), "closed, down from the arrow is a jump of ours")
+					-- Down from the closed arrow goes back into the list, never to the details while the list has a stop in view
+					-- (Deck, 2026-12-08: down from the arrow went to the details): the stop last on if in view, else the first in
+					-- view; with none in view no jump of ours, so the search finds the details or the empty list's reason. Right stays.
+					local list = pns.panel.List
+					local RIGHT, VIEW_TOP, VIEW_BOTTOM, PITCH = 4, 1000, 800, 40
+					local function Place(offset)
+						for index, frame in pairs(list.frames) do
+							local top = VIEW_TOP - (index - 1) * PITCH + offset
+							frame.GetTop, frame.GetBottom = function() return top end, function() return top - PITCH end
+						end
+					end
+					list.scroll.GetTop, list.scroll.GetBottom = function() return VIEW_TOP end, function() return VIEW_BOTTOM end
+					local downCases = {
+						{ name = "the stop last on, in view", offset = 0, last = 3, want = 3 },
+						{ name = "the stop last on, scrolled away", offset = 2 * PITCH, last = 1, want = 3 },
+						{ name = "no stop last on", offset = 0, want = 1 },
+						{ name = "no stop in view", offset = 100 * PITCH },
+					}
+					for _, case in ipairs(downCases) do
+						Place(case.offset)
+						nav.lastFocused = case.last or false
+						nav:Sync()
+						local down = Jump(arrow, DOWN)
+						local want = case.want and list.frames[case.want]
+						assert(down == want, ("%s: down from the arrow is %s"):format(case.name, down and tostring(down.index) or "the search"))
+						assert(Jump(arrow, RIGHT) == arrow, case.name .. ": right from the arrow leaves it")
+						assert(Jump(first, UP) == arrow, case.name .. ": up from the list's first item is not the arrow")
+					end
+					list.scroll.GetTop, list.scroll.GetBottom = nil, nil
+					for _, frame in pairs(list.frames) do frame.GetTop, frame.GetBottom = nil, nil end
+					nav.lastFocused = false
+					nav:Sync()
 					nav.zone = "outside"
 					nav:ApplyIgnore()
 					assert(ignored[arrow] and ignored[pns.panel.Details.Output], "outside the panel the arrow is a way in")
@@ -4039,7 +4070,7 @@ describe("simulation", function()
 					nav:ApplyIgnore()
 					assert(not ignored[arrow], "inside the panel the arrow is not reachable")
 					-- A box's press rebuilds the list: the list's open chain holds at every step of it.
-					local list, rebuild, held = pns.panel.List, pns.panel.List.Rebuild, {}
+					local rebuild, held = pns.panel.List.Rebuild, {}
 					list.Rebuild = function(...)
 						local entries = filters.entries
 						held[#held + 1] = Jump(arrow, DOWN) == entries[1] and Jump(entries[2], UP) == entries[1] and Jump(entries[2], DOWN) == entries[3]

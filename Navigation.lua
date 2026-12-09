@@ -363,6 +363,34 @@ function ns.NavigationMixin:FilterJumps()
 	return filters.arrow
 end
 
+-- Down from the closed filter arrow goes back into the list: to the stop the cursor last had there if in view, else the
+-- first in view. Left to itself the search looks down from the panel's right edge, where the details' made item is
+-- nearer than any row. Nothing lies right of the arrow (the panel is the rightmost window). With no list stop in view,
+-- the search finds the details or the empty list's reason.
+function ns.NavigationMixin:ArrowDown(top)
+	local filters = self.panel.Filters
+	if top ~= filters.arrow then return end
+	self:Set(top, SMART_NAV_INPUT_DIRECTION.RIGHT, top)
+	if filters.menu and filters.menu:IsShown() then return end
+	local list = self.panel.List
+	local scroll = list.scroll
+	local viewTop, viewBottom = scroll:GetTop(), scroll:GetBottom()
+	if not (viewTop and viewBottom) then return end
+	local frames = list.frames
+	local target = self.lastFocused and frames[self.lastFocused]
+	if not (target and InView(target, viewTop, viewBottom)) then
+		target = nil
+		for index = list.low, list.high do
+			local frame = frames[index]
+			if frame and InView(frame, viewTop, viewBottom) then
+				target = frame
+				break
+			end
+		end
+	end
+	if target then self:Set(top, SMART_NAV_INPUT_DIRECTION.DOWN, target) end
+end
+
 -- A rebuild clears every jump for the fill to set again across frames; the open filter list keeps its own meanwhile, so a
 -- press in it never leaves it (Panel.lua, the box's OnClick rebuilds the list).
 function ns.NavigationMixin:ClearForRebuild()
@@ -406,6 +434,7 @@ function ns.NavigationMixin:Collect()
 	end
 	-- Down from the window's last frame stays in the list; right is the way to the details.
 	if previous then self:Set(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous) end
+	self:ArrowDown(top)
 	if not self.panel.selected then return 0, 0 end
 	local into = details.Output
 	local first, rowCount = nil, 0

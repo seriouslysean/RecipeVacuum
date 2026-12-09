@@ -145,7 +145,7 @@ Build on a departure only once approved.
 - Save only boxes set away from their default, per character (docs/data.md).
 - Keep the open list's jumps while a box's press rebuilds the list: the rebuild clears every jump for the fill to set again across frames, and a d-pad press in between would leave the list.
 - Mark the arrow ignored while the cursor is outside the panel, as the made item: it sits nearer the window than the list's top, and entry lands where "Entering the panel" says.
-- Under the Gamepad UI the arrow is one stop: up from it to the close button, down from it into the open list in its order, and back to it when the list closes under the cursor, as Map Pin's list gives the cursor back.
+- Under the Gamepad UI the arrow is one stop: up from it to the close button, down from it into the open list in its order, and back to it when the list closes under the cursor, as Map Pin's list gives the cursor back. Closed, down from it goes back into the list: to the stop last on if in view, else the first in view; left to the search, down looked from the panel's right edge and found the details' made item before any row (Deck, 60c09e8, 2026-12-08). With no list stop in view the search finds the details or the empty list's reason. Right from it stays: nothing lies right of the panel.
 
 ### Frame pool
 
