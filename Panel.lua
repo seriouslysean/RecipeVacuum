@@ -182,7 +182,7 @@ function FiltersMixin:Init(host, bar)
 	arrow:SetScript("OnMouseUp", function(control) if control:IsEnabled() then control.Icon:AdjustPointsOffset(-1, 1) end end)
 	arrow:SetScript("OnClick", function()
 		-- Keys reach the open list through a call the client restricts in combat, as Map Pin's (Details.lua).
-		if InCombatLockdown() then return end
+		if ns.CombatRestricted() then return end
 		self.open = not self.open
 		-- A dropdown's own open and close sounds (Blizzard_Menu/DropdownButton.lua:315, :321; MenuVariants.lua).
 		PlaySound(self.open and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
@@ -878,7 +878,21 @@ ns.toolkit:EventFrame(ns.module, {
 			ns.toolkit:Say(ns.module, ns.voice.underFire)
 		end
 	end,
+	-- The frame manager refuses an addon's calls while the combat restriction is active, and IsAddOnRestrictionActive is
+	-- false while this is sent for its start (RestrictedActionsDocumentation.lua:55-60, :96-106): an open list closes here,
+	-- let go by the manager while it still can be. Its end lets go a list hidden meanwhile.
+	ADDON_RESTRICTION_STATE_CHANGED = function(kind, state)
+		local restriction, states = Enum.AddOnRestrictionType, Enum.AddOnRestrictionState
+		if not (restriction and states) or kind ~= restriction.Combat then return end
+		if state == states.Activating and panel then
+			panel.Details.Pins:Close()
+			panel.Filters:Close()
+		elseif state == states.Inactive then
+			ns.ReleaseDropLists()
+		end
+	end,
 	PLAYER_REGEN_ENABLED = function()
+		ns.ReleaseDropLists()
 		if panel then panel.Details.Pins:Unlock() end
 		ns.RestorePinShields()
 		if panel then panel.Nav:CombatEnded() end

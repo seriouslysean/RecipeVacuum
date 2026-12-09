@@ -94,9 +94,60 @@ local MENU_OFFSET_X, MENU_OFFSET_Y = 6, 2 -- WowStyle1FilterDropdownTemplate's m
 -- A menu entry's hover (Blizzard_Menu MenuVariants.lua).
 local MENU_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
 
+local dropLists = {}
+
+-- The combat restriction refuses the frame manager's calls from an addon (SecureHelper.lua:25-28, :162-190), and it may
+-- begin apart from the lockdown (RestrictedActionsConstantsDocumentation.lua:26).
+function ns.CombatRestricted()
+	if InCombatLockdown() then return true end
+	local restriction = Enum.AddOnRestrictionType
+	return restriction ~= nil and C_RestrictedActions.IsAddOnRestrictionActive(restriction.Combat)
+end
+
+local function FrameManager()
+	local manager = GamepadMode and GamepadMode.FrameControlsManager
+	return manager and manager.HandlePopupShown and manager.HandlePopupHide and manager or nil
+end
+
+-- A list closed while the restriction held is let go once it ends.
+function ns.ReleaseDropLists()
+	local manager = FrameManager()
+	if not manager or ns.CombatRestricted() then return end
+	for _, menu in ipairs(dropLists) do
+		if menu.popup and not menu:IsShown() then
+			menu.popup = false
+			manager:HandlePopupHide(menu)
+		end
+	end
+end
+
+-- A stop of the list's: an entry, or a place's secure button, which is UIParent's (RecipePanel.lua).
+function ns.InDropList(list, frame)
+	frame = rawget(frame, "control") or frame
+	while frame do
+		if frame == list then return true end
+		frame = frame:GetParent()
+	end
+	return false
+end
+
+-- The open list the frame manager focuses, else nil: to Blizzard it is a window of its own while open.
+function ns.FocusedDropList()
+	local info = SmartNavigation and SmartNavigation.activeInfo
+	local frame = info and info.frame
+	return frame and rawget(frame, "isDropList") and frame or nil
+end
+
 -- Our own list dropped from a control of ours, in Blizzard's dropdown art: Map Pin's places, and the filter arrow's boxes
 -- (Panel.lua). On its own strata, so it covers whatever it drops over and never changes the layout under it. close runs on
--- Escape and on a press outside the list and the control it dropped from.
+-- Escape, on a press outside the list and the control it dropped from, and on B.
+-- Under the Gamepad UI an open list is a popup of Blizzard's frame manager, as Blizzard's menus are its frames
+-- (Blizzard_GamepadSharedUtility/FrameControlsManager.lua:248-283): it takes the cursor, onto its first entry as a menu's
+-- (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:949-958), and keeps it there; B runs its close handler
+-- (SmartNavigation.lua:1661-1668); closed, the window it opened from takes focus back, and the cursor its last button,
+-- the opener (FrameControlsManager.lua:489-503). HandlePopupShown and HandlePopupHide are the manager's entry points for
+-- other frames, behind its taint barrier (FrameControlsManager.lua:563-589). Opened by the mouse, with the gamepad's
+-- focus off the windows, it is no popup, as nothing would come back to.
 function ns.MakeDropList(parent, close)
 	local art = MenuArt()
 	local menu = CreateFrame("Frame", nil, parent)
@@ -105,6 +156,23 @@ function ns.MakeDropList(parent, close)
 	menu:Hide()
 	menu.opener = false
 	menu.uncapped = false
+	menu.isDropList = true
+	menu.popup = false -- held by the frame manager, until let go
+	-- Read by the manager on our own frame, as it sets on a menu (FrameControlsManager.lua:254-260, :672-675).
+	menu.dismissOnUnfocus = true
+	menu.SmartNavigationCloseHandler = function()
+		close()
+		return true
+	end
+	-- The triggers move focus to the next window (FrameControlsManager.lua:183-184, :309-332) and leave the list open
+	-- behind it: it closes, a frame later, so the manager has finished handing focus on.
+	menu.UnfocusGamepad = function()
+		RunNextFrame(function()
+			local manager = FrameManager()
+			if menu:IsShown() and manager and manager:GetActiveFrame() ~= menu then close() end
+		end)
+	end
+	dropLists[#dropLists + 1] = menu
 	local bg = menu:CreateTexture(nil, "BACKGROUND")
 	bg:SetAtlas(art.bg)
 	bg:SetPoint("TOPLEFT", unpack(art.bgTopLeft))
@@ -136,8 +204,18 @@ function ns.MakeDropList(parent, close)
 			if not (menu:IsMouseOver() or (menu.opener and menu.opener:IsMouseOver())) then close() end
 		end,
 	}, { later = { GLOBAL_MOUSE_DOWN = true } })
-	menu:SetScript("OnShow", function() outsidePress:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
-	menu:SetScript("OnHide", function() outsidePress:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+	menu:SetScript("OnShow", function()
+		outsidePress:RegisterEvent("GLOBAL_MOUSE_DOWN")
+		local manager = FrameManager()
+		if manager and manager.isUIFocused and not menu.popup and not ns.CombatRestricted() then
+			menu.popup = true
+			manager:HandlePopupShown(menu)
+		end
+	end)
+	menu:SetScript("OnHide", function()
+		outsidePress:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+		ns.ReleaseDropLists()
+	end)
 	return menu
 end
 
@@ -357,9 +435,9 @@ function ns.PinsMixin:MakeMapMore()
 	end
 	Look(button)
 	button:SetScript("OnClick", function()
-		-- Keys reach the open list through a call the client
-		-- restricts in combat; PLAYER_REGEN_DISABLED closes it.
-		if InCombatLockdown() then return end
+		-- Keys reach the open list through a call the client restricts in combat, and the frame manager refuses it then;
+		-- the restriction's start closes it (Panel.lua).
+		if ns.CombatRestricted() then return end
 		pins.mapOpen = not pins.mapOpen
 		if pins.mapOpen then pins.panel.Filters:Close() end -- one list open at a time, as Blizzard's menus
 		pins:Update()
@@ -415,6 +493,14 @@ function ns.PinsMixin:Update()
 			button:SetText(places[index].label)
 		end)
 	self:PlaceShields()
+	-- The manager puts the cursor on the first entry; its secure button is the stop that opens the map.
+	local cursor = SmartNavigation and SmartNavigation.currentButton
+	for _, button in ipairs(self.sourceButtons) do
+		if cursor == button and ns.PinNavFrame(button) ~= button then
+			ns.Retarget(ns.PinNavFrame(button))
+			break
+		end
+	end
 	self:FollowScroll() -- fewer places can hide the one the cursor is on
 	self.panel.Nav:Sync()
 end

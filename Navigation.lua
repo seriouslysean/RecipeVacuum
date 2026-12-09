@@ -83,9 +83,8 @@ function ns.NavigationMixin:DetailControls()
 	local controls = { details.Output }
 	if pins.mapButton then controls[#controls + 1] = ns.PinNavFrame(pins.mapButton) end
 	if pins.mapMore then controls[#controls + 1] = pins.mapMore end
-	for _, list in ipairs({ details.reagentRows, pins.sourceButtons }) do
-		for _, button in ipairs(list) do controls[#controls + 1] = ns.PinNavFrame(button) end
-	end
+	-- Map Pin's places are not here: an open list keeps the cursor (Details.lua, ns.MakeDropList).
+	for _, button in ipairs(details.reagentRows) do controls[#controls + 1] = button end
 	return controls
 end
 
@@ -262,13 +261,31 @@ function ns.NavigationMixin:StickFor(zone)
 	local info = SmartNavigation and SmartNavigation.activeInfo
 	local frames = self:ScrollFrames()
 	if not (info and SmartNavigation.SetScrollFrameForFrame and frames.list and frames.details) or self:Deferred() then return end
-	local menu = self:DropLists()[zone]
+	local lists = self:DropLists()
+	local menu = lists[zone]
 	if menu and not menu:IsShown() then zone = "details" end -- the list closed under the cursor
 	local want = frames[zone]
 	local current = info.currentScrollFrame
+	-- An open list is a window of its own to Blizzard (Details.lua, ns.MakeDropList): its stick is set on it and goes with
+	-- it; the window's, held or not, waits for the window's focus.
+	local focused = ns.FocusedDropList()
+	if focused then
+		if lists[zone] ~= focused or current == want then return end
+		local ok = pcall(SmartNavigation.SetScrollFrameForFrame, SmartNavigation, focused, want)
+		ns.toolkit:Trace(ns.module, "stick scroll", "frame", zone, "ok", ok)
+		self.stickAt = ok and zone or false
+		self:Hints()
+		return
+	end
 	local label
 	if want then
-		if current == want then return end
+		if current == want then
+			if self.stickAt ~= zone then
+				self.stickAt = zone
+				self:Hints()
+			end
+			return
+		end
 		if not self.holding then self.saved, self.holding = current, true end
 		label = zone
 	else
@@ -353,22 +370,13 @@ function ns.NavigationMixin:CombatEnded()
 end
 
 -- The title strip's stops above the list: the filter arrow, then the close button. Up from the list's first item is the
--- arrow and up again the close button, each a jump of ours as up to the close button was; the open list of filters walks
--- down from the arrow as Map Pin's places walk down from Map Pin. The choice hides the arrow with the bar. Returns the stop
--- up from the list's first item.
+-- arrow and up again the close button, each a jump of ours as up to the close button was. The open list of filters keeps
+-- the cursor and is walked by Blizzard's own search (Details.lua, ns.MakeDropList). The choice hides the arrow with the
+-- bar. Returns the stop up from the list's first item.
 function ns.NavigationMixin:FilterJumps()
 	local filters, close = self.panel.Filters, self.panel.CloseButton
 	if not filters.arrow:IsVisible() then return close end
 	self:Set(filters.arrow, SMART_NAV_INPUT_DIRECTION.UP, close)
-	if filters.menu and filters.menu:IsShown() then
-		local entryAbove = filters.arrow
-		for _, entry in ipairs(filters.entries) do
-			if entry:IsShown() then
-				self:Chain(entryAbove, entry)
-				entryAbove = entry
-			end
-		end
-	end
 	return filters.arrow
 end
 
@@ -396,7 +404,6 @@ function ns.NavigationMixin:ArrowDown()
 	local arrow = filters.arrow
 	if not arrow:IsVisible() then return end
 	self:Set(arrow, SMART_NAV_INPUT_DIRECTION.RIGHT, arrow)
-	if filters.menu and filters.menu:IsShown() then return end -- down walks the open list (FilterJumps)
 	local target = self:ArrowTarget()
 	if target then
 		self:Set(arrow, SMART_NAV_INPUT_DIRECTION.DOWN, target)
@@ -498,14 +505,16 @@ function ns.NavigationMixin:Collect()
 	for _, control in ipairs(self:DetailControls()) do
 		if control:IsShown() and control ~= details.Output then self:Set(control, SMART_NAV_INPUT_DIRECTION.RIGHT, control) end
 	end
+	-- The places walk in order, secure button to secure button: Blizzard's search knows only the plain entries under them.
+	-- The first leads nowhere up: the open list keeps the cursor.
 	if pins.placeMenu and pins.placeMenu:IsShown() then
-		previous = pins.mapMore
+		previous = nil
 		local secure = false
 		for _, button in ipairs(pins.sourceButtons) do
 			if button:IsShown() then
 				local target = ns.PinNavFrame(button)
 				secure = secure or target ~= button
-				self:Chain(previous, target)
+				if previous then self:Chain(previous, target) end
 				previous = target
 			end
 		end

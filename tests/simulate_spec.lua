@@ -2867,25 +2867,34 @@ describe("simulation", function()
 					assert(menu.scroll:GetVerticalScrollRange() == 12 * ENTRY - case.height, case.name .. ": scroll range " .. menu.scroll:GetVerticalScrollRange())
 				end
 			end)
-			-- Fails if a place past the cap cannot be reached: the cursor's jumps must walk every entry, its arrival must scroll the entry
-			-- into view, and pressing it must pin its own place, not the one that sat there before the scroll.
+			-- Fails if a place past the cap cannot be reached: the cursor's jumps must walk every entry from the first, its arrival
+			-- must scroll the entry into view, and pressing it must pin its own place, not the one that sat there before the scroll.
+			-- Or if a jump leads out of the open list: up from the first place, or down from Map Pin into it (the list keeps the
+			-- cursor, Details.lua, ns.MakeDropList).
 			it("every place is reached by the cursor, scrolled into view and pins its own place", function()
 				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
-				local down = {}
+				local down, up, side = {}, {}, {}
 				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
-				SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to) if direction == 2 then down[frame] = to end end
-				SmartNavigation_ClearJumpNavigationOverridesInDirection = function(frame, direction) if direction == 2 then down[frame] = nil end end
+				local byDirection = { up, down, side, side }
+				SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to) rawset(byDirection[direction], frame, to) end
+				SmartNavigation_ClearJumpNavigationOverridesInDirection = function(frame, direction) rawset(byDirection[direction], frame, nil) end
 				screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1 -- room for the cap below
 				local pinned
 				pns.ShowOnMap = function(spot) pinned = spot end
 				local ok, err = pcall(function()
 					local placeRows = Open(12)
-					local walked, at = {}, pins.mapMore
+					local at = pins.sourceButtons[1]
+					local walked = { at }
 					while down[at] and down[at] ~= at and #walked < 20 do
 						at = down[at]
 						walked[#walked + 1] = at
 					end
-					assert(#walked == 12 and walked[12] == pins.sourceButtons[12], "down from Map Pin walks " .. #walked .. " places, not all 12")
+					assert(#walked == 12 and walked[12] == pins.sourceButtons[12], "down from the first place walks " .. #walked .. " places, not all 12")
+					assert(down[pins.mapMore] == nil, "down from Map Pin leads into the open list")
+					assert(up[pins.sourceButtons[1]] == nil, "up from the first place leads out of the open list")
+					for index = 1, 12 do
+						assert(side[pins.sourceButtons[index]] == nil, ("place %d leads left or right out of the open list"):format(index))
+					end
 					for index = 1, 12 do
 						local entry = walked[index]
 						entry:OnSmartNavSelect()
@@ -2930,6 +2939,61 @@ describe("simulation", function()
 				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
 				assert(ok, err)
 			end)
+			-- Fails if the cursor the frame manager puts on an opened list's first plain entry stays there, where A pins the place
+			-- but never opens the map, rather than moving to that place's secure button.
+			it("an opened list moves the cursor from its first place to that place's secure button", function()
+				local kept = { pns.PinNavFrame, SmartNavigation, pns.PinShieldOf }
+				local shield, moved = nil, {}
+				pns.PinShieldOf = function(control) return control == pins.sourceButtons[1] and shield or nil end
+				pns.PinNavFrame = function(control)
+					if control ~= pins.sourceButtons[1] then return control end
+					shield = shield or { control = control }
+					return shield
+				end
+				local ok, err = pcall(function()
+					Open(2)
+					pins:Close()
+					SmartNavigation = { activeInfo = { frame = pins.placeMenu }, currentButton = pins.sourceButtons[1],
+						SetTargetButtonForFrame = function(_, _, button) moved[#moved + 1] = button end }
+					Open(2)
+					assert(shield and moved[1] == shield, "the cursor stays on the first place's plain entry")
+				end)
+				pns.PinNavFrame, SmartNavigation, pns.PinShieldOf = kept[1], kept[2], kept[3]
+				pins:Close()
+				assert(ok, err)
+			end)
+			-- Fails if, with the open list the frame manager's focus (Details.lua, ns.MakeDropList), the stick is set on the window
+			-- rather than the list, or the window's own is taken to be put back later.
+			it("with the open list focused, its stick is set on the list and the window's is left alone", function()
+				local windowScroll = {}
+				local set = {}
+				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				local navInfo = { frame = ProfessionsFrame, currentScrollFrame = windowScroll }
+				SmartNavigation = { activeInfo = navInfo, SetScrollFrameForFrame = function(_, frame, scroll) set[#set + 1] = { frame, scroll } end }
+				pns.ShowOnMap = function() end
+				local nav = pns.panel.Nav
+				local ok, err = pcall(function()
+					Open(12)
+					navInfo.frame, navInfo.currentScrollFrame = menu, nil
+					local holding = nav.holding
+					pins.sourceButtons[3]:OnSmartNavSelect()
+					assert(#set == 1 and set[1][1] == menu and set[1][2] == menu.scroll, "the stick is not set on the open list")
+					assert(nav.holding == holding, "the window's stick is taken while the list has focus")
+					-- Closed, focus back on the window, whose stick was on the details already: the hint follows the details again.
+					pins:Close()
+					assert(#set == 1, "the closing list is given the window's scroll frame")
+					navInfo.frame, navInfo.currentScrollFrame = ProfessionsFrame, pns.panel.Details.scroll
+					nav:Entered(pns.panel.Details.Output)
+					assert(nav.stickAt == "details", "back on the window the stick is taken to be on " .. tostring(nav.stickAt))
+				end)
+				SmartNavigation = nil
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
+				pins:Close()
+				nav.zone = "outside"
+				assert(ok, err)
+			end)
 			-- Fails if Blizzard's reselection after a stick scroll moves the cursor off a place's secure button onto a plain entry,
 			-- whose press pins the place but never opens the map; or, with no secure buttons, if the cursor stays behind instead of
 			-- following the scroll. The scroll stays short of moving the place out of view, where the list moves the cursor itself
@@ -2971,7 +3035,7 @@ describe("simulation", function()
 						end
 						Open(12)
 						local first = pins.sourceButtons[1]
-						local cursor = pns.PinNavFrame(first) -- down from Map Pin lands here
+						local cursor = pns.PinNavFrame(first) -- where an opened list puts it (Details.lua, PinsMixin:Update)
 						menu.scroll:SetVerticalScroll(ENTRY / 4) -- the first place's middle stays in view
 						cursor = Reselect(cursor)
 						if case.secure then
@@ -4069,13 +4133,13 @@ describe("simulation", function()
 				assert(ok, err)
 			end)
 			-- Fails if up from the list's first item is not the arrow, up from the arrow not the close button, or the arrow's way down
-			-- is a jump of ours while closed; if the open list cannot be walked down from the arrow in its order; if the cursor in it
-			-- counts as elsewhere; if Escape, a press outside, the arrow again or the event before combat leaves the list open or the
-			-- cursor on a hidden entry instead of the arrow; if the arrow opens it in combat; if, with the bar hidden as the first
-			-- choice hides it, up from the first item no longer reaches the close button; if the arrow is a way into the panel
-			-- from outside, nearer the window than the list's entry; or if a box's press drops the open list's jumps while the
-			-- list rebuilds, so the d-pad leaves the list until the fill sets them again.
-			it("the arrow is one stop between the list's first item and the close button, and its list walks down from it and gives the cursor back", function()
+			-- is a jump of ours while closed; if a jump of ours leads into the open list or out of it (it keeps the cursor and
+			-- Blizzard's search walks it, Details.lua, ns.MakeDropList); if the cursor in it counts as elsewhere; if Escape, a press
+			-- outside, the arrow again or the event before combat leaves the list open or the cursor on a hidden entry instead of
+			-- the arrow; if the arrow opens it in combat; if, with the bar hidden as the first choice hides it, up from the first
+			-- item no longer reaches the close button; if the arrow is a way into the panel from outside, nearer the window than
+			-- the list's entry; or if the reset entry is not last once a box changes.
+			it("the arrow is one stop between the list's first item and the close button, and its list keeps the cursor and gives it back", function()
 				local kept = { SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection,
 					SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus }
 				local jumps, ignored = {}, {}
@@ -4179,23 +4243,14 @@ describe("simulation", function()
 					nav.zone = "list"
 					nav:ApplyIgnore()
 					assert(not ignored[arrow], "inside the panel the arrow is not reachable")
-					-- A box's press rebuilds the list: the list's open chain holds at every step of it.
-					local rebuild, held = pns.panel.List.Rebuild, {}
-					list.Rebuild = function(...)
-						local entries = filters.entries
-						held[#held + 1] = Jump(arrow, DOWN) == entries[1] and Jump(entries[2], UP) == entries[1] and Jump(entries[2], DOWN) == entries[3]
-						return rebuild(...)
-					end
 					local boxes = Open()
 					boxes[8].scripts.OnClick(boxes[8])
 					Flush()
 					local last = filters.entries[#filters.slots]
-					local resetLast = not last.filter and last:IsShown() and Jump(filters.entries[#filters.slots - 2], DOWN) == last
+					local resetLast = not last.filter and last:IsShown()
 					boxes[8].scripts.OnClick(boxes[8])
 					Flush()
-					list.Rebuild = rebuild
-					assert(resetLast, "with a box changed the reset entry is not the stop below the last box")
-					assert(#held == 2 and held[1] and held[2], "the open list's jumps were gone while a box's press rebuilt the list")
+					assert(resetLast, "with a box changed the reset entry is not last")
 					filters:Close()
 					for _, case in ipairs({
 						{ name = "Escape", close = function() filters.menu.scripts.OnKeyDown(filters.menu, "ESCAPE") end },
@@ -4214,13 +4269,11 @@ describe("simulation", function()
 						end },
 					}) do
 						local entries = Open()
-						local walked, at = {}, arrow
-						while Jump(at, DOWN) and #walked < 20 do
-							at = Jump(at, DOWN)
-							walked[#walked + 1] = at
+						local into = false
+						for _, entry in ipairs(entries) do
+							into = into or Jump(arrow, DOWN) == entry or Jump(entry, UP) ~= nil or Jump(entry, DOWN) ~= nil
 						end
-						assert(#walked == #pns.LIST_FILTERS and walked[1] == entries[1] and walked[#walked] == entries[#entries] and Jump(entries[1], UP) == arrow,
-							case.name .. ": down from the arrow walks " .. #walked .. " boxes")
+						assert(not into, case.name .. ": a jump of ours leads into or out of the open list")
 						game:SetTargetButtonForFrame(ProfessionsFrame, entries[3])
 						assert(nav.zone == "filters", case.name .. ": the cursor in the list is in " .. nav.zone)
 						case.close()
@@ -4244,6 +4297,105 @@ describe("simulation", function()
 				nav:Clear() -- while the stand-ins answer, so no jump of the spec's stays recorded for the specs after
 				SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection,
 					SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus = unpack(kept, 1, 6)
+				assert(ok, err)
+			end)
+			-- Fails if an open list is no popup of Blizzard's frame manager under the Gamepad UI, so B closes the window behind it;
+			-- if B's close handler leaves it open or is not taken as handled; if it is a popup when opened with the gamepad's focus
+			-- off the windows, or opened or let go while the combat restriction is active; if the restriction's start leaves it
+			-- open, or one hidden under the restriction is never let go; if focus moved to another window leaves it open; or if a
+			-- move of ours takes the cursor out of it (Details.lua, ns.MakeDropList).
+			it("an open list is a popup of Blizzard's frame manager: B closes it, and the cursor stays in it", function()
+				local filters = Filters()
+				local calls, restricted = {}, false
+				local manager = { isUIFocused = true, active = false }
+				function manager:HandlePopupShown(frame) calls[#calls + 1] = "shown"; self.active = frame end
+				function manager:HandlePopupHide(frame) calls[#calls + 1] = "hide"; if self.active == frame then self.active = false end end
+				function manager:GetActiveFrame() return self.active end
+				local kept = { GamepadMode, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState, SmartNavigation }
+				GamepadMode = { FrameControlsManager = manager }
+				C_RestrictedActions = { IsAddOnRestrictionActive = function() return restricted end }
+				Enum.AddOnRestrictionType = { Combat = 0, Encounter = 1 }
+				Enum.AddOnRestrictionState = { Inactive = 0, Activating = 1, Active = 2 }
+				local function Event(...)
+					for _, frame in ipairs(made) do
+						local scripts = rawget(frame, "scripts")
+						if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, ...) end
+					end
+					Flush()
+				end
+				local ok, err = pcall(function()
+					Open()
+					filters:Close()
+					-- The engine runs OnShow and OnHide as the shown state changes.
+					local menu = filters.menu
+					menu.Show = function(own)
+						local was = own:IsShown()
+						own.shown = true
+						if not was then own.scripts.OnShow(own) end
+					end
+					menu.Hide = function(own)
+						local was = own:IsShown()
+						own.shown = false
+						if was then own.scripts.OnHide(own) end
+					end
+					local cases = {
+						{ name = "B", calls = "shown,hide", act = function()
+							assert(menu:SmartNavigationCloseHandler() == true, "B's close is not taken as handled")
+						end },
+						{ name = "opened by the mouse, the gamepad's focus off", focus = false, calls = "", act = function() filters:Close() end },
+						{ name = "the restriction's start", calls = "shown,hide", act = function()
+							Event("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Combat, Enum.AddOnRestrictionState.Activating)
+						end },
+						{ name = "another restriction's start", open = true, calls = "shown", act = function()
+							Event("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Encounter, Enum.AddOnRestrictionState.Activating)
+						end },
+						{ name = "hidden under the restriction", calls = "shown,hide", act = function()
+							restricted = true
+							filters:Close()
+							assert(table.concat(calls, ",") == "shown", "let go under the restriction")
+							restricted = false
+							Event("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Combat, Enum.AddOnRestrictionState.Inactive)
+						end },
+						{ name = "focus moved to another window", calls = "shown,hide", act = function()
+							manager.active = ProfessionsFrame
+							menu.UnfocusGamepad()
+							Flush() -- a frame later
+						end },
+					}
+					for _, case in ipairs(cases) do
+						wipe(calls)
+						manager.isUIFocused = case.focus ~= false
+						Open()
+						case.act()
+						assert(filters.open == (case.open or false) and menu:IsShown() == (case.open or false), case.name .. ": the list is open " .. tostring(filters.open))
+						assert(table.concat(calls, ",") == case.calls, case.name .. ": the manager heard " .. table.concat(calls, ","))
+						filters:Close()
+					end
+					wipe(calls)
+					restricted = true
+					filters.arrow.scripts.OnClick(filters.arrow)
+					Flush()
+					restricted = false
+					assert(not filters.open and #calls == 0, "the arrow opens the list under the restriction")
+					restricted = true
+					menu:Show() -- shown by any other way
+					menu:Hide()
+					restricted = false
+					assert(#calls == 0, "a list shown under the restriction is given to the manager: " .. table.concat(calls, ","))
+					-- A move of ours while the list holds the cursor: only its own stops take it.
+					local entries = Open()
+					local moved = {}
+					SmartNavigation = { activeInfo = { frame = menu }, SetTargetButtonForFrame = function(_, _, button) moved[#moved + 1] = button end }
+					local row = pns.panel.List.frames[1]
+					assert(not pns.Retarget(row) and #moved == 0, "a move of ours takes the cursor to a row out of the open list")
+					assert(pns.Retarget(entries[2]) and moved[1] == entries[2], "a move of ours to the list's own entry is refused")
+					SmartNavigation = kept[5]
+					filters:Close()
+					menu.Show, menu.Hide = nil, nil
+				end)
+				GamepadMode, C_RestrictedActions, SmartNavigation = kept[1], kept[2], kept[5]
+				Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = kept[3], kept[4]
+				filters:Close()
 				assert(ok, err)
 			end)
 			-- Fails if the list is sized from its labels as cut by the entries it is laid out in, rather than their whole text, so
