@@ -2392,6 +2392,8 @@ describe("simulation", function()
 				if key == "SetChecked" then return function(o, checked) o.checked = checked end end
 				if key == "SetAtlas" then return function(o, atlas) o.atlas = atlas end end
 				if key == "SetTexture" then return function(o, file) o.file = file end end
+				if key == "SetBlendMode" then return function(o, mode) o.blend = mode end end
+				if key == "SetCheckedTexture" then return function(o, texture) o.checkedTexture = texture end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
@@ -3301,9 +3303,10 @@ describe("simulation", function()
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved)
 		end)
 		-- Fails if the toggle's square does not follow the link button's states (Blizzard_ProfessionsCrafting.lua:31-51), the
-		-- mouse or the gamepad cursor on it (both run OnEnter), or if an open panel does not hold the pressed square, with the
-		-- order a dropdown's states use: pressed over hover, hover, held down off it, open (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17).
-		it("the toggle draws the link button's square by state, held pressed while the panel is open", function()
+		-- mouse or the gamepad cursor on it (both run OnEnter), in a dropdown's order: pressed over hover, hover, held down off
+		-- it (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17); or if open is not the checked texture, CheckButtonHilight added
+		-- over the square (Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml:356-370), with the square by pointer alone.
+		it("the toggle draws the link button's square by pointer state, checked while the panel is open", function()
 			local toggle = pns.panel.Toggle
 			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine }
 			GameTooltip = { SetOwner = function() end, GetOwner = function() end, Show = function() end }
@@ -3314,10 +3317,15 @@ describe("simulation", function()
 				{ name = "closed, pressed", closed = true, steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "closed, held off it", closed = true, steps = { "OnEnter", "OnMouseDown", "OnLeave" }, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "closed, released", closed = true, steps = { "OnEnter", "OnMouseDown", "OnMouseUp" }, atlas = "common-button-tertiary-square-hover" },
-				{ name = "open", steps = {}, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open", steps = {}, atlas = "common-button-tertiary-square-normal" },
 				{ name = "open, hovered", steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },
+				{ name = "open, pressed", steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
 			}
 			local wrong = {}
+			local checked = rawget(toggle, "checkedTexture")
+			if not (checked and rawget(checked, "file") == "Interface\\Buttons\\CheckButtonHilight" and rawget(checked, "blend") == "ADD") then
+				wrong[#wrong + 1] = "the checked texture is not CheckButtonHilight added"
+			end
 			for _, case in ipairs(cases) do
 				toggle.scripts.OnShow(toggle)
 				pns.options.panelClosed = case.closed -- the look follows a saved close the next page reads
@@ -3325,6 +3333,7 @@ describe("simulation", function()
 				Flush()
 				for _, step in ipairs(case.steps) do toggle.scripts[step](toggle) end
 				if toggle.Background.atlas ~= case.atlas then wrong[#wrong + 1] = case.name .. ": " .. tostring(toggle.Background.atlas) end
+				if (toggle.checked == true) ~= not case.closed then wrong[#wrong + 1] = case.name .. ": checked " .. tostring(toggle.checked) end
 			end
 			pns.options.panelClosed = nil
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine = unpack(saved)

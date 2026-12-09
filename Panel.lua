@@ -37,7 +37,12 @@ local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_Professio
 local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
 local TOGGLE_NORMAL, TOGGLE_HOVER = "common-button-tertiary-square-normal", "common-button-tertiary-square-hover"
 local TOGGLE_PRESSED = "common-button-tertiary-square-pressed"
-local TOGGLE_ICON_SIZE = 15 -- inside the square's border, set by eye: the source gives no size for common-icon-chatlink
+-- The square's art draws about 28 px; the icon fills it inside its border as the chat-link icon fills the link button's,
+-- set by eye from screenshots: the source gives no size for common-icon-chatlink.
+local TOGGLE_ICON_SIZE = 20
+-- Checked while open, as a square icon CheckButton is (Blizzard_UIPanels_Game/Camelot/PaperDollFrame.xml:356-370,
+-- GearSetPopupButtonTemplate).
+local TOGGLE_CHECKED = "Interface\\Buttons\\CheckButtonHilight"
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
@@ -412,16 +417,16 @@ function ns.PanelMixin:UpdateVisibility()
 end
 
 -- The link button's atlases (Blizzard_ProfessionsCrafting.lua:31-51) in a dropdown's order: pressed over hover, hover,
--- held down off the button, then open, then normal (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17,
--- GetWowStyle1ArrowButtonState). The square family has no open atlas, so open holds the pressed one. Over is set by OnEnter, which the gamepad cursor runs too (FocusEnter,
--- SmartNavigation.lua:747-751).
+-- held down off the button, then normal (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17, GetWowStyle1ArrowButtonState).
+-- Open is the checked texture, not a held pressed square (docs/design.md, "Toggle"). Over is set by OnEnter, which the
+-- gamepad cursor runs too (FocusEnter, SmartNavigation.lua:747-751).
 local function ToggleLook(toggle)
 	local atlas = TOGGLE_NORMAL
 	if toggle.down and toggle.over then
 		atlas = TOGGLE_PRESSED
 	elseif toggle.over then
 		atlas = TOGGLE_HOVER
-	elseif toggle.down or not Closed() then
+	elseif toggle.down then
 		atlas = TOGGLE_PRESSED
 	end
 	toggle.Background:SetAtlas(atlas, TextureKitConstants.UseAtlasSize)
@@ -467,6 +472,11 @@ function ns.PanelMixin:MakeToggle()
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
 	icon:SetSize(TOGGLE_ICON_SIZE, TOGGLE_ICON_SIZE)
 	icon:SetPoint("CENTER")
+	local checked = toggle:CreateTexture()
+	checked:SetTexture(TOGGLE_CHECKED)
+	checked:SetBlendMode("ADD")
+	checked:SetAllPoints(toggle.Background)
+	toggle:SetCheckedTexture(checked)
 	toggle.over, toggle.down = false, false
 	-- Over and down are kept as ButtonStateBehaviorMixin keeps them (Blizzard_SharedXMLBase/ButtonStateBehavior.lua).
 	toggle:SetScript("OnShow", function(button) button.over, button.down = false, false; ToggleLook(button) end)
