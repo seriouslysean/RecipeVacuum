@@ -4008,8 +4008,7 @@ describe("simulation", function()
 					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
 					for name, want in pairs(colors) do assert(RowColor(name) == want, name .. " is not drawn in its state's color") end
 					-- Fails if a known row has no check in the skill-up arrow's slot, an unlearned one has one, or the check is not
-					-- the tracker's; or if a known row that could give skill or craft shows an arrow or a count, or an unlearned one
-					-- loses them.
+					-- the tracker's; or if a known row that could give skill shows an arrow, or either row loses its count.
 					local checks = { ["Known 901"] = "ui-questtracker-tracker-check", ["Plans: Near"] = false, ["Plans: Sourced"] = false }
 					for name, want in pairs(checks) do
 						local row = RowOf(name)
@@ -4019,7 +4018,7 @@ describe("simulation", function()
 						assert(not want or known.points[1][2] == row.SkillUps, name .. "'s check is not in the arrow's slot")
 					end
 					local cases = {
-						{ name = "known", learned = true, arrow = false, count = false },
+						{ name = "known", learned = true, arrow = false, count = true },
 						{ name = "unlearned", learned = false, arrow = true, count = true },
 					}
 					local row = RowOf("Known 901")

@@ -354,11 +354,11 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.Label:SetVertexColor(self.color:GetRGB())
 		self.Count:SetVertexColor(self.color:GetRGB())
 	end
-	-- A known row trades the arrow and count for the check: the panel is for what to learn, and the window shows a known
-	-- recipe's skill-ups and count (docs/design.md, "List").
+	-- A known row trades the arrow for the check: the panel is for what to learn, and the window shows a known recipe's
+	-- skill-ups (docs/design.md, "List").
 	local known = recipeInfo.learned or false
 	self.Known:SetShown(known)
-	local count = (isRank or known) and 0 or list:CraftableCount(recipeInfo.recipeID)
+	local count = isRank and 0 or list:CraftableCount(recipeInfo.recipeID)
 	if self.shownCount ~= count then
 		self.shownCount = count
 		self.Count:SetShown(count > 0)
