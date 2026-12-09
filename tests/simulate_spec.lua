@@ -3999,8 +3999,8 @@ describe("simulation", function()
 					assert(Builds() == builds + 1, "a press rebuilds the list once: " .. (Builds() - builds))
 					assert(Reads(true) == 1 and BandOfRow("Known 901") == 1 and BandOfRow("Known 902") == 2, "ticked, learned recipes are read once and listed in their bands: " .. Listed())
 					assert(bar.text.text == counted, "the discovery bar still counts the unlearned: " .. bar.text.text)
-					-- Learned in the recipe list's learned color, in reach in gold, out of reach grey (List.lua, NameColor).
-					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = NORMAL_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
+					-- Learned in the recipe list's learned color, in reach white, out of reach grey (List.lua, NameColor).
+					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
 					for name, want in pairs(colors) do assert(RowColor(name) == want, name .. " is not drawn in its state's color") end
 					Press("available")
 					Press("unavailable")
@@ -5188,7 +5188,7 @@ describe("simulation", function()
 				C_TradeSkillUI.GetRecipeSchematic = schematic
 				Records(nil)
 			end)
-			-- Fails if a rank row's name is not in a recipe's three states: gold while what a trainer recorded it requires is met
+			-- Fails if a rank row's name is not in a recipe's three states: white while what a trainer recorded it requires is met
 			-- or nothing is recorded, grey while it is not, the learned color once reached.
 			it("a rank row's name follows the three states", function()
 				local function Rank(records)
@@ -5199,8 +5199,8 @@ describe("simulation", function()
 					end
 				end
 				local cases = {
-					{ name = "nothing recorded", want = NORMAL_FONT_COLOR },
-					{ name = "requirements met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 1, level = 1 } }, want = NORMAL_FONT_COLOR },
+					{ name = "nothing recorded", want = HIGHLIGHT_FONT_COLOR },
+					{ name = "requirements met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 1, level = 1 } }, want = HIGHLIGHT_FONT_COLOR },
 					{ name = "skill not met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 999 } }, want = DISABLED_FONT_COLOR },
 					{ name = "level not met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, level = 999 } }, want = DISABLED_FONT_COLOR },
 				}

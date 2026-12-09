@@ -284,13 +284,13 @@ end
 
 -- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill. Three states: learned in
 -- the color Blizzard's recipe list gives a learned recipe, and grey for one not yet in reach as it gives an unlearned one
--- (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250, GetLabelColor); one that can be learned now in
--- gold, as the mount journal's one-line rows draw what can be used beside grey for what cannot
--- (Blizzard_Collections/Mainline/Blizzard_MountCollection.lua:302-321, GameFontNormal and GameFontDisable). Hover is white,
--- as the recipe list's (Blizzard_ProfessionsRecipeList.lua:384).
+-- (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250, GetLabelColor); one that can be learned now
+-- white, as the mount journal's one-line rows set what can be used apart from grey for what cannot
+-- (Blizzard_Collections/Mainline/Blizzard_MountCollection.lua:302-321). Not the journal's gold: the recipe list's headings
+-- are gold, and gold rows under them read as one (docs/design.md, "List").
 local function NameColor(recipeInfo, inReach)
 	if recipeInfo.learned then return PROFESSION_RECIPE_COLOR end
-	return inReach and NORMAL_FONT_COLOR or DISABLED_FONT_COLOR
+	return inReach and HIGHLIGHT_FONT_COLOR or DISABLED_FONT_COLOR
 end
 
 -- A rank not reached is in reach when what a trainer recorded it requires is met; with nothing recorded, as a recipe with
