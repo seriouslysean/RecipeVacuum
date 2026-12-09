@@ -19,7 +19,7 @@ function ns.NavigationMixin:Init(parent)
 	-- Entering the panel is the game's own nearest-button search, and nothing of
 	-- ours moves the cursor after it lands. While the cursor is outside, the made
 	-- item and every list frame but the way in are marked ignored so the search lands only there.
-	self.zone = "outside" -- outside, list, details or places (Map Pin's list)
+	self.zone = "outside" -- outside, list, details, places (Map Pin's list) or filters (the filter arrow's)
 	self.excluded = {} -- [frame] = true while marked ignored for being outside
 	self.queued = {} -- frames made in combat, prepared once it ends
 	self.marked, self.keep, self.ms = false, "none", 0 -- what the last ApplyIgnore did
@@ -238,15 +238,17 @@ function ns.NavigationMixin:EntryHeadings()
 	return set
 end
 
-function ns.NavigationMixin:PlaceMenu()
-	local details = self.panel.Details
-	return details and details.Pins and details.Pins.placeMenu or nil
+-- Our lists dropped from a control (Details.lua, ns.MakeDropList), by zone: Map Pin's places and the filter arrow's boxes.
+function ns.NavigationMixin:DropLists()
+	local details, filters = self.panel.Details, self.panel.Filters
+	return { places = details and details.Pins and details.Pins.placeMenu or nil, filters = filters and filters.menu or nil }
 end
 
 -- Our scroll frames by zone.
 function ns.NavigationMixin:ScrollFrames()
-	local details, menu = self.panel.Details, self:PlaceMenu()
-	return { list = self.panel.List.scroll, details = details and details.scroll or nil, places = menu and menu.scroll or nil }
+	local details, lists = self.panel.Details, self:DropLists()
+	return { list = self.panel.List.scroll, details = details and details.scroll or nil, places = lists.places and lists.places.scroll or nil,
+		filters = lists.filters and lists.filters.scroll or nil }
 end
 
 -- The right stick scrolls the window's current scroll frame, which Blizzard sets as focus changes.
@@ -255,7 +257,8 @@ function ns.NavigationMixin:StickFor(zone)
 	local info = SmartNavigation and SmartNavigation.activeInfo
 	local frames = self:ScrollFrames()
 	if not (info and SmartNavigation.SetScrollFrameForFrame and frames.list and frames.details) or self:Deferred() then return end
-	if zone == "places" and not self:PlaceMenu():IsShown() then zone = "details" end -- the list closed under the cursor
+	local menu = self:DropLists()[zone]
+	if menu and not menu:IsShown() then zone = "details" end -- the list closed under the cursor
 	local want = frames[zone]
 	local current = info.currentScrollFrame
 	local label
@@ -280,10 +283,11 @@ end
 function ns.NavigationMixin:Evaluate()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local frame, zone = cursor and (cursor.control or cursor), "outside"
-	local menu = self:PlaceMenu()
+	local lists = self:DropLists()
 	while frame do
 		if frame == self.panel.List then zone = "list" break end
-		if menu and frame == menu then zone = "places" break end
+		if frame == lists.places then zone = "places" break end
+		if frame == lists.filters then zone = "filters" break end
 		if frame == self.panel.Details or frame == self.panel then zone = "details" break end
 		frame = frame:GetParent()
 	end
@@ -298,7 +302,7 @@ end
 
 function ns.NavigationMixin:Entered(frame)
 	local from, kind = self.zone, frame.navKind
-	self.zone = (kind == "toggle" and "outside") or (kind == "place" and "places") or (kind and "details") or "list"
+	self.zone = (kind == "toggle" and "outside") or (kind == "place" and "places") or (kind == "filter" and "filters") or (kind and "details") or "list"
 	self:ApplyIgnore()
 	self:StickFor(self.zone)
 	if from == "outside" and self.zone ~= "outside" then
@@ -349,6 +353,24 @@ function ns.NavigationMixin:Collect()
 		end
 		return 0, 0
 	end
+	-- The title strip's stops above the list: the filter arrow, then the close button. Up from the list's first item is the
+	-- arrow and up again the close button, each a jump of ours as up to the close button was; the open list of filters
+	-- walks down from the arrow as Map Pin's places walk down from Map Pin. The choice hides the arrow with the bar.
+	local filters = self.panel.Filters
+	local top = close
+	if filters.arrow:IsShown() then
+		top = filters.arrow
+		self:Set(top, SMART_NAV_INPUT_DIRECTION.UP, close)
+		if filters.menu and filters.menu:IsShown() then
+			local entryAbove = top
+			for _, entry in ipairs(filters.entries) do
+				if entry:IsShown() then
+					self:Chain(entryAbove, entry)
+					entryAbove = entry
+				end
+			end
+		end
+	end
 	-- Up and down walk the frames in the list's own order. Left to itself the d-pad goes to the
 	-- nearest button on screen, and a row scrolled out of view is farther than the details below, so
 	-- down would leave the list. The window's ends stay put unless they are the list's own ends; the
@@ -364,7 +386,7 @@ function ns.NavigationMixin:Collect()
 			elseif index > 1 then
 				self:Set(frame, SMART_NAV_INPUT_DIRECTION.UP, frame)
 			else
-				self:Set(frame, SMART_NAV_INPUT_DIRECTION.UP, close)
+				self:Set(frame, SMART_NAV_INPUT_DIRECTION.UP, top)
 			end
 			previous, previousIndex = frame, index
 		end

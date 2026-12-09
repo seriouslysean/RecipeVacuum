@@ -69,6 +69,39 @@ local WARM_MARGIN, WARM_HEADINGS, WARM_VIEW = 4, 5, 400
 -- The window's own empty sentence sits 60 down in a 200 wide box (Blizzard_ProfessionsRecipeList.xml).
 local EMPTY_TOP, EMPTY_WIDTH, EMPTY_GAP = 60, 200, 12
 
+-- The list's filters, in the order the filter arrow's list shows them (Panel.lua), each ticked to show: key, label,
+-- the label's color, and the value a character starts with. Reach in the trainer window's own words and colors
+-- (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265), then the source marks' labels (Sources.lua), then
+-- recipes with no source recorded, which the unknown mark stands for. The choice is kept per character
+-- (docs/data.md, "Layers").
+local FILTERS = {
+	{ key = "available", label = AVAILABLE, color = GREEN_FONT_COLOR, default = true },
+	{ key = "unavailable", label = UNAVAILABLE, color = RED_FONT_COLOR, default = true },
+	{ key = "learned", label = USED, color = GRAY_FONT_COLOR, default = false },
+}
+for _, kind in ipairs(ns.sourceOrder) do
+	FILTERS[#FILTERS + 1] = { key = kind, label = ns.sourceTypes[kind].label, default = true }
+end
+FILTERS[#FILTERS + 1] = { key = "unknown", label = UNKNOWN, default = true }
+ns.LIST_FILTERS = FILTERS
+
+-- A choice left unset is the filter's default, so it needs no schema step.
+function ns.ListFilter(key)
+	local chosen = ns.options and ns.options.listFilters and ns.options.listFilters[key]
+	if chosen ~= nil then return chosen end
+	for _, filter in ipairs(FILTERS) do
+		if filter.key == key then return filter.default end
+	end
+	return false
+end
+
+-- Only a choice away from its default is saved; with none, nothing is.
+function ns.SetListFilter(filter, on)
+	local saved = ns.options.listFilters or {}
+	if on == filter.default then saved[filter.key] = nil else saved[filter.key] = on end
+	ns.options.listFilters = next(saved) and saved or nil
+end
+
 -- A plain scroll frame: a ScrollBox would hold our data in Blizzard's secure code.
 -- With `hideWhenFits` the bar's column is reserved only while it shows, so `place(frame, barShown)`
 -- anchors the far corner; without it the bar stays, as the window's recipe list keeps its own.
@@ -229,13 +262,43 @@ local function InitHeading(heading)
 	heading:Setup()
 end
 
--- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill.
-local function NameColor(recipeInfo, profession)
+-- A specialization lock, read when the row is drawn or a reach filter needs it; a rank is no craft.
+local function ReadLock(recipeInfo)
+	recipeInfo.lockReason = not recipeInfo.isRank and ns.GetRecipeLock(recipeInfo.recipeID) or nil
+end
+
+-- What the row greys and the reach filters split: Available, else Unavailable.
+local function InReach(recipeInfo, profession)
 	local skill = profession and profession.skillLevel or 0
-	if recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill then
-		return DISABLED_FONT_COLOR
+	return not (recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill)
+end
+
+-- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill. Three states, as the trainer
+-- window's: grey only for what cannot be taken yet (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:664-666, "unavailable"),
+-- a plain name for what can, and a learned row in the color Blizzard's recipe list gives a learned recipe
+-- (Blizzard_ProfessionsRecipeList.lua, ProfessionsRecipeListRecipeMixin:GetLabelColor). Only learned rows, which show with
+-- Already Known alone, take the third.
+local function NameColor(recipeInfo, inReach)
+	if recipeInfo.learned then return PROFESSION_RECIPE_COLOR end
+	return inReach and HIGHLIGHT_FONT_COLOR or DISABLED_FONT_COLOR
+end
+
+-- Tick to show: a recipe shows when the box of its reach is ticked, and the box of one of its source types or, with none
+-- recorded, the unknown box. Learned recipes are in the list only while Already Known is ticked (Panel.lua). The lock is
+-- read only while one reach box alone is ticked: with both alike reach decides nothing.
+local function Passes(recipeInfo, on, profession)
+	if not recipeInfo.learned and on.available ~= on.unavailable then
+		ReadLock(recipeInfo)
+		if not on[InReach(recipeInfo, profession) and "available" or "unavailable"] then return false end
+	elseif not (recipeInfo.learned or on.available) then
+		return false
 	end
-	return HIGHLIGHT_FONT_COLOR
+	local types = recipeInfo.sourceTypes
+	if not types then return on.unknown end
+	for _, kind in ipairs(ns.sourceOrder) do
+		if types[kind] and on[kind] then return true end
+	end
+	return false
 end
 
 local function SkillUpArrow(recipeInfo, dim)
@@ -250,13 +313,14 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	self:SetSelected(selected and selected.recipeID == recipeInfo.recipeID)
 	-- A rank row is no craft: no lock, count or arrow (docs/design.md, "Ranks").
 	local isRank = recipeInfo.isRank
-	recipeInfo.lockReason = not isRank and ns.GetRecipeLock(recipeInfo.recipeID) or nil
+	ReadLock(recipeInfo)
 	local name = recipeInfo.name
 	if self.shownName ~= name then
 		self.Label:SetText(name)
 		self.shownName = name
 	end
-	self.color = NameColor(recipeInfo, profession)
+	local inReach = InReach(recipeInfo, profession)
+	self.color = NameColor(recipeInfo, inReach)
 	if not self:IsMouseMotionFocus() then
 		self.Label:SetVertexColor(self.color:GetRGB())
 		self.Count:SetVertexColor(self.color:GetRGB())
@@ -269,7 +333,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	end
 	-- The client's answer at this skill follows the thresholds and rank cap for unlearned recipes too
 	-- (docs/design.md, "List").
-	local arrow = SkillUpArrow(recipeInfo, self.color == DISABLED_FONT_COLOR)
+	local arrow = SkillUpArrow(recipeInfo, not inReach)
 	if self.shownArrow ~= (arrow or false) then
 		self.shownArrow = arrow or false
 		self.SkillUps:SetShown(arrow ~= nil)
@@ -825,14 +889,21 @@ function ns.ListMixin:CollectRecipes(recipes)
 	local search = CaseAccentInsensitiveParse(ProfessionsFrame.CraftingPage.RecipeList.SearchBox:GetText())
 	local skillUpOnly = C_TradeSkillUI.GetOnlyShowSkillUpRecipes()
 	local firstCraftOnly = C_TradeSkillUI.GetOnlyShowFirstCraftRecipes()
+	local on, filtered = {}, false
+	for _, filter in ipairs(FILTERS) do
+		on[filter.key] = ns.ListFilter(filter.key)
+		filtered = filtered or on[filter.key] ~= filter.default
+	end
+	local profession = self.panel.profession
 	for _, recipeInfo in ipairs(recipes) do
 		if (search == "" or recipeInfo.searchName:find(search, 1, true))
 			and not (skillUpOnly and recipeInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Trivial)
-			and not (firstCraftOnly and not recipeInfo.firstCraft) then
+			and not (firstCraftOnly and not recipeInfo.firstCraft)
+			and Passes(recipeInfo, on, profession) then
 			found[#found + 1] = recipeInfo
 		end
 	end
-	return found, search, search ~= "" or skillUpOnly or firstCraftOnly
+	return found, search, search ~= "" or skillUpOnly or firstCraftOnly or filtered
 end
 
 -- The rank rows the search shows (ns.BandRanks): a rank is no craft, so the skill-up and first-craft filters, which read

@@ -46,6 +46,14 @@ local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButt
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
 local LINK_Y = -4
 local TOGGLE_GAP = 4 -- space after the link button, or after the rank bar where the Gamepad UI hides it
+-- The filter arrow is the spell book's settings arrow (Blizzard_PlayerSpells/Camelot/SpellBook/Blizzard_SpellBookTemplates.xml:63,
+-- SpellBookSettingsDropdownTemplate), whose art and size are UIPanelArrowDropdownButtonTemplate's
+-- (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:2336): the icon at its atlas size, the same atlas added at 0.4
+-- as the highlight, nudged 1 right and 1 down while pressed (SharedUIPanelTemplates.lua, UIPanelIconDropdownButtonMixin).
+local ARROW_WIDTH, ARROW_HEIGHT, ARROW_ATLAS, ARROW_HIGHLIGHT_ALPHA = 15, 16, "common-dropdown-a-button", 0.4
+-- The spell book's search box ends 5 left of the arrow, its middle 4 above the arrow's (Blizzard_SpellBookTemplates.xml:74,
+-- SpellBookSearchBoxTemplate); the discovery bar stands where the box does.
+local ARROW_GAP, ARROW_DROP = 5, 4
 
 local panel -- made on the window's first page
 local waitingInit = false -- that page's info, when it came in combat
@@ -98,10 +106,104 @@ function DiscoveryBarMixin:OnEnter()
 	GameTooltip:Show()
 end
 
+-- The list's filters (List.lua, LIST_FILTERS) as checkboxes in our own list under the arrow, on Map Pin's machinery
+-- (Details.lua, ns.OpenDropList). A menu or dropdown would taint (docs/design.md, "Gamepad").
+local FiltersMixin = {}
+
+function FiltersMixin:Init(host, bar)
+	self.panel = host
+	self.open = false -- a press toggles it, focus never does
+	self.menu = false
+	self.entries = {}
+	local arrow = CreateFrame("Button", nil, bar)
+	self.arrow = arrow
+	Mixin(arrow, ns.NavStopMixin)
+	arrow.navKind = "arrow"
+	arrow:SetSize(ARROW_WIDTH, ARROW_HEIGHT)
+	arrow:SetPoint("LEFT", bar, "RIGHT", ARROW_GAP, -ARROW_DROP)
+	arrow.Icon = arrow:CreateTexture(nil, "ARTWORK")
+	arrow.Icon:SetAtlas(ARROW_ATLAS, TextureKitConstants.UseAtlasSize)
+	arrow.Icon:SetPoint("CENTER")
+	local highlight = arrow:CreateTexture(nil, "HIGHLIGHT")
+	highlight:SetAtlas(ARROW_ATLAS, TextureKitConstants.UseAtlasSize)
+	highlight:SetBlendMode("ADD")
+	highlight:SetAlpha(ARROW_HIGHLIGHT_ALPHA)
+	highlight:SetPoint("CENTER", arrow.Icon)
+	arrow:SetScript("OnMouseDown", function(control) if control:IsEnabled() then control.Icon:AdjustPointsOffset(1, -1) end end)
+	arrow:SetScript("OnMouseUp", function(control) if control:IsEnabled() then control.Icon:AdjustPointsOffset(-1, 1) end end)
+	arrow:SetScript("OnClick", function()
+		-- Keys reach the open list through a call the client restricts in combat, as Map Pin's (Details.lua).
+		if InCombatLockdown() then return end
+		self.open = not self.open
+		-- A dropdown's own open and close sounds (Blizzard_Menu/DropdownButton.lua:315, :321; MenuVariants.lua).
+		PlaySound(self.open and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+		if self.open then host.Details.Pins:Close() end -- one list open at a time, as Blizzard's menus
+		self:Update()
+	end)
+end
+
+function FiltersMixin:MakeEntry()
+	local filters = self
+	local entry, text = ns.MakeDropEntry(self.menu, "filter")
+	ns.MakeDropCheck(entry, text)
+	-- Checked stays open, as Blizzard's menu checkbox (MenuTemplates.lua, CreateCheckbox: MenuResponse.Refresh).
+	entry:SetScript("OnClick", function(pressed)
+		local on = not ns.ListFilter(pressed.filter.key)
+		ns.SetListFilter(pressed.filter, on)
+		ns.SetDropCheck(pressed, on)
+		PlaySound(on and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF) -- MenuVariants.lua
+		ns.toolkit:Trace(ns.module, "filter toggled", "filter", pressed.filter.key, "on", on)
+		filters.panel.Request()
+	end)
+	return entry
+end
+
+-- Open under the arrow, as wide as its widest entry, clamped to the screen as Blizzard's menus are (Menu.lua,
+-- SetClampedToScreen after FlipPositionIfOffscreen): the arrow is near the panel's right edge.
+function FiltersMixin:Update()
+	if not (self.open and self.arrow:IsShown()) then
+		self.open = false
+		if self.menu and self.menu:IsShown() then
+			self.menu:Hide()
+			-- Back to the arrow, as Blizzard's menus give focus back to the control that opened them.
+			if ns.DropCursorIn(self.entries) then ns.Retarget(self.arrow) end
+		end
+		self.panel.Nav:Sync()
+		return
+	end
+	if not self.menu then
+		self.menu = ns.MakeDropList(self.panel, function() self:Close() end)
+		self.menu:SetClampedToScreen(true)
+	end
+	local filters, width = ns.LIST_FILTERS, 0
+	ns.OpenDropList(self.menu, self.arrow, 0, 0, 1, self.entries, #filters, self.MakeEntry, self, function(entry, index)
+		local filter = filters[index]
+		entry.filter = filter
+		entry:SetText(filter.color and filter.color:WrapTextInColorCode(filter.label) or filter.label)
+		ns.SetDropCheck(entry, ns.ListFilter(filter.key))
+		width = math.max(width, ns.DropCheckWidth(entry))
+	end)
+	self.menu:SetWidth(width)
+	self.panel.Nav:Sync()
+end
+
+function FiltersMixin:Close()
+	if not self.open then return end
+	self.open = false
+	self:Update()
+end
+
+-- The list would show again with the panel, with nothing left to close it; the caller clears the jumps.
+function FiltersMixin:Dismiss()
+	self.open = false
+	if self.menu then self.menu:Hide() end
+end
+
 function ns.PanelMixin:SelectRecipe(recipeInfo)
 	self.selected = recipeInfo
 	if self.profession then self.lastPick[self.profession.professionID] = recipeInfo.recipeID end
 	self.Details.Pins:Close()
+	self.Filters:Close()
 	ns.toolkit:Trace(ns.module, "recipe selected", "id", recipeInfo.recipeID)
 	for _, frame in pairs(self.List.frames) do
 		if frame.recipe then frame:SetSelected(frame.recipe.recipeID == recipeInfo.recipeID) end
@@ -161,6 +263,7 @@ function ns.PanelMixin:ShowChoice(shown)
 		ns.SourcesChanged()
 	end)
 	self.choice:SetShown(shown)
+	if shown then self.Filters:Close() end -- its arrow goes with the discovery bar
 	for _, part in ipairs({ self.List, self.DiscoveryBar, self.Details }) do part:SetShown(not shown) end
 	ns.toolkit:Trace(ns.module, "level choice", "shown", shown)
 	self.Nav:Sync()
@@ -172,17 +275,20 @@ function ns.PanelMixin:Update()
 	if not (self.wanted and self.profession) or Closed() then return end
 	local choosing = ns.ChoiceWaits()
 	self:ShowChoice(choosing)
+	-- Learned recipes are read only while Already Known is ticked.
+	local withLearned = ns.ListFilter("learned")
 	if choosing then
 		self:UpdateVisibility()
 		-- Read while the choice is up, so the list is there as soon as it is made:
 		-- the choice changes whose finds count, not what the client knows.
-		ns.GetUnlearnedRecipes(self.profession)
+		ns.GetUnlearnedRecipes(self.profession, withLearned)
 		return
 	end
 	--@debug@
 	local stage = debugprofilestop()
 	--@end-debug@
-	local list, complete, learned = ns.GetListedRecipes(self.profession)
+	-- The discovery bar counts the unlearned recipes listed alone, so no filter moves it.
+	local list, complete, learned, unlearned = ns.GetListedRecipes(self.profession, withLearned)
 	--@debug@
 	ns.PerfMs("panel update list", debugprofilestop() - stage)
 	stage = debugprofilestop()
@@ -217,13 +323,14 @@ function ns.PanelMixin:Update()
 	end
 	local found, search = self.List:CollectRecipes(list)
 	local ranks = self.List:CollectRanks(ns.BandRanks(self.profession), search)
-	-- A ready list shows, empty or not: a panel that goes away with nothing found yet reads as broken.
+	-- A ready list shows, empty or not: a panel that goes away with nothing found yet reads as broken. A list the
+	-- filters empty says the window's sentence for its own filters.
 	self.nothingFound = #list == 0
 	self.bare = false
 	self:UpdateVisibility()
 	if not self:IsShown() then return end -- another window holds the center
 	self.List:PlaceList()
-	self.DiscoveryBar:UpdateDiscovery(#list, learned)
+	self.DiscoveryBar:UpdateDiscovery(unlearned, learned)
 	self:ReconcileSelection(found, ranks)
 	local newItems, signature, rowCount, headingCount, height = self.List:LayOut(found, search, ranks)
 	--@debug@
@@ -346,6 +453,7 @@ function ns.PanelMixin:Hidden()
 	self.Nav:CursorGone()
 	self.cursorLost = false -- the cursor follows a pick only while the panel stays up
 	self.Details.Pins:Dismiss()
+	self.Filters:Dismiss()
 	--@debug@
 	local started = debugprofilestop()
 	--@end-debug@
@@ -516,6 +624,8 @@ function ns.PanelMixin:Init()
 	rankBar:EnableMouse(true)
 	rankBar:SetScript("OnEnter", rankBar.OnEnter)
 	rankBar:SetScript("OnLeave", GameTooltip_Hide)
+	-- A child of the bar, so it hides with it while the first choice shows.
+	self.Filters = CreateAndInitFromMixin(FiltersMixin, self, rankBar)
 
 	local detail = CreateFrame("Frame", nil, self)
 	Mixin(detail, ns.DetailsMixin)
@@ -594,6 +704,7 @@ ns.toolkit:EventFrame(ns.module, {
 	PLAYER_REGEN_DISABLED = function()
 		local pins = panel and panel.Details.Pins
 		if pins then pins:Close() end -- its key handler calls a function the client restricts in combat
+		if panel then panel.Filters:Close() end -- the same handler
 		ns.HidePinShields()
 		if panel then panel.Nav:CombatStarted() end
 		local refused = pins and pins:Lock()

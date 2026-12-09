@@ -2483,6 +2483,9 @@ describe("simulation", function()
 			PlaySound, SOUNDKIT = function() end, { UI_90_BLACKSMITHING_TREEITEMCLICK = 1 }
 			ITEM_MIN_SKILL, TRADESKILL_REAGENT_COUNT, PROFESSIONS_REAGENT_CONTAINER_LABEL, PROFESSIONS_CATEGORY_UNLEARNED = "%s %d", "%d/%d", "Reagents:", "Unlearned"
 			RED_FONT_COLOR, GameTooltip_Hide = HIGHLIGHT_FONT_COLOR, function() end
+			-- The trainer filter's words and colors (Blizzard_TrainerUI.lua:263-265), and a learned recipe's color, each its own.
+			AVAILABLE, UNAVAILABLE, USED = "Available", "Unavailable", "Already Known"
+			GREEN_FONT_COLOR, GRAY_FONT_COLOR, PROFESSION_RECIPE_COLOR = Color(0, 1, 0), Color(0.6, 0.6, 0.6), Color(1, 0.82, 0)
 			Enum.CraftingReagentType = { Basic = 1 }
 			WowStyle1FilterDropdownStateEnabled = "classic"
 			C_Item = C_Item or {}
@@ -3615,6 +3618,265 @@ describe("simulation", function()
 			Relearned()
 			assert(ok, err)
 		end)
+		-- The filter arrow beside the discovery bar and its list of boxes (Panel.lua), pressed as the player does. Four recipes stand
+		-- in: a trainer's at skill 30, one sold and dropped, a quest's, and one come across with no source.
+		describe("the filter arrow", function()
+			local saved, bar
+			local ALL = "Plans: High,Plans: Near,Plans: Sourced,Plans: Unseen"
+			local function Filters() return pns.panel.Filters end
+			-- Every recipe the list holds, placed in view or not.
+			local function Listed()
+				local names = {}
+				for _, item in ipairs(pns.panel.List.items) do if item.recipe then names[#names + 1] = item.recipe.name end end
+				table.sort(names)
+				return table.concat(names, ",")
+			end
+			local function Open()
+				local filters = Filters()
+				if not filters.open then filters.arrow.scripts.OnClick(filters.arrow) end
+				Flush()
+				local entries = {}
+				for _, entry in ipairs(filters.entries) do
+					if entry:IsShown() then
+						entry.list = false -- the stand-in answers every key; a real entry has no list
+						entries[#entries + 1] = entry
+					end
+				end
+				return entries
+			end
+			local function Press(key)
+				for _, entry in ipairs(Open()) do if entry.filter.key == key then entry.scripts.OnClick(entry) end end
+				Flush()
+			end
+			local function Ticks()
+				local ticks = {}
+				for _, entry in ipairs(Open()) do ticks[#ticks + 1] = entry.checked and "x" or "-" end
+				return table.concat(ticks)
+			end
+			-- The client's NEW_RECIPE_LEARNED clears the read, which is how the learned recipes change.
+			local function Relist(skill)
+				for _, frame in ipairs(made) do
+					local scripts = rawget(frame, "scripts")
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "NEW_RECIPE_LEARNED") end
+				end
+				pns.ClearUnlearnedCache()
+				init(skill)
+				Flush()
+			end
+			local function Reads(withLearned)
+				local finished = 0
+				for _, line in ipairs(traces) do
+					if line:find("recipes read ", 1, true) and line:find("learned=" .. tostring(withLearned), 1, true) then finished = finished + 1 end
+				end
+				return finished
+			end
+			local function RowColor(name)
+				for _, button in ipairs(buttons) do
+					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button.color end
+				end
+			end
+			local function BandOfRow(name)
+				local band
+				for _, item in ipairs(pns.panel.List.items) do
+					if item.band then band = item.band elseif item.recipe.name == name then return band end
+				end
+			end
+			setup(function()
+				saved = { found = pns.db.found.recipes, met = pns.db.met.recipes, parent = UIParent, shield = pns.PinShieldOf, learnSkill = pns.seed.learnSkill }
+				UIParent = { GetTop = function() return 1200 end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
+				pns.PinShieldOf = function() end -- RecipePanel.lua's: no entry of this list has a secure button
+				pns.db.found.recipes = { [101] = { { kind = "trainer", count = 1, skill = 30 } },
+					[104] = { { kind = "vendor", npc = 7001, count = 1 }, { kind = "drop", npc = 7002, count = 1 } },
+					[107] = { { kind = "quest", quest = 5, count = 1 } } }
+				pns.db.met.recipes = { [102] = pns.LEVEL.FRIENDS }
+				pns.seed.learnSkill = { [901] = 10, [902] = 100 }
+				for _, frame in ipairs(made) do if rawget(frame, "Fill") and rawget(frame, "text") then bar = frame end end
+				Relist(20)
+			end)
+			teardown(real(function()
+				Filters():Close()
+				pns.options.listFilters, learnedIDs = nil, {}
+				pns.db.found.recipes, pns.db.met.recipes, UIParent, pns.PinShieldOf, pns.seed.learnSkill = saved.found, saved.met, saved.parent, saved.shield, saved.learnSkill
+				Relist(40)
+			end))
+			-- Fails if a box is labelled other than in the trainer's or the source marks' words, in another order, or starts other than
+			-- ticked but Already Known; if a box does not hide what it names (a recipe of two source types shows while either is
+			-- ticked, one with no source follows Unknown); if ticking it again does not bring the list back and save nothing; if a
+			-- character's saved choice is not read at the next page; or if any box moves the discovery bar's count.
+			it("every box but Already Known starts ticked, and each hides what it names", function()
+				local ok, err = pcall(function()
+					local labels = {}
+					for _, entry in ipairs(Open()) do labels[#labels + 1] = entry.text end
+					assert(table.concat(labels, ",") == "Available,Unavailable,Already Known,Trainer,Vendor,Quest,Drop,Unknown", "labels: " .. table.concat(labels, ","))
+					assert(Ticks() == "xx-xxxxx", "ticks: " .. Ticks())
+					assert(Listed() == ALL, "the defaults list: " .. Listed())
+					local counted = bar.text.text
+					for _, case in ipairs({
+						{ off = { "available" }, shows = "Plans: Sourced", ticks = "-x-xxxxx" },
+						{ off = { "unavailable" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "x--xxxxx" },
+						{ off = { "trainer" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "xx--xxxx" },
+						{ off = { "vendor" }, shows = ALL, ticks = "xx-x-xxx" },
+						{ off = { "vendor", "drop" }, shows = "Plans: High,Plans: Near,Plans: Sourced", ticks = "xx-x-x-x" },
+						{ off = { "quest" }, shows = "Plans: Near,Plans: Sourced,Plans: Unseen", ticks = "xx-xx-xx" },
+						{ off = { "unknown" }, shows = "Plans: High,Plans: Sourced,Plans: Unseen", ticks = "xx-xxxx-" },
+					}) do
+						local name = table.concat(case.off, "+") .. " off"
+						for _, key in ipairs(case.off) do Press(key) end
+						assert(Listed() == case.shows, name .. " lists " .. Listed())
+						assert(Ticks() == case.ticks, name .. " ticks " .. Ticks())
+						assert(bar.text.text == counted, name .. " moved the discovery bar: " .. bar.text.text)
+						for _, key in ipairs(case.off) do Press(key) end
+						assert(Listed() == ALL and pns.options.listFilters == nil, name .. ", ticked again, lists " .. Listed() .. " and saves " .. tostring(pns.options.listFilters))
+					end
+					Filters():Close()
+					pns.options.listFilters = { quest = false } -- a character's saved choice, read by the next page
+					init(20)
+					Flush()
+					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-xx-xx", "the saved choice is read: " .. Listed())
+				end)
+				Filters():Close()
+				pns.options.listFilters = nil
+				init(20)
+				Flush()
+				assert(ok, err)
+			end)
+			-- Fails if Already Known reads the learned recipes while unticked, leaves one out ticked, sets it in another band than its
+			-- skill's, draws learned and unlearned rows alike (Blizzard's list colors a learned one apart) or recolors the unlearned
+			-- ones, rebuilds the list other than once a press, or moves the discovery bar's count.
+			it("Already Known lists learned recipes only while ticked, read only then, in their bands and Blizzard's learned color", function()
+				local ok, err = pcall(function()
+					learnedIDs = { [901] = true, [902] = true }
+					Relist(20)
+					assert(Listed() == ALL and Reads(true) == 0, "unticked, no learned recipe is read or listed: " .. Listed())
+					local counted, readsBefore = bar.text.text, Reads(false)
+					Press("quest")
+					Press("quest")
+					assert(Reads(false) == readsBefore and Reads(true) == 0, "another box reads nothing")
+					local builds = Builds()
+					Press("learned")
+					assert(Builds() == builds + 1, "a press rebuilds the list once: " .. (Builds() - builds))
+					assert(Reads(true) == 1 and BandOfRow("Known 901") == 1 and BandOfRow("Known 902") == 2, "ticked, learned recipes are read once and listed in their bands: " .. Listed())
+					assert(bar.text.text == counted, "the discovery bar still counts the unlearned: " .. bar.text.text)
+					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
+					for name, want in pairs(colors) do assert(RowColor(name) == want, name .. " is not drawn in its state's color") end
+					Press("available")
+					Press("unavailable")
+					assert(Listed() == "Known 901,Known 902", "learned recipes follow Already Known alone: " .. Listed())
+					Press("available")
+					Press("unavailable")
+					builds = Builds()
+					Press("learned")
+					assert(Builds() == builds + 1 and Listed() == ALL and Reads(true) == 1, "unticked again lists what it did, rebuilt once, read nothing: " .. Listed())
+				end)
+				Filters():Close()
+				pns.options.listFilters, learnedIDs = nil, {}
+				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if a list the filters empty closes the panel or says that nothing was discovered, where the window says its own
+			-- sentence for its filters.
+			it("with every box unticked the panel stays up and says the window's sentence for its filters", function()
+				local empty
+				for _, text in ipairs(strings) do if text.text == "There are no results with your current filters." then empty = text end end
+				pns.options.listFilters = {}
+				for _, filter in ipairs(pns.LIST_FILTERS) do if filter.default then pns.options.listFilters[filter.key] = false end end
+				pns.RequestPanel()
+				Flush()
+				local ok, err = pcall(function()
+					assert(Listed() == "" and pns.panel:IsShown(), "the panel stays up: " .. Listed())
+					assert(empty and empty:IsShown() and not empty.Head:IsShown() and empty.text == PROFESSIONS_NO_JOURNAL_ENTRIES,
+						"the window's sentence, with no heading: " .. tostring(empty and empty.text))
+				end)
+				pns.options.listFilters = nil
+				pns.RequestPanel()
+				Flush()
+				assert(ok, err)
+			end)
+			-- Fails if up from the list's first item is not the arrow, up from the arrow not the close button, or the arrow's way down
+			-- is a jump of ours while closed; if the open list cannot be walked down from the arrow in its order; if the cursor in it
+			-- counts as elsewhere; if Escape, a press outside, the arrow again or the event before combat leaves the list open or the
+			-- cursor on a hidden entry instead of the arrow; if the arrow opens it in combat; or if, with the arrow hidden, up from the
+			-- first item no longer reaches the close button.
+			it("the arrow is one stop between the list's first item and the close button, and its list walks down from it and gives the cursor back", function()
+				local kept = { SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
+				local jumps = {}
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				local UP, DOWN = 1, 2
+				SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to) jumps[frame] = jumps[frame] or {}; jumps[frame][direction] = to end
+				SmartNavigation_ClearJumpNavigationOverridesInDirection = function(frame, direction) if jumps[frame] then jumps[frame][direction] = nil end end
+				local function Jump(frame, direction) return jumps[frame] and jumps[frame][direction] end
+				-- Blizzard's SetTargetButtonForFrame (SmartNavigation.lua) selects the button and runs its OnSmartNavSelect.
+				local game = { activeInfo = { frame = ProfessionsFrame } }
+				function game:SetTargetButtonForFrame(_, button)
+					if button then
+						self.currentButton = button
+						button:OnSmartNavSelect()
+					end
+				end
+				SmartNavigation = game
+				local nav, filters, close = pns.panel.Nav, Filters(), pns.panel.CloseButton
+				local arrow = filters.arrow
+				arrow.list, arrow.scrollFrame = false, false -- a stand-in answers every key, where the game's Button has neither
+				local function OutsidePress()
+					for _, frame in ipairs(made) do
+						local scripts = rawget(frame, "scripts")
+						if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "GLOBAL_MOUSE_DOWN") end
+					end
+					Flush()
+				end
+				local ok, err = pcall(function()
+					nav:Clear() -- the jumps set before these stand-ins are set again through them
+					init(20)
+					Flush()
+					nav:Sync()
+					local first = pns.panel.List.frames[1]
+					assert(Jump(first, UP) == arrow, "up from the list's first item is not the arrow")
+					assert(Jump(arrow, UP) == close, "up from the arrow is not the close button")
+					assert(not Jump(arrow, DOWN), "closed, down from the arrow is a jump of ours")
+					for _, case in ipairs({
+						{ name = "Escape", close = function() filters.menu.scripts.OnKeyDown(filters.menu, "ESCAPE") end },
+						{ name = "a press outside", close = OutsidePress },
+						{ name = "the arrow again", close = function() arrow.scripts.OnClick(arrow); Flush() end },
+						{ name = "combat", close = function()
+							for _, frame in ipairs(made) do
+								local scripts = rawget(frame, "scripts")
+								if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "PLAYER_REGEN_DISABLED") end
+							end
+							InCombatLockdown = function() return true end
+							arrow.scripts.OnClick(arrow)
+							Flush()
+							InCombatLockdown = function() return false end
+							CombatEnds()
+						end },
+					}) do
+						local entries = Open()
+						local walked, at = {}, arrow
+						while Jump(at, DOWN) and #walked < 20 do
+							at = Jump(at, DOWN)
+							walked[#walked + 1] = at
+						end
+						assert(#walked == #pns.LIST_FILTERS and walked[1] == entries[1] and walked[#walked] == entries[#entries] and Jump(entries[1], UP) == arrow,
+							case.name .. ": down from the arrow walks " .. #walked .. " boxes")
+						game:SetTargetButtonForFrame(ProfessionsFrame, entries[3])
+						assert(nav.zone == "filters", case.name .. ": the cursor in the list is in " .. nav.zone)
+						case.close()
+						assert(not filters.open and not filters.menu:IsShown(), case.name .. ": the list stays open")
+						assert(game.currentButton == arrow, case.name .. ": the cursor is not back on the arrow")
+						assert(not Jump(arrow, DOWN) and Jump(first, UP) == arrow, case.name .. ": the jumps did not go back to the closed arrow's")
+					end
+					arrow:Hide()
+					nav:Sync()
+					assert(Jump(first, UP) == close, "with the arrow hidden, up from the first item is not the close button")
+					arrow:Show()
+					nav:Sync()
+				end)
+				InCombatLockdown = function() return false end
+				filters:Close()
+				nav:Clear() -- while the stand-ins answer, so no jump of the spec's stays recorded for the specs after
+				SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(kept, 1, 4)
+				assert(ok, err)
+			end)
+		end)
 		-- The list's frames are those near the view, at their true tops, and follow the scroll (List.lua, ListMixin:Fill). A long list stands in:
 		-- 200 recipes of skills 1 to 200, in three bands, in a view of 400 px (about 19 rows).
 		describe("a long list", function()
@@ -4369,6 +4631,19 @@ describe("simulation", function()
 				Search("plans")
 				assert(Ranks() == "", "a search for recipes shows rank rows " .. Ranks())
 				Search("")
+			end)
+			-- Fails if a rank row, which is no recipe, is hidden by a box of the filter arrow's list (List.lua, LIST_FILTERS).
+			it("a rank row ignores every filter", function()
+				pns.options.listFilters = {}
+				for _, filter in ipairs(pns.LIST_FILTERS) do pns.options.listFilters[filter.key] = not filter.default end
+				Reread()
+				local ranks, recipes = 0, 0
+				for _, item in ipairs(pns.panel.List.items) do
+					if item.recipe and item.recipe.isRank then ranks = ranks + 1 elseif item.recipe then recipes = recipes + 1 end
+				end
+				pns.options.listFilters = nil
+				Reread()
+				assert(ranks == 3 and recipes == 0, ("every box turned shows %d rank rows and %d recipes"):format(ranks, recipes))
 			end)
 		end)
 		-- Fails if a recipe of another expansion's skill line shows, however found: 518 Blacksmithing rows came from the client's whole list.

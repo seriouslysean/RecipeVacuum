@@ -68,25 +68,168 @@ local function Pooled(frames, index, make, owner)
 end
 
 -- Blizzard's dropdown art for the loaded menu family (Blizzard_Menu MenuTemplates), read when first
--- needed: Blizzard's Menu system is never called.
+-- needed: Blizzard's Menu system is never called. A checkbox entry's art is each family's MenuVariants.CreateCheckbox:
+-- Mainline/MenuVariants.lua, the tick over the box; Cata/MenuVariants.lua, the tick in the box's place.
 local MENU_ART = {
 	classic = { bleed = 2, bg = "common-dropdown-classic-b-bg", bgTopLeft = { -3, 1 }, bgBottomRight = { 3, -4 },
-		shade = { 7, -4, -8, 8 }, inset = { left = 14, top = 14, right = 14, bottom = 14 } },
+		shade = { 7, -4, -8, 8 }, inset = { left = 14, top = 14, right = 14, bottom = 14 },
+		check = { box = "common-dropdown-ticksquare-classic", tick = "common-dropdown-icon-checkmark-yellow-classic", swap = true, textX = 2, textY = -1 } },
 	mainline = { bleed = 4, bg = "common-dropdown-bg", bgTopLeft = { -10, 3 }, bgBottomRight = { 10, -3 }, alpha = .925,
-		inset = { left = 8, top = 8, right = 8, bottom = 15 } },
+		inset = { left = 8, top = 8, right = 8, bottom = 15 },
+		check = { box = "common-dropdown-ticksquare", tick = "common-dropdown-icon-checkmark-yellow", tickX = 2, tickY = 1, textX = 7, textY = 1 } },
 }
 local function MenuArt()
 	-- The family's own state constants name its atlases.
 	return WowStyle1FilterDropdownStateEnabled:find("classic", 1, true) and MENU_ART.classic or MENU_ART.mainline
 end
-local PLACE_ENTRY_HEIGHT = 20 -- one entry of Blizzard's menus (11_0_0_MenuImplementationGuide.lua)
+local DROP_ENTRY_HEIGHT = 20 -- one entry of Blizzard's menus (11_0_0_MenuImplementationGuide.lua)
 -- A long menu scrolls past 8 entries: the guide's "Scrolling Menus" example, and the SetScrollMode extent of
 -- Blizzard_CurrencyTransfer.lua, Blizzard_HousingHouseFinder.lua and the housing dashboard's and settings' house dropdowns.
-local PLACE_SCROLL_EXTENT = 8 * PLACE_ENTRY_HEIGHT
-local PLACE_SCROLLBAR_PAD = 10 -- between the entries and the bar (Menu.lua, MenuProxyMixin:InitScrollLayout)
+local DROP_SCROLL_EXTENT = 8 * DROP_ENTRY_HEIGHT
+local DROP_SCROLLBAR_PAD = 10 -- between the entries and the bar (Menu.lua, MenuProxyMixin:InitScrollLayout)
 local MENU_OFFSET_X, MENU_OFFSET_Y = 6, 2 -- WowStyle1FilterDropdownTemplate's menuPointX and menuPointY
 -- A menu entry's hover (Blizzard_Menu MenuVariants.lua).
 local MENU_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
+
+-- Our own list dropped from a control of ours, in Blizzard's dropdown art: Map Pin's places, and the filter arrow's boxes
+-- (Panel.lua). On its own strata, so it covers whatever it drops over and never changes the layout under it. close runs on
+-- Escape and on a press outside the list and the control it dropped from.
+function ns.MakeDropList(parent, close)
+	local art = MenuArt()
+	local menu = CreateFrame("Frame", nil, parent)
+	menu:SetFrameStrata("DIALOG")
+	menu:EnableMouse(true)
+	menu:Hide()
+	menu.opener = false
+	local bg = menu:CreateTexture(nil, "BACKGROUND")
+	bg:SetAtlas(art.bg)
+	bg:SetPoint("TOPLEFT", unpack(art.bgTopLeft))
+	bg:SetPoint("BOTTOMRIGHT", unpack(art.bgBottomRight))
+	bg:SetAlpha(art.alpha or 1)
+	if art.shade then
+		local shade = menu:CreateTexture(nil, "BACKGROUND", nil, -1)
+		shade:SetColorTexture(0, 0, 0, .8)
+		shade:SetPoint("TOPLEFT", bg, "TOPLEFT", art.shade[1], art.shade[2])
+		shade:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", art.shade[3], art.shade[4])
+	end
+	local inset = art.inset
+	menu.scroll, menu.content = ns.CreateSlimScroll(menu, function(frame, barShown)
+		frame:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", -(inset.right + (barShown and frame.ScrollBar:GetWidth() or 0)), inset.bottom)
+	end, true)
+	menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", inset.left, -inset.top)
+	menu.scroll:SetPanExtent(DROP_ENTRY_HEIGHT) -- a wheel step is one entry, as the menu's list view pans (ScrollBoxListView.lua, GetPanExtent)
+	-- As MenuTemplateBase (Camelot/Menu.xml): the wheel never reaches what the list covers.
+	menu:SetScript("OnMouseWheel", nop)
+	-- Escape is not passed on, so it does not also close the Professions window; every other key goes on.
+	menu:EnableKeyboard(true)
+	menu:SetScript("OnKeyDown", function(frame, key)
+		local escape = key == "ESCAPE"
+		frame:SetPropagateKeyboardInput(not escape)
+		if escape then close() end
+	end)
+	local outsidePress = ns.toolkit:EventFrame(ns.module, {
+		GLOBAL_MOUSE_DOWN = function()
+			if not (menu:IsMouseOver() or (menu.opener and menu.opener:IsMouseOver())) then close() end
+		end,
+	}, { later = { GLOBAL_MOUSE_DOWN = true } })
+	menu:SetScript("OnShow", function() outsidePress:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+	menu:SetScript("OnHide", function() outsidePress:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+	return menu
+end
+
+-- An entry: a Button the cursor stops on, its text left in the entry's height, lit on hover as a menu entry.
+function ns.MakeDropEntry(menu, navKind)
+	local button = CreateFrame("Button", nil, menu.content)
+	Mixin(button, ns.NavStopMixin)
+	button.navKind = navKind
+	button.scrollFrame = menu.scroll
+	button:SetHeight(DROP_ENTRY_HEIGHT)
+	button:SetHighlightTexture(MENU_HIGHLIGHT, "ADD")
+	-- A Button has no font string until given one; SetText("") does not make it.
+	local text = button:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	button:SetFontString(text)
+	text:SetJustifyH("LEFT")
+	text:SetWordWrap(false)
+	return button, text
+end
+
+-- A checkbox entry's box and tick, left of its text, in the loaded family's art (MENU_ART).
+function ns.MakeDropCheck(button, text)
+	local check = MenuArt().check
+	button.Box = button:CreateTexture(nil, "ARTWORK")
+	button.Box:SetPoint("LEFT")
+	button.Tick = button:CreateTexture(nil, "ARTWORK", nil, 1)
+	button.Tick:SetPoint("CENTER", button.Box, "CENTER", check.tickX or 0, check.tickY or 0)
+	text:SetPoint("LEFT", button.Box, "RIGHT", check.textX, check.textY)
+	text:SetPoint("RIGHT")
+end
+
+function ns.SetDropCheck(button, checked)
+	local check = MenuArt().check
+	button.Box:SetAtlas(check.swap and checked and check.tick or check.box, TextureKitConstants.UseAtlasSize)
+	button.Tick:SetShown(checked and not check.swap)
+	if checked and not check.swap then button.Tick:SetAtlas(check.tick, TextureKitConstants.UseAtlasSize) end
+	button.checked = checked
+end
+
+-- The width an entry asks for: its box, the gap and its text, with the list's insets.
+function ns.DropCheckWidth(button)
+	local inset, check = MenuArt().inset, MenuArt().check
+	return inset.left + inset.right + (button.Box:GetWidth() or 0) + check.textX + (button:GetFontString():GetStringWidth() or 0)
+end
+
+-- Down from the opener, or above it when the screen has no room below and more above: the flip is Menu.lua's
+-- FlipPositionIfOffscreen, the room comparison ours (docs/design.md, "Map Pin's list of places"); past the cap or the
+-- room on that side it scrolls, in whole entries. fill(entry, index) dresses each of count entries, pooled in entries
+-- with a new one from make(host); the list opens at its first entry, as Blizzard's menus do.
+function ns.OpenDropList(menu, opener, offsetX, offsetY, width, entries, count, make, host, fill)
+	local inset = MenuArt().inset
+	local full = count * DROP_ENTRY_HEIGHT
+	local extent = math.min(full, DROP_SCROLL_EXTENT)
+	local flip = false
+	local bottom, top, screenTop = opener:GetBottom(), opener:GetTop(), UIParent:GetTop()
+	if bottom and top and screenTop then
+		-- In the opener's units: the window may be scaled apart from UIParent.
+		screenTop = screenTop * UIParent:GetEffectiveScale() / opener:GetEffectiveScale()
+		local edges = inset.top + inset.bottom
+		local below, above = bottom + offsetY - edges, screenTop - top + offsetY - edges
+		flip = below < extent and above > below
+		local room = flip and above or below
+		extent = math.min(extent, math.max(1, math.floor(room / DROP_ENTRY_HEIGHT)) * DROP_ENTRY_HEIGHT)
+	end
+	menu:SetSize(width, extent + inset.top + inset.bottom)
+	menu.content:SetHeight(full)
+	local barRoom = full > extent and DROP_SCROLLBAR_PAD or 0
+	for index = 1, count do
+		local button = Pooled(entries, index, make, host)
+		button:ClearAllPoints()
+		button:SetPoint("TOPLEFT", menu.content, "TOPLEFT", 0, -(index - 1) * DROP_ENTRY_HEIGHT)
+		button:SetPoint("RIGHT", menu.content, "RIGHT", -barRoom, 0)
+		fill(button, index)
+		button:Show()
+	end
+	for index = count + 1, #entries do entries[index]:Hide() end
+	menu:ClearAllPoints()
+	if flip then
+		menu:SetPoint("BOTTOMLEFT", opener, "TOPLEFT", offsetX, -offsetY)
+	else
+		menu:SetPoint("TOPLEFT", opener, "BOTTOMLEFT", offsetX, offsetY)
+	end
+	menu.opener = opener
+	if not menu:IsShown() then menu.scroll:SetVerticalScroll(0) end
+	menu:Show()
+end
+
+-- The cursor on one of a list's entries, or on an entry's secure button (RecipePanel.lua): a list closed under it
+-- leaves it on a hidden button.
+function ns.DropCursorIn(entries)
+	local cursor = SmartNavigation and SmartNavigation.currentButton
+	if not cursor then return false end
+	for _, entry in ipairs(entries) do
+		if cursor == entry or cursor == ns.PinShieldOf(entry) then return true end
+	end
+	return false
+end
 
 ns.PinsMixin = {}
 
@@ -101,19 +244,9 @@ end
 
 function ns.PinsMixin:MakeSourceButton()
 	local pins = self
-	local button = CreateFrame("Button", nil, self.placeMenu.content)
-	Mixin(button, ns.NavStopMixin)
-	button.navKind = "place"
-	button.scrollFrame = self.placeMenu.scroll
-	button:SetHeight(PLACE_ENTRY_HEIGHT)
-	button:SetHighlightTexture(MENU_HIGHLIGHT, "ADD")
-	-- A Button has no font string until given one; SetText("") does not make it.
-	local text = button:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	button:SetFontString(text)
+	local button, text = ns.MakeDropEntry(self.placeMenu, "place")
 	text:SetPoint("LEFT")
 	text:SetPoint("RIGHT")
-	text:SetJustifyH("LEFT")
-	text:SetWordWrap(false)
 	button:SetScript("OnClick", function(entry)
 		ns.toolkit:Trace(ns.module, "source pressed", "label", entry.source.label)
 		ns.ShowOnMap(entry.source.target)
@@ -144,50 +277,13 @@ function ns.PinsMixin:ShowTooltip(control)
 	GameTooltip:Show()
 end
 
--- On its own strata, so it covers whatever it drops over and never changes the details' layout.
 function ns.PinsMixin:MakePlaceMenu()
-	local pins, art = self, MenuArt()
-	local menu = CreateFrame("Frame", nil, self.panel)
-	menu:SetFrameStrata("DIALOG")
-	menu:EnableMouse(true)
-	menu:Hide()
-	local bg = menu:CreateTexture(nil, "BACKGROUND")
-	bg:SetAtlas(art.bg)
-	bg:SetPoint("TOPLEFT", unpack(art.bgTopLeft))
-	bg:SetPoint("BOTTOMRIGHT", unpack(art.bgBottomRight))
-	bg:SetAlpha(art.alpha or 1)
-	if art.shade then
-		local shade = menu:CreateTexture(nil, "BACKGROUND", nil, -1)
-		shade:SetColorTexture(0, 0, 0, .8)
-		shade:SetPoint("TOPLEFT", bg, "TOPLEFT", art.shade[1], art.shade[2])
-		shade:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", art.shade[3], art.shade[4])
-	end
-	local inset = art.inset
-	menu.scroll, menu.content = ns.CreateSlimScroll(menu, function(frame, barShown)
-		frame:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", -(inset.right + (barShown and frame.ScrollBar:GetWidth() or 0)), inset.bottom)
-	end, true)
-	menu.scroll:SetPoint("TOPLEFT", menu, "TOPLEFT", inset.left, -inset.top)
-	menu.scroll:SetPanExtent(PLACE_ENTRY_HEIGHT) -- a wheel step is one entry, as the menu's list view pans (ScrollBoxListView.lua, GetPanExtent)
+	local pins = self
+	local menu = ns.MakeDropList(self.panel, function() pins:Close() end)
 	menu.scroll:HookScript("OnVerticalScroll", function()
 		pins:FollowScroll()
 		pins:PlaceShields()
 	end)
-	-- As MenuTemplateBase (Camelot/Menu.xml): the wheel never reaches what the list covers.
-	menu:SetScript("OnMouseWheel", nop)
-	-- Escape is not passed on, so it does not also close the Professions window; every other key goes on.
-	menu:EnableKeyboard(true)
-	menu:SetScript("OnKeyDown", function(frame, key)
-		local escape = key == "ESCAPE"
-		frame:SetPropagateKeyboardInput(not escape)
-		if escape then pins:Close() end
-	end)
-	local outsidePress = ns.toolkit:EventFrame(ns.module, {
-		GLOBAL_MOUSE_DOWN = function()
-			if not (menu:IsMouseOver() or (pins.mapMore and pins.mapMore:IsMouseOver())) then pins:Close() end
-		end,
-	}, { later = { GLOBAL_MOUSE_DOWN = true } })
-	menu:SetScript("OnShow", function() outsidePress:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
-	menu:SetScript("OnHide", function() outsidePress:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
 	return menu
 end
 
@@ -226,6 +322,7 @@ function ns.PinsMixin:MakeMapMore()
 		-- restricts in combat; PLAYER_REGEN_DISABLED closes it.
 		if InCombatLockdown() then return end
 		pins.mapOpen = not pins.mapOpen
+		if pins.mapOpen then pins.panel.Filters:Close() end -- one list open at a time, as Blizzard's menus
 		pins:Update()
 	end)
 	button:HookScript("OnDisable", Look)
@@ -259,9 +356,7 @@ function ns.PinsMixin:MakeMapButton()
 	return button
 end
 
--- Down from the button, or above it when the screen has no room below and more above: the flip is Menu.lua's
--- FlipPositionIfOffscreen, the room comparison ours (docs/design.md, "Map Pin's list of places"); past the cap
--- or the room on that side it scrolls, in whole entries.
+-- Open under Map Pin's list button, the width of it (ns.OpenDropList).
 function ns.PinsMixin:Update()
 	local more = self.mapMore
 	local places = more and more:IsShown() and more.places
@@ -275,42 +370,11 @@ function ns.PinsMixin:Update()
 		return
 	end
 	self.placeMenu = self.placeMenu or self:MakePlaceMenu()
-	local menu = self.placeMenu
-	local inset = MenuArt().inset
-	local full = #places * PLACE_ENTRY_HEIGHT
-	local extent = math.min(full, PLACE_SCROLL_EXTENT)
-	local flip = false
-	local bottom, top, screenTop = more:GetBottom(), more:GetTop(), UIParent:GetTop()
-	if bottom and top and screenTop then
-		-- In the button's units: the window may be scaled apart from UIParent.
-		screenTop = screenTop * UIParent:GetEffectiveScale() / more:GetEffectiveScale()
-		local edges = inset.top + inset.bottom
-		local below, above = bottom + MENU_OFFSET_Y - edges, screenTop - top + MENU_OFFSET_Y - edges
-		flip = below < extent and above > below
-		local room = flip and above or below
-		extent = math.min(extent, math.max(1, math.floor(room / PLACE_ENTRY_HEIGHT)) * PLACE_ENTRY_HEIGHT)
-	end
-	menu:SetSize(more:GetWidth(), extent + inset.top + inset.bottom)
-	menu.content:SetHeight(full)
-	local barRoom = full > extent and PLACE_SCROLLBAR_PAD or 0
-	for index, source in ipairs(places) do
-		local button = Pooled(self.sourceButtons, index, self.MakeSourceButton, self)
-		button.source = source
-		button:ClearAllPoints()
-		button:SetPoint("TOPLEFT", menu.content, "TOPLEFT", 0, -(index - 1) * PLACE_ENTRY_HEIGHT)
-		button:SetPoint("RIGHT", menu.content, "RIGHT", -barRoom, 0)
-		button:SetText(source.label)
-		button:Show()
-	end
-	for index = #places + 1, #self.sourceButtons do self.sourceButtons[index]:Hide() end
-	menu:ClearAllPoints()
-	if flip then
-		menu:SetPoint("BOTTOMLEFT", more, "TOPLEFT", MENU_OFFSET_X, -MENU_OFFSET_Y)
-	else
-		menu:SetPoint("TOPLEFT", more, "BOTTOMLEFT", MENU_OFFSET_X, MENU_OFFSET_Y)
-	end
-	if not menu:IsShown() then menu.scroll:SetVerticalScroll(0) end -- it opens at the first place, as Blizzard's menus do
-	menu:Show()
+	ns.OpenDropList(self.placeMenu, more, MENU_OFFSET_X, MENU_OFFSET_Y, more:GetWidth(), self.sourceButtons, #places, self.MakeSourceButton, self,
+		function(button, index)
+			button.source = places[index]
+			button:SetText(places[index].label)
+		end)
 	self:PlaceShields()
 	self:FollowScroll() -- fewer places can hide the one the cursor is on
 	self.panel.Nav:Sync()
@@ -366,17 +430,11 @@ end
 -- focus back to the control that opened them; to Map Pin's secure button when it has one. A hidden Map Pin (the panel
 -- gone) takes nothing.
 function ns.PinsMixin:ReturnCursor()
-	local cursor = SmartNavigation and SmartNavigation.currentButton
-	if not cursor then return end
-	for _, entry in ipairs(self.sourceButtons) do
-		if cursor == entry or cursor == ns.PinShieldOf(entry) then
-			local more, button = self.mapMore, self.mapButton
-			local opener = (more and more:IsVisible() and more) or (button and button:IsVisible() and ns.PinNavFrame(button)) or nil
-			local moved = ns.Retarget(opener)
-			ns.toolkit:Trace(ns.module, "places closed", "to", opener == more and "more" or opener and "button" or "none", "moved", moved)
-			return
-		end
-	end
+	if not ns.DropCursorIn(self.sourceButtons) then return end
+	local more, button = self.mapMore, self.mapButton
+	local opener = (more and more:IsVisible() and more) or (button and button:IsVisible() and ns.PinNavFrame(button)) or nil
+	local moved = ns.Retarget(opener)
+	ns.toolkit:Trace(ns.module, "places closed", "to", opener == more and "more" or opener and "button" or "none", "moved", moved)
 end
 
 function ns.PinsMixin:Close()
