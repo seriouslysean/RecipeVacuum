@@ -2507,7 +2507,7 @@ describe("simulation", function()
 			color.WrapTextInColorCode = function(_, text) return text end
 			-- Distinct colors, so a spec can tell what a row's number was given.
 			local function Color(red, green, blue) return { GetRGB = function() return red, green, blue end, WrapTextInColorCode = color.WrapTextInColorCode } end
-			HIGHLIGHT_FONT_COLOR, DISABLED_FONT_COLOR = color, Color(0.5, 0.5, 0.5)
+			HIGHLIGHT_FONT_COLOR, DISABLED_FONT_COLOR, NORMAL_FONT_COLOR = color, Color(0.5, 0.5, 0.5), Color(1, 0.82, 0)
 			DIFFICULT_DIFFICULTY_COLOR, FAIR_DIFFICULTY_COLOR = Color(1, 0.5, 0.25), Color(1, 1, 0)
 			EASY_DIFFICULTY_COLOR, TRIVIAL_DIFFICULTY_COLOR = Color(0.25, 0.75, 0.25), Color(0.5, 0.5, 0.5)
 			CaseAccentInsensitiveParse = function(text) return text:lower() end
@@ -3999,7 +3999,8 @@ describe("simulation", function()
 					assert(Builds() == builds + 1, "a press rebuilds the list once: " .. (Builds() - builds))
 					assert(Reads(true) == 1 and BandOfRow("Known 901") == 1 and BandOfRow("Known 902") == 2, "ticked, learned recipes are read once and listed in their bands: " .. Listed())
 					assert(bar.text.text == counted, "the discovery bar still counts the unlearned: " .. bar.text.text)
-					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
+					-- Learned in the recipe list's learned color, in reach in gold, out of reach grey (List.lua, NameColor).
+					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = NORMAL_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
 					for name, want in pairs(colors) do assert(RowColor(name) == want, name .. " is not drawn in its state's color") end
 					Press("available")
 					Press("unavailable")
@@ -4902,6 +4903,7 @@ describe("simulation", function()
 					GetSpellLevelLearned = function(id) return learnedAt[id] or 0 end }
 				Spell = { CreateFromSpellID = function(_, id) return { ContinueOnSpellLoad = function(_, fn) waits[#waits + 1] = { id, fn } end } end }
 				PARENS_TEMPLATE, QUESTION_MARK_ICON, ITEM_SPELL_KNOWN = "(%s)", "question mark", "Already known"
+				ITEM_MIN_SKILL, TRAINER_REQ_LEVEL, TRAINER_REQ_LEVEL_RED, PLAYER_LIST_DELIMITER, REQUIRES_LABEL = "%s %d", "Level %d", "Level red %d", ", ", "Requires:"
 				CreateAtlasMarkup = function(atlas) return atlas end
 				cap = 75
 				GetProfessionInfo = function() return "Blacksmithing", 0, 40, cap, 0, 0, 164 end
@@ -5186,6 +5188,30 @@ describe("simulation", function()
 				C_TradeSkillUI.GetRecipeSchematic = schematic
 				Records(nil)
 			end)
+			-- Fails if a rank row's name is not in a recipe's three states: gold while what a trainer recorded it requires is met
+			-- or nothing is recorded, grey while it is not, the learned color once reached.
+			it("a rank row's name follows the three states", function()
+				local function Rank(records)
+					Records(records)
+					for _, frame in ipairs(Shown()) do
+						local recipe = rawget(frame, "recipe")
+						if recipe and recipe.isRank and recipe.band == 2 then return frame.color end
+					end
+				end
+				local cases = {
+					{ name = "nothing recorded", want = NORMAL_FONT_COLOR },
+					{ name = "requirements met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 1, level = 1 } }, want = NORMAL_FONT_COLOR },
+					{ name = "skill not met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 999 } }, want = DISABLED_FONT_COLOR },
+					{ name = "level not met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, level = 999 } }, want = DISABLED_FONT_COLOR },
+				}
+				local wrong = {}
+				for _, case in ipairs(cases) do
+					local color = Rank(case.records)
+					if color ~= case.want then wrong[#wrong + 1] = case.name end
+				end
+				Records(nil)
+				assert(#wrong == 0, "rank rows in the wrong color: " .. table.concat(wrong, ", "))
+			end)
 			-- Fails if a rank's details show only its name (Deck, 2026-12-08: a reached Engineering rank with a trainer showed its
 			-- name alone): if its spell's description is not under it once loaded, or shows before; if a reached rank does not say
 			-- so as the trainer's used service does; if one with no source does not say so, or one with a source does; or if any
@@ -5209,7 +5235,6 @@ describe("simulation", function()
 					{ name = "the level from the rank spell alone", cap = 75, band = 2, level = 20, records = trainer, learnedAt = 10,
 						description = "Teaches Journeyman", sub = "Requires: Level 10" },
 				}
-				ITEM_MIN_SKILL, TRAINER_REQ_LEVEL, TRAINER_REQ_LEVEL_RED, PLAYER_LIST_DELIMITER, REQUIRES_LABEL = "%s %d", "Level %d", "Level red %d", ", ", "Requires:"
 				local red = RED_FONT_COLOR
 				RED_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "red:" .. text end }
 				local wrong = {}

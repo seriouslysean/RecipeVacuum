@@ -99,6 +99,7 @@ Build on a departure only once approved.
 - Refresh rows in place on an equal layout signature: otherwise 22 rows rebuilt every 2 to 30 s with no input (Deck).
 - Never blank a shown list for its own profession: each craft blanked it 0.25 s (Deck, 2026-11-27).
 - Place rows in 4 ms turns behind a transparent list: the prototype froze the window 6 s on 518 rows.
+- Color a row's name by its state, a rank row's too: learned in `PROFESSION_RECIPE_COLOR` and out of reach in `DISABLED_FONT_COLOR`, the colors Blizzard's recipe list gives a learned and an unlearned recipe (`Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250`, `GetLabelColor`); in reach, learnable now, in `NORMAL_FONT_COLOR` gold, as the mount journal's one-line rows draw what can be used in `GameFontNormal` beside `GameFontDisable` for what cannot (`Blizzard_Collections/Mainline/Blizzard_MountCollection.lua:302-321`). White under the cursor, as the recipe list's (`Blizzard_ProfessionsRecipeList.lua:384`, `HIGHLIGHT_FONT_COLOR`). A rank row is in reach while the skill and level a trainer recorded for it are met, or nothing is recorded. The filter list's reach labels keep the trainer's green, red and grey.
 
 ### Tooltips
 
@@ -304,6 +305,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Use a rank book, to see whether the cap rises within 5 s and the rank is recorded.
 - Visit a trainer the character has outgrown, and note which rank it records.
 - Turn in a rank quest, such as Nat Pagle's Artisan Fishing (6607): is the rank recorded?
+- On the Deck, with Already Known ticked, look at a learned row beside a gold one: does `PROFESSION_RECIPE_COLOR` read apart from `NORMAL_FONT_COLOR`?
 
 ### Loot and names
 

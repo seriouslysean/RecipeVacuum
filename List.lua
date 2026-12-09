@@ -282,14 +282,21 @@ local function InReach(recipeInfo, profession)
 	return not (recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill)
 end
 
--- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill. Three states, as the trainer
--- window's: grey only for what cannot be taken yet (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:664-666, "unavailable"),
--- a plain name for what can, and a learned row in the color Blizzard's recipe list gives a learned recipe
--- (Blizzard_ProfessionsRecipeList.lua, ProfessionsRecipeListRecipeMixin:GetLabelColor). Only learned rows, which show with
--- Already Known alone, take the third.
+-- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill. Three states: learned in
+-- the color Blizzard's recipe list gives a learned recipe, and grey for one not yet in reach as it gives an unlearned one
+-- (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250, GetLabelColor); one that can be learned now in
+-- gold, as the mount journal's one-line rows draw what can be used beside grey for what cannot
+-- (Blizzard_Collections/Mainline/Blizzard_MountCollection.lua:302-321, GameFontNormal and GameFontDisable). Hover is white,
+-- as the recipe list's (Blizzard_ProfessionsRecipeList.lua:384).
 local function NameColor(recipeInfo, inReach)
 	if recipeInfo.learned then return PROFESSION_RECIPE_COLOR end
-	return inReach and HIGHLIGHT_FONT_COLOR or DISABLED_FONT_COLOR
+	return inReach and NORMAL_FONT_COLOR or DISABLED_FONT_COLOR
+end
+
+-- A rank not reached is in reach when what a trainer recorded it requires is met; with nothing recorded, as a recipe with
+-- no required skill (Ranks.lua, MakeRank).
+local function RankInReach(rank, profession)
+	return (rank.skillReq or 0) <= (profession and profession.skillLevel or 0) and (rank.levelReq or 0) <= UnitLevel("player")
 end
 
 -- Tick to show: a recipe shows when the box of its reach is ticked, and the box of one of its source types or, with none
@@ -330,7 +337,8 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.Label:SetText(name)
 		self.shownName = name
 	end
-	local inReach = InReach(recipeInfo, profession)
+	local inReach
+	if isRank then inReach = RankInReach(recipeInfo, profession) else inReach = InReach(recipeInfo, profession) end
 	self.color = NameColor(recipeInfo, inReach)
 	if not self:IsMouseMotionFocus() then
 		self.Label:SetVertexColor(self.color:GetRGB())
