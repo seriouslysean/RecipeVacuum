@@ -167,9 +167,9 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 14 | `learnedReads` and `unsourcedKnown` added |
 | 15 | Options move to `RecipeVacuumCharDB`; the account's values kept as `newCharacter` |
 | 16 | Per-character data keyed by number, not GUID; `unsourcedKnown`, `learnedReads`, `metBy` emptied, `by` dropped |
-| 17 | Unmarked finds and sightings get `0`; a character saved before 17 is `fromBefore` |
+| 17 | Unmarked finds and sightings get `0` (removed by 22) |
 | 18 | Share My Finds is the account's; `newCharacter.shareFinds` taken back, off winning |
 | 19 | Every peer's cursor (`exchange.received`) emptied, so each is asked again from the start |
 | 20 | Names a peer sent dropped; a name is this client's own reading from here on |
 | 21 | Rank records whose spell the seed names moved to its line and band, merged with the record there; book and quest credits at cap 0 dropped |
-| 22 | Character marks removed: `by` on finds, `metBy`, and each character's `fromBefore` on its next login |
+| 22 | `by` on finds and `metBy` removed, and the map on a peer's trainer and vendor rows; a character's `fromBefore` is removed as its own table comes up to 22 |
