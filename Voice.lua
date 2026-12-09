@@ -53,8 +53,8 @@ ns.voice = {
 	seenMail = { noise = NOISE, report = L["%d recipes seen in the mail!"], reportOne = L["%d recipe seen in the mail!"] },
 	-- Another player's profession, linked or a guild member's;
 	-- said when it closes or at the next transition.
-	seenLinked = { noise = NOISE, report = L["%d recipes seen in a linked profession!"],
-		reportOne = L["%d recipe seen in a linked profession!"] },
+	seenLinked = { noise = NOISE, report = L["%d recipes read from another crafter!"],
+		reportOne = L["%d recipe read from another crafter!"] },
 	-- Recipes linked in chat, by where they were heard; said at the player's next transition.
 	heardChannel = { noise = NOISE, report = L["%d recipes heard in public chat!"],
 		reportOne = L["%d recipe heard in public chat!"] },
@@ -62,7 +62,7 @@ ns.voice = {
 		reportOne = L["%d recipe heard from your group!"] },
 	heardGuild = { noise = NOISE, report = L["%d recipes heard from your guild!"],
 		reportOne = L["%d recipe heard from your guild!"] },
-	heardWhisper = { noise = NOISE, report = L["%d recipes heard in whispers!"], reportOne = L["%d recipe heard in whispers!"] },
+	heardWhisper = { noise = NOISE, report = L["%d recipes whispered to you!"], reportOne = L["%d recipe whispered to you!"] },
 	heardNearby = { noise = NOISE, report = L["%d recipes heard nearby!"], reportOne = L["%d recipe heard nearby!"] },
 	-- Arguments: who, where, and the game's own pin link, which sets the pin again from chat.
 	pinned = { noise = NOISE, report = L["Coordinates locked! %s triangulated in %s! %s deployed!"] },

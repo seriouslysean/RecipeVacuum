@@ -11,8 +11,9 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 - "Signal received! 3 sources siphoned from friends!": peers' finds added sources to the shared layer, at the next transition (Sources).
 - "Analysis complete! 3 sources identified in The Deadmines!": outside, once a dungeon's unnamed creatures are asked to the end, the sources a lookup named (Sources).
 - "2 recipes seen at the auction house!" (bags, bank, guild bank, trade, mail): that window closes on recipes first met in it (Sightings).
-- "14 recipes seen in a linked profession!": another player's profession was read (Sightings).
-- "3 recipes heard in public chat!" (group, guild, whispers, nearby): recipes linked in chat (Everything).
+- "14 recipes read from another crafter!": another player's profession was read (Sightings).
+- "3 recipes heard in public chat!" (group, guild, nearby): recipes linked in chat (Everything).
+- "3 recipes whispered to you!": recipes linked in a whisper (Everything).
 - "Coordinates locked! Stephen Ryback triangulated in Stormwind City! [Map Pin Location] deployed!": a press set a map pin (any level).
 - "Hostiles detected! Refusing to triangulate under fire!": once a session, combat greyed out Map Pin (any level).
 - Add "N entries traced!" when recipes only seen before got their first source.

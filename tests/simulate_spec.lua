@@ -1985,6 +1985,20 @@ describe("simulation", function()
 				Event("AUCTION_HOUSE_CLOSED")
 				assert(#said == 0, "nothing new says nothing")
 			end)
+			-- Fails if a linked profession's or a whisper's line is not the owner's words (docs/voice.md, "Lines"), singular and plural.
+			it("a linked profession and a whisper say the owner's words", function()
+				local cases = {
+					{ key = "seenLinked", total = 1, want = "1 recipe read from another crafter!" },
+					{ key = "seenLinked", total = 14, want = "14 recipes read from another crafter!" },
+					{ key = "heardWhisper", total = 1, want = "1 recipe whispered to you!" },
+					{ key = "heardWhisper", total = 3, want = "3 recipes whispered to you!" },
+				}
+				for _, case in ipairs(cases) do
+					local line = h.voice[case.key]
+					local text = (case.total == 1 and line.reportOne or line.report):format(case.total)
+					assert(text == case.want, ("%s %d says %s"):format(case.key, case.total, text))
+				end
+			end)
 			it("one recipe says the singular, and a window says its own count whichever others are open", function()
 				said = {}
 				h.scanned[2105] = 7005 -- a recipe item is read once a session, so each case brings its own
