@@ -401,16 +401,26 @@ handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 end
 -- Vendors and trainers are recorded on window open, so the
 -- watch logs the visit: who and how many items or services.
+-- Only the Recipe class is recorded, so the visit counts its items by class, and only a Recipe item gets its own line.
+-- The recipe check is that class check (Sources.lua, ns.IsRecipeItem): the two cannot disagree.
 handlers.MERCHANT_SHOW = function()
-	toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
-		"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), Where())
-	-- Each item with its class, since only the Recipe class (9) is recorded.
-	local recipes = 0
+	local recipes, byClass, classes, recipeItems = 0, {}, {}, {}
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
-		if IsRecipeItem(itemID) then recipes = recipes + 1 end
-		toolkit:Trace(ns.module, "vendor item", "n", index, "id", itemID, "link", Describe(GetMerchantItemLink(index)),
-			"class", itemID and select(6, C_Item.GetItemInfoInstant(itemID)))
+		local class = itemID and select(6, C_Item.GetItemInfoInstant(itemID)) or "none"
+		if not byClass[class] then classes[#classes + 1] = class end
+		byClass[class] = (byClass[class] or 0) + 1
+		if IsRecipeItem(itemID) then
+			recipes = recipes + 1
+			recipeItems[#recipeItems + 1] = index
+		end
+	end
+	table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
+	for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
+	toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
+		"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
+	for _, index in ipairs(recipeItems) do
+		toolkit:Trace(ns.module, "vendor item", "n", index, "id", GetMerchantItemID(index), "link", (Describe(GetMerchantItemLink(index))))
 	end
 	WatchFound(recipes)
 end
