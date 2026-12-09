@@ -303,10 +303,12 @@ local function NameColor(recipeInfo, inReach)
 	return inReach and HIGHLIGHT_FONT_COLOR or DISABLED_FONT_COLOR
 end
 
--- A rank not reached is in reach when what a trainer recorded it requires is met; with nothing recorded, as a recipe with
--- no required skill (Ranks.lua, MakeRank).
+-- A rank not reached is in reach when it is the next one, learned only after the one before it, and what a trainer recorded
+-- it requires is met; the next one with nothing recorded, as a recipe with no required skill (Ranks.lua, MakeRank).
 local function RankInReach(rank, profession)
-	return (rank.skillReq or 0) <= (profession and profession.skillLevel or 0) and (rank.levelReq or 0) <= UnitLevel("player")
+	local cap = profession and ns.RankCap(profession)
+	return cap ~= nil and rank.band <= ns.NextBand(cap)
+		and (rank.skillReq or 0) <= (profession.skillLevel or 0) and (rank.levelReq or 0) <= UnitLevel("player")
 end
 
 -- Tick to show: a recipe shows when the box of its reach is ticked, and the box of one of its source types or, with none

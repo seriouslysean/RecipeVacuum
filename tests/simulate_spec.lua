@@ -5234,6 +5234,23 @@ describe("simulation", function()
 				pns.RanksChanged()
 				Flush()
 			end))
+			-- Fails if a rank past the next one reads as in reach (white) with nothing recorded: a rank is learned only after the one
+			-- before it. Also if the next one, with nothing recorded, does not.
+			it("only the next rank reads as in reach; the ones past it are out of reach whatever is recorded", function()
+				Records(nil)
+				Cap(75)
+				local wrong = {}
+				for band, want in pairs({ [2] = HIGHLIGHT_FONT_COLOR, [3] = DISABLED_FONT_COLOR, [4] = DISABLED_FONT_COLOR }) do
+					local row = RankRow(band)
+					if not row or row.color ~= want then wrong[#wrong + 1] = ("band %d"):format(band) end
+				end
+				-- A trainer recorded band 3's with requirements the character meets: still past the next.
+				Records({ [150] = { spell = 3538, npcs = {}, items = {}, quests = {}, skill = 1, level = 1 } })
+				local row = RankRow(3)
+				if not row or row.color ~= DISABLED_FONT_COLOR then wrong[#wrong + 1] = "band 3, recorded and met" end
+				Records(nil)
+				assert(#wrong == 0, "drawn in the wrong reach: " .. table.concat(wrong, ", "))
+			end)
 			-- Fails if a rank shows once its cap is reached or hides before; if one not reached is not the first row under its band's
 			-- heading; if a band that holds only its rank row is left out; if a cap that is no multiple of 75 (90, 165) loses its rank
 			-- or the source recorded at it; if the cap's own event or a trainer's record does not redraw the rows; or if the row is not
