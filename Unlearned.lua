@@ -52,10 +52,7 @@ ns.toolkit:EventFrame(ns.module, {
 	SKILL_LINES_CHANGED = function()
 		ns.ClearRecipeLocks(true)
 		local snapshot = SkillSnapshot()
-		if snapshot == skillSnapshot then
-			ns.toolkit:Trace(ns.module, "skills unchanged", "event", "SKILL_LINES_CHANGED")
-			return
-		end
+		if snapshot == skillSnapshot then return end
 		skillSnapshot = snapshot
 		skillChanges = skillChanges + 1
 		ForgetSummaries("a rank or cap change")
