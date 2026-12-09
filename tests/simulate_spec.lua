@@ -809,6 +809,23 @@ describe("simulation", function()
 				and a.GetRecipeLock(2) == false and a.GetRecipeLock(3) == false and a.GetRecipeLock(4) == "Requires Goblin Engineer"
 				and a.GetRecipeLock(5) == false, "specialization lock uses the made item's requirement line")
 		end)
+		-- Fails if a lock read once its made item loads tells nothing, so a list filtered by reach keeps the recipe where it stood
+		-- while loading (List.lua, ns.LocksRead); or if a failed load tells, with nothing read.
+		it("a made item's load tells the list once its lock is read", function()
+			local told, keep = 0, a.LocksRead
+			a.LocksRead = function() told = told + 1 end
+			requirements[8], requirements[9] = { { "Requires Goblin Engineer", red } }, { { "Requires Goblin Engineer", red } }
+			local first = a.GetRecipeLock(8)
+			a.GetRecipeLock(9)
+			loadCallbacks[MADE + 9](MADE + 9, false)
+			local afterFailure = told
+			itemLoaded[MADE + 8] = true
+			loadCallbacks[MADE + 8](MADE + 8, true)
+			local lock = a.KnownRecipeLock(8)
+			a.LocksRead, requirements[8], requirements[9] = keep, nil, nil
+			assert(first == nil and afterFailure == 0 and told == 1 and lock == "Requires Goblin Engineer",
+				("told %d times after a failure, %d after the load; the lock then reads %s"):format(afterFailure, told, tostring(lock)))
+		end)
 		-- Fails if a failed load of a made item asks again from its own answer, which asked forever; or if it is never asked again, so
 		-- an item that loads later never shows its lock.
 		it("a made item whose load fails is asked again only by the next read, and its lock shows once it loads", function()
@@ -2731,7 +2748,7 @@ describe("simulation", function()
 			assert(pinned and pinned.target.x == 0.75 and pinned.target.y == 0.125,
 				"Map Pin is on " .. tostring(pinned and pinned.target.x) .. ", " .. tostring(pinned and pinned.target.y))
 		end)
-		-- Map Pin's list of places scrolls past Blizzard's menu cap (Details.lua, PLACE_SCROLL_EXTENT) and never past the screen.
+		-- Map Pin's list of places scrolls past Blizzard's menu cap (Details.lua, DROP_SCROLL_EXTENT) and never past the screen.
 		describe("Map Pin's list of places", function()
 			local ENTRY, CAP, EDGES = 20, 160, 28 -- a menu entry, 8 of them, and the classic art's insets (14 above, 14 below)
 			local VIEW_TOP = 1000 -- the list's view top on screen, in the stand-ins' units
@@ -3685,6 +3702,8 @@ describe("simulation", function()
 				saved = { found = pns.db.found.recipes, met = pns.db.met.recipes, parent = UIParent, shield = pns.PinShieldOf, learnSkill = pns.seed.learnSkill }
 				UIParent = { GetTop = function() return 1200 end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
 				pns.PinShieldOf = function() end -- RecipePanel.lua's: no entry of this list has a secure button
+				-- The stand-in's IsShown reads the parents, as the game's IsVisible does.
+				Filters().arrow.IsVisible = function(arrow) local parent = arrow:GetParent(); return rawget(arrow, "shown") ~= false and parent:IsShown() end
 				pns.db.found.recipes = { [101] = { { kind = "trainer", count = 1, skill = 30 } },
 					[104] = { { kind = "vendor", npc = 7001, count = 1 }, { kind = "drop", npc = 7002, count = 1 } },
 					[107] = { { kind = "quest", quest = 5, count = 1 } } }
@@ -3695,6 +3714,7 @@ describe("simulation", function()
 			end)
 			teardown(real(function()
 				Filters():Close()
+				Filters().arrow.IsVisible = nil
 				pns.options.listFilters, learnedIDs = nil, {}
 				pns.db.found.recipes, pns.db.met.recipes, UIParent, pns.PinShieldOf, pns.seed.learnSkill = saved.found, saved.met, saved.parent, saved.shield, saved.learnSkill
 				Relist(40)
@@ -3795,11 +3815,16 @@ describe("simulation", function()
 			-- Fails if up from the list's first item is not the arrow, up from the arrow not the close button, or the arrow's way down
 			-- is a jump of ours while closed; if the open list cannot be walked down from the arrow in its order; if the cursor in it
 			-- counts as elsewhere; if Escape, a press outside, the arrow again or the event before combat leaves the list open or the
-			-- cursor on a hidden entry instead of the arrow; if the arrow opens it in combat; or if, with the arrow hidden, up from the
-			-- first item no longer reaches the close button.
+			-- cursor on a hidden entry instead of the arrow; if the arrow opens it in combat; if, with the bar hidden as the first
+			-- choice hides it, up from the first item no longer reaches the close button; if the arrow is a way into the panel
+			-- from outside, nearer the window than the list's entry; or if a box's press drops the open list's jumps while the
+			-- list rebuilds, so the d-pad leaves the list until the fill sets them again.
 			it("the arrow is one stop between the list's first item and the close button, and its list walks down from it and gives the cursor back", function()
-				local kept = { SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
-				local jumps = {}
+				local kept = { SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection,
+					SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus }
+				local jumps, ignored = {}, {}
+				SmartNavigation_MarkFrameIgnored = function(frame) ignored[frame] = true end
+				SmartNavigation_ClearIgnoreStatus = function(frame) ignored[frame] = nil end
 				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
 				local UP, DOWN = 1, 2
 				SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to) jumps[frame] = jumps[frame] or {}; jumps[frame][direction] = to end
@@ -3833,6 +3858,27 @@ describe("simulation", function()
 					assert(Jump(first, UP) == arrow, "up from the list's first item is not the arrow")
 					assert(Jump(arrow, UP) == close, "up from the arrow is not the close button")
 					assert(not Jump(arrow, DOWN), "closed, down from the arrow is a jump of ours")
+					nav.zone = "outside"
+					nav:ApplyIgnore()
+					assert(ignored[arrow] and ignored[pns.panel.Details.Output], "outside the panel the arrow is a way in")
+					nav.zone = "list"
+					nav:ApplyIgnore()
+					assert(not ignored[arrow], "inside the panel the arrow is not reachable")
+					-- A box's press rebuilds the list: the list's open chain holds at every step of it.
+					local list, rebuild, held = pns.panel.List, pns.panel.List.Rebuild, {}
+					list.Rebuild = function(...)
+						local entries = filters.entries
+						held[#held + 1] = Jump(arrow, DOWN) == entries[1] and Jump(entries[2], UP) == entries[1] and Jump(entries[2], DOWN) == entries[3]
+						return rebuild(...)
+					end
+					local boxes = Open()
+					boxes[8].scripts.OnClick(boxes[8])
+					Flush()
+					boxes[8].scripts.OnClick(boxes[8])
+					Flush()
+					list.Rebuild = rebuild
+					assert(#held == 2 and held[1] and held[2], "a box's press drops the open list's jumps while the list rebuilds")
+					filters:Close()
 					for _, case in ipairs({
 						{ name = "Escape", close = function() filters.menu.scripts.OnKeyDown(filters.menu, "ESCAPE") end },
 						{ name = "a press outside", close = OutsidePress },
@@ -3864,16 +3910,159 @@ describe("simulation", function()
 						assert(game.currentButton == arrow, case.name .. ": the cursor is not back on the arrow")
 						assert(not Jump(arrow, DOWN) and Jump(first, UP) == arrow, case.name .. ": the jumps did not go back to the closed arrow's")
 					end
-					arrow:Hide()
+					-- The game's IsShown is the arrow's own flag; only IsVisible reads the bar the first choice hides.
+					local discovery = pns.panel.DiscoveryBar
+					arrow.IsShown = function(own) return rawget(own, "shown") ~= false end
+					discovery:Hide()
 					nav:Sync()
-					assert(Jump(first, UP) == close, "with the arrow hidden, up from the first item is not the close button")
-					arrow:Show()
+					local hidden = Jump(first, UP) == close and not Jump(arrow, UP)
+					discovery:Show()
+					arrow.IsShown = nil
 					nav:Sync()
+					assert(hidden, "with the bar hidden, up from the first item is not the close button")
 				end)
 				InCombatLockdown = function() return false end
 				filters:Close()
 				nav:Clear() -- while the stand-ins answer, so no jump of the spec's stays recorded for the specs after
-				SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(kept, 1, 4)
+				SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection,
+					SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus = unpack(kept, 1, 6)
+				assert(ok, err)
+			end)
+			-- Fails if the list is sized from its labels as cut by the entries it is laid out in, rather than their whole text, so
+			-- the widest is clipped; or if a list that scrolls leaves its widest label no room beside the bar.
+			it("the list is as wide as its widest label, with the bar's room while it scrolls", function()
+				local filters, WIDE, NARROW, BAR = Filters(), 100, 10, 8
+				local function Width(wideKey)
+					filters:Close()
+					local entries = Open()
+					for _, entry in ipairs(entries) do
+						entry.Label.GetUnboundedStringWidth = function() return entry.filter.key == wideKey and WIDE or NARROW end
+					end
+					filters:Close()
+					Open()
+					return filters.menu.width
+				end
+				local ok, err = pcall(function()
+					local narrow, wide = Width(nil), Width("learned")
+					assert(wide - narrow == WIDE - NARROW, ("the widest label asks %d more, the list grows %d"):format(WIDE - NARROW, wide - narrow))
+					-- Little room either side of the arrow: the list scrolls.
+					local arrow, top = filters.arrow, UIParent.GetTop
+					arrow.GetBottom, arrow.GetTop, arrow.GetEffectiveScale = function() return 100 end, function() return 116 end, function() return 1 end
+					UIParent.GetTop = function() return 250 end
+					filters.menu.scroll.ScrollBar.GetWidth = function() return BAR end
+					local scrolled = Width("learned")
+					arrow.GetBottom, arrow.GetTop, arrow.GetEffectiveScale, UIParent.GetTop = nil, nil, nil, top
+					assert(scrolled - wide == 10 + BAR, ("a scrolling list gives the bar %d, not %d"):format(scrolled - wide, 10 + BAR))
+				end)
+				filters:Close()
+				assert(ok, err)
+			end)
+			-- Fails if the reach boxes read a lock, an item's tooltip, for each recipe in the one call that filters the list,
+			-- where the sliced read reads them; if a lock whose item loads later leaves its recipe in the reach it had while
+			-- loading; or if items loaded together rebuild the list more than once.
+			it("the reach boxes use the locks the sliced read took, and a lock loaded later moves its recipe", function()
+				-- The panel's stand-in for Sources.lua's locks: what each made item's line says, nil while it loads, and what is read
+				-- already, cleared by a skill event. Each answer of GetRecipeLock reads an item's tooltip.
+				local kept = { get = pns.GetRecipeLock, known = pns.KnownRecipeLock }
+				local state, read, itemReads = { [101] = false, [104] = false }, {}, 0
+				pns.GetRecipeLock = function(id)
+					itemReads = itemReads + 1
+					read[id] = state[id]
+					return state[id]
+				end
+				pns.KnownRecipeLock = function(id) return read[id] end
+				local list, collect = pns.panel.List, pns.panel.List.CollectRecipes
+				local ok, err = pcall(function()
+					Relist(20)
+					Press("available")
+					assert(Listed() == "Plans: Sourced", "unavailable alone, with the quest recipe's lock loading: " .. Listed())
+					-- Two items load in one frame (Sources.lua tells for each): the panel asks once.
+					local builds = Builds()
+					state[107], state[102] = "Requires Weaponsmith", false
+					for _, id in ipairs({ 107, 102 }) do
+						read[id] = state[id]
+						pns.LocksRead()
+					end
+					Flush()
+					assert(Listed() == "Plans: High,Plans: Sourced", "the loaded lock moves its recipe to Unavailable: " .. Listed())
+					assert(Builds() == builds + 1, "two items loaded rebuilt the list " .. (Builds() - builds) .. " times")
+					-- A skill event clears the locks read; the filters read no item to filter again.
+					local inCollect = 0
+					list.CollectRecipes = function(...)
+						local readsBefore = itemReads
+						local found, search = collect(...)
+						inCollect = inCollect + itemReads - readsBefore
+						return found, search
+					end
+					wipe(read)
+					Press("quest")
+					Press("quest")
+					assert(inCollect == 0, "the filters read " .. inCollect .. " items")
+					assert(Listed() == "Plans: High,Plans: Sourced", "the lock read before still holds: " .. Listed())
+				end)
+				list.CollectRecipes = collect
+				Filters():Close()
+				pns.options.listFilters = nil
+				pns.GetRecipeLock, pns.KnownRecipeLock = kept.get, kept.known
+				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if a learned recipe whose skill-up answer is still loading holds back the list Already Known adds it to, or keeps
+			-- its read from the cache, so each request reads the profession again.
+			it("a learned recipe still loading holds back neither the list nor the cache", function()
+				local ok, err = pcall(function()
+					learnedIDs = { [901] = true }
+					Relist(20)
+					-- A skill point: the learned recipes' skill-up answers are read again once listed, and 901's is not loaded.
+					skillRank = skillRank + 1
+					for _, frame in ipairs(made) do
+						local scripts = rawget(frame, "scripts")
+						if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "SKILL_LINES_CHANGED") end
+					end
+					Flush()
+					Press("learned")
+					local reads = Reads(true)
+					assert(Listed() == "Known 901," .. ALL, "Already Known lists " .. Listed())
+					pns.RequestPanel()
+					Flush()
+					assert(Reads(true) == reads, "a request reads the profession again: " .. (Reads(true) - reads))
+				end)
+				skillRank = skillRank - 1
+				Filters():Close()
+				pns.options.listFilters, learnedIDs = nil, {}
+				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if one list stays open under the other, if a recipe picked leaves the filter list open over the details it
+			-- changes, or if the first choice leaves it open with the bar it hangs from hidden.
+			it("one list at a time, and a pick or the first choice closes the filter list", function()
+				local filters, pins, sourceRows = Filters(), pns.panel.Details.Pins, pns.SourceRows
+				local ok, err = pcall(function()
+					pns.SourceRows = function()
+						return { { label = "Place 1", target = { label = "Place 1", mapID = 1401, x = 0.1, y = 0.5 } },
+							{ label = "Place 2", target = { label = "Place 2", mapID = 1402, x = 0.2, y = 0.5 } } }
+					end
+					pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+					Open()
+					pins.mapMore.scripts.OnClick(pins.mapMore)
+					assert(pins.mapOpen and not filters.open and not filters.menu:IsShown(), "Map Pin's list opened over the open filter list")
+					filters.arrow.scripts.OnClick(filters.arrow)
+					assert(filters.open and not pins.mapOpen and not pins.placeMenu:IsShown(), "the filter list opened over Map Pin's open list")
+					local recipe
+					for _, item in ipairs(pns.panel.List.items) do if item.recipe and item.recipe ~= pns.panel.selected then recipe = item.recipe end end
+					pns.panel:SelectRecipe(recipe)
+					assert(not filters.open and not filters.menu:IsShown(), "a pick leaves the filter list open")
+					Open()
+					pns.panel:ShowChoice(true)
+					local closed = not filters.open and not filters.menu:IsShown()
+					pns.panel:ShowChoice(false)
+					assert(closed, "the first choice leaves the filter list open")
+				end)
+				pns.SourceRows = sourceRows
+				filters:Close()
+				pins:Close()
+				pns.RequestPanel()
+				Flush()
 				assert(ok, err)
 			end)
 		end)
@@ -4644,6 +4833,30 @@ describe("simulation", function()
 				pns.options.listFilters = nil
 				Reread()
 				assert(ranks == 3 and recipes == 0, ("every box turned shows %d rank rows and %d recipes"):format(ranks, recipes))
+			end)
+			-- Fails if a cap the character's professions do not list, read from the page, leaves the rank rows of the cap they were
+			-- built from: the skill event compares only the professions' caps.
+			it("a cap seen only on the page moves the rank rows", function()
+				local page, professionInfo = ProfessionsFrame.CraftingPage, GetProfessionInfo
+				local function RankBands()
+					local bands = {}
+					for band = 2, 4 do if RankRow(band) then bands[#bands + 1] = band end end
+					return table.concat(bands, ",")
+				end
+				local function Page(maxSkill)
+					page.Init(page, { professionID = 164, professionName = "Blacksmithing", skillLevel = 300, maxSkillLevel = maxSkill })
+					Flush()
+				end
+				GetProfessionInfo = function() return "Mining", 0, 40, 75, 0, 0, 186 end -- the professions list no Blacksmithing
+				local ok, err = pcall(function()
+					Page(75)
+					local atFirst = RankBands()
+					Page(150)
+					assert(atFirst == "2,3,4" and RankBands() == "3,4", ("rank rows at a page cap of 75: %s, then 150: %s"):format(atFirst, RankBands()))
+				end)
+				GetProfessionInfo = professionInfo
+				Reread()
+				assert(ok, err)
 			end)
 		end)
 		-- Fails if a recipe of another expansion's skill line shows, however found: 518 Blacksmithing rows came from the client's whole list.

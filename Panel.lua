@@ -161,7 +161,7 @@ end
 -- Open under the arrow, as wide as its widest entry, clamped to the screen as Blizzard's menus are (Menu.lua,
 -- SetClampedToScreen after FlipPositionIfOffscreen): the arrow is near the panel's right edge.
 function FiltersMixin:Update()
-	if not (self.open and self.arrow:IsShown()) then
+	if not (self.open and self.arrow:IsVisible()) then
 		self.open = false
 		if self.menu and self.menu:IsShown() then
 			self.menu:Hide()
@@ -175,15 +175,14 @@ function FiltersMixin:Update()
 		self.menu = ns.MakeDropList(self.panel, function() self:Close() end)
 		self.menu:SetClampedToScreen(true)
 	end
-	local filters, width = ns.LIST_FILTERS, 0
-	ns.OpenDropList(self.menu, self.arrow, 0, 0, 1, self.entries, #filters, self.MakeEntry, self, function(entry, index)
+	local filters = ns.LIST_FILTERS
+	ns.OpenDropList(self.menu, self.arrow, 0, 0, 0, self.entries, #filters, self.MakeEntry, self, function(entry, index)
 		local filter = filters[index]
 		entry.filter = filter
 		entry:SetText(filter.color and filter.color:WrapTextInColorCode(filter.label) or filter.label)
 		ns.SetDropCheck(entry, ns.ListFilter(filter.key))
-		width = math.max(width, ns.DropCheckWidth(entry))
+		return ns.DropCheckWidth(entry)
 	end)
-	self.menu:SetWidth(width)
 	self.panel.Nav:Sync()
 end
 
@@ -363,7 +362,7 @@ function ns.PanelMixin:Update()
 		return
 	end
 	self.shownSignature = signature
-	self.Nav:Clear() -- the fill sets the jumps again
+	self.Nav:ClearForRebuild() -- the fill sets the list's jumps again
 	local sameProfession = self.built == self.profession.professionID
 	local selected = self.selected
 	self.Nav:ForgetFocus(not sameProfession, selected and selected.recipeID == self.lastPick[self.profession.professionID])

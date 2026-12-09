@@ -915,6 +915,7 @@ function ns.ReadSpecialization(recipeID)
 				for waitingRecipeID in pairs(waiting) do
 					ns.ReadSpecialization(waitingRecipeID)
 				end
+				if ns.LocksRead then ns.LocksRead() end
 			end)
 		end
 		waiting[recipeID] = true
@@ -958,13 +959,22 @@ end
 
 -- The requirement text when a specialization other than the made item's is picked;
 -- false for no lock, nil while data loads. Nothing locks before a specialization is picked.
-function ns.GetRecipeLock(recipeID)
-	local state = ns.ReadSpecialization(recipeID)
+local function Lock(recipeID, state)
 	if state == nil then
 		return nil
 	end
 	local profession = Profession(recipeID)
 	return state ~= MET and state and profession and specialized[profession] and state or false
+end
+
+function ns.GetRecipeLock(recipeID)
+	return Lock(recipeID, ns.ReadSpecialization(recipeID))
+end
+
+-- The lock as last read, reading nothing: nil when not read since the last clear. The list's filters run in one call and
+-- read no item (docs/design.md, "Filter arrow").
+function ns.KnownRecipeLock(recipeID)
+	return Lock(recipeID, recipeSpecs[recipeID])
 end
 
 -- keepPicked: a skill change reads each pick's recipe again, which drops the pick if it no longer reads met.

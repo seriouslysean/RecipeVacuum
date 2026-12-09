@@ -162,6 +162,7 @@ function ns.MakeDropCheck(button, text)
 	button.Tick:SetPoint("CENTER", button.Box, "CENTER", check.tickX or 0, check.tickY or 0)
 	text:SetPoint("LEFT", button.Box, "RIGHT", check.textX, check.textY)
 	text:SetPoint("RIGHT")
+	button.Label = text
 end
 
 function ns.SetDropCheck(button, checked)
@@ -172,16 +173,18 @@ function ns.SetDropCheck(button, checked)
 	button.checked = checked
 end
 
--- The width an entry asks for: its box, the gap and its text, with the list's insets.
+-- The width a checkbox entry asks for: its box, the gap and its whole text. Unbounded: a label anchored inside a narrower
+-- entry reports only the part it shows.
 function ns.DropCheckWidth(button)
-	local inset, check = MenuArt().inset, MenuArt().check
-	return inset.left + inset.right + (button.Box:GetWidth() or 0) + check.textX + (button:GetFontString():GetStringWidth() or 0)
+	return (button.Box:GetWidth() or 0) + MenuArt().check.textX + (button.Label:GetUnboundedStringWidth() or 0)
 end
 
 -- Down from the opener, or above it when the screen has no room below and more above: the flip is Menu.lua's
 -- FlipPositionIfOffscreen, the room comparison ours (docs/design.md, "Map Pin's list of places"); past the cap or the
 -- room on that side it scrolls, in whole entries. fill(entry, index) dresses each of count entries, pooled in entries
--- with a new one from make(host); the list opens at its first entry, as Blizzard's menus do.
+-- with a new one from make(host), and may return the width the entry asks for: the list is at least width, else as wide
+-- as its widest entry with the insets, and the bar's room while it scrolls. It opens at its first entry, as Blizzard's
+-- menus do.
 function ns.OpenDropList(menu, opener, offsetX, offsetY, width, entries, count, make, host, fill)
 	local inset = MenuArt().inset
 	local full = count * DROP_ENTRY_HEIGHT
@@ -197,17 +200,23 @@ function ns.OpenDropList(menu, opener, offsetX, offsetY, width, entries, count, 
 		local room = flip and above or below
 		extent = math.min(extent, math.max(1, math.floor(room / DROP_ENTRY_HEIGHT)) * DROP_ENTRY_HEIGHT)
 	end
-	menu:SetSize(width, extent + inset.top + inset.bottom)
 	menu.content:SetHeight(full)
-	local barRoom = full > extent and DROP_SCROLLBAR_PAD or 0
+	local scrolls = full > extent
+	local barRoom = scrolls and DROP_SCROLLBAR_PAD or 0
+	local widest = 0
 	for index = 1, count do
 		local button = Pooled(entries, index, make, host)
 		button:ClearAllPoints()
 		button:SetPoint("TOPLEFT", menu.content, "TOPLEFT", 0, -(index - 1) * DROP_ENTRY_HEIGHT)
 		button:SetPoint("RIGHT", menu.content, "RIGHT", -barRoom, 0)
-		fill(button, index)
+		widest = math.max(widest, fill(button, index) or 0)
 		button:Show()
 	end
+	if widest > 0 then
+		local bar = scrolls and (barRoom + (menu.scroll.ScrollBar:GetWidth() or 0)) or 0
+		width = math.max(width, inset.left + inset.right + widest + bar)
+	end
+	menu:SetSize(width, extent + inset.top + inset.bottom)
 	for index = count + 1, #entries do entries[index]:Hide() end
 	menu:ClearAllPoints()
 	if flip then

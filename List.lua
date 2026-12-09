@@ -102,6 +102,12 @@ function ns.SetListFilter(filter, on)
 	ns.options.listFilters = next(saved) and saved or nil
 end
 
+-- A lock read once its item loaded (Sources.lua) can move its recipe between Available and Unavailable. The panel's request
+-- runs once on the next frame, however many items load in this one.
+function ns.LocksRead()
+	if ns.ListFilter("available") ~= ns.ListFilter("unavailable") and ns.RequestPanel then ns.RequestPanel() end
+end
+
 -- A plain scroll frame: a ScrollBox would hold our data in Blizzard's secure code.
 -- With `hideWhenFits` the bar's column is reserved only while it shows, so `place(frame, barShown)`
 -- anchors the far corner; without it the bar stays, as the window's recipe list keeps its own.
@@ -262,7 +268,7 @@ local function InitHeading(heading)
 	heading:Setup()
 end
 
--- A specialization lock, read when the row is drawn or a reach filter needs it; a rank is no craft.
+-- A specialization lock, read when the row is drawn; a rank is no craft.
 local function ReadLock(recipeInfo)
 	recipeInfo.lockReason = not recipeInfo.isRank and ns.GetRecipeLock(recipeInfo.recipeID) or nil
 end
@@ -284,11 +290,13 @@ local function NameColor(recipeInfo, inReach)
 end
 
 -- Tick to show: a recipe shows when the box of its reach is ticked, and the box of one of its source types or, with none
--- recorded, the unknown box. Learned recipes are in the list only while Already Known is ticked (Panel.lua). The lock is
--- read only while one reach box alone is ticked: with both alike reach decides nothing.
+-- recorded, the unknown box. Learned recipes are in the list only while Already Known is ticked (Panel.lua). The lock is the
+-- one the sliced read or a row drew last, brought up to date from what is read already: this runs for every recipe in one
+-- call, where a lock read is an item's tooltip (docs/design.md, "Filter arrow").
 local function Passes(recipeInfo, on, profession)
 	if not recipeInfo.learned and on.available ~= on.unavailable then
-		ReadLock(recipeInfo)
+		local lock = ns.KnownRecipeLock(recipeInfo.recipeID)
+		if lock ~= nil then recipeInfo.lockReason = lock or nil end
 		if not on[InReach(recipeInfo, profession) and "available" or "unavailable"] then return false end
 	elseif not (recipeInfo.learned or on.available) then
 		return false
@@ -880,7 +888,7 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self:Fill(frameStart)
 end
 
--- The third value says a search or filter is on, which keeps the panel up when nothing matches.
+-- The recipes the search and the filters show, and the folded search.
 function ns.ListMixin:CollectRecipes(recipes)
 	local found = {}
 	-- "Have materials" and "Show unlearned" are left out: nothing here is makeable, and Forever turns
@@ -889,11 +897,8 @@ function ns.ListMixin:CollectRecipes(recipes)
 	local search = CaseAccentInsensitiveParse(ProfessionsFrame.CraftingPage.RecipeList.SearchBox:GetText())
 	local skillUpOnly = C_TradeSkillUI.GetOnlyShowSkillUpRecipes()
 	local firstCraftOnly = C_TradeSkillUI.GetOnlyShowFirstCraftRecipes()
-	local on, filtered = {}, false
-	for _, filter in ipairs(FILTERS) do
-		on[filter.key] = ns.ListFilter(filter.key)
-		filtered = filtered or on[filter.key] ~= filter.default
-	end
+	local on = {}
+	for _, filter in ipairs(FILTERS) do on[filter.key] = ns.ListFilter(filter.key) end
 	local profession = self.panel.profession
 	for _, recipeInfo in ipairs(recipes) do
 		if (search == "" or recipeInfo.searchName:find(search, 1, true))
@@ -903,7 +908,7 @@ function ns.ListMixin:CollectRecipes(recipes)
 			found[#found + 1] = recipeInfo
 		end
 	end
-	return found, search, search ~= "" or skillUpOnly or firstCraftOnly or filtered
+	return found, search
 end
 
 -- The rank rows the search shows (ns.BandRanks): a rank is no craft, so the skill-up and first-craft filters, which read

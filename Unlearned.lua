@@ -233,6 +233,8 @@ local function Summarize(professionID, read, job, withLearned)
 			if recipeInfo.sourceTypes then
 				established[recipeInfo.categoryID] = true
 			end
+			-- Read here, across slices, for the reach filters (docs/design.md, "Filter arrow"); nil while its item loads.
+			if ns.IsListed(recipeInfo) then recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil end
 			table.insert(rows, recipeInfo)
 		end
 	end
@@ -291,12 +293,11 @@ local function Read(professionID, job, withLearned)
 		skillComplete = RefreshSkill(professionID, read.candidates, job)
 		if skillComplete then read.skillChanges = skillChanges end
 	end
-	-- Learned rows draw their skill-up arrows too, so theirs are read again once they are listed.
+	-- Learned rows draw their skill-up arrows too, so theirs are read again once they are listed. One still loading keeps
+	-- its last arrow and holds nothing back: the unlearned list is whole without it, and the next read asks again.
 	if withLearned and read.learnedSkillChanges ~= skillChanges then
 		Stage(job, "difficulty")
-		local learnedComplete = RefreshSkill(professionID, read.learnedRecipes, job)
-		if learnedComplete then read.learnedSkillChanges = skillChanges end
-		skillComplete = skillComplete and learnedComplete
+		if RefreshSkill(professionID, read.learnedRecipes, job) then read.learnedSkillChanges = skillChanges end
 	end
 	Stage(job, "summaries")
 	return Summarize(professionID, read, job, withLearned), read.complete and linksComplete and skillComplete
@@ -421,6 +422,12 @@ end
 -- The profession's line as caps and recorded ranks are kept: the parent's where the client gives one.
 function ns.RankLine(profession)
 	return ns.ProfessionLine(profession.professionID, nil, profession.parentProfessionID)
+end
+
+-- The rank line's cap from the character's professions, else the page's when they do not list the line. Rank rows are
+-- built from it and kept while it holds (Ranks.lua, ns.BandRanks).
+function ns.RankCap(profession)
+	return ns.GetProfessionCaps()[ns.RankLine(profession)] or profession.maxSkillLevel
 end
 
 -- The rank spells by band, from the seed: the rank line's, else the open line's own. Headings and rank rows both read it.

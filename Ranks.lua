@@ -129,7 +129,7 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 })
 
--- The rank rows of the list (docs/design.md, "Ranks"): [the page's professionID] = the ranks the character's cap has not reached,
+-- The rank rows of the list (docs/design.md, "Ranks"): [the page's professionID] = { cap, ranks }: the ranks the character's cap (ns.RankCap) has not reached,
 -- by band. Each is shaped as a recipe for the list, its details and the source lookups, keyed by -band: recipe IDs are
 -- spell IDs, all positive, so the key never equals one, and a profession has one rank a band.
 -- Read when the list is laid out and kept until a cap, a recorded rank, a source, an NPC's faction or a rank's name changes.
@@ -195,12 +195,13 @@ end
 -- Records are kept by the cap at the time (NoteTrainerRank, CreditRise): each is the rank of the band that cap learns next.
 -- The cap is the client's for the rank line, else the open page's own; with neither, no rank is listed.
 function ns.BandRanks(profession)
-	local ranks = bandRanks[profession.professionID]
-	if ranks then return ranks end
-	ranks = {}
-	bandRanks[profession.professionID] = ranks
+	local cap = ns.RankCap(profession)
+	local kept = bandRanks[profession.professionID]
+	-- A cap seen only on the page moves no cap of the skill event's, so the rows hold to the cap they were built from.
+	if kept and kept.cap == cap then return kept.ranks end
+	local ranks = {}
+	bandRanks[profession.professionID] = { cap = cap, ranks = ranks }
 	local skillLine = ns.RankLine(profession)
-	local cap = ns.GetProfessionCaps()[skillLine] or profession.maxSkillLevel
 	if not cap then return ranks end
 	local byBand = {} -- [band] = the records of its rank
 	-- ns.rankOverlay: the working build's test sources, over the saved ones and never saved.

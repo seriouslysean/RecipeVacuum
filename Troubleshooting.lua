@@ -794,7 +794,7 @@ table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button
 	Add(quest.skillLine, quest.fromCap).quests[quest.quest] = quest.npc
 	local profession = ns.panel and ns.panel.profession
 	local skillLine = profession and ns.RankLine(profession)
-	local cap = skillLine and (ns.GetProfessionCaps()[skillLine] or profession.maxSkillLevel)
+	local cap = skillLine and ns.RankCap(profession)
 	local mapID, x, y = ns.GetPlayerLocation()
 	local trainer = cap and ns.RankSpells(profession)[ns.NextBand(cap)] and x -- a next rank the game knows
 	if trainer then

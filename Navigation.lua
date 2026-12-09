@@ -18,7 +18,7 @@ function ns.NavigationMixin:Init(parent)
 	self.rowFocused = false -- the cursor was on a row of this profession's list, or its pick came back; until then the way in is a heading
 	-- Entering the panel is the game's own nearest-button search, and nothing of
 	-- ours moves the cursor after it lands. While the cursor is outside, the made
-	-- item and every list frame but the way in are marked ignored so the search lands only there.
+	-- item, the filter arrow and every list frame but the way in are marked ignored so the search lands only there.
 	self.zone = "outside" -- outside, list, details, places (Map Pin's list) or filters (the filter arrow's)
 	self.excluded = {} -- [frame] = true while marked ignored for being outside
 	self.queued = {} -- frames made in combat, prepared once it ends
@@ -156,8 +156,11 @@ function ns.NavigationMixin:ApplyIgnore()
 	wipe(self.queued)
 	local want, started = {}, debugprofilestop()
 	local keep, anyRow, headings = nil, false, nil
+	local arrow = self.panel.Filters and self.panel.Filters.arrow
 	if self.zone == "outside" and not self.combat then
 		want[details.Output] = true
+		-- The arrow sits nearer the window than the list's top, and is reached from inside, as the close button.
+		if arrow then want[arrow] = true end
 		local frames = self.panel.List.frames
 		for _, frame in pairs(frames) do
 			if frame.isRow and frame:IsShown() then anyRow = true break end
@@ -188,7 +191,7 @@ function ns.NavigationMixin:ApplyIgnore()
 	local marked = 0
 	for frame in pairs(want) do
 		if not self.excluded[frame] then
-			SmartNavigation_MarkFrameIgnored(frame, frame ~= details.Output) -- a list frame's children carry marks of their own
+			SmartNavigation_MarkFrameIgnored(frame, frame ~= details.Output and frame ~= arrow) -- a list frame's children carry marks of their own
 			self.excluded[frame] = true
 			marked = marked + 1
 		end
@@ -340,6 +343,33 @@ function ns.NavigationMixin:CombatEnded()
 	if self.pending then self:Sync() end
 end
 
+-- The title strip's stops above the list: the filter arrow, then the close button. Up from the list's first item is the
+-- arrow and up again the close button, each a jump of ours as up to the close button was; the open list of filters walks
+-- down from the arrow as Map Pin's places walk down from Map Pin. The choice hides the arrow with the bar. Returns the stop
+-- up from the list's first item.
+function ns.NavigationMixin:FilterJumps()
+	local filters, close = self.panel.Filters, self.panel.CloseButton
+	if not filters.arrow:IsVisible() then return close end
+	self:Set(filters.arrow, SMART_NAV_INPUT_DIRECTION.UP, close)
+	if filters.menu and filters.menu:IsShown() then
+		local entryAbove = filters.arrow
+		for _, entry in ipairs(filters.entries) do
+			if entry:IsShown() then
+				self:Chain(entryAbove, entry)
+				entryAbove = entry
+			end
+		end
+	end
+	return filters.arrow
+end
+
+-- A rebuild clears every jump for the fill to set again across frames; the open filter list keeps its own meanwhile, so a
+-- press in it never leaves it (Panel.lua, the box's OnClick rebuilds the list).
+function ns.NavigationMixin:ClearForRebuild()
+	self:Clear()
+	if NavAvailable() and not self:Deferred() then self:FilterJumps() end
+end
+
 -- Returns the count of rows and of the controls that lead back.
 function ns.NavigationMixin:Collect()
 	local details = self.panel.Details
@@ -353,24 +383,7 @@ function ns.NavigationMixin:Collect()
 		end
 		return 0, 0
 	end
-	-- The title strip's stops above the list: the filter arrow, then the close button. Up from the list's first item is the
-	-- arrow and up again the close button, each a jump of ours as up to the close button was; the open list of filters
-	-- walks down from the arrow as Map Pin's places walk down from Map Pin. The choice hides the arrow with the bar.
-	local filters = self.panel.Filters
-	local top = close
-	if filters.arrow:IsShown() then
-		top = filters.arrow
-		self:Set(top, SMART_NAV_INPUT_DIRECTION.UP, close)
-		if filters.menu and filters.menu:IsShown() then
-			local entryAbove = top
-			for _, entry in ipairs(filters.entries) do
-				if entry:IsShown() then
-					self:Chain(entryAbove, entry)
-					entryAbove = entry
-				end
-			end
-		end
-	end
+	local top = self:FilterJumps()
 	-- Up and down walk the frames in the list's own order. Left to itself the d-pad goes to the
 	-- nearest button on screen, and a row scrolled out of view is farther than the details below, so
 	-- down would leave the list. The window's ends stay put unless they are the list's own ends; the
