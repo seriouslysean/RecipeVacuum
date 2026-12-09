@@ -166,6 +166,21 @@ function ns.MakeDropCheck(button, text)
 	button.Label = text
 end
 
+-- A plain entry in a checkbox entry's place: no box, its text at the entry's left, as a menu button's
+-- (Blizzard_Menu/MenuVariants.lua:15-20, CreateFontString). Shown again, the box and its text's place come back.
+function ns.SetDropCheckShown(button, shown)
+	local check = MenuArt().check
+	button.Box:SetShown(shown)
+	if not shown then button.Tick:Hide() end
+	button.Label:ClearAllPoints()
+	if shown then
+		button.Label:SetPoint("LEFT", button.Box, "RIGHT", check.textX, check.textY)
+	else
+		button.Label:SetPoint("LEFT")
+	end
+	button.Label:SetPoint("RIGHT")
+end
+
 function ns.SetDropCheck(button, checked)
 	local check = MenuArt().check
 	button.Box:SetAtlas(check.swap and checked and check.tick or check.box, TextureKitConstants.UseAtlasSize)

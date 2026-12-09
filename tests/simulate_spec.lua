@@ -2390,8 +2390,9 @@ describe("simulation", function()
 				if key == "SetNormalTexture" then return function(o, file) o.normal = file end end
 				if key == "SetButtonState" then return function(o, state, locked) o.buttonState, o.buttonLocked = state, locked end end
 				if key == "SetChecked" then return function(o, checked) o.checked = checked end end
-				if key == "SetAtlas" then return function(o, atlas) o.atlas = atlas end end
-				if key == "SetTexture" then return function(o, file) o.file = file end end
+				-- A texture holds one art: an atlas or a file, the last set.
+				if key == "SetAtlas" then return function(o, atlas) o.atlas, o.file = atlas, nil end end
+				if key == "SetTexture" then return function(o, file) o.file, o.atlas = file, nil end end
 				if key == "SetBlendMode" then return function(o, mode) o.blend = mode end end
 				if key == "SetCheckedTexture" then return function(o, texture) o.checkedTexture = texture end end
 				if key == "SetText" then return function(o, v) o.text = v end end
@@ -2525,6 +2526,7 @@ describe("simulation", function()
 			-- The trainer filter's words and colors (Blizzard_TrainerUI.lua:263-265), and a learned recipe's color, each its own.
 			AVAILABLE, UNAVAILABLE, USED = "Available", "Unavailable", "Already Known"
 			SOURCES = "Sources" -- the Professions filter's Sources title (Blizzard_Professions.lua:1264)
+			CONTEXT_ACTION_LABEL_RESET_FILTERS = "Reset Filters"
 			GREEN_FONT_COLOR, GRAY_FONT_COLOR, PROFESSION_RECIPE_COLOR = Color(0, 1, 0), Color(0.6, 0.6, 0.6), Color(1, 0.82, 0)
 			Enum.CraftingReagentType = { Basic = 1 }
 			WowStyle1FilterDropdownStateEnabled = "classic"
@@ -3722,12 +3724,12 @@ describe("simulation", function()
 				return entries
 			end
 			local function Press(key)
-				for _, entry in ipairs(Open()) do if entry.filter.key == key then entry.scripts.OnClick(entry) end end
+				for _, entry in ipairs(Open()) do if entry.filter and entry.filter.key == key then entry.scripts.OnClick(entry) end end
 				Flush()
 			end
 			local function Ticks()
 				local ticks = {}
-				for _, entry in ipairs(Open()) do ticks[#ticks + 1] = entry.checked and "x" or "-" end
+				for _, entry in ipairs(Open()) do if entry.filter then ticks[#ticks + 1] = entry.checked and "x" or "-" end end
 				return table.concat(ticks)
 			end
 			-- The client's NEW_RECIPE_LEARNED clears the read, which is how the learned recipes change.
@@ -3807,6 +3809,45 @@ describe("simulation", function()
 				local visible = artMiddle - 2
 				assert(visible == 13, ("the arrow's visible box is centred %s below the bar's top, not 13"):format(visible))
 			end)
+			-- Fails if the reset mark or the list's reset entry shows with every box at its default, or not once one is away from it;
+			-- if a press of either leaves a box away from its default, saved, rebuilds the list other than once or leaves the list
+			-- open; or if the mark works in combat, where the arrow does not.
+			it("the reset mark and entry show only away from the defaults, and set every box back", function()
+				local filters = Filters()
+				local reset = filters.resetButton
+				local function Reopen() filters:Close(); return Open() end
+				local function Rebuilds(press)
+					local start = Builds()
+					press()
+					Flush()
+					return Builds() - start
+				end
+				local wrong = {}
+				local function Check(ok, text) if not ok then wrong[#wrong + 1] = text end end
+				Check(not reset:IsShown(), "at the defaults the mark shows")
+				local function Last() return Filters().entries[#Filters().slots] end
+				Reopen()
+				Check(Last().filter, "at the defaults the list has a reset entry")
+				Press("quest")
+				Check(reset:IsShown(), "with a box changed the mark is hidden")
+				local entry = Last()
+				Check(not entry.filter and entry:IsShown() and entry.text == "Reset Filters", "with a box changed the open list's last entry is " .. tostring(entry.text))
+				local builds = Rebuilds(function() entry.scripts.OnClick(entry) end)
+				Check(pns.options.listFilters == nil and not reset:IsShown() and not filters.open and builds == 1,
+					("the reset entry leaves %s saved, the mark %s, the list %s, %d rebuilds"):format(tostring(pns.options.listFilters), tostring(reset:IsShown()), tostring(filters.open), builds))
+				Press("quest")
+				filters:Close()
+				InCombatLockdown = function() return true end
+				reset.scripts.OnClick(reset)
+				InCombatLockdown = function() return false end
+				Check(pns.options.listFilters ~= nil, "the mark resets in combat")
+				builds = Rebuilds(function() reset.scripts.OnClick(reset) end)
+				Check(pns.options.listFilters == nil and not reset:IsShown() and builds == 1, ("the mark leaves %s saved, %d rebuilds"):format(tostring(pns.options.listFilters), builds))
+				Check(Listed() == ALL, "after a reset the list shows " .. Listed())
+				filters:Close()
+				pns.options.listFilters = nil
+				assert(#wrong == 0, table.concat(wrong, "; "))
+			end)
 			-- Fails if the sources are not set off from the reach boxes as a section of Blizzard's menus, a divider then the SOURCES
 			-- title (Blizzard_Menu/MenuTemplates.lua:294-303, :568-575), or if either is a box the cursor can stop on.
 			it("the source boxes follow a divider and the Sources title, neither a stop", function()
@@ -3814,11 +3855,13 @@ describe("simulation", function()
 				Open()
 				local slots, wrong = {}, {}
 				for index = 1, #filters.slots do
-					local entry, part = filters.entries[index], filters.parts and filters.parts[index]
+					local entry = filters.entries[index]
 					if entry:IsShown() then
-						slots[#slots + 1] = entry.filter.key
-					elseif part then
-						slots[#slots + 1] = part.Text and ("title:" .. tostring(part.Text.text)) or "divider"
+						slots[#slots + 1] = entry.filter and entry.filter.key or "reset"
+					else
+						for _, part in pairs(filters.parts or {}) do
+							if part.slot == index then slots[#slots + 1] = part.Text and ("title:" .. tostring(part.Text.text)) or "divider" end
+						end
 					end
 				end
 				Filters():Close()
@@ -4005,9 +4048,12 @@ describe("simulation", function()
 					local boxes = Open()
 					boxes[8].scripts.OnClick(boxes[8])
 					Flush()
+					local last = filters.entries[#filters.slots]
+					local resetLast = not last.filter and last:IsShown() and Jump(filters.entries[#filters.slots - 2], DOWN) == last
 					boxes[8].scripts.OnClick(boxes[8])
 					Flush()
 					list.Rebuild = rebuild
+					assert(resetLast, "with a box changed the reset entry is not the stop below the last box")
 					assert(#held == 2 and held[1] and held[2], "the open list's jumps were gone while a box's press rebuilt the list")
 					filters:Close()
 					for _, case in ipairs({

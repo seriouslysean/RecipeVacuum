@@ -65,9 +65,18 @@ local ARROW_ART_DROP = 2
 local FILTER_MARK_GAP = 8 -- between the widest label and the marks' column, set by eye
 -- A section of Blizzard's menus: a divider, then a title (Blizzard_Menu/MenuVariants.lua:22-29, CreateDivider: the tooltip
 -- divider, 13 high across the entry; MenuTemplates.lua:294-303, CreateTitle: GameFontHighlight at the left).
+-- The filter button's reset mark (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:867-871, UIResetButtonTemplate),
+-- its middle 3 px left of the button's top right corner (Blizzard_Menu/Mainline/MenuTemplates.xml:83-87, ResetButton).
+local RESET_SIZE, RESET_ATLAS, RESET_HIGHLIGHT_ALPHA, RESET_X = 23, "auctionhouse-ui-filter-redx", 0.4, -3
 local SECTION_DIVIDER, SECTION_DIVIDER_HEIGHT = "Interface\\Common\\UI-TooltipDivider-Transparent", 13
 
--- The list's slots: each filter, and before a section's first filter its divider and title (List.lua, LIST_FILTERS).
+-- Any box away from its default: only those are saved (List.lua, ns.SetListFilter).
+local function FiltersChanged()
+	return ns.options ~= nil and ns.options.listFilters ~= nil
+end
+
+-- The list's slots: each filter, before a section's first filter its divider and title (List.lua, LIST_FILTERS), and
+-- while a box is away from its default a divider and the reset entry last, so the boxes above never move under the cursor.
 local function FilterSlots()
 	local slots, section = {}, nil
 	for _, filter in ipairs(ns.LIST_FILTERS) do
@@ -77,6 +86,10 @@ local function FilterSlots()
 			slots[#slots + 1] = { title = section }
 		end
 		slots[#slots + 1] = { filter = filter }
+	end
+	if FiltersChanged() then
+		slots[#slots + 1] = { divider = true }
+		slots[#slots + 1] = { reset = true }
 	end
 	return slots
 end
@@ -169,6 +182,41 @@ function FiltersMixin:Init(host, bar)
 		if self.open then host.Details.Pins:Close() end -- one list open at a time, as Blizzard's menus
 		self:Update()
 	end)
+	-- The cursor never stops on it, as on Blizzard's, whose filter button and its children are ignored
+	-- (Blizzard_ProfessionsRecipeList.xml:32-35, smartNavigationIgnored); the open list's last entry resets instead.
+	local reset = CreateFrame("Button", nil, arrow)
+	self.resetButton = reset
+	reset:Hide()
+	reset:SetSize(RESET_SIZE, RESET_SIZE)
+	reset:SetPoint("CENTER", arrow, "TOPRIGHT", RESET_X, 0)
+	reset.Icon = reset:CreateTexture(nil, "ARTWORK")
+	reset.Icon:SetAtlas(RESET_ATLAS)
+	reset.Icon:SetAllPoints()
+	local resetHighlight = reset:CreateTexture(nil, "HIGHLIGHT")
+	resetHighlight:SetAtlas(RESET_ATLAS)
+	resetHighlight:SetBlendMode("ADD")
+	resetHighlight:SetAlpha(RESET_HIGHLIGHT_ALPHA)
+	resetHighlight:SetAllPoints()
+	reset:SetScript("OnClick", function() self:Reset() end)
+	host.Nav:Prepare(arrow, reset)
+	self:UpdateReset()
+end
+
+-- Every box back to its default, as the reset mark does (Blizzard_Menu/MenuTemplates.lua:913-924,
+-- WowDropdownFilterBehaviorMixin:OnLoad): saved, the list rebuilt once and the open list closed. Not in combat, as the arrow.
+function FiltersMixin:Reset()
+	if InCombatLockdown() or not FiltersChanged() then return end
+	ns.options.listFilters = nil
+	PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+	ns.toolkit:Trace(ns.module, "filters reset")
+	self:Close()
+	self:UpdateReset()
+	self.panel.Request()
+end
+
+-- Shown only while a box is away from its default (MenuTemplates.lua:945-949, ValidateResetState).
+function FiltersMixin:UpdateReset()
+	self.resetButton:SetShown(FiltersChanged())
 end
 
 function FiltersMixin:MakeEntry()
@@ -178,11 +226,14 @@ function FiltersMixin:MakeEntry()
 	entry.Mark = { Texture = entry:CreateTexture(nil, "ARTWORK") }
 	-- Checked stays open, as Blizzard's menu checkbox (MenuTemplates.lua, CreateCheckbox: MenuResponse.Refresh).
 	entry:SetScript("OnClick", function(pressed)
+		if not pressed.filter then return filters:Reset() end
 		local on = not ns.ListFilter(pressed.filter.key)
 		ns.SetListFilter(pressed.filter, on)
 		ns.SetDropCheck(pressed, on)
 		PlaySound(on and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF) -- MenuVariants.lua
 		ns.toolkit:Trace(ns.module, "filter toggled", "filter", pressed.filter.key, "on", on)
+		-- The reset entry comes or goes with the first change or the last undone.
+		if #filters.slots ~= #FilterSlots() then filters:Update() else filters:UpdateReset() end
 		filters.panel.Request()
 	end)
 	return entry
@@ -191,6 +242,7 @@ end
 -- Open under the arrow, as wide as its widest entry, clamped to the screen as Blizzard's menus are (Menu.lua,
 -- SetClampedToScreen after FlipPositionIfOffscreen): the arrow is near the panel's right edge.
 function FiltersMixin:Update()
+	self:UpdateReset()
 	if not (self.open and self.arrow:IsVisible()) then
 		self.open = false
 		if self.menu and self.menu:IsShown() then
@@ -207,8 +259,9 @@ function FiltersMixin:Update()
 		-- Blizzard's filter menus set no scroll mode (Blizzard_Professions.lua, Blizzard_TrainerUI.lua): no 8-entry cap.
 		self.menu.uncapped = true
 	end
-	self.slots = self.slots or FilterSlots()
-	local slots = self.slots
+	local slots = FilterSlots()
+	self.slots = slots
+	for _, part in pairs(self.parts or {}) do part:Hide() end
 	-- The marks' column: as wide as the widest, each mark centred in it, so marks of different widths share a centre line.
 	local column = 0
 	for _, filter in ipairs(ns.LIST_FILTERS) do
@@ -218,6 +271,12 @@ function FiltersMixin:Update()
 		local slot = slots[index]
 		local filter = slot.filter
 		entry.filter = filter or false
+		ns.SetDropCheckShown(entry, filter ~= nil)
+		entry.Mark.Texture:SetShown(filter ~= nil and filter.mark ~= nil)
+		if slot.reset then
+			entry:SetText(CONTEXT_ACTION_LABEL_RESET_FILTERS)
+			return entry.Label:GetUnboundedStringWidth() or 0
+		end
 		if not filter then return self:SectionPart(index, slot), true end
 		entry:SetText(filter.color and filter.color:WrapTextInColorCode(filter.label) or filter.label)
 		ns.SetDropCheck(entry, ns.ListFilter(filter.key))
@@ -236,11 +295,10 @@ end
 -- A section's divider or title in an entry's slot: no Button, so the cursor never stops on it. Returns the width it asks.
 function FiltersMixin:SectionPart(index, slot)
 	self.parts = self.parts or {}
-	local part = self.parts[index]
+	local key = index .. ":" .. (slot.title or "divider")
+	local part = self.parts[key]
 	if not part then
 		part = CreateFrame("Frame", nil, self.menu.content)
-		part:SetPoint("TOPLEFT", self.menu.content, "TOPLEFT", 0, ns.DropSlotTop(index))
-		part:SetPoint("BOTTOMRIGHT", self.menu.content, "TOPRIGHT", 0, ns.DropSlotTop(index + 1))
 		part.Text = false
 		if slot.divider then
 			local divider = part:CreateTexture(nil, "ARTWORK")
@@ -253,8 +311,13 @@ function FiltersMixin:SectionPart(index, slot)
 			part.Text:SetPoint("LEFT")
 			part.Text:SetText(slot.title)
 		end
-		self.parts[index] = part
+		self.parts[key] = part
 	end
+	part:ClearAllPoints()
+	part:SetPoint("TOPLEFT", self.menu.content, "TOPLEFT", 0, ns.DropSlotTop(index))
+	part:SetPoint("BOTTOMRIGHT", self.menu.content, "TOPRIGHT", 0, ns.DropSlotTop(index + 1))
+	part.slot = index
+	part:Show()
 	return part.Text and part.Text:GetUnboundedStringWidth() or 0
 end
 
