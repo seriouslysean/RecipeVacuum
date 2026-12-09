@@ -71,11 +71,10 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Characters
 
-- `observation.by[number]` and `RecipeVacuumDB.metBy.recipes`, `.items` keep which characters a find or sighting came to.
+- A character's number keys `unsourcedKnown` and `learnedReads`; finds and sightings keep no character.
 - The number is the kit's `Character`, kept in `RecipeVacuumCharDB.character`, and the account keeps only the count (`characters`).
 - `RecipeVacuum.lua`, the file a player sends, holds no character GUID, and a spec fails if one is saved.
-- `0` (`ns.BEFORE_MARKS`) marks finds from before marks, and counts for a character that existed then (`RecipeVacuumCharDB.fromBefore`).
-- Marks are never sent or exported: a shared row and an export carry only `WireRow`'s fields (`Finds.lua`).
+- The number is never sent or exported: a shared row and an export carry only `WireRow`'s fields (`Finds.lua`).
 
 ## Finder
 
@@ -145,7 +144,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Shared beyond what the game shows: one collection ID per account, so peers running the addon can tell two characters are one player.
 - A drop or fishing find carries where the player stood and when.
 - Share My Finds off stops both.
-- Not sent: `met`, ranks, trainer spells, learned reads, character marks, names.
+- Not sent: `met`, ranks, trainer spells, learned reads, names.
 
 ## Schema
 
@@ -173,3 +172,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 19 | Every peer's cursor (`exchange.received`) emptied, so each is asked again from the start |
 | 20 | Names a peer sent dropped; a name is this client's own reading from here on |
 | 21 | Rank records whose spell the seed names moved to its line and band, merged with the record there; book and quest credits at cap 0 dropped |
+| 22 | Character marks removed: `by` on finds, `metBy`, and each character's `fromBefore` on its next login |

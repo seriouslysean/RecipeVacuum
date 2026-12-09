@@ -198,7 +198,7 @@ Build on a departure only once approved.
 
 ## First choice
 
-- Draw two preset cards, Friends first and starred, Solo Self Found left off: a third control read as three choices.
+- Draw two preset cards, Friends first and starred: a third control read as three choices.
 - Draw no glow at part or full strength, no rectangular focus glow, no halo on Friends and no side-by-side cards (Deck, 2026-11-29).
 - After a pick, set the cursor on the list, then clear the target: the game left it drawn where the card was (Deck, 2026-11-29).
 
@@ -233,7 +233,7 @@ Build on a departure only once approved.
 ## Sources
 
 - Offer Self Found and Friends, and Public once shipped finds exist.
-- Keep Solo Self Found's marks, not the choice.
+- Offer no Solo Self Found, and keep no mark of which character found or came across a recipe: a character saved on it loads on Self Found.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
 ### Drops
@@ -258,7 +258,6 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A quest given by an object is named by its title in chat: players who take one meet it, and it matters once the working build's `quest giver` line shows a GameObject type.
 - A shared object has no name until the player finds it: every player meets it, and it matters if an API names objects by ID.
 - A linked recipe item the seed lacks is recorded but not counted: any player can meet it, and it matters on a report.
-- A character whose own saved file alone is deleted loses its Solo marks: only that player meets it, and it matters once Solo Self Found is offered.
 - A save with an old `sources` table and no schema number loads as schema 1; one with no schema number and no `sources` loads as current, so the steps it missed do not run. No shape names the schema such a save stopped at, and guessing one below 16 would run schema 16 again and wipe every character's marks. Every save the addon writes carries its number: only a hand-edited or damaged save meets it, and it matters once a report shows one.
 - Alts' lists and counts grow account-wide: players with several characters meet it, and it matters on a report.
 - Friends' drop counts do not add up across layers, so the first layer's count shows: players at the Friends level meet it, and it matters on a report.
