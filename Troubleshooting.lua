@@ -1398,6 +1398,69 @@ table.insert(troubleshooting, { "choice", label = "First Choice", button = "Show
 	ns.options.levelPicked = false
 	ns.SourcesChanged()
 end, quiet = true })
+-- The toggle's icon candidates side by side, each on the toggle's own square drawn as the link button draws
+-- common-icon-chatlink, at its atlas size, centred on ARTWORK (Panel.lua, ns.MakeToggleSquare), for one screenshot to
+-- choose from: the link button's own icon first, then the current icon, then flat glyphs Blizzard draws on small buttons.
+-- An atlas far from the chat icon's height shows again scaled to it.
+local ICON_CANDIDATES = { "GlyphIcon-Spellbook", "questlog-icon-ticksquare", "ui-questtracker-tracker-check",
+	"Professions-Icon-Crafter", "UI-CraftingOrderIcon-Up", "common-search-magnifyingglass", "Professions-Icon-Customer",
+	"ui-questtrackerbutton-filter" }
+local SHEET_COLUMNS, SHEET_CELL, SHEET_ROW, SHEET_PAD = 7, 120, 90, 16
+local SCALE_LOW, SCALE_HIGH = 12, 30 -- outside these heights an atlas shows again at the chat icon's
+local iconSheet
+local function IconSheet()
+	if iconSheet then return iconSheet:SetShown(not iconSheet:IsShown()) end
+	local chat = C_Texture.GetAtlasInfo("common-icon-chatlink")
+	local cells = {
+		{ icon = { atlas = "common-icon-chatlink" }, label = chat and ("link button\ncommon-icon-chatlink\n%d x %d"):format(chat.width, chat.height) or "common-icon-chatlink\nmissing" },
+		{ icon = ns.TOGGLE_ICON, label = "current\n" .. ns.TOGGLE_ICON.size .. " x " .. ns.TOGGLE_ICON.size },
+	}
+	for _, atlas in ipairs(ICON_CANDIDATES) do
+		local info = C_Texture.GetAtlasInfo(atlas)
+		if not info then
+			cells[#cells + 1] = { label = atlas .. "\nmissing" }
+		else
+			cells[#cells + 1] = { icon = { atlas = atlas }, label = ("%s\n%d x %d"):format(atlas, info.width, info.height) }
+			if chat and (info.height > SCALE_HIGH or info.height < SCALE_LOW) then
+				cells[#cells + 1] = { icon = { atlas = atlas }, height = chat.height, label = ("%s\nscaled to %d"):format(atlas, chat.height) }
+			end
+		end
+	end
+	local rows = math.ceil(#cells / SHEET_COLUMNS)
+	iconSheet = CreateFrame("Frame", nil, UIParent)
+	iconSheet:SetFrameStrata("DIALOG")
+	iconSheet:SetSize(math.min(#cells, SHEET_COLUMNS) * SHEET_CELL + 2 * SHEET_PAD, rows * SHEET_ROW + 2 * SHEET_PAD)
+	iconSheet:SetPoint("CENTER")
+	local back = iconSheet:CreateTexture(nil, "BACKGROUND")
+	back:SetAllPoints()
+	back:SetColorTexture(0, 0, 0, 0.85)
+	for index, cell in ipairs(cells) do
+		local column, row = (index - 1) % SHEET_COLUMNS, math.floor((index - 1) / SHEET_COLUMNS)
+		local x, y = SHEET_PAD + column * SHEET_CELL + SHEET_CELL / 2, -(SHEET_PAD + row * SHEET_ROW + 20)
+		if cell.icon then
+			local square = ns.MakeToggleSquare(iconSheet, cell.icon, cell.height)
+			square:SetPoint("CENTER", iconSheet, "TOPLEFT", x, y)
+		end
+		local text = iconSheet:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		text:SetPoint("TOP", iconSheet, "TOPLEFT", x, y - 24)
+		text:SetWidth(SHEET_CELL - 6)
+		text:SetText(cell.label)
+	end
+	-- Escape, or B on a gamepad, closes it; every other key goes on to the game.
+	iconSheet:EnableKeyboard(true)
+	iconSheet:SetScript("OnKeyDown", function(sheet, key)
+		local closes = key == "ESCAPE" or key == "PAD2"
+		sheet:SetPropagateKeyboardInput(not closes)
+		if closes then sheet:Hide() end
+	end)
+	iconSheet:EnableGamePadButton(true)
+	iconSheet:SetScript("OnGamePadButtonDown", function(sheet, button)
+		local closes = button == "PAD2"
+		sheet:SetPropagateKeyboardInput(not closes)
+		if closes then sheet:Hide() end
+	end)
+end
+table.insert(troubleshooting, { "icons", label = "Toggle Icons", button = "Show", "Show the toggle's icon candidates on its square", IconSheet, quiet = true })
 table.insert(troubleshooting, { "scan", label = "Recipe Items", button = "Find", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
 
 ns.commands = ns.commands or {}
