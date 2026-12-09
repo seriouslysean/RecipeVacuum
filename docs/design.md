@@ -71,7 +71,7 @@ Build on a departure only once approved.
 - Show the template's close button with an `onCloseCallback` that returns false, as the window's output log does (`ScrollingFlatPanel.lua`): `HideUIPanel` never runs.
 - Keep the panel closed for the character once closed, and read no list while closed.
 - Bring a closed panel back by the toggle or `/recipevacuum show`: either clears the close, and the panel shows with the crafting page, at once if it is up. Open no window for it.
-- Lead up from the list's first frame and the choice's first card to the panel's close button.
+- Lead up from the list's first frame to the filter arrow and on to the panel's close button, and from the choice's first card to the close button.
 
 ### Toggle
 
@@ -122,6 +122,22 @@ Build on a departure only once approved.
 - Disable a place's secure button while the place is wholly out of view: A presses the cursor's button by `MouseDown` and `MouseUp`, past the hit rect, and skips only a disabled one (`SmartNavigation_IsCurrentButtonClickable`, `Utility.lua`). Disabled, it stays shown, so a d-pad jump still lands on it and scrolls it in. The list never opens in combat, where the button cannot change. Disable every secure button while hidden too: A checks neither visibility nor the hit rect (`SmartNavigation.lua`, `Click`), and the event before the lockdown hides and disables them all, so none is pressable in combat.
 - Send the cursor back to Map Pin when the list closes under it, onto Map Pin's secure button when it has one, as Blizzard's menus give focus back to the control that opened them: by Escape, a pick, a press outside, a find that leaves one place or none, or the event before combat, otherwise it rests on a hidden button. With the panel gone Map Pin is hidden too, and the cursor stays. A press that opens the map is taken to move the cursor to the map first (`SetActiveFrame`), and then nothing of ours moves it: unseen.
 - Without secure buttons (Open Map With Pin off) the cursor follows the scroll, as in the recipe list.
+
+### Filter arrow
+
+- Draw the spell book's settings arrow (`Blizzard_PlayerSpells/Camelot/SpellBook/Blizzard_SpellBookTemplates.xml:63`, `SpellBookSettingsDropdownTemplate`) on our own Button, never a `DropdownButton` ("Gamepad"): 15 by 16, `common-dropdown-a-button` at its atlas size, the same atlas as an `ADD` highlight at 0.4 (`Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:2336`, `UIPanelArrowDropdownButtonTemplate`), the icon nudged 1, -1 while pressed (`UIPanelIconDropdownButtonMixin`).
+- Sit it right of the discovery bar, 5 px off with its middle 4 px lower, as the spell book's search box sits left of its arrow (`Blizzard_SpellBookTemplates.xml:74`): on the bar's line, under the close button.
+- Open the boxes under the arrow, its top left at the arrow's bottom left, as a `DropdownButton` anchors its menu (`Blizzard_Menu/DropdownButton.xml`), clamped to the screen as Blizzard's menus are (`Blizzard_Menu/Menu.lua:1567`), with the dropdown's open and close sounds (`DropdownButton.lua:315,321`). Map Pin's list draws, scrolls and closes it ("Map Pin's list of places"): one list at a time, closed by Escape, a press outside, the arrow again, a recipe picked, the first choice, the panel hidden, and the event before combat. In combat the arrow opens nothing.
+- Draw each box in the loaded family's menu checkbox (`Blizzard_Menu/Mainline/MenuVariants.lua:11`, a tick over the square; `Cata/MenuVariants.lua:16-18`, one texture swapped), read from the same state constants as the list's art.
+- List, each ticked to show: Available, Unavailable and Already Known in the trainer's filter words and colors (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265`, `AVAILABLE`, `UNAVAILABLE`, `USED`), then Trainer, Vendor, Quest and Drop in the source marks' words, then `UNKNOWN` for a recipe with no source. All start ticked but Already Known, as the trainer's filter starts with used services hidden.
+- Count a recipe available when the row draws it in reach: not disabled, not locked to another specialization, its skill met (`InReach` in `List.lua`, the row's color and arrow too). Read the specialization lock for every listed recipe only while one reach box alone is ticked.
+- Show a recipe when any of its source types is ticked; one with none follows Unknown. Rank rows ignore every box: they are no recipe.
+- Read learned recipes only while Already Known is ticked, and draw them in `PROFESSION_RECIPE_COLOR`, the color Blizzard's recipe list gives a learned one (`Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250`, `GetLabelColor`), in their skill's band.
+- Rebuild the list only when a box changes; the discovery bar counts every unlearned recipe whatever is ticked.
+- With every recipe filtered out, keep the panel and say `PROFESSIONS_NO_JOURNAL_ENTRIES`, the window's sentence for its filters.
+- Mark no box set away from its default: the settings arrow has no reset mark; only `WowStyle1FilterDropdownTemplate` has one (`Blizzard_Menu/Mainline/MenuTemplates.xml:83`, `ResetButton`; `MenuTemplates.lua:953`, `ValidateResetState`).
+- Save only boxes set away from their default, per character (docs/data.md).
+- Under the Gamepad UI the arrow is one stop: up from it to the close button, down from it into the open list in its order, and back to it when the list closes under the cursor, as Map Pin's list gives the cursor back.
 
 ### Frame pool
 
@@ -214,6 +230,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - At a trainer the learned read can leave the cursor one row off, open a collapsed category and rebuild the list twice a pass: players at a trainer meet it, and it matters on a report or a trace.
 - If `TRAINER_UPDATE` runs inside our calls and combat starts between them, it can taint: a player who fights at a trainer meets it, and it matters once a taint log shows it.
 - The trainer cache maps one service name to one spell, so it keeps an old spell ID after a trainer changes it and grows with each trainer: every player has it, and it matters once either is seen.
+- A recipe's specialization lock still loading counts as in reach for the filter arrow's Available and Unavailable until its row is drawn: specialized crafters who filter by reach meet it, and it matters on a report.
 - A specialization lock can stay stale until the next skill change or reload, and a specialization picked while none is held locks nothing until a recipe it meets is read again (a listed one after the next skill change, a learned one after a learned recipe or a reload): specialized crafters meet it, and it matters on a report.
 - A group roll's source cannot be read: every group meets it, and it matters if an API gives it.
 - Boss loot cannot be read, since the dungeon journal does not load (71091): every player meets it, and it matters if the journal loads.
@@ -244,6 +261,8 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - On the Deck, open Map Pin's list with more than 8 places: does down past the last shown place bring the next into view, does the right stick scroll the list, does B close it, and does a pressed place pin its own spot? With Open Map With Pin on, scroll by the right stick and press A: does the map open, and once its place has scrolled out of view, does the cursor move to the nearest place in view without a hop, drawn inside the list, does A there open the map at that place, does the stick's scroll continue unbroken across the move, with navigation left clean, and does down onto a place wholly out of view still scroll it in and open the map on A?
 - On the Deck, with Open Map With Pin on, put the cursor on a place and close the list by B, by a pick of another recipe with the mouse, and by starting a fight: does the cursor land on Map Pin, drawn there, with the d-pad and A working from it, and does no press reach a hidden place? Press a place to open the map, then close the map: where is the cursor?
 - On the Mac, open the same list: does the wheel scroll it over a place and over its edges, does a click just above or below the list pin nothing, and does a place cut by the view pin only from its shown part?
+- On the Mac, click the filter arrow, tick and untick each box, then close the list by Escape, a click outside and the arrow: does the list open under the arrow in Blizzard's menu art, each box's tick drawn as a filter dropdown's, the list hidden or shown as its box says, with the open and close sounds? Take a screenshot of the arrow beside the discovery bar: is it level with the bar, clear of the X?
+- On the Deck under the Gamepad UI, move up from the list's first row: does the cursor reach the arrow, then the X? Press A on the arrow, walk the boxes, press A on one, then close the list by B, by the arrow and by starting a fight: does the cursor land on the arrow each time, with no blocked-action message?
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).
 - Under the Gamepad UI, in combat: open a profession for the first time this session, open a closed panel for a new character's first choice, and pick a recipe with more than 8 reagents. Does any show a blocked-action message, does the panel come once combat ends, and do the reagents moved in during combat reach the d-pad after it?
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
