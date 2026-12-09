@@ -51,6 +51,10 @@ local ARROW_WIDTH, ARROW_HEIGHT, ARROW_ATLAS, ARROW_HIGHLIGHT_ALPHA = 15, 16, "c
 -- The spell book's search box ends 5 left of the arrow (Blizzard_SpellBookTemplates.xml:74, SpellBookSearchBoxTemplate);
 -- the discovery bar stands where the box does.
 local ARROW_GAP = 5
+-- The arrow art's visible box sits 2 px above its texture's middle, its shadow below (measured on the Deck, docs/design.md,
+-- "Filter arrow"); Blizzard likewise draws the shadowed arrow 2 below its button's middle
+-- (Blizzard_Menu/Mainline/MenuTemplates.xml:41-52, WowStyle1ArrowDropdownTemplate).
+local ARROW_ART_DROP = 2
 -- A source box's row mark sits in a column at the entry's right, its label at the box's usual place, as the minimap's tracking menu
 -- draws a checkbox's icon (Blizzard_Minimap/Mainline/Minimap.lua:784-818, CreateCheckboxWithIcon).
 local FILTER_MARK_GAP = 8 -- between the widest label and the marks' column, set by eye
@@ -121,12 +125,12 @@ function FiltersMixin:Init(host, bar)
 	Mixin(arrow, ns.NavStopMixin)
 	arrow.navKind = "arrow"
 	arrow:SetSize(ARROW_WIDTH, ARROW_HEIGHT)
-	-- Its middle on the fill's, as the rank bar's own dropdown sits 3 below the bar's middle (Blizzard_ProfessionsRankBar.xml,
-	-- ExpansionDropdownButton): the bar's visible body is the fill, BAR_FILL_TOP under the frame's top.
-	arrow:SetPoint("LEFT", bar, "TOPRIGHT", ARROW_GAP, -(BAR_FILL_TOP + RANK_BAR_HEIGHT / 2))
+	-- Beside the bar as the link button sits beside the window's (LINK_Y): the bar's visible body, 13 px under its frame's
+	-- top (measured on the Deck), is centred on that line.
+	arrow:SetPoint("LEFT", bar, "RIGHT", ARROW_GAP, LINK_Y)
 	arrow.Icon = arrow:CreateTexture(nil, "ARTWORK")
 	arrow.Icon:SetAtlas(ARROW_ATLAS, TextureKitConstants.UseAtlasSize)
-	arrow.Icon:SetPoint("CENTER")
+	arrow.Icon:SetPoint("CENTER", 0, -ARROW_ART_DROP)
 	local highlight = arrow:CreateTexture(nil, "HIGHLIGHT")
 	highlight:SetAtlas(ARROW_ATLAS, TextureKitConstants.UseAtlasSize)
 	highlight:SetBlendMode("ADD")

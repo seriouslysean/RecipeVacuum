@@ -3783,18 +3783,19 @@ describe("simulation", function()
 				assert(left == 5 and right == 5, ("the full fill leaves %s px left and %s px right"):format(left, right))
 				assert(maskRight >= left + fill.width, ("the full mask ends at %s, the fill at %s"):format(maskRight, left + fill.width))
 			end)
-			-- Fails if the arrow's middle is off the fill's, the bar's visible body, as the spell book's offsets against the bar's
-			-- frame put it; or if it is not right of the bar.
-			it("the arrow sits right of the discovery bar, its middle on the fill's", function()
+			-- Fails if the arrow's visible box is off the bar's visible middle, 13 px under the bar frame's top (Deck, 80c02dc,
+			-- 2026-12-08), where the link button's drop puts a button beside the window's bar; the arrow art's own box sits 2 px
+			-- above its texture's middle (same screenshot), so the art is drawn 2 lower in its button. Or if it is not right of the bar.
+			it("the arrow sits right of the discovery bar, its visible box on the bar's visible middle", function()
 				local function Point(frame) return rawget(frame, "points")[1] end
 				-- A point's height below the bar's top: TOP points from the top, LEFT, RIGHT and CENTER from the middle.
 				local function BelowTop(relPoint, y) return (relPoint:find("TOP") and 0 or bar.height / 2) - y end
-				local fill = Point(bar.Fill)
-				local fillMiddle = -fill[3] + bar.Fill.height / 2
 				local arrow = Point(Filters().arrow)
 				assert(arrow[1] == "LEFT" and arrow[2] == bar and arrow[3]:find("RIGHT") and arrow[4] > 0, "the arrow is right of the bar")
-				local arrowMiddle = BelowTop(arrow[3], arrow[5])
-				assert(arrowMiddle == fillMiddle, ("the arrow's middle %s below the bar's top, the fill's %s"):format(arrowMiddle, fillMiddle))
+				local icon = Point(Filters().arrow.Icon)
+				local artMiddle = BelowTop(arrow[3], arrow[5]) - (icon[3] or 0)
+				local visible = artMiddle - 2
+				assert(visible == 13, ("the arrow's visible box is centred %s below the bar's top, not 13"):format(visible))
 			end)
 			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one; or if
 			-- the marks, of different widths, are not centred on one line in a column of the widest mark's width at the entries' right.
