@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/github/v/tag/seriouslysean/RecipeVacuum?label=version&sort=semver)](https://github.com/seriouslysean/RecipeVacuum/releases)
 [![GitHub stars](https://img.shields.io/github/stars/seriouslysean/RecipeVacuum?style=social)](https://github.com/seriouslysean/RecipeVacuum)
 
-The amount of recipes being sold around here is way too high! Some I don't understand, but most I just can't afford. I "repurposed" the guild vacuum to siphon them all up for me, so I can go smash something worth a few silver instead!
+The amount of recipes being sold around here is way too high! Some I don't understand, but most I just can't afford. I "repurposed" the guild vacuum to siphon up the telemetry for me, so I can go smash something worth a few silver instead!
 
 Part of [Jig Boltgrip's Toolkit](https://github.com/seriouslysean/JigBoltgripToolkit), the main repository: the shared library, the standards and the list of addons. What it does and how to use it: [docs/using.md](docs/using.md).
 
