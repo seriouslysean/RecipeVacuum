@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/github/v/tag/seriouslysean/RecipeVacuum?label=version&sort=semver)](https://github.com/seriouslysean/RecipeVacuum/releases)
 [![GitHub stars](https://img.shields.io/github/stars/seriouslysean/RecipeVacuum?style=social)](https://github.com/seriouslysean/RecipeVacuum)
 
-Remembers every recipe you find and where it comes from.
+There are way too many recipes for sale around here! Some use materials I don't have access to, and others are just too expensive. I didn't feel like thinking about it anymore, so I "repurposed" the guild vacuum to siphon up the information for me. Now I'm free to go smash something worth a few silver instead!
 
 Part of [Jig Boltgrip's Toolkit](https://github.com/seriouslysean/JigBoltgripToolkit), the main repository: the shared library, the standards and the list of addons. What it does and how to use it: [docs/using.md](docs/using.md).
 

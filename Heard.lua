@@ -180,7 +180,6 @@ end
 
 local function Note(bucket, id, window)
 	local met = ns.db.met[bucket]
-	if not ns.IsMine(ns.db.metBy[bucket], id) then ns.MarkMine(ns.db.metBy[bucket], id) end
 	if met[id] and met[id] <= LEVEL.SELF then return end
 	met[id] = LEVEL.SELF
 	if bucket == "recipes" then
@@ -206,7 +205,6 @@ end
 -- True when it is new.
 function ns.NoteKnown(recipeID)
 	local met = ns.db.met.recipes
-	ns.MarkMine(ns.db.metBy.recipes, recipeID)
 	if met[recipeID] == LEVEL.SELF then return false end
 	met[recipeID] = LEVEL.SELF
 	return true

@@ -75,7 +75,7 @@ def parse(text):
 
 
 FIELDS = {"kind", "npc", "object", "container", "fishing", "zone", "quest", "faction", "skill", "cost", "price", "limited", "spellID", "choice",
-          "finisher", "giverItem", "map", "x", "y", "area", "instance", "count", "seen", "build", "rev", "by", "at",
+          "finisher", "giverItem", "map", "x", "y", "area", "instance", "count", "seen", "build", "rev", "at",
           "finderClass", "finderRace", "finderLevel", "finderSkills"}
 
 
@@ -85,18 +85,7 @@ def main(path, out, label):
     if not isinstance(db, dict):
         sys.exit("no RecipeVacuumDB in " + path)
     os.makedirs(out, exist_ok=True)
-    issues, people, now = [], {}, time.time()
-
-    def me(mark):
-        # A mark is the character's number (schema 16); a save from before holds GUIDs, which get a label of their own.
-        if mark == 0:
-            return "before"  # schema 17: found before characters were told apart
-        if isinstance(mark, int):
-            return "me-%d" % mark
-        return people.setdefault(mark, "old-%d" % (len(people) + 1))
-
-    def who(marks):
-        return " ".join(sorted(me(guid) for guid, is_set in (marks or {}).items() if is_set))
+    issues, now = [], time.time()
 
     npcs, objects = db.get("npcs") or {}, db.get("objects") or {}
     finds, seen_keys = [], set()
@@ -129,13 +118,13 @@ def main(path, out, label):
                         if not name:
                             issues.append("%s: %s %s has no name" % (where, *source))
                     finds.append([label, layer, bucket, number, entry.get("kind"), source[0], source[1], name, entry.get("map"), entry.get("area"),
-                                  entry.get("instance"), x, y, entry.get("count"), entry.get("seen"), entry.get("build"), who(entry.get("by")),
+                                  entry.get("instance"), x, y, entry.get("count"), entry.get("seen"), entry.get("build"),
                                   entry.get("finderClass"), entry.get("finderRace"), entry.get("finderLevel"), entry.get("finderSkills")])
     sightings = []
-    met, met_by = db.get("met") or {}, db.get("metBy") or {}
+    met = db.get("met") or {}
     for bucket in ("recipes", "items"):
         for number, level in (met.get(bucket) or {}).items():
-            sightings.append([label, bucket, number, level, who((met_by.get(bucket) or {}).get(number))])
+            sightings.append([label, bucket, number, level])
 
     def line_fields(line):
         pairs = re.findall(r'([a-z_0-9]+)=("(?:[^"\\]|\\.)*"|\S*)', line)
@@ -204,8 +193,8 @@ def main(path, out, label):
         events.append([label, current.get("day") or day, clock, event, " ".join("%s=%s" % pair for pair in fields.items())])
 
     for name, header, rows in (
-        ("finds", "player layer bucket id kind source source_id source_name map area instance x y count seen build characters finder_class finder_race finder_level finder_skills", finds),
-        ("sightings", "player bucket id level characters", sightings),
+        ("finds", "player layer bucket id kind source source_id source_name map area instance x y count seen build finder_class finder_race finder_level finder_skills", finds),
+        ("sightings", "player bucket id level", sightings),
         ("sessions", "player day clock event build character level avg_ms peak_ms over_1ms over_5ms over_10ms", sessions),
         ("events", "player day clock event fields", events),
     ):
@@ -218,7 +207,7 @@ def main(path, out, label):
         handle.write("".join(sorted(scrub(line) + "\n" for line in issues)))
     print("Names in free text can only be removed when the save names its characters.")
     print("finds %d, sightings %d, sessions %d, log lines %d, issues %d, characters %d" % (
-        len(finds), len(sightings), len(sessions), len(events), len(issues), db.get("characters") or len(people)))
+        len(finds), len(sightings), len(sessions), len(events), len(issues), db.get("characters") or 0))
 
 
 if __name__ == "__main__":

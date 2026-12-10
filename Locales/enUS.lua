@@ -35,21 +35,25 @@ L["%d recipe seen in a trade!"] = true
 L["%d recipes seen in a trade!"] = true
 L["%d recipe seen in the mail!"] = true
 L["%d recipes seen in the mail!"] = true
-L["%d recipe seen in a linked profession!"] = true
-L["%d recipes seen in a linked profession!"] = true
+L["%d recipe read from another crafter!"] = true
+L["%d recipes read from another crafter!"] = true
 L["%d recipe heard in public chat!"] = true
 L["%d recipes heard in public chat!"] = true
 L["%d recipe heard from your group!"] = true
 L["%d recipes heard from your group!"] = true
 L["%d recipe heard from your guild!"] = true
 L["%d recipes heard from your guild!"] = true
-L["%d recipe heard in whispers!"] = true
-L["%d recipes heard in whispers!"] = true
+L["%d recipe whispered to you!"] = true
+L["%d recipes whispered to you!"] = true
 L["%d recipe heard nearby!"] = true
 L["%d recipes heard nearby!"] = true
 L["Coordinates locked! %s triangulated in %s! %s deployed!"] = true
 L["Coordinates locked! %s triangulated! %s deployed!"] = true
 L["Hostiles detected! Refusing to triangulate under fire!"] = true
+L["sputters and grinds"] = true
+L["clicks rapidly"] = true
+L["Malfunction detected! Saved entries unreadable! Backed up and starting over!"] = true
+L["Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!"] = true
 
 -- Panel (Panel.lua, List.lua, Details.lua)
 L["Skill %d to %d"] = true
@@ -90,9 +94,10 @@ L["Show Chat Alerts"] = true
 
 -- Commands (Settings.lua)
 L["Copy the recipe sources you found"] = true
-L["Export Recipe Sources"] = true
-L["Export"] = true
+L["Copy Recipe Sources"] = true
 L["Opens a window of every recipe source you found, ready to copy."] = true
+L["Show the recipe panel"] = true
+L["Show Recipe Panel"] = true
 
 -- Tooltips (Sources.lua)
 L["Trainer"] = true
@@ -104,8 +109,5 @@ L["from %d creatures"] = true
 L["in %d zone"] = true
 L["in %d zones"] = true
 L["and %d more"] = true
-
--- The rank mark's tooltip (Ranks.lua)
-L["Click to pin the first of %d places."] = true
 
 -- Chat (Core.lua)

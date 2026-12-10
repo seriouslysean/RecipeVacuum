@@ -1,7 +1,7 @@
 -- Prints Blizzard's profession window against our panel from a `layout` record (docs/dev.md, "Working build").
 -- Every number is in pixels from its pane's own top-left; differences over 1 px are flagged. The working build records each view
 -- by itself ("choice", "empty", "details", "places"; LayoutViews.lua), one per view, the newest session's; no argument prints the
--- newest record of every view under its own heading. Typed records ("Profession / Recipe @ time") count as the view "typed".
+-- newest record of every view under its own heading. Typed records ("Profession / Recipe") count as the view "typed".
 --   luajit tools/layout-diff.lua <SavedVariables/RecipeVacuum.lua> [--list | view | "Engineering / Reagent Bot" | full record name]
 local path, wanted = arg[1], arg[2]
 assert(path, "usage: luajit tools/layout-diff.lua <SavedVariables/RecipeVacuum.lua> [--list | view | name]")
@@ -16,7 +16,7 @@ if wanted == "--list" then
 	for _, key in ipairs(names) do print(("%-8s %s  %s"):format(ViewOf(key), tostring(layouts[key].version), key)) end
 	return
 end
--- The records to print: a view's newest, an exact or prefixed record name, or with no argument every view's newest.
+-- The records to print: a view's newest, an exact record name, or with no argument every view's newest.
 local chosen, seen = {}, {}
 for index = #names, 1, -1 do
 	local key = names[index]
@@ -24,7 +24,7 @@ for index = #names, 1, -1 do
 	if not wanted and not seen[view] then
 		seen[view] = true
 		table.insert(chosen, 1, key)
-	elseif wanted and not seen.found and (view == wanted or key == wanted or key:sub(1, #wanted + 3) == wanted .. " @ ") then
+	elseif wanted and not seen.found and (view == wanted or key == wanted) then
 		seen.found = true
 		chosen = { key }
 	end

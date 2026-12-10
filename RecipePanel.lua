@@ -11,7 +11,8 @@ function ns.SourceTarget(observation)
 	if mapID and x and C_Map.CanSetUserWaypointOnMap(mapID) and not ns.IsOtherFactionNPC(observation) then
 		local name = ns.SourceInfo(observation) or UNKNOWN
 		local place = ns.PlaceName(observation, C_Map.GetMapInfo(mapID)) -- a drop names its subzone
-		return { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y }
+		return { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y,
+			npc = observation.quest and ns.QuestNPC(observation) or nil }
 	end
 end
 
@@ -69,17 +70,40 @@ function ns.ShowOnMap(target)
 	-- and opens the map, so chat keeps the pins set before.
 	local link = C_Map.GetUserWaypointHyperlink and C_Map.GetUserWaypointHyperlink()
 	if not ns.toolkit.Readable(link) or link == "" then link = MAP_PIN end
-	local named, placed = target.name and target.name ~= UNKNOWN, target.place and target.place ~= UNKNOWN
+	-- A quest is pinned at its NPC, so the line names that NPC, read now: its name can arrive after the row was drawn.
+	local name = target.npc and ns.NPCName(target.npc) or target.name
+	local named, placed = name and name ~= UNKNOWN, target.place and target.place ~= UNKNOWN
 	if named and placed then
-		ns.toolkit:Say(ns.module, ns.voice.pinned, target.name, target.place, link)
+		ns.toolkit:Say(ns.module, ns.voice.pinned, name, target.place, link)
 	elseif named or placed then
-		ns.toolkit:Say(ns.module, ns.voice.pinnedPlace, named and target.name or target.place, link)
+		ns.toolkit:Say(ns.module, ns.voice.pinnedPlace, named and name or target.place, link)
 	end
 end
 
 -- The game's own /mappin opens the map in Blizzard's code, the one way measured clean on the Deck.
 local shields = {} -- [control] = the secure button over it
 local HOVER_STRATA = "FULLSCREEN_DIALOG" -- above the place list's DIALOG
+
+-- The button is UIParent's, so a scroll frame's clip does not reach it: its hit rect is cut to the part of
+-- the control in view, or the mouse would press a place scrolled out of the list. Wholly out of view it is
+-- disabled: the gamepad's A presses the cursor's button by MouseDown and MouseUp, past the hit rect, and
+-- skips only a disabled one (Blizzard_GamepadSmartNavigation/Utility.lua, SmartNavigation_IsCurrentButtonClickable).
+local function ClipToView(shield, control)
+	local view = control.scrollFrame
+	local top, bottom = view and view:GetTop(), view and view:GetBottom()
+	local controlTop, controlBottom = control:GetTop(), control:GetBottom()
+	local cutTop, cutBottom, out = 0, 0, false
+	if top and bottom and controlTop and controlBottom and controlTop > controlBottom then
+		local height = controlTop - controlBottom
+		local scale = control:GetEffectiveScale() / shield:GetEffectiveScale()
+		cutTop = math.min(height, math.max(0, controlTop - top))
+		cutBottom = math.min(height - cutTop, math.max(0, bottom - controlBottom))
+		out = cutTop + cutBottom >= height
+		cutTop, cutBottom = cutTop * scale, cutBottom * scale
+	end
+	shield:SetHitRectInsets(0, 0, cutTop, cutBottom)
+	shield:SetEnabled(not out)
+end
 
 local function Place(shield)
 	local control = shield.control
@@ -89,12 +113,14 @@ local function Place(shield)
 			shield.target.y * ns.COORDINATE_SCALE))
 		shield:ClearAllPoints()
 		shield:SetAllPoints(control)
+		ClipToView(shield, control)
 		shield:SetFrameStrata(control:GetFrameStrata())
 		shield:SetFrameLevel(control:GetFrameLevel() + 5)
 		shield:Show()
 	else
 		shield:Hide()
 		shield:ClearAllPoints()
+		shield:Disable() -- A presses a hidden button too (ClipToView); placing it enables it again
 	end
 end
 
@@ -128,6 +154,9 @@ local function MakeShield(control)
 		if not shield.pinned then control:Click() end
 		shield.pinned = nil
 	end)
+	-- The cursor stops on this button, not the control: the control's select scrolls it into view.
+	shield.OnSmartNavSelect = function() if control.OnSmartNavSelect then control:OnSmartNavSelect() end end
+	shield.OnSmartNavDeselect = function() if control.OnSmartNavDeselect then control:OnSmartNavDeselect() end end
 	shield:SetScript("OnEnter", function()
 		control:LockHighlight()
 		local enter = control:GetScript("OnEnter")
@@ -177,12 +206,18 @@ function ns.PinNavFrame(control)
 	return shield and shield:IsShown() and shield or control
 end
 
--- Protected frames cannot be hidden or moved in combat, so
--- they go before it; Map Pin is greyed out until it ends.
+-- Shown or not: a place the list stops showing hides its secure button with the cursor still on it.
+function ns.PinShieldOf(control)
+	return shields[control]
+end
+
+-- Protected frames cannot be hidden, moved or disabled in combat,
+-- so they go before it; Map Pin is greyed out until it ends.
 function ns.HidePinShields()
 	for _, shield in pairs(shields) do
 		shield:Hide()
 		shield:ClearAllPoints()
+		shield:Disable()
 	end
 end
 

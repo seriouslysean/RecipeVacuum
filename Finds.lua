@@ -82,38 +82,41 @@ end
 
 -- Called by the toolkit for each row of a kind this
 -- version reads; false carries the reason the log shows.
+-- Number fields, each with its own refusal: a reason is a fixed snake_case code, never built from the row (kit docs/sharing.md).
+local NUMBER_FIELDS = { b = "bad_field_b", sk = "bad_field_sk", c = "bad_field_c", p = "bad_field_p", sp = "bad_field_sp" }
+
 local function ValidRow(row)
-	if not SourceField(row) then return false, "has no valid source" end
+	if not SourceField(row) then return false, "no_valid_source" end
 	-- An ID that is not a recipe item would wait in pendingItems for good.
-	if row.i and not ns.IsRecipeItem(row.i) then return false, "item is not a recipe item" end
-	if row.r and not C_TradeSkillUI.GetTradeSkillLineForRecipe(row.r) then return false, "recipe is unknown" end
+	if row.i and not ns.IsRecipeItem(row.i) then return false, "item_not_recipe_item" end
+	if row.r and not C_TradeSkillUI.GetTradeSkillLineForRecipe(row.r) then return false, "recipe_unknown" end
 	-- Each kind carries only its own identity: a quest ID on quests, a drop's origin on drops.
 	-- Absent means nil: false is a value a peer can send, and it would be saved as the source.
-	if row.k ~= "quest" and row.q ~= nil then return false, "carries a quest ID" end
+	if row.k ~= "quest" and row.q ~= nil then return false, "carries_quest_id" end
 	for _, field in ipairs({ "o", "ci", "fi", "z", "a", "di", "cn" }) do
-		if row.k ~= "drop" and row[field] ~= nil then return false, "carries a drop's fields" end
+		if row.k ~= "drop" and row[field] ~= nil then return false, "carries_drop_fields" end
 	end
-	if not (OptionalID(row.a) and OptionalID(row.di) and OptionalID(row.cn)) then return false, "bad area, instance or count" end
-	if (row.x == nil) ~= (row.y == nil) then return false, "position has one coordinate" end
-	if not (wire.Optional(wire.Name, row.nm, MAX_NAME_LENGTH) and wire.Optional(wire.Name, row.on, MAX_NAME_LENGTH)) then return false, "bad name" end
-	if not (OptionalID(row.n) and OptionalID(row.fn) and OptionalID(row.gi)) then return false, "bad NPC, finisher or giver item" end
-	if row.m ~= nil and not (PositiveID(row.m) and C_Map.GetMapInfo(row.m)) then return false, "unknown map" end
-	if row.fi ~= nil and not (PositiveID(row.fi) and C_Map.GetMapInfo(row.fi)) then return false, "unknown fishing zone" end
-	if row.z ~= nil and not (PositiveID(row.z) and C_Map.GetMapInfo(row.z)) then return false, "unknown roll zone" end
-	if not (wire.Optional(wire.Coordinate, row.x) and wire.Optional(wire.Coordinate, row.y)) then return false, "coordinate out of range" end
-	if row.f ~= nil and not FACTIONS[row.f] then return false, "bad faction" end
-	if row.nf ~= nil and not NPC_FACTIONS[row.nf] then return false, "bad NPC faction" end
-	if row.s ~= nil and not wire.Time(row.s) then return false, "seen time is not a past time" end
-	for _, field in ipairs({ "b", "sk", "c", "p", "sp" }) do
-		if not wire.Optional(wire.Number, row[field]) then return false, "bad " .. field end
+	if not (OptionalID(row.a) and OptionalID(row.di) and OptionalID(row.cn)) then return false, "bad_area_instance_or_count" end
+	if (row.x == nil) ~= (row.y == nil) then return false, "one_coordinate" end
+	if not (wire.Optional(wire.Name, row.nm, MAX_NAME_LENGTH) and wire.Optional(wire.Name, row.on, MAX_NAME_LENGTH)) then return false, "bad_name" end
+	if not (OptionalID(row.n) and OptionalID(row.fn) and OptionalID(row.gi)) then return false, "bad_npc_finisher_or_giver_item" end
+	if row.m ~= nil and not (PositiveID(row.m) and C_Map.GetMapInfo(row.m)) then return false, "unknown_map" end
+	if row.fi ~= nil and not (PositiveID(row.fi) and C_Map.GetMapInfo(row.fi)) then return false, "unknown_fishing_zone" end
+	if row.z ~= nil and not (PositiveID(row.z) and C_Map.GetMapInfo(row.z)) then return false, "unknown_roll_zone" end
+	if not (wire.Optional(wire.Coordinate, row.x) and wire.Optional(wire.Coordinate, row.y)) then return false, "coordinate_out_of_range" end
+	if row.f ~= nil and not FACTIONS[row.f] then return false, "bad_faction" end
+	if row.nf ~= nil and not NPC_FACTIONS[row.nf] then return false, "bad_npc_faction" end
+	if row.s ~= nil and not wire.Time(row.s) then return false, "seen_not_past" end
+	for field, reason in pairs(NUMBER_FIELDS) do
+		if not wire.Optional(wire.Number, row[field]) then return false, reason end
 	end
-	if row.sp ~= nil and not PositiveID(row.sp) then return false, "bad spell" end
-	if not (wire.Optional(wire.Flag, row.l) and wire.Optional(wire.Flag, row.ch)) then return false, "bad flag" end
-	if not (OptionalID(row.wc) and OptionalID(row.wr) and OptionalID(row.wl)) then return false, "bad finder" end
+	if row.sp ~= nil and not PositiveID(row.sp) then return false, "bad_spell" end
+	if not (wire.Optional(wire.Flag, row.l) and wire.Optional(wire.Flag, row.ch)) then return false, "bad_flag" end
+	if not (OptionalID(row.wc) and OptionalID(row.wr) and OptionalID(row.wl)) then return false, "bad_finder" end
 	-- Skill line and rank pairs, "164:210,185:75": digits
 	-- only, and at most as long as a character's professions.
 	if row.wp ~= nil and not (type(row.wp) == "string" and #row.wp <= MAX_SKILLS_LENGTH and row.wp:find("^%d+:%d+[%d:,]*$")) then
-		return false, "bad finder skills"
+		return false, "bad_finder_skills"
 	end
 	return true
 end
@@ -126,12 +129,16 @@ local MERGED_FIELDS = {
 	giverItem = "gi", map = "m", x = "x", y = "y", area = "a", instance = "di", count = "cn",
 }
 
+-- The kinds whose own rows hold a map (Record.lua): a drop's place and a quest's giving. A trainer's or vendor's m is only
+-- its NPC's position.
+local HOLDS_MAP = { drop = true, quest = true }
+
 -- The toolkit skips the rest.
 local KNOWN_KINDS = { trainer = true, vendor = true, quest = true, drop = true }
 -- A peer's rows cannot be checked against the game, so they cannot grow a recipe without end.
 local MAX_SHARED_SOURCES = 64
 
--- Sources other players' finds brought that the player did not hold, from every batch since the last
+-- Sources other players' finds added to the shared layer, from every batch since the last
 -- transition, said as one line at the next (Heard.lua, SayHeard); kept only until then, as its counts are.
 local news = { sources = 0, traced = 0, batches = 0 }
 
@@ -148,21 +155,11 @@ function ns.SayShared()
 	end
 end
 
--- Whether a source new to the shared layer can be news to the player: its recipe is known, as a
--- sighting's must be (Heard.lua), and of the character's professions. Also whether it is the first
--- source the player can see for a recipe they came across (an entry traced), and the player's own
--- sources to compare it with. The share's self test merges onto a scratch copy with no own layer: no news.
-local function MayBeNews(row, which, id, caps)
-	local db = ns.db
-	local recipeID = row.r or ns.GetSeededRecipe(row.i) or db.itemRecipe[row.i]
-	if not (db.found and recipeID and ns.HasProfession(recipeID, caps)) then return false end
-	return true, ns.OnlySeen(which, id, ns.VisibleLayers()), db.found[which][id]
-end
-
 -- Returns whether anything changed.
 local function MergeFinds(rows)
 	local db, changed, capped = ns.db, false, 0
-	local sources, traced, caps = 0, 0, nil
+	-- The share's self test merges onto a scratch copy with no own layer: no news.
+	local sources, traced, counts = 0, 0, db.found ~= nil
 	for _, row in ipairs(rows) do
 		local wireField = SourceField(row)
 		local field, value = IDENTITY[wireField], row[wireField]
@@ -180,11 +177,9 @@ local function MergeFinds(rows)
 				if not db.npcs[row.n].faction then ns.NoteNPCFaction(row.n, row.nf) end
 			end
 			if row.o then ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) end
-			-- Asked before the source joins the shared layer, which the first-source test reads.
-			local candidate, first, own = false, false, nil
+			local added = false
 			if not observation then
-				caps = caps or ns.GetProfessionCaps() -- read once a batch
-				candidate, first, own = MayBeNews(row, which, id, caps)
+				added = counts
 				observation = { kind = row.k, [field] = value, map = row.k == "drop" and row.m or nil }
 				table.insert(bucket[id], observation)
 				changed = true
@@ -203,7 +198,7 @@ local function MergeFinds(rows)
 			local seen = row.s or 0
 			for name, key in pairs(MERGED_FIELDS) do
 				local incoming = row[key]
-				if incoming ~= nil and name ~= "x" and name ~= "y" then
+				if incoming ~= nil and name ~= "x" and name ~= "y" and (name ~= "map" or HOLDS_MAP[row.k]) then
 					local current, learned = observation[name], at[name]
 					-- Equal times: the higher value wins, so every player settles on the same one.
 					local tie = seen == learned and incoming ~= current and tostring(incoming) > tostring(current)
@@ -249,10 +244,11 @@ local function MergeFinds(rows)
 			if seen > (observation.seen or 0) then
 				observation.seen, observation.build = seen, row.b or observation.build
 			end
-			-- Compared once the row's place and giver are on it; another faction's NPC is no source the player sees.
-			if candidate and not ns.IsOtherFactionNPC(observation) and not ns.HoldsSource(own, observation) then
+			-- Every source new to the shared layer counts, whatever the profession (docs/voice.md, "Counting"); compared
+			-- once the row's place and giver are on it, as a drop whose twin is already shared is listed as one.
+			if added and not ns.HoldsTwin(bucket[id], observation) then
 				sources = sources + 1
-				if first then traced = traced + 1 end
+				if ns.Traces(which, id, observation, ns.VisibleLayers()) then traced = traced + 1 end
 			end
 			if row.i and not db.itemRecipe[row.i] and not ns.GetSeededRecipe(row.i) then
 				db.pendingItems[row.i] = db.pendingItems[row.i] or {}

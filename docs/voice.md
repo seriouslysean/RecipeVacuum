@@ -8,19 +8,22 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 
 - "Extraction complete! 8 sources siphoned from Stephen Ryback!": a vendor, trainer, quest, loot window or roll recorded new sources (Sources).
 - "... siphoned in The Deadmines!": the same with no giver to show (Sources).
-- "Signal received! 3 sources siphoned from friends!": peers' finds brought sources the player's own lack, at the next transition (Sources).
+- "Signal received! 3 sources siphoned from friends!": peers' finds added sources to the shared layer, at the next transition (Sources).
 - "Analysis complete! 3 sources identified in The Deadmines!": outside, once a dungeon's unnamed creatures are asked to the end, the sources a lookup named (Sources).
 - "2 recipes seen at the auction house!" (bags, bank, guild bank, trade, mail): that window closes on recipes first met in it (Sightings).
-- "14 recipes seen in a linked profession!": another player's profession was read (Sightings).
-- "3 recipes heard in public chat!" (group, guild, whispers, nearby): recipes linked in chat (Everything).
+- "14 recipes read from another crafter!": another player's profession was read (Sightings).
+- "3 recipes heard in public chat!" (group, guild, nearby): recipes linked in chat (Everything).
+- "3 recipes whispered to you!": recipes linked in a whisper (Everything).
 - "Coordinates locked! Stephen Ryback triangulated in Stormwind City! [Map Pin Location] deployed!": a press set a map pin (any level).
 - "Hostiles detected! Refusing to triangulate under fire!": once a session, combat greyed out Map Pin (any level).
+- "Malfunction detected! Saved entries unreadable! Backed up and starting over!", after the noise "sputters and grinds": once, at the login that finds a saved file that is not a table and backs it up (always; Show Chat Alerts does not turn it off).
+- "Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!", after the noise "clicks rapidly": at each login while the saved file is from a newer version (always; Show Chat Alerts does not turn it off).
 - Add "N entries traced!" when recipes only seen before got their first source.
 
 ## Counting
 
-- Count a shared source only when new to the shared layer, absent from the own layer, and for a recipe already known.
-- Count a dungeon drop with or without its creature as one source.
+- Count a shared source when new to the shared layer, whatever its recipe's profession and whether the own layer holds it too.
+- Count a drop with or without its creature, in a dungeon or a zone, as one source, in either layer and in a roll.
 - Count nothing for a refreshed shared source or a drop everyone saw.
 - Say one "Analysis complete!" a dungeon, by instance ID, and none when nothing was named.
 
@@ -34,7 +37,9 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 
 Say "from" a giver and "in" a place, as Blizzard's strings do: `TALENT_GRANTED_BY_ITEM` ("Learned from %s."), `CONTENT_TRACKING_BOSS_DROP_MINIMAL_FORMAT` ("Boss Drop: %s in %s").
 
-- Giver: creature, NPC, object, container, quest, fishing, friends.
+- Giver: creature, NPC, object, container, fishing, friends.
+- Say a quest's sources by the first that can be shown: its NPC, the item that starts it, the dungeon when its NPC's name cannot be shown there (said "in"), its title.
+- Name a quest's pinned NPC in Map Pin's line, and its title when no NPC name can be shown.
 - Place: zone, subzone, dungeon.
 - Choose the line by the kind of value in the slot, never by its text (`Announce`, `Record.lua`).
 - "Signal received!" never names a place, and "Analysis complete!" never a giver.

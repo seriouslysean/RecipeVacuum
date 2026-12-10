@@ -5,15 +5,26 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
-- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `announceNewFinds`, `alertLevel`, `openMap`, `levelPicked`.
+- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `announceNewFinds`, `alertLevel`, `openMap`, `levelPicked`, `panelClosed`, `listFilters`.
+- `panelClosed` is `true` while the player keeps the panel closed; unset is open, so it needs no schema step.
+- `listFilters` holds the filter arrow's boxes set away from their default, by key (`List.lua`, `LIST_FILTERS`): `available`, `unavailable`, `learned`, a source kind, `unknown`; unset is every default, so it needs no schema step.
 - Found: `RecipeVacuumDB.found`: what this account saw in play.
 - Shared: `RecipeVacuumDB.shared`: finds from friends, guild and group.
 - Links: `RecipeVacuumDB.itemRecipe`, `recipeItems`: recipe item links the seed lacks, dropped at load once the seed covers them.
 - Facts: `RecipeVacuumDB.recipeFacts`: a tooltip cache, rebuilt on a new game build.
-- Scan: `RecipeVacuumDB.devScan`: written by `/recipevacuum scan` and laid over the seed for the session.
+- Development tables, from the debug blocks:
+  - `devLog`, `devLogRun`, `devLogKind`, `watch`: the toolkit's log, its run's first line, the kind of build that wrote it and whether a run is open; written by the working build and a tester build.
+  - `devScan`: `/recipevacuum scan`'s recipe items, laid over the seed for the session; `tools/seed.lua` reads it.
+  - `devLayout`: the layout records, one per view (`LayoutViews.lua`) and one per profession and recipe typed (`/recipevacuum layout`), read by `tools/layout-diff.lua`.
+  - `devAreas`: the map and area log as the player moves.
+  - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
+  - `devShareTest`: the last `/recipevacuum sharetest` run's lines.
+  - The rest are the working build's alone: a tester build has no development commands and records no layout or areas.
 - Share My Finds (`RecipeVacuumDB.shareFinds`) is the one account option (kit decision 0103).
 - Every other `RecipeVacuumDB` key is the account's.
 - A character with no saved options starts from `RecipeVacuumDB.newCharacter`, then from the defaults.
+- A saved variable that is not a table is replaced by a fresh one that loads as a first run, holding the old value under `setAside` when it is a number, true or false, or a string, cut to the kit's limit (kit `LoadSaved`).
+- A save from a newer version is left as it is: the addon runs on empty copies that are not saved or shared.
 - The export holds Found only.
 
 ## Observations
@@ -62,11 +73,10 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Characters
 
-- `observation.by[number]` and `RecipeVacuumDB.metBy.recipes`, `.items` keep which characters a find or sighting came to.
+- A character's number keys `unsourcedKnown` and `learnedReads`; finds and sightings keep no character.
 - The number is the kit's `Character`, kept in `RecipeVacuumCharDB.character`, and the account keeps only the count (`characters`).
 - `RecipeVacuum.lua`, the file a player sends, holds no character GUID, and a spec fails if one is saved.
-- `0` (`ns.BEFORE_MARKS`) marks finds from before marks, and counts for a character that existed then (`RecipeVacuumCharDB.fromBefore`).
-- Marks are never sent or exported: a shared row and an export carry only `WireRow`'s fields (`Finds.lua`).
+- The number is never sent or exported: a shared row and an export carry only `WireRow`'s fields (`Finds.lua`).
 
 ## Finder
 
@@ -76,7 +86,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Ranks
 
-- `ranks[skill line][cap]`: a rank and its sources (trainer, book or quest), the cap it raises from.
+- `ranks[skill line][cap]`: a rank and its sources (trainer, book or quest), the cap it raises from; a trainer's rank whose spell the seed names is kept on the seed's line at its band's cap; `spell`, and from a trainer offering it `level` (above 1) and `skill` (above 0), what it requires. Saves without them read as unknown.
 - Kept per account and never sent.
 
 ## Trainer spells
@@ -97,12 +107,18 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Send hidden addon messages only.
 - The transport is the toolkit's share ([docs/sharing.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/sharing.md)).
 - This addon supplies the row shape in `Finds.lua`.
-- Prefixes `RecipeVacuum2` and `RecipeVacuum2D`: protocol 2.
-- Saved: `exchange.id`, `revision`, `received`.
+- Prefixes `RecipeVacuum2g` and `RecipeVacuum2gD`: protocol 2, then the kit's transport version `g`, so no release before it hears them. `RecipeVacuum2gT` carries only the working build's share test (`/recipevacuum sharetest`), a whisper to yourself.
+- Saved in `exchange`:
+  - `id`, `revision`: the collection and its newest revision.
+  - `received`, `receivedGeneration`: each peer's cursor and the generation it was taken under.
+  - `generation`: this session's, 16 characters; `exposed` once a message carried it.
+  - `ledger`: earlier sessions' generations peers heard, each with its tip, at most 4096.
+  - `reread`: `1` once a cursor saved before it was emptied.
+  - `delivery`: `"group"` only where a working build switched it (`setway`).
 
-1. A probe (collection ID, revision) goes out on joining a guild or group, reconnecting, and a friend coming online. With Share My Finds off it carries `0-0`, revision 0.
+1. A probe (collection ID, generation, revision) goes out on joining a guild or group, reconnecting, and a friend coming online. With Share My Finds off it carries `0-0`, a generation of `A`s and revision 0.
 2. A peer that is behind whispers a request for everything after its revision.
-3. The owner replies with one batch of about 4 kB, and the receiver asks again, up to 64 replies.
+3. The owner replies with one message of at most 255 bytes, the most rows that fit (64 at most), and the receiver asks again, up to 64 replies.
 4. The rest follows at the next probe (toolkit decision 0087).
 
 ### Received rows
@@ -136,7 +152,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Shared beyond what the game shows: one collection ID per account, so peers running the addon can tell two characters are one player.
 - A drop or fishing find carries where the player stood and when.
 - Share My Finds off stops both.
-- Not sent: `met`, ranks, trainer spells, learned reads, character marks, names.
+- Not sent: `met`, ranks, trainer spells, learned reads, names.
 
 ## Schema
 
@@ -159,7 +175,9 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 14 | `learnedReads` and `unsourcedKnown` added |
 | 15 | Options move to `RecipeVacuumCharDB`; the account's values kept as `newCharacter` |
 | 16 | Per-character data keyed by number, not GUID; `unsourcedKnown`, `learnedReads`, `metBy` emptied, `by` dropped |
-| 17 | Unmarked finds and sightings get `0`; a character saved before 17 is `fromBefore` |
+| 17 | Unmarked finds and sightings get `0` (removed by 22) |
 | 18 | Share My Finds is the account's; `newCharacter.shareFinds` taken back, off winning |
 | 19 | Every peer's cursor (`exchange.received`) emptied, so each is asked again from the start |
 | 20 | Names a peer sent dropped; a name is this client's own reading from here on |
+| 21 | Rank records whose spell the seed names moved to its line and band, merged with the record there; book and quest credits at cap 0 dropped |
+| 22 | `by` on finds and `metBy` removed, and the map on a peer's trainer and vendor rows; a character's `fromBefore` is removed as its own table comes up to 22 |

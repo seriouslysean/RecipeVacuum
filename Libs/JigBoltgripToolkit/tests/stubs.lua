@@ -27,6 +27,15 @@ function client.GlobalStrings()
 	return client.strings
 end
 
+-- What the client has (tests/clientapi.lua, from tools/client-api.lua), read once.
+function client.API()
+	if not client.api then
+		local here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+		client.api = dofile(here .. "/clientapi.lua")
+	end
+	return client.api
+end
+
 -- Unknown globals become stubs; a name read and never set still reads the same stub each time. Names in
 -- client.unset stay nil: LibStub before it loads, and an addon's saved variables before the client reads them.
 client.unset = { LibStub = true }
@@ -48,6 +57,21 @@ setmetatable(_G, { __index = function(globals, name)
 	rawset(globals, name, stub)
 	return stub
 end })
+
+-- The client's own mixin functions, which addon code builds its frames with: a stub would drop every method they copy.
+-- Blizzard_SharedXMLBase/Mixin.lua.
+function Mixin(object, ...)
+	for index = 1, select("#", ...) do
+		for key, value in pairs((select(index, ...))) do object[key] = value end
+	end
+	return object
+end
+function CreateFromMixins(...) return Mixin({}, ...) end
+function CreateAndInitFromMixin(mixin, ...)
+	local object = CreateFromMixins(mixin)
+	object:Init(...)
+	return object
+end
 
 -- Plain Lua the client adds.
 date = os.date
@@ -92,6 +116,7 @@ SlashCmdList = {}
 UISpecialFrames = {}
 NORMAL_FONT_COLOR = { WrapTextInColorCode = function(_, text) return text end }
 HIGHLIGHT_FONT_COLOR = NORMAL_FONT_COLOR
+RED_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cffff2020" .. text .. "|r" end }
 GRAY_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cff808080" .. text .. "|r" end }
 LIGHTGRAY_FONT_COLOR = { r = 0.75, g = 0.75, b = 0.75 }
 -- Class colors are color objects in the client, so addon code may call their methods.
@@ -108,7 +133,11 @@ RAID_CLASS_COLORS = setmetatable({}, { __index = function()
 	return { r = 1, g = 1, b = 1, colorStr = "ffffffff", WrapTextInColorCode = function(_, text) return text end,
 		GenerateHexColor = function() return "ffffffff" end, GetRGB = function() return 1, 1, 1 end }
 end })
-DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) client.chat[#client.chat + 1] = text end }
+-- One chat window, showing System messages as the client's first window does: a printed line lands in client.chat.
+ChatFrame1 = { AddMessage = function(_, text) client.chat[#client.chat + 1] = text end,
+	ContainsMessageGroup = function(_, group) return group == "SYSTEM" end }
+CHAT_FRAMES = { "ChatFrame1" }
+DEFAULT_CHAT_FRAME = ChatFrame1
 C_AddOns = { GetAddOnMetadata = function(addon, field) return field == "Title" and addon or nil end,
 	IsAddOnLoaded = function() return false end } -- no other addon is installed beside the one checked
 C_Map = { GetBestMapForUnit = function() return nil end, GetMapInfo = function() return nil end,
@@ -120,7 +149,13 @@ end, ContinueOnPlayerLogin = function(callback) callback() end }
 hooksecurefunc = function() end
 
 -- Frames record their event handlers, so a test can fire the client's events (client.Fire). Any other
--- frame method is a stub.
+-- frame method is a stub. A frame or region made without a template, of a type the client's API documentation has its own
+-- system for (SimpleButtonAPI for a Button), answers only the documented widget methods and nil for any other name, as the
+-- client does: a call to a method the client lacks then fails here too, as "attempt to call method 'Name' (a nil value)".
+-- An unknown name reads as nil rather than raising, since an addon reads its own fields on a frame before it sets them
+-- (`self.rows = self.rows or {}`) and tests a method before calling it. Neither the docs nor Blizzard's Lua say which
+-- systems a type inherits, so any documented widget method passes on any such type. A template adds methods the docs never
+-- list, so its frames answer any name.
 client.frames = {}
 -- Forgets every frame made so far, for a spec that loads the addon again per case.
 function client.ClearFrames() client.frames = {} end
@@ -135,8 +170,32 @@ local frameMeta = { __index = function(_, name)
 	if name == "CreateActor" then return function() return setmetatable({}, actorMeta) end end
 	return client.Stub("frame." .. name)
 end }
-function CreateFrame()
-	local frame = setmetatable({ events = {}, scripts = {} }, frameMeta)
+local strictTypes, widgetMethods
+local function Strict(kind, template)
+	if not strictTypes then
+		strictTypes, widgetMethods = {}, {}
+		for system, methods in pairs(client.API().widgets) do
+			local own = system:match("^Simple(%a+)API$")
+			if own then strictTypes[own] = true end
+			for _, method in ipairs(methods) do widgetMethods[method] = true end
+		end
+	end
+	return template == nil and strictTypes[kind] == true
+end
+local REGION_TYPES = { CreateTexture = "Texture", CreateFontString = "FontString", CreateLine = "Line", CreateMaskTexture = "MaskTexture" }
+local strictMeta = {}
+strictMeta.__index = function(_, name)
+	if not widgetMethods[name] then return nil end
+	if REGION_TYPES[name] then
+		return function(_, _, _, template)
+			if not Strict(REGION_TYPES[name], template) then return client.Stub("frame." .. name) end
+			return setmetatable({}, strictMeta)
+		end
+	end
+	return client.Stub("frame." .. name)
+end
+function CreateFrame(kind, _, _, template)
+	local frame = setmetatable({ events = {}, scripts = {} }, Strict(kind, template) and strictMeta or frameMeta)
 	function frame:RegisterEvent(event) self.events[event] = true end
 	-- The unit filter is not modeled: a unit event reaches the frame for any unit, so a spec fires it with the unit it means.
 	function frame:RegisterUnitEvent(event) self.events[event] = true end
@@ -175,6 +234,65 @@ function client.Fire(event, ...)
 	end
 end
 
+-- Settings: the add-on setting's inbound call refuses function values in any argument
+-- (Blizzard_SettingsInbound.lua, ErrorIfFunctionArgs). The proxy setting's takes them, but ProxySettingMixin:Init calls a
+-- function default or name unprotected (Blizzard_Setting.lua, ErrorIfInvalidSettingArguments), so one from addon code
+-- taints the SettingsPanel.settings entry that an action button's click walks; the stand-in refuses it. A setting reads,
+-- writes and resets as Blizzard's SettingMixin does: a write the derived setter ignores still announces the value.
+-- client.settings holds each setting by its key (add-on) or variable (proxy).
+client.settings = {}
+client.PROXY_FUNCTION = "a proxy setting's default or name is a function: Blizzard calls it unprotected at creation "
+	.. "(ProxySettingMixin:Init), tainting SettingsPanel.settings and with it every action button's click"
+-- The setting a registration returns belongs to Blizzard: a field written on it is a write into its object, so the
+-- stand-in hands back a view that refuses writes and runs each method on the real one.
+local function ReadOnly(setting)
+	return setmetatable({}, {
+		__index = function(_, field)
+			local value = setting[field]
+			if type(value) == "function" then return function(_, ...) return value(setting, ...) end end
+			return value
+		end,
+		__newindex = function(_, field) error("a field was written on a setting Blizzard owns: " .. tostring(field), 2) end,
+	})
+end
+function client.NewSetting(kind, _, ...)
+	local arguments, count = { ... }, select("#", ...)
+	if kind == "addon" then
+		for index = 1, count do
+			assert(type(arguments[index]) ~= "function", "Function values are not allowed for settings APIs")
+		end
+	else
+		assert(type(arguments[3]) ~= "function" and type(arguments[4]) ~= "function", client.PROXY_FUNCTION)
+	end
+	local setting
+	if kind == "addon" then
+		local variable, key, store, _, label, default = ...
+		if store[key] == nil then store[key] = default end -- AddOnSettingMixin:Init writes the default where none is saved
+		setting = { variable = variable, key = key, label = label }
+		function setting:GetValueDerived() if store[key] == nil then return default end return store[key] end
+		function setting:SetValueDerived(value) store[key] = value end
+		function setting:GetDefaultValueDerived() return default end
+	else
+		-- Settings.RegisterProxySetting(category, variable, varType, name, default, getValue, setValue)
+		local variable, _, label, default, getValue, setValue = ...
+		setting = { variable = variable, key = variable, label = label }
+		function setting:GetValueDerived() return getValue() end
+		function setting:SetValueDerived(value) setValue(value) end
+		function setting:GetDefaultValueDerived() return default end
+	end
+	function setting:GetValue() return self:GetValueDerived() end
+	function setting:GetDefaultValue() return self:GetDefaultValueDerived() end
+	function setting:SetValue(value)
+		if self:GetValueDerived() ~= value then self:SetValueDerived(value) end
+		if self.callback then self.callback(self, value) end
+	end
+	function setting:SetValueToDefault() self:SetValue(self:GetDefaultValueDerived()) end -- ignores a modify predicate
+	function setting:SetValueChangedCallback(callback) self.callback = callback end
+	local view = ReadOnly(setting)
+	client.settings[setting.key] = view
+	return view
+end
+
 -- Settings: every row the kit adds is recorded in order.
 client.rows = {}
 local function Category()
@@ -184,18 +302,14 @@ end
 Settings = setmetatable({
 	RegisterVerticalLayoutCategory = Category,
 	RegisterVerticalLayoutSubcategory = Category,
-	RegisterAddOnSetting = function(_, variable, key, db, _, label, default)
-		local setting = { variable = variable, key = key, label = label, value = default }
-		function setting:GetValue() return self.value end
-		function setting:SetValue(value) self.value = value end
-		function setting:SetValueChangedCallback() end
-		return setting
-	end,
+	RegisterAddOnSetting = function(...) return client.NewSetting("addon", ...) end,
+	RegisterProxySetting = function(...) return client.NewSetting("proxy", ...) end,
 	CreateCheckbox = function(_, setting, tooltip)
 		local row = { checkbox = setting.label, tooltip = tooltip }
 		function row:Indent() end
 		function row:AddModifyPredicate() end
 		function row:AddEvaluateStateCVar() end
+		function row:AddEvaluateStateFrameEvent() end
 		table.insert(client.rows, row)
 		return row
 	end,
@@ -209,6 +323,7 @@ Settings = setmetatable({
 		function row:Indent() end
 		function row:AddModifyPredicate() end
 		function row:AddEvaluateStateCVar() end
+		function row:AddEvaluateStateFrameEvent() end
 		table.insert(client.rows, row)
 		return row
 	end,

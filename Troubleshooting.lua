@@ -159,15 +159,16 @@ end
 -- (docs/design.md, "Loot, quests and vendors").
 -- question name lookups: does TOOLTIP_DATA_UPDATE come while a creature's lookup by ID waits, so it could replace the timer?
 -- question object name: does UnitName("softinteract") name a looted object whose GUID matches the loot source?
+-- question quest giver: is a quest with a recipe reward given or finished by an object?
 local groupLoot = {} -- watch handlers, run before the watch's own for the same event
 local OTHER_LOOT_FORMATS = { "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ITEM_WHILE_PLAYER_INELIGIBLE", "LOOT_ITEM_PUSHED_MULTIPLE",
 	"LOOT_ITEM_PUSHED", "LOOT_ITEM_BONUS_ROLL_MULTIPLE", "LOOT_ITEM_BONUS_ROLL" }
 local LOOT_FORMATS = { LOOT_ITEM_MULTIPLE = true, LOOT_ITEM = true, LOOT_ITEM_WHILE_PLAYER_INELIGIBLE = true }
 local GROUP_LOOT_WINDOW = 120 -- seconds within which a roll or an encounter's end counts as just before
-local OPENINGS_LOGGED, OTHER_LOOT_LOGGED = 30, 150 -- lines a session; a recipe's loot line is always logged
+local OPENINGS_LOGGED = 30 -- lines a session
 local linePatterns, rulesLogged
 local rolledAt, encounterAt, lootAt, diedAt, lootOpen = {}, nil, nil, nil, false
-local openingAt, openings, castBy, otherLoot = nil, 0, {}, 0
+local openingAt, openings, castBy = nil, 0, {}
 
 local function LastCast(looter, readable)
 	local latest, mine
@@ -226,10 +227,8 @@ end
 local function GroupLoot(text, looter, itemID, recipe)
 	local format, readable = MatchedFormat(text), Readable(looter)
 	if not format or (readable and looter == UnitGUID("player")) then return end
-	if not recipe then
-		if otherLoot >= OTHER_LOOT_LOGGED then return end
-		otherLoot = otherLoot + 1
-	end
+	-- Timed up to the shape check, to decide whether these reads on every line are worth a cheaper shape.
+	local started = debugprofilestop()
 	local castSeconds, castSpell, castOf = LastCast(looter, readable)
 	local method, threshold = LootRules()
 	local kind = readable and toolkit.GUID(looter)
@@ -239,6 +238,11 @@ local function GroupLoot(text, looter, itemID, recipe)
 	local rolled = rolledAt[itemID] ~= nil and GetTime() - rolledAt[itemID] < GROUP_LOOT_WINDOW
 	local reason = not instance and "not_instance" or not LOOT_FORMATS[format] and "format" or looterKind ~= "Player" and "looter_unknown"
 		or rolled and "rolled" or "instance"
+	-- A recipe's line is always written; other loot once a session for each shape. The looter's own last spell is the datum
+	-- the question asks for; a group member's is left out, as any of theirs can be last.
+	local looterSpell = castOf == "looter" and castSpell or "-"
+	ns.Perf("group loot reads", started)
+	if not (recipe or NewShape("group loot", instance, reason, format, looterKind, rolled, castOf, looterSpell, method, threshold)) then return end
 	toolkit:Trace(ns.module, "group loot", "item", itemID, "recipe", recipe, "instance", instance or "-", "in_instance", (IsInInstance()) and true or false,
 		"would_record", recipe and reason == "instance", "reason", reason, "format", format, "looter", looterKind,
 		"after_roll", rolled, "roll_s", SecondsSince(rolledAt[itemID]),
@@ -397,21 +401,32 @@ handlers.ENCOUNTER_LOOT_RECEIVED = function(encounterID, itemID, _, _, looter)
 end
 handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 	local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListKey)
-	toolkit:Trace(ns.module, "loot history", "encounter", Describe(encounterID), "key", Describe(lootListKey),
-		"item", (Describe(drop and drop.itemHyperlink)))
+	local encounter, key, item = Describe(encounterID), Describe(lootListKey), (Describe(drop and drop.itemHyperlink))
+	if not NewShape("loot history", encounter, key, item) then return end
+	toolkit:Trace(ns.module, "loot history", "encounter", encounter, "key", key, "item", item)
 end
 -- Vendors and trainers are recorded on window open, so the
 -- watch logs the visit: who and how many items or services.
+-- Only the Recipe class is recorded, so the visit counts its items by class, and only a Recipe item gets its own line.
+-- The recipe check is that class check (Sources.lua, ns.IsRecipeItem): the two cannot disagree.
 handlers.MERCHANT_SHOW = function()
-	toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
-		"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), Where())
-	-- Each item with its class, since only the Recipe class (9) is recorded.
-	local recipes = 0
+	local recipes, byClass, classes, recipeItems = 0, {}, {}, {}
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
-		if IsRecipeItem(itemID) then recipes = recipes + 1 end
-		toolkit:Trace(ns.module, "vendor item", "n", index, "id", itemID, "link", Describe(GetMerchantItemLink(index)),
-			"class", itemID and select(6, C_Item.GetItemInfoInstant(itemID)))
+		local class = itemID and select(6, C_Item.GetItemInfoInstant(itemID)) or "none"
+		if not byClass[class] then classes[#classes + 1] = class end
+		byClass[class] = (byClass[class] or 0) + 1
+		if IsRecipeItem(itemID) then
+			recipes = recipes + 1
+			recipeItems[#recipeItems + 1] = index
+		end
+	end
+	table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
+	for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
+	toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
+		"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
+	for _, index in ipairs(recipeItems) do
+		toolkit:Trace(ns.module, "vendor item", "n", index, "id", GetMerchantItemID(index), "link", (Describe(GetMerchantItemLink(index))))
 	end
 	WatchFound(recipes)
 end
@@ -442,7 +457,7 @@ ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = t
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
 for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "creature name", "dungeon names", "dungeon line", "name lookups", "object name", "group loot", "loot rules", "opening seen", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
-	"level choice", "level chosen", "cursor moved", "item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped" }) do
+	"level choice", "level chosen", "cursor moved", "item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped", "share alert" }) do
 	ns.module.testerKeep[event] = true
 end
 
@@ -688,6 +703,11 @@ toolkit:EventFrame(ns.module, {
 		-- Data of removed probes, so it does not stay in the saved file.
 		if ns.db.devScan then ns.db.devScan.ranks = nil end
 		ns.db.devHover, ns.db.devHoverLog, ns.db.devSpecLines, ns.db.devChatColors = nil, nil, nil, nil
+		ns.db.devMade, ns.db.devMadeDone, ns.db.devTaught = nil, nil, nil
+		-- A typed record keyed with its capture time is never replaced, so each stays until removed here.
+		for key, record in pairs(ns.db.devLayout or {}) do
+			if not record.view and key:find(" @ %d+%-%d+%-%d+ %d+:%d+:%d+$") then ns.db.devLayout[key] = nil end
+		end
 	end,
 })
 
@@ -736,7 +756,10 @@ table.insert(troubleshooting, { "item", label = "Item Tooltip Data", button = "S
 	ns.db.devItems[itemID] = lines
 	ns.toolkit:Debug(("item probe saved_lines=%d id=%d next=reload"):format(#lines - 1, itemID))
 end, quiet = true })
--- Expert book vendors, for this session only, so the rank mark can be checked without visiting them.
+-- Rank sources for this session only, so the list's rank rows and their details can be checked without visiting
+-- trainers: Expert books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the
+-- open profession's next rank, added over the recorded ones; running it again adds nothing more. Any other rank not
+-- reached keeps what was recorded, else the unknown mark.
 local MOCK_BOOK_VENDORS = {
 	-- item, npc, name, faction, uiMapID, x, y
 	{ 16072, 3955, "Shandrina", "Alliance", 1440, 0.494, 0.670 },
@@ -750,6 +773,7 @@ local MOCK_BOOK_RANKS = { [16072] = { 185, 150 }, [16084] = { 129, 150 } } -- Co
 -- factions) rewards spell 18248; skill line 356, from 225.
 local MOCK_QUEST_RANK = { quest = 6607, npc = 12919, name = "Nat Pagle", map = 1445, x = 0.584, y = 0.600,
 	skillLine = 356, fromCap = 225 }
+local MOCK_TRAINER = -1 -- an NPC ID no creature has
 -- The mock's NPCs and book sources, read through the two lookups it wraps; never saved.
 local mockNPCs, mockItems
 table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button = "Add", "Add test rank sources for this session", function()
@@ -766,13 +790,14 @@ table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button
 			return list
 		end
 	end
+	wipe(mockItems)
 	for _, row in ipairs(MOCK_BOOK_VENDORS) do
 		local itemID, npcID, name, faction, mapID, x, y = unpack(row)
 		mockNPCs[npcID] = { name = name, faction = faction, positions = { [mapID] = { x = x, y = y, seen = now } } }
 		mockItems[itemID] = mockItems[itemID] or {}
 		table.insert(mockItems[itemID], { kind = "vendor", npc = npcID, faction = faction, seen = now })
 	end
-	-- A session-only overlay, so a real rank learned meanwhile is never touched.
+	-- A session-only overlay, read over the saved records (ns.BandRanks), so a real rank learned meanwhile is never touched.
 	ns.rankOverlay = {}
 	local function Add(skillLine, fromCap)
 		ns.rankOverlay[skillLine] = ns.rankOverlay[skillLine] or {}
@@ -786,8 +811,18 @@ table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button
 	local quest = MOCK_QUEST_RANK
 	mockNPCs[quest.npc] = { name = quest.name, positions = { [quest.map] = { x = quest.x, y = quest.y, seen = now } } }
 	Add(quest.skillLine, quest.fromCap).quests[quest.quest] = quest.npc
+	local profession = ns.panel and ns.panel.profession
+	local skillLine = profession and ns.RankLine(profession)
+	local cap = skillLine and ns.RankCap(profession)
+	local mapID, x, y = ns.GetPlayerLocation()
+	local trainer = cap and ns.RankSpells(profession)[ns.NextBand(cap)] and x -- a next rank the game knows
+	if trainer then
+		mockNPCs[MOCK_TRAINER] = { name = ns.sourceTypes.trainer.label, positions = { [mapID] = { x = x, y = y, seen = now } } }
+		Add(skillLine, cap).npcs[MOCK_TRAINER] = now
+	end
 	ns.SourcesChanged()
-	ns.toolkit:Debug("mock ranks added=expert_books,nat_pagle_quest scope=session next=reopen_window")
+	ns.toolkit:Debug(("mock ranks added=expert_books,nat_pagle_quest trainer_line=%s from_cap=%s scope=session")
+		:format(tostring(trainer and skillLine or "none"), tostring(trainer and cap or "none")))
 end, quiet = true })
 
 -- Drops the facts cache, so the next unlearned-recipe build runs cold.
@@ -963,7 +998,8 @@ local function BlizzardListFrames(scrollBox)
 end
 
 local function RegionBy(frame, atlas)
-	for _, region in ipairs({ frame and frame.GetRegions and frame:GetRegions() or nil }) do
+	if not (frame and frame.GetRegions) then return end
+	for _, region in ipairs({ frame:GetRegions() }) do
 		if region.GetAtlas and region:GetAtlas() == atlas then return region end
 	end
 end
@@ -1257,10 +1293,9 @@ local function RecordLayout(view)
 	ns.db.devLayout = ns.db.devLayout or {}
 	record.recipe = parts.detail.recipeID and parts.detail.Name:GetText() or "no recipe selected"
 	record.when = date("%Y-%m-%d %H:%M:%S")
-	-- A record taken by itself is keyed by its view, so a later session's replaces the
-	-- earlier one: at most one per view. Typed records keep the key above and are all kept.
+	-- Keyed by view, or a typed record by profession and recipe, so a later record replaces the earlier one.
 	record.view = view
-	local key = view and ("view / " .. view) or (record.profession .. " / " .. record.recipe .. " @ " .. record.when)
+	local key = view and ("view / " .. view) or (record.profession .. " / " .. record.recipe)
 	ns.db.devLayout[key] = record
 	local ms = debugprofilestop() - started
 	ns.PerfMs("layout record", ms)
@@ -1356,6 +1391,21 @@ table.insert(troubleshooting, { "sharetest", label = "Sharing", button = "Test",
 		local own, arrived = CountFinds(real.found), CountFinds(scratch.shared)
 		return ("%d of this character's %d finds arrive%s"):format(arrived, own, arrived == own and "" or " (MISMATCH)")
 	end)
+end, quiet = true })
+-- The way this account sends shared finds, to compare group delivery with whisper in play (kit docs/sharing.md,
+-- "Group delivery"). The button has no text to give, so with none the way switches to the other.
+local SHARE_WAYS = { group = "whisper", whisper = "group" }
+table.insert(troubleshooting, { "way", label = "Sharing Way", button = "Show", "Show the way this account sends shared finds", function()
+	ns.toolkit:Debug(("share way=%s"):format(ns.share:Way()))
+end, quiet = true })
+table.insert(troubleshooting, { "setway", label = "Sharing Way", button = "Switch", usage = "[group | whisper]",
+	"Send shared finds by group or whisper, or switch the way", function(text)
+	local way = (text or ""):match("^%s*(%S*)"):lower()
+	if way == "" then way = SHARE_WAYS[ns.share:Way()] end
+	if not SHARE_WAYS[way] then
+		return ns.toolkit:Debug("share way needs=group_or_whisper example=\"/recipevacuum setway group\"")
+	end
+	ns.toolkit:Debug(("share way=%s"):format(ns.share:SetWay(way)))
 end, quiet = true })
 -- Forces one read of the open trainer's learned services,
 -- to see on the Deck whether "used" rows appear at all.

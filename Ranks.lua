@@ -1,13 +1,8 @@
 -- GPL-3.0 with additional terms under section 7: README.md, "License".
 
 local _, ns = ...
-local L = ns.L
 
 -- Ranks come only from what the client shows, so no rank list ships.
--- The mark beside the window's link button is our frame, only anchored to the window's.
-local MARK_SIZE = 20
-local MARK_GAP = 4 -- space after the link button
-local LINK_X, LINK_Y = -2, -4 -- the link button's offsets on the rank bar (Blizzard_ProfessionsCrafting.xml)
 
 -- A cap that rises this soon after a book use or quest turn-in is taken as
 -- caused by it: the client sends SKILL_LINES_CHANGED right after the rank
@@ -35,20 +30,44 @@ function ns.NoteTrainerRank(npcID)
 	if not step then
 		return false
 	end
-	local _, serviceType = GetTrainerServiceInfo(step)
+	local _, serviceType, _, reqLevel = GetTrainerServiceInfo(step)
 	if serviceType == "used" or serviceType == "header" then
 		return false
 	end
 	local tooltip = C_TooltipInfo.GetTrainerService(step)
 	local spellID = tooltip and tooltip.type == Enum.TooltipDataType.Spell and tooltip.id
-	local skillLine = spellID and ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
-	if not skillLine then
+	if not spellID then
 		return false
 	end
-	-- A profession the character lacks has no cap: its next rank is the first, from 0.
-	local sources = RankSources(skillLine, ns.GetProfessionCaps()[skillLine] or 0)
+	local skillLine, cap
+	local seeded = ns.SeededRank(spellID)
+	if seeded then
+		-- The seed names the rank's line and band: the client can give a child line with no parent, whose cap is not
+		-- among the caps, and a purchase restarts the scan on the next rank before the caps may have risen.
+		skillLine, cap = ns.EffectiveLine(seeded.line), ns.BandCap(seeded.band)
+	else
+		skillLine = ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
+		if not skillLine then
+			return false
+		end
+		skillLine = ns.EffectiveLine(skillLine)
+		-- A profession the character lacks has no cap: its next rank is the first, from 0.
+		cap = ns.GetProfessionCaps()[skillLine] or 0
+		-- One cap learns one rank: a record at this cap naming another spell is a cap not yet risen after a purchase.
+		local kept = ns.db.ranks[skillLine] and ns.db.ranks[skillLine][cap]
+		if kept and kept.spell and kept.spell ~= spellID then
+			return false
+		end
+	end
+	local sources = RankSources(skillLine, cap)
 	sources.npcs[npcID] = GetServerTime()
-	sources.spell = spellID -- for its name in the tooltip
+	sources.spell = spellID -- names the rank
+	-- What the trainer requires for it, as its own line reads them (Blizzard_TrainerUI.lua:618-645): a level above 1, a
+	-- skill above 0; neither is given anywhere without a trainer open.
+	local _, skillRank = GetTrainerServiceSkillReq(step)
+	if reqLevel and reqLevel > 1 then sources.level = reqLevel end
+	if skillRank and skillRank > 0 then sources.skill = skillRank end
+	ns.RanksChanged()
 	return true
 end
 
@@ -87,6 +106,7 @@ local function CreditRise(skillLine, before)
 		ns.NoteNPCFaction(giver[1], giver.faction)
 		sources.quests[quest.quest] = giver[1]
 	end
+	ns.RanksChanged()
 end
 
 ns.toolkit:EventFrame(ns.module, {
@@ -112,120 +132,141 @@ ns.toolkit:EventFrame(ns.module, {
 		if not (knownCaps and ns.db) then return end
 		-- Every rise first, then credit: two at once are ambiguous.
 		local caps, rises, line, from = ns.GetProfessionCaps(), 0, nil, nil
+		-- The rank rows read caps alone, so a skill point leaves them be.
+		local moved = false
+		for skillLine, cap in pairs(caps) do moved = moved or knownCaps[skillLine] ~= cap end
+		for skillLine in pairs(knownCaps) do moved = moved or caps[skillLine] == nil end
+		if moved then ns.RanksChanged() end
 		for skillLine, cap in pairs(caps) do
-			local before = knownCaps[skillLine] or 0 -- a profession just learned rose from 0
-			if cap > before then
+			-- A line the last read lacked rose from a cap not known: the caps of a profession just learned, or of one
+			-- the last read missed, so it counts as a rise but is never credited.
+			local before = knownCaps[skillLine]
+			if cap > (before or 0) then
 				rises, line, from = rises + 1, skillLine, before
 			end
 		end
-		if rises == 1 then
+		if rises == 1 and from then
 			CreditRise(line, from)
-		elseif rises > 1 then
+		elseif rises > 0 then
 			recentBook, recentQuest = nil, nil
 		end
 		knownCaps = caps
 	end,
 })
 
--- nil when no recorded source has a place.
-local function NextRank()
-	local info = ProfessionsFrame.CraftingPage.professionInfo
-	local skillLine = info and ns.ProfessionLine(info.professionID, nil, info.parentProfessionID)
-	-- ns.rankOverlay: the working build's test sources, never saved.
-	local byLine = skillLine and (ns.rankOverlay and ns.rankOverlay[skillLine] or ns.db.ranks[skillLine])
-	local sources = byLine and byLine[ns.GetProfessionCaps()[skillLine] or 0]
-	if not sources then
-		return nil
+-- The rank rows of the list (docs/design.md, "Ranks"): [the page's professionID][withLearned] = { cap, ranks }: the ranks the
+-- character's cap (ns.RankCap) has not reached, by band, and with Already Known ticked the reached ones too. Each is shaped as a recipe for the list, its details and the source lookups, keyed by -band: recipe IDs are
+-- spell IDs, all positive, so the key never equals one, and a profession has one rank a band.
+-- Read when the list is laid out and kept until a cap, a recorded rank, a source, an NPC's faction or a rank's name changes.
+local bandRanks = {}
+local spellWaits = {} -- [spellID] = true while its name loads
+
+function ns.RanksChanged()
+	wipe(bandRanks)
+	if ns.RequestPanel then ns.RequestPanel() end
+end
+
+-- What a rank's recorded sources say: a trainer, a rank book's own sources (its sellers), a quest's giver.
+-- The other faction's NPCs are left out, as for recipes; each source once, however many records name it.
+local function RankEntries(recorded)
+	local entries, trainers, books, quests = {}, {}, {}, {}
+	for _, sources in ipairs(recorded) do
+		for npcID in pairs(sources.npcs) do trainers[npcID] = true end
+		for itemID in pairs(sources.items) do books[itemID] = true end
+		for questID, giver in pairs(sources.quests) do quests[questID] = giver end
 	end
-	local candidates = {}
-	for npcID in pairs(sources.npcs) do
-		candidates[#candidates + 1] = { kind = "trainer", npc = npcID }
+	local function Add(observation)
+		if not ns.IsOtherFactionNPC(observation) then entries[#entries + 1] = observation end
 	end
-	for itemID in pairs(sources.items) do
-		for _, observation in ipairs(ns.GetItemSources(itemID)) do
-			candidates[#candidates + 1] = observation
+	for npcID in pairs(trainers) do Add({ kind = "trainer", npc = npcID }) end
+	for itemID in pairs(books) do
+		for _, observation in ipairs(ns.GetItemSources(itemID)) do Add(observation) end
+	end
+	for questID, giver in pairs(quests) do Add({ kind = "quest", quest = questID, npc = giver }) end
+	return entries
+end
+
+-- The trainer's form: the rank spell's name, its rank in parentheses after it (Blizzard_TrainerUI.lua,
+-- ClassTrainerFrame_InitServiceButton); the band's title until the spell's data loads, with no rank read, or with no
+-- spell known.
+local function RankName(profession, band, spellID)
+	if spellID and C_Spell.IsSpellDataCached(spellID) then
+		local name, rank = C_Spell.GetSpellName(spellID), C_Spell.GetSpellSubtext(spellID)
+		if name and rank and rank ~= "" then return ("%s %s"):format(name, PARENS_TEMPLATE:format(rank)) end
+	elseif spellID and not spellWaits[spellID] then
+		spellWaits[spellID] = true
+		Spell:CreateFromSpellID(spellID):ContinueOnSpellLoad(function()
+			spellWaits[spellID] = nil
+			ns.RanksChanged()
+		end)
+	end
+	return ns.BandTitle(profession, band)
+end
+
+-- The lowest a trainer was recorded to require, else nil; the level also from the rank spell's own data.
+local function Required(recorded, key)
+	local lowest
+	for _, sources in ipairs(recorded) do
+		local value = sources[key]
+		if value and (not lowest or value < lowest) then lowest = value end
+	end
+	return lowest
+end
+
+local function MakeRank(profession, band, recorded, spellID, learned)
+	local entries = RankEntries(recorded)
+	local level = Required(recorded, "level")
+	if not level and spellID then
+		local learnedAt = C_Spell.GetSpellLevelLearned(spellID)
+		if learnedAt and learnedAt > 1 then level = learnedAt end
+	end
+	local types
+	for _, observation in ipairs(entries) do
+		types = types or {}
+		types[observation.kind] = true
+	end
+	local name = RankName(profession, band, spellID)
+	return { recipeID = -band, isRank = true, band = band, learned = learned, name = name, searchName = CaseAccentInsensitiveParse(name),
+		spellID = spellID or false, icon = spellID and C_Spell.GetSpellTexture(spellID) or QUESTION_MARK_ICON,
+		entries = #entries > 0 and entries or nil, sourceTypes = types, skillReq = Required(recorded, "skill"), levelReq = level }
+end
+
+-- The ranks of a profession the game or the records know, whose cap the character has not reached, in band order; with
+-- withLearned, the reached ones too, marked learned. Only the rows asked for are read.
+-- Records are kept by the cap at the time (NoteTrainerRank, CreditRise): each is the rank of the band that cap learns next.
+-- The cap is the client's for the rank line, else the open page's own; with neither, no rank is listed.
+function ns.BandRanks(profession, withLearned)
+	withLearned = withLearned and true or false
+	local cap = ns.RankCap(profession)
+	local byState = bandRanks[profession.professionID] or {}
+	bandRanks[profession.professionID] = byState
+	local kept = byState[withLearned]
+	-- A cap seen only on the page moves no cap of the skill event's, so the rows hold to the cap they were built from.
+	if kept and kept.cap == cap then return kept.ranks end
+	local ranks = {}
+	byState[withLearned] = { cap = cap, ranks = ranks }
+	local skillLine = ns.RankLine(profession)
+	if not cap then return ranks end
+	local byBand = {} -- [band] = the records of its rank
+	-- ns.rankOverlay: the working build's test sources, over the saved ones and never saved.
+	for _, byCap in ipairs({ ns.db.ranks[skillLine] or {}, ns.rankOverlay and ns.rankOverlay[skillLine] or {} }) do
+		for recordCap, sources in pairs(byCap) do
+			local band = ns.NextBand(recordCap)
+			byBand[band] = byBand[band] or {}
+			table.insert(byBand[band], sources)
 		end
 	end
-	for questID, giver in pairs(sources.quests) do
-		candidates[#candidates + 1] = { kind = "quest", quest = questID, npc = giver }
-	end
-	local entries, targets = {}, {}
-	for _, observation in ipairs(candidates) do
-		if not ns.IsOtherFactionNPC(observation) then
-			entries[#entries + 1] = observation
-			local target = ns.SourceTarget(observation)
-			if target then targets[#targets + 1] = target end
+	local spells, bands = ns.RankSpells(profession), {}
+	for band in pairs(spells) do bands[band] = true end
+	for band in pairs(byBand) do bands[band] = true end
+	local first = ns.NextBand(cap)
+	for band in pairs(bands) do
+		if withLearned or band >= first then
+			local recorded, named = byBand[band] or {}, spells[band]
+			for _, sources in ipairs(recorded) do named = named or sources.spell end
+			ranks[#ranks + 1] = MakeRank(profession, band, recorded, named, band < first)
 		end
 	end
-	return #targets > 0 and { sources = sources, profession = info.professionName, entries = entries, targets = targets } or nil
+	table.sort(ranks, function(left, right) return left.band < right.band end)
+	return ranks
 end
-
--- Read at hover, since item and quest names can arrive after the window opens.
-local function RankName(rank)
-	local sources = rank.sources
-	local name = sources.spell and C_Spell.GetSpellName(sources.spell)
-	for itemID in pairs(sources.items) do
-		name = C_Item.GetItemNameByID(itemID) or name
-	end
-	for questID in pairs(sources.quests) do
-		name = name or C_QuestLog.GetTitleForQuestID(questID)
-	end
-	return name or rank.profession or UNKNOWN
-end
-
-local mark
-
-local function OnEnter(button)
-	GameTooltip:SetOwner(button, "ANCHOR_RIGHT") -- over the window, not at the panel edge
-	GameTooltip_SetTitle(GameTooltip, RankName(button.rank))
-	ns.AddEntryLines(GameTooltip, button.rank.entries)
-	local count = #button.rank.targets
-	if count > 1 then
-		GameTooltip_AddColoredLine(GameTooltip, L["Click to pin the first of %d places."]:format(count), GRAY_FONT_COLOR)
-	end
-	GameTooltip:Show()
-end
-
--- Pins the first place, this zone's first; a menu would taint (docs/design.md, "Gamepad").
-local function OnClick(button)
-	local targets = button.rank.targets
-	ns.SortTargets(targets)
-	ns.ShowOnMap(targets[1])
-end
-
--- Run after Blizzard's page rebuilds, and by the panel once it
--- exists (its hook runs after this one on the first Init).
-local function UpdateRankMark()
-	local page = ProfessionsFrame.CraftingPage
-	if not mark then
-		-- Never a child of Blizzard's page under the Gamepad UI. It follows the page's showing and hiding,
-		-- not our panel's, since the panel hides when it has nothing to list.
-		mark = CreateFrame("Button", nil, UIParent)
-		page:HookScript("OnHide", function() mark:Hide() end)
-		page:HookScript("OnShow", UpdateRankMark)
-		mark:SetSize(MARK_SIZE, MARK_SIZE)
-		mark:SetFrameStrata("HIGH") -- drawn over the window it is positioned on, though it is ours
-		local icon = mark:CreateTexture(nil, "ARTWORK")
-		icon:SetAllPoints()
-		icon:SetAtlas(ns.sourceTypes.trainer.atlas)
-		-- Reads as clickable without a hint line.
-		mark:SetHighlightAtlas(ns.sourceTypes.trainer.atlas, "ADD")
-		mark:SetScript("OnEnter", OnEnter)
-		mark:SetScript("OnLeave", GameTooltip_Hide)
-		mark:SetScript("OnClick", OnClick)
-	end
-	-- Placed by reading the window's position only: after the
-	-- link button, or where it would sit when it is hidden.
-	mark:ClearAllPoints()
-	if page.LinkButton:IsShown() then
-		mark:SetPoint("LEFT", page.LinkButton, "RIGHT", MARK_GAP, 0)
-	else
-		mark:SetPoint("LEFT", page.RankBar, "RIGHT", LINK_X, LINK_Y)
-	end
-	mark.rank = Professions.InLocalCraftingMode() and NextRank() or nil
-	mark:SetShown(mark.rank ~= nil and page:IsVisible())
-end
-
-EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
-	hooksecurefunc(ProfessionsFrame.CraftingPage, "Init", UpdateRankMark)
-end)

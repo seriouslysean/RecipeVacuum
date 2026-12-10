@@ -8,7 +8,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 118
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 126
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -178,21 +178,39 @@ local function ApplyWorkingCVars()
 	end
 end
 
--- Gamepad tables on paths blocked on the Deck. taintLog names only globals read, so a blocked action also lists each
--- field here an addon wrote (issecurevariable), naming the writer; bounded, working builds only (game.md).
-local TAINT_ROOTS = { "GamepadSharedUtility", "GamepadMainActionBarFrame", "SmartNavigation", "GamepadMode", "CVarCallbackRegistry" }
+-- Tables on paths blocked on the Deck and on the action bar's protected paths. taintLog names only globals read, so a
+-- blocked action also lists each field here an addon wrote (issecurevariable), naming the writer; bounded, working
+-- builds only (game.md). The gamepad tables come first, so the cap never crowds them out.
+local TAINT_ROOTS = { "GamepadSharedUtility", "GamepadMainActionBarFrame", "SmartNavigation", "GamepadMode", "CVarCallbackRegistry",
+	"OverrideActionBar", "MainActionBar", "ActionBarButtonEventsFrame", "ActionBarActionEventsFrame", "HelpTip" }
+-- Depth 4 reaches a frame kept as a key of a pool's set (HelpTip.framePool.activeObjects).
 local TAINT_DEPTH, TAINT_MAX = 4, 40
 
+-- A frame's table holds its userdata at key 0.
+local function IsFrame(t)
+	return type(rawget(t, 0)) == "userdata" and type(t.IsForbidden) == "function"
+end
+
+-- issecurevariable takes only string keys. A frame is named by its global name, the same in every session; the
+-- action bar and frame pools keep sets keyed by frames, so a key that is a table is walked as well as a value.
 local function TaintedFields(path, t, depth, seen, out)
 	if type(t) ~= "table" or seen[t] or depth > TAINT_DEPTH or #out >= TAINT_MAX then return end
 	seen[t] = true
+	if IsFrame(t) then
+		-- Blizzard asks IsForbidden before it uses a frame it is handed (Blizzard_AuraContainerUtil.lua).
+		if t:IsForbidden() then return end
+		path = t:GetName() or path
+	end
 	for key, value in pairs(t) do
 		if #out >= TAINT_MAX then return end
-		if type(key) == "string" then
+		local kind = type(key)
+		if kind == "string" then
 			local secure, addon = issecurevariable(t, key)
 			if not secure then out[#out + 1] = lib.LogLine("tainted field", "path", path .. "." .. key, "addon", addon) end
 		end
-		if type(value) == "table" then TaintedFields(path .. "." .. tostring(key), value, depth + 1, seen, out) end
+		local step = (kind == "string" or kind == "number") and path .. "." .. key or path .. "[" .. kind .. "]"
+		if kind == "table" then TaintedFields(step, key, depth + 1, seen, out) end
+		if type(value) == "table" then TaintedFields(step, value, depth + 1, seen, out) end
 	end
 end
 
@@ -324,27 +342,30 @@ local function EnableWorkingBuild(tester)
 	-- An older copy that made the listener hooked the d-pad too; only a tester build leaves it for a full one.
 	if not (first or lib.padHooked == false) then return end
 	lib.padHooked = true
-	-- One line per d-pad release: where the cursor landed and who tainted its state, since SmartNavigation's
-	-- HandleNavigationInput calls EnsureIsSecure first and drops a tainted move.
+	-- The hook only calls the method, so a newer copy's line reaches a hook an older copy made.
 	EventUtil.ContinueOnAddOnLoaded("Blizzard_GamepadSmartNavigation", function()
-		local directions = {}
-		for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do directions[direction] = name end
-		local function Taint(t, key)
-			local secure, addon = issecurevariable(t, key)
-			if secure then return "clean" end
-			return "tainted", addon
-		end
-		hooksecurefunc(SmartNavigation, "HandleNavigationInput", function(nav, isDown, direction)
-			if isDown then return end
-			local button = nav.currentButton
-			local data = button and button.GetElementData and button:GetElementData()
-			local recipe = type(data) == "table" and data.recipeInfo and data.recipeInfo.recipeID
-			local state, by = Taint(nav, "currentButton")
-			lib:LogAll("pad move", "dir", directions[direction] or "?",
-				"to", button and button.GetDebugName and button:GetDebugName() or "nothing", "recipe", recipe, "cursor", state,
-				"tainted_by", by)
-		end)
+		hooksecurefunc(SmartNavigation, "HandleNavigationInput", function(nav, isDown, direction) lib:PadMove(nav, isDown, direction) end)
 	end)
+end
+
+-- One line per d-pad release: where the cursor landed and who tainted its state, since SmartNavigation's
+-- HandleNavigationInput calls EnsureIsSecure first and drops a tainted move. A fact at its default (no recipe, a clean
+-- cursor) is left out: these lines were 24% of a full working log's bytes (decision 0101).
+function lib:PadMove(nav, isDown, direction)
+	if isDown then return end
+	if not self.padDirections then
+		self.padDirections = {}
+		for name, value in pairs(SMART_NAV_INPUT_DIRECTION) do self.padDirections[value] = name end
+	end
+	local button = nav.currentButton
+	local data = button and button.GetElementData and button:GetElementData()
+	local recipe = type(data) == "table" and data.recipeInfo and data.recipeInfo.recipeID
+	local secure, by = issecurevariable(nav, "currentButton")
+	local facts = { "dir", self.padDirections[direction] or "?", "to", button and button.GetDebugName and button:GetDebugName() or "nothing" }
+	if recipe then facts[#facts + 1], facts[#facts + 2] = "recipe", recipe end
+	if not secure then facts[#facts + 1], facts[#facts + 2] = "cursor", "tainted" end
+	if not secure and by ~= nil then facts[#facts + 1], facts[#facts + 2] = "tainted_by", by end
+	self:LogAll("pad move", unpack(facts))
 end
 
 -- The game's memory figures are read after one walk of every addon, which costs a frame: however many modules ask, it
@@ -361,12 +382,43 @@ function lib:IsLogging(module)
 	return self.logs[module.addon] ~= nil
 end
 
--- A dated line already carries its own date, so it is not stamped again.
+local Append
+
+-- A dated line already carries its own date, so it is not stamped again. A held context line goes first (LogContext).
 function lib:Log(module, line, dated)
 	local log = self.logs[module.addon]
 	if not log then return end
+	if log.held and line ~= "" then
+		local held = log.held
+		log.held = nil
+		Append(self, log, held)
+	end
+	Append(self, log, (dated or line == "") and line or date("%H:%M:%S ") .. line)
+end
+
+-- A context line (zone, input). Held, it is stamped now and written only just before the module's next line, in place of
+-- any held before it, so a zone change with nothing after it writes nothing. Not held, it is written now, after a held one,
+-- so the lines stay in time order.
+function lib:LogContext(module, line, held)
+	local log = self.logs[module.addon]
+	if not log then return end
+	local stamped = date("%H:%M:%S ") .. line
+	if held then
+		log.held = stamped
+	else
+		self:Log(module, stamped, true)
+	end
+end
+
+-- Drops a held context line that nothing followed: at logout, before the session's closing lines.
+function lib:DropContext(module)
+	local log = self.logs[module.addon]
+	if log then log.held = nil end
+end
+
+Append = function(self, log, text)
 	local lines = log.saved.devLog
-	lines[#lines + 1] = (dated or line == "") and line or date("%H:%M:%S ") .. line
+	lines[#lines + 1] = text
 	local most, trim = LOG_LINES, LOG_TRIM
 	if log.tester then most, trim = TESTER_LINES, TESTER_TRIM end
 	if #lines > most then
@@ -508,12 +560,15 @@ function lib:StartLog(module, saved)
 		self.kitRows = true
 		EventUtil.ContinueOnPlayerLogin(AddKitWorkingRows)
 	end
-	saved.devLog = saved.devLog or {}
+	-- A hand-edited or damaged save must not stop a working build: every line written indexes the log and trims by its
+	-- run start.
+	if type(saved.devLog) ~= "table" then saved.devLog, saved.devLogRun = {}, nil end
+	if type(saved.devLogRun) ~= "number" then saved.devLogRun = nil end
 	-- A working build's lines name the character, so a tester build empties a log it did not write; a log with no kind
 	-- was a working build's.
 	if tester and saved.devLogKind ~= "tester" then saved.devLog, saved.devLogRun = {}, nil end
 	saved.devLogKind = tester and "tester" or "working"
-	-- A working build always logs: there is no switch to turn it off.
+	-- A log is never switched off, so the switch an older build saved is cleared and nothing reads or writes it again.
 	saved.watch = nil
 	return fresh
 end
@@ -521,7 +576,7 @@ end
 function lib:StartRun(module)
 	local log = self.logs[module.addon]
 	if not log then return end
-	log.saved.devLogRun, log.saved.watch = #log.saved.devLog + 1, true
+	log.saved.devLogRun = #log.saved.devLog + 1
 end
 
 -- Every once-ever flag a module keeps is listed in its saved table (module.once is that table), so a working build can clear

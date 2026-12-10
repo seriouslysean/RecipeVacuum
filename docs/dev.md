@@ -34,14 +34,17 @@
 
 - Code between `--@debug@` and `--@end-debug@` exists in a checkout, and every file still compiles without it.
 - The release workflow renames the markers, so every tagged build is a tester build (kit standards, "Tester build").
-- A tester build changes no setting, runs only `testerWatch` handlers, keeps only `testerKeep` lines, and touches no navigation, hook or row timing (`ns.tester`).
+- A tester build changes no setting and touches no navigation, hook or row timing (`ns.tester`).
+- An alpha or beta tag runs only `testerWatch` handlers and keeps only `testerKeep` lines and the kit's own kept lines, `saved held` and `saved repaired` among them.
+- A release tag, a version with neither word, keeps only the kit's release lines: this addon lists no `releaseWatch` or `releaseKeep`, so it runs none of its watch handlers, writes none of its own lines and keeps no timings.
 - A checkout build adds `perf`, `scan`, `layout` and `sharetest`, writes `PERF` lines at logout, and turns on `scriptErrors`.
 - `sharetest` builds, decodes, merges and whispers every reply to the same character.
+- `way` shows how this account sends shared finds, and `setway group` or `setway whisper` switches it; with no word it switches to the other (kit `docs/sharing.md`, "Group delivery").
 
 ### Layout records
 
 - A checkout records each named view once a session (`LayoutViews.lua`, `LAYOUT_VIEWS` in `Troubleshooting.lua`): `choice`, `empty`, `details`, `places`.
-- Records land in `RecipeVacuumDB.devLayout`, and `/recipevacuum layout` takes another on demand.
+- Records land in `RecipeVacuumDB.devLayout`, and `/recipevacuum layout` takes another on demand, replacing the last for that profession and recipe.
 - Compare with `luajit tools/layout-diff.lua <SavedVariables/RecipeVacuum.lua> [view | --list]`: Blizzard, ours and the difference in px, flagged over 1 px.
 - It cannot measure art inside a texture or anything that needs a click.
 
@@ -50,6 +53,7 @@
 - `/recipevacuum help` lists them, and a tagged build has none.
 - `/boltgrip log` shows each addon's run, `log all` the last 20,000 lines, and `log clear` empties them.
 - The log records loot, quest, vendor and trainer sources and every sharing step (`SHARE` lines), written at `/reload` or logout.
+- `mockranks` (Test Rank Sources) adds rank sources for the session, over the recorded ones, so the list's rank rows and their details can be checked without a trainer: Expert Cooking and First Aid books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the open profession's next rank. A second run adds nothing more, and a reload drops them. It is in a debug block that a tagged build keeps, but a tester build registers no development commands, so only the working build offers it.
 
 ## Tools
 

@@ -20,8 +20,8 @@ describe("options per character", function()
 		-- The saved variables belong in the client's own global table, where the addon and the kit read them.
 		ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB = account, character
 		local ns = { Perf = function() end, PerfMs = function() end,
-			StartWorkingLog = function() end, ScheduleFindOffer = function() end }
-		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Finds.lua", "Settings.lua" }) do
+			StartWorkingLog = function() end }
+		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Settings.lua" }) do
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 		end
 		-- The options page itself needs the client's Settings; the source rows, which set the level a load ends on, do not.
@@ -78,19 +78,70 @@ describe("options per character", function()
 		assert(login(oldAccount(), nil).options.levelPicked == true, "an account with options to start from is not asked")
 	end)
 
-	-- Fails if Solo Self Found empties for a character that was playing before finds were marked, or fills for one made after.
-	it("a find from before characters were told apart counts for the characters that existed then", function()
+	-- Fails if a character saved on Solo Self Found, which is not offered, loads on it, or an account from before the marks
+	-- stops at a step that wrote them.
+	it("a character saved on Solo Self Found loads on Self Found", function()
 		local account = { schema = 16, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} },
-			met = { recipes = { [202] = 1 }, items = {} }, metBy = { recipes = {}, items = {} } }
+			met = { recipes = { [202] = 1 }, items = {} } }
 		local old = login(account, { schema = 16, sourceLevel = 0 })
 		assert(old.options.sourceLevel == 1, "Solo Self Found is not offered, so a character saved on it is on Self Found")
-		assert(old.IsMine(account.found.recipes[101][1], "by") and old.IsMine(account.metBy.recipes, 202),
-			"a character from before keeps the older finds and sightings")
-		local kept = ClientG.RecipeVacuumCharDB
-		assert(login(account, kept).IsMine(account.found.recipes[101][1], "by"), "and keeps them on its next login")
-		local new = login(account, nil)
-		assert(not new.IsMine(account.found.recipes[101][1], "by") and not new.IsMine(account.metBy.recipes, 202),
-			"a character made after starts with none")
+		assert(old.db.schema == 22 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
+			"the steps that wrote the marks stopped the upgrade, or a mark survived it")
+	end)
+
+	-- Fails if a character whose table is behind an account already upgraded keeps fromBefore on its own later login.
+	it("a character table behind the account loses fromBefore on its own login", function()
+		local account = { schema = 22, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} } }
+		local later = login(account, { schema = 21, character = 2, sourceLevel = 1, fromBefore = true })
+		assert(later.options.fromBefore == nil and later.options.schema == 22, "the character kept fromBefore")
+		assert(account.found.recipes[101][1].npc == 5, "the account's finds changed on a character's login")
+	end)
+
+	-- Fails if a character save the kit set aside, which loads as a first run, is not one: it would skip the account's start
+	-- options, and on a new install the first choice.
+	it("a character save that is not a table starts as a new character", function()
+		ClientG.DEFAULT_CHAT_FRAME = { AddMessage = function() end } -- the kit says the repair
+		local wrong = {}
+		for _, case in ipairs({
+			{ name = "on an account with start options", account = { schema = 22, newCharacter = { sourceLevel = 2, announceNewFinds = false } },
+				check = function(options) return options.announceNewFinds == false and options.levelPicked == true end },
+			{ name = "on a new install", account = nil,
+				check = function(options) return options.levelPicked == false and options.sourceLevel == 1 end },
+		}) do
+			local ns = login(case.account, "damaged")
+			if not case.check(ns.options) then wrong[#wrong + 1] = case.name end
+		end
+		ClientG.DEFAULT_CHAT_FRAME = nil
+		assert(#wrong == 0, "not a first load " .. table.concat(wrong, "; "))
+	end)
+
+	-- Fails if a save fault is not said for its cause: a save that is not a table, once at the login that backs it up; a
+	-- save from a newer version, at each login while it is there.
+	it("a save fault says its own line, as often as its cause holds", function()
+		local said = {}
+		ClientG.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) said[#said + 1] = text end }
+		local function Heard(report)
+			local count = 0
+			for _, text in ipairs(said) do if text:find(report, 1, true) then count = count + 1 end end
+			return count
+		end
+		local jammed, newer = "Malfunction detected! Saved entries unreadable! Backed up and starting over!",
+			"Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!"
+		local wrong = {}
+		for _, case in ipairs({
+			{ name = "a save that is not a table", account = function() return "damaged" end, line = jammed, other = newer, times = 1 },
+			{ name = "a save from a newer version", account = function() return { schema = 99 } end, line = newer, other = jammed, times = 2 },
+		}) do
+			said = {}
+			local account = case.account()
+			login(account, nil)
+			login(ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB) -- the next login, on what the first left
+			if Heard(case.line) ~= case.times or Heard(case.other) ~= 0 then
+				wrong[#wrong + 1] = ("%s: said %d times, the other line %d"):format(case.name, Heard(case.line), Heard(case.other))
+			end
+		end
+		ClientG.DEFAULT_CHAT_FRAME = nil
+		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
 
 	-- Fails if a character with Share My Finds on could send what a character with it off found (kit decision 0103).
@@ -100,7 +151,7 @@ describe("options per character", function()
 		assert(first.toolkit:SharesFinds(first.module) == false, "off on the character that chose it")
 		local second = login(account, { schema = 17, sourceLevel = 2, shareFinds = true })
 		assert(second.toolkit:SharesFinds(second.module) == false and account.shareFinds == false, "and off on another, whatever that one held")
-		assert(second.share:Offer("O"):find(" 0%-0 0$"), "so a peer is offered no collection and no revision")
+		assert(second.share:Offer("O"):find(" 0%-0 A+ 0$"), "so a peer is offered no collection, no generation and no revision")
 	end)
 
 	-- Fails if the start value an older schema set aside for new characters can switch the account's answer back.
@@ -111,7 +162,7 @@ describe("options per character", function()
 		assert(account.newCharacter.shareFinds == nil and account.shareFinds == false, "the old start value is taken back once, off winning")
 		account.shareFinds = true -- the options' answer, given after
 		local later = login(account, nil)
-		assert(later.toolkit:SharesFinds(later.module) and not later.share:Offer("O"):find(" 0%-0 0$"),
+		assert(later.toolkit:SharesFinds(later.module) and not later.share:Offer("O"):find(" 0%-0 A+ 0$"),
 			"and a character made later leaves the account's answer alone: its finds are offered")
 		assert(new ~= nil)
 	end)
@@ -120,11 +171,15 @@ describe("options per character", function()
 		local account = oldAccount()
 		local first = login(account, nil)
 		first.options.sourceLevel = 1 -- the options page's choice, on the first character
+		first.options.panelClosed = true -- the panel's close button, on the first character
 		local firstSaved = ClientG.RecipeVacuumCharDB
 		local second = login(account, nil)
 		assert(second.options.sourceLevel == 2, "a new character starts from the account's value, not the first character's change")
+		assert(second.options.panelClosed == nil, "a new character's panel starts open")
 		second.options.announceNewFinds = true
-		assert(login(account, firstSaved).options.sourceLevel == 1, "the first character keeps its change")
+		local again = login(account, firstSaved)
+		assert(again.options.sourceLevel == 1, "the first character keeps its change")
+		assert(again.options.panelClosed == true, "the first character's panel stays closed after a reload")
 		assert(firstSaved.announceNewFinds == false, "the second character's change stays off the first")
 	end)
 end)

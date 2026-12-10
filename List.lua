@@ -52,8 +52,12 @@ local SKILL_UP_ATLAS = {
 	[Enum.TradeskillRelativeDifficulty.Easy] = "Professions-Icon-Skill-Low",
 }
 local SKILL_WIDTH = 26
+local SKILL_HEIGHT = 15
 local SKILL_X = -9
 local LABEL_GAP = 4
+-- A known row's check, in the SkillUps slot: the Professions tracker's check for a met reagent
+-- (Blizzard_ObjectiveTracker/Blizzard_ProfessionsRecipeTracker.lua:193), at the slot's height.
+local KNOWN_ATLAS = "ui-questtracker-tracker-check"
 -- Computed: GetLeft on a just-anchored row forces a layout pass over the whole list.
 local LABEL_ROOM = LIST_WIDTH - ROW_INDENT - LIST_PAD - (SKILL_X + SKILL_WIDTH + LABEL_GAP) - 2 * ROW_PAD
 local MAX_MARKS = 1 + #ns.sourceOrder + 1 -- a lock, every source type, or the unknown mark
@@ -68,6 +72,48 @@ local WINDOW_BUFFER = 6
 local WARM_MARGIN, WARM_HEADINGS, WARM_VIEW = 4, 5, 400
 -- The window's own empty sentence sits 60 down in a 200 wide box (Blizzard_ProfessionsRecipeList.xml).
 local EMPTY_TOP, EMPTY_WIDTH, EMPTY_GAP = 60, 200, 12
+
+-- The list's filters, in the order the filter arrow's list shows them (Panel.lua), each ticked to show: key, label,
+-- the label's color, the row mark a source box shows, its section and the value a character starts with. Reach first, in
+-- the trainer filter's words, colors and order (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265). Then the
+-- sources under SOURCES, in the order the Professions window's Sources filter lists them, by source index
+-- (Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272, BATTLE_PET_SOURCE_1 to _4): Drop, Quest, Vendor,
+-- then Trainer where Profession stands; Unknown, for recipes with no source recorded, last. The choice is kept per
+-- character (docs/data.md, "Layers").
+local FILTERS = {
+	{ key = "available", label = AVAILABLE, color = GREEN_FONT_COLOR, default = true },
+	{ key = "unavailable", label = UNAVAILABLE, color = RED_FONT_COLOR, default = true },
+	{ key = "learned", label = USED, color = GRAY_FONT_COLOR, default = false },
+	{ key = "drop", label = ns.sourceTypes.drop.label, mark = "drop", section = SOURCES, default = true },
+	{ key = "quest", label = ns.sourceTypes.quest.label, mark = "quest", section = SOURCES, default = true },
+	{ key = "vendor", label = ns.sourceTypes.vendor.label, mark = "vendor", section = SOURCES, default = true },
+	{ key = "trainer", label = ns.sourceTypes.trainer.label, mark = "trainer", section = SOURCES, default = true },
+	{ key = "unknown", label = UNKNOWN, mark = "unknown", section = SOURCES, default = true },
+}
+ns.LIST_FILTERS = FILTERS
+
+-- A choice left unset is the filter's default, so it needs no schema step.
+function ns.ListFilter(key)
+	local chosen = ns.options and ns.options.listFilters and ns.options.listFilters[key]
+	if chosen ~= nil then return chosen end
+	for _, filter in ipairs(FILTERS) do
+		if filter.key == key then return filter.default end
+	end
+	return false
+end
+
+-- Only a choice away from its default is saved; with none, nothing is.
+function ns.SetListFilter(filter, on)
+	local saved = ns.options.listFilters or {}
+	if on == filter.default then saved[filter.key] = nil else saved[filter.key] = on end
+	ns.options.listFilters = next(saved) and saved or nil
+end
+
+-- A lock read once its item loaded (Sources.lua) can move its recipe between Available and Unavailable. The panel's request
+-- runs once on the next frame, however many items load in this one.
+function ns.LocksRead()
+	if ns.ListFilter("available") ~= ns.ListFilter("unavailable") and ns.RequestPanel then ns.RequestPanel() end
+end
 
 -- A plain scroll frame: a ScrollBox would hold our data in Blizzard's secure code.
 -- With `hideWhenFits` the bar's column is reserved only while it shows, so `place(frame, barShown)`
@@ -117,14 +163,19 @@ function ns.RowMixin:OnRowEnter()
 		ns.SetMarkStrength(self.marks[slot], true)
 	end
 	-- The game's own item tooltip, so other addons' tooltip hooks run; our source lines come from AddRowSources.
-	local recipeID = self.recipe.recipeID
-	local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
+	-- A rank row shows its rank's spell, else its name and sources.
+	local recipe = self.recipe
+	local schematic = not recipe.isRank and C_TradeSkillUI.GetRecipeSchematic(recipe.recipeID, false)
 	local itemID = schematic and schematic.outputItemID
+	local spellID = recipe.recipeID -- a recipe ID is its spell's
+	if recipe.isRank then spellID = recipe.spellID end
 	ns.OwnTooltip(self)
 	if itemID then
 		GameTooltip:SetItemByID(itemID)
+	elseif spellID then
+		GameTooltip:SetSpellByID(spellID)
 	else
-		GameTooltip:SetSpellByID(recipeID)
+		ns.AddSourceLines(GameTooltip, recipe, true)
 	end
 	GameTooltip:Show()
 end
@@ -163,6 +214,7 @@ function ns.RowMixin:OnRowClick(button)
 end
 
 function ns.RowMixin:Setup()
+	self.cursorAt = false -- the row's own left, 10 px in
 	self.list.panel.Nav:Prepare(self, self.SkillUps, self.LockedIcon)
 	self.scrollFrame = self.list.scroll
 	self.isRow, self.band, self.markCount = true, false, 0 -- false, never nil, where a field has no value
@@ -172,6 +224,13 @@ function ns.RowMixin:Setup()
 	self.Label:ClearAllPoints()
 	self.Label:SetPoint("LEFT", self.SkillUps, "RIGHT", LABEL_GAP, 0)
 	self.Label:SetWordWrap(false)
+	self.Known = self:CreateTexture(nil, "ARTWORK")
+	self.Known:SetAtlas(KNOWN_ATLAS, false)
+	self.Known:SetSize(SKILL_HEIGHT, SKILL_HEIGHT)
+	-- Where the slot's arrow sits (Blizzard_ProfessionsRecipeList.xml, the SkillUps Icon's anchor), from the row and not the
+	-- slot, which an Optimal arrow lifts a pixel and a recycled row keeps.
+	self.Known:SetPoint("RIGHT", self, "LEFT", SKILL_X + SKILL_WIDTH, -1)
+	self.Known:Hide()
 
 	-- Marks stack from the right edge, in display order from the left.
 	local marks = {}
@@ -206,6 +265,9 @@ function ns.HeadingMixin:OnHeadingClick()
 end
 
 function ns.HeadingMixin:Setup()
+	-- The nearest search takes a scrolled button only with its cursor point strictly inside the scroll frame, and a
+	-- heading's left is the list's left; the title is inset (docs/design.md, "Entering the panel").
+	self.cursorAt = self.ButtonText
 	self.list.panel.Nav:Prepare(self)
 	self.scrollFrame = self.list.scroll
 	self.isRow, self.recipe = false, false
@@ -220,13 +282,55 @@ local function InitHeading(heading)
 	heading:Setup()
 end
 
--- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill.
-local function NameColor(recipeInfo, profession)
+-- A specialization lock, read when the row is drawn; a rank is no craft.
+local function ReadLock(recipeInfo)
+	recipeInfo.lockReason = not recipeInfo.isRank and ns.GetRecipeLock(recipeInfo.recipeID) or nil
+end
+
+-- What the row greys and the reach filters split: Available, else Unavailable.
+local function InReach(recipeInfo, profession)
 	local skill = profession and profession.skillLevel or 0
-	if recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill then
-		return DISABLED_FONT_COLOR
+	return not (recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill)
+end
+
+-- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill. Three states: learned in
+-- the color Blizzard's recipe list gives a learned recipe, and grey for one not yet in reach as it gives an unlearned one
+-- (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250, GetLabelColor); one that can be learned now
+-- white, as the mount journal's one-line rows set what can be used apart from grey for what cannot
+-- (Blizzard_Collections/Mainline/Blizzard_MountCollection.lua:302-321). Not the journal's gold: the recipe list's headings
+-- are gold, and gold rows under them read as one (docs/design.md, "List").
+local function NameColor(recipeInfo, inReach)
+	if recipeInfo.learned then return PROFESSION_RECIPE_COLOR end
+	return inReach and HIGHLIGHT_FONT_COLOR or DISABLED_FONT_COLOR
+end
+
+-- A rank not reached is in reach when it is the next one, learned only after the one before it, and its requirements are
+-- met: the skill a trainer recorded, and the level a trainer recorded, else the spell's learned level above 1. The next one
+-- with no skill recorded is in reach on its level alone, as a recipe with no required skill (Ranks.lua, MakeRank).
+local function RankInReach(rank, profession)
+	local cap = profession and ns.RankCap(profession)
+	return cap ~= nil and rank.band <= ns.NextBand(cap)
+		and (rank.skillReq or 0) <= (profession.skillLevel or 0) and (rank.levelReq or 0) <= UnitLevel("player")
+end
+
+-- Tick to show: a recipe shows when the box of its reach is ticked, and the box of one of its source types or, with none
+-- recorded, the unknown box. Learned recipes are in the list only while Already Known is ticked (Panel.lua). The lock is the
+-- one the sliced read or a row drew last, brought up to date from what is read already: this runs for every recipe in one
+-- call, where a lock read is an item's tooltip (docs/design.md, "Filter arrow").
+local function Passes(recipeInfo, on, profession)
+	if not recipeInfo.learned and on.available ~= on.unavailable then
+		local lock = ns.KnownRecipeLock(recipeInfo.recipeID)
+		if lock ~= nil then recipeInfo.lockReason = lock or nil end
+		if not on[InReach(recipeInfo, profession) and "available" or "unavailable"] then return false end
+	elseif not (recipeInfo.learned or on.available) then
+		return false
 	end
-	return HIGHLIGHT_FONT_COLOR
+	local types = recipeInfo.sourceTypes
+	if not types then return on.unknown end
+	for _, kind in ipairs(ns.sourceOrder) do
+		if types[kind] and on[kind] then return true end
+	end
+	return false
 end
 
 local function SkillUpArrow(recipeInfo, dim)
@@ -239,18 +343,26 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	local list = self.list
 	self.recipe = recipeInfo
 	self:SetSelected(selected and selected.recipeID == recipeInfo.recipeID)
-	recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil
+	-- A rank row is no craft: no lock, count or arrow (docs/design.md, "Ranks").
+	local isRank = recipeInfo.isRank
+	ReadLock(recipeInfo)
 	local name = recipeInfo.name
 	if self.shownName ~= name then
 		self.Label:SetText(name)
 		self.shownName = name
 	end
-	self.color = NameColor(recipeInfo, profession)
+	local inReach
+	if isRank then inReach = RankInReach(recipeInfo, profession) else inReach = InReach(recipeInfo, profession) end
+	self.color = NameColor(recipeInfo, inReach)
 	if not self:IsMouseMotionFocus() then
 		self.Label:SetVertexColor(self.color:GetRGB())
 		self.Count:SetVertexColor(self.color:GetRGB())
 	end
-	local count = list:CraftableCount(recipeInfo.recipeID)
+	-- A known row trades the arrow for the check: the panel is for what to learn, and the window shows a known recipe's
+	-- skill-ups (docs/design.md, "List").
+	local known = recipeInfo.learned or false
+	self.Known:SetShown(known)
+	local count = isRank and 0 or list:CraftableCount(recipeInfo.recipeID)
 	if self.shownCount ~= count then
 		self.shownCount = count
 		self.Count:SetShown(count > 0)
@@ -258,7 +370,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	end
 	-- The client's answer at this skill follows the thresholds and rank cap for unlearned recipes too
 	-- (docs/design.md, "List").
-	local arrow = SkillUpArrow(recipeInfo, self.color == DISABLED_FONT_COLOR)
+	local arrow = SkillUpArrow(recipeInfo, known or not inReach)
 	if self.shownArrow ~= (arrow or false) then
 		self.shownArrow = arrow or false
 		self.SkillUps:SetShown(arrow ~= nil)
@@ -297,6 +409,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	local nameWidth = widths.names[name]
 	if not nameWidth then
 		self.Label:SetWidth(0)
+		self.shownWidth = 0
 		nameWidth = self.Label:GetStringWidth()
 		widths.names[name] = nameWidth
 	end
@@ -310,7 +423,7 @@ end
 function ns.HeadingMixin:ShowBand(item, profession)
 	self.band = item.band
 	local professionID = profession.professionID
-	self:SetHeaderText(ns.BandTitle(professionID, item.band, function()
+	self:SetHeaderText(ns.BandTitle(profession, item.band, function()
 		-- Only if the heading still shows this band when the rank's name arrives.
 		local current = self.list.panel.profession
 		if self.band == item.band and current and current.professionID == professionID then
@@ -490,7 +603,7 @@ function ns.ListMixin:Finish()
 	self:ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
 	-- A cursor left on a card that is gone moves, out of combat, to the first item or the nearest
 	-- button. The target is then cleared, so the window does not open on it next time.
-	if host.cursorLost and not InCombatLockdown() then
+	if host.cursorLost and not InCombatLockdown() and not ns.FocusedDropList() then
 		local at, info = host.cursorLost, SmartNavigation.activeInfo
 		host.cursorLost = false
 		local first = #self.items > 0 and (self.frames[1] or self.frames[self.low])
@@ -573,9 +686,12 @@ function ns.ListMixin:Place(index)
 end
 
 -- Cleared right after, so the window does not open on that button next time.
-local function Retarget(target)
+-- While an open list holds the cursor (ns.MakeDropList), only its own stops take it.
+function ns.Retarget(target)
 	local info = SmartNavigation and SmartNavigation.activeInfo
 	if not (info and target) or InCombatLockdown() then return false end
+	local list = ns.FocusedDropList()
+	if list and not ns.InDropList(list, target) then return false end
 	if SmartNavigation.currentButton ~= target then
 		SmartNavigation:SetTargetButtonForFrame(info.frame, target)
 		SmartNavigation:SetTargetButtonForFrame(info.frame, nil)
@@ -663,7 +779,7 @@ function ns.ListMixin:Fill(frameStart)
 		changed = true
 	end
 	if self.wantCursor and frames[want] then
-		local moved = Retarget(frames[want])
+		local moved = ns.Retarget(frames[want])
 		if moved then self.wantCursor = false end
 		ns.toolkit:Trace(ns.module, "cursor kept", "index", want, "moved", moved)
 	end
@@ -804,7 +920,7 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self:Fill(frameStart)
 end
 
--- The third value says a search or filter is on, which keeps the panel up when nothing matches.
+-- The recipes the search and the filters show, and the folded search.
 function ns.ListMixin:CollectRecipes(recipes)
 	local found = {}
 	-- "Have materials" and "Show unlearned" are left out: nothing here is makeable, and Forever turns
@@ -813,23 +929,43 @@ function ns.ListMixin:CollectRecipes(recipes)
 	local search = CaseAccentInsensitiveParse(ProfessionsFrame.CraftingPage.RecipeList.SearchBox:GetText())
 	local skillUpOnly = C_TradeSkillUI.GetOnlyShowSkillUpRecipes()
 	local firstCraftOnly = C_TradeSkillUI.GetOnlyShowFirstCraftRecipes()
+	local on = {}
+	for _, filter in ipairs(FILTERS) do on[filter.key] = ns.ListFilter(filter.key) end
+	local profession = self.panel.profession
 	for _, recipeInfo in ipairs(recipes) do
 		if (search == "" or recipeInfo.searchName:find(search, 1, true))
 			and not (skillUpOnly and recipeInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Trivial)
-			and not (firstCraftOnly and not recipeInfo.firstCraft) then
+			and not (firstCraftOnly and not recipeInfo.firstCraft)
+			and Passes(recipeInfo, on, profession) then
 			found[#found + 1] = recipeInfo
 		end
 	end
-	return found, search, search ~= "" or skillUpOnly or firstCraftOnly
+	return found, search
 end
 
-function ns.ListMixin:LayOut(found, search)
+-- The rank rows the search shows (ns.BandRanks): a rank is no craft, so the skill-up and first-craft filters, which read
+-- a recipe's difficulty and first craft, pass it (docs/design.md, "Ranks").
+function ns.ListMixin:CollectRanks(ranks, search)
+	if search == "" then return ranks end
+	local shown = {}
+	for _, rank in ipairs(ranks) do
+		if rank.searchName:find(search, 1, true) then shown[#shown + 1] = rank end
+	end
+	return shown
+end
+
+-- ranks: rank rows in band order, each first under its band's heading; a band with a rank row shows with no recipes.
+-- A heading's count is of its recipes only.
+function ns.ListMixin:LayOut(found, search, ranks)
 	local newItems, parts, top = {}, { self.panel.profession.professionID, search }, LIST_PAD
 	local rowCount, headingCount = 0, 0
-	local index = 1
-	while index <= #found do
-		local band = ns.BandOf(ns.SkillOf(found[index]))
-		local last = index
+	local index, rankIndex = 1, 1
+	while index <= #found or ranks[rankIndex] do
+		local band = found[index] and ns.BandOf(ns.SkillOf(found[index]))
+		local rank = ranks[rankIndex]
+		if rank and not (band and band < rank.band) then band = rank.band end
+		if not (rank and rank.band == band) then rank = nil end
+		local last = index - 1
 		while found[last + 1] and ns.BandOf(ns.SkillOf(found[last + 1])) == band do last = last + 1 end
 		local open = self:IsOpen(band)
 		headingCount = headingCount + 1
@@ -838,6 +974,12 @@ function ns.ListMixin:LayOut(found, search)
 		top = top + HEADING_HEIGHT + ROW_SPACING
 		if open then
 			top = top + TOP_PAD + ROW_SPACING
+			if rank then
+				rowCount = rowCount + 1
+				newItems[#newItems + 1] = { recipe = rank, top = top, bottom = top + ROW_HEIGHT }
+				parts[#parts + 1] = rank.recipeID
+				top = top + ROW_HEIGHT + ROW_SPACING
+			end
 			for at = index, last do
 				rowCount = rowCount + 1
 				newItems[#newItems + 1] = { recipe = found[at], top = top, bottom = top + ROW_HEIGHT }
@@ -846,6 +988,7 @@ function ns.ListMixin:LayOut(found, search)
 			end
 			top = top + BOTTOM_PAD + ROW_SPACING
 		end
+		if rank then rankIndex = rankIndex + 1 end
 		index = last + 1
 	end
 	return newItems, table.concat(parts, ","), rowCount, headingCount, top + LIST_PAD

@@ -56,8 +56,8 @@ describe("simulation", function()
 		Enum = { TooltipDataType = { Item = 0, Spell = 1 }, ItemClass = { Recipe = 9 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
 		  ItemRecipeSubclass = { Tailoring = TAILORING_PATTERN },
 		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {} }
-		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end }
-		C_SpellBook = { IsSpellKnown = function() return false end }
+		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end,
+			GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end }
 		IsInInstance = function() return place.instance ~= nil, place.instance and "party" or "none" end
 		GetInstanceInfo = function() return "Dungeon", "party", 1, "", 5, 0, false, place.instance end
 		C_MapExplorationInfo = { GetExploredAreaIDsAtPosition = function() return place.area and { place.area } or nil end }
@@ -152,13 +152,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 16", function()
+	it("schema is 22", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 20, "schema is 20")
+		assert(db.schema == 22, "schema is 22")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -175,7 +175,7 @@ describe("simulation", function()
 				end end
 			end
 		end
-		-- Rank trainers and quest givers are kept for the rank mark.
+		-- Rank trainers and quest givers are kept with the rank sources that name them.
 		for _, byCap in pairs(db.ranks) do for _, sources in pairs(byCap) do
 			for npcID in pairs(sources.npcs) do named[npcID] = true end
 			for _, giver in pairs(sources.quests) do named[giver] = true end
@@ -244,6 +244,32 @@ describe("simulation", function()
 		local last = messages[#messages]
 		assert(last and last:find("1 source siphoned from Murloc Raider! 1 entry traced!", 1, true), "said " .. tostring(last))
 	end)
+	-- Fails if a source the list hides (the other faction's creature) traces a recipe the player came across, at its first
+	-- record or a later one in another area, or if a listed source is not traced once whichever comes first.
+	it("an own drop traces a seen recipe once, and only by a source the list shows", function()
+		db.npcs[736] = { faction = "Horde", positions = {} }
+		local function Loot(item, npc, area)
+			place.area = area
+			target.target, target.targetname = ("Creature-0-1-0-1-%d-AAAA"):format(npc), "Creature " .. npc
+			loot = { { type = 1, link = "item:" .. item, sources = { target.target, 1 } } }
+			local lines = #messages
+			fire("LOOT_READY"); fire("LOOT_CLOSED")
+			assert(#messages == lines + 1, "one line a loot window")
+			return messages[#messages]:find("entry traced!", 1, true) ~= nil
+		end
+		local orders = {
+			{ name = "hidden, hidden elsewhere, then listed", item = 4100, loots = { { 736, 40, false }, { 736, 41, false }, { 737, 40, true } } },
+			{ name = "listed, then hidden", item = 4101, loots = { { 737, 40, true }, { 736, 42, false } } },
+		}
+		for _, order in ipairs(orders) do
+			db.met.items[order.item] = a.LEVEL.SELF
+			for index, step in ipairs(order.loots) do
+				local traced = Loot(order.item, step[1], step[2])
+				assert(traced == step[3], ("%s, loot %d: traced %s"):format(order.name, index, tostring(traced)))
+			end
+		end
+		place.area = 40
+	end)
 	-- Fails if the object-name measurement reads a hidden soft-interact name as text, which errors and costs the loot it rides on.
 	it("an object looted with a hidden soft-interact name still saves its drop, unnamed", function()
 		local function refuse() error("a hidden value was read as text") end
@@ -283,14 +309,49 @@ describe("simulation", function()
 	-- 3. Quests: giver at detail, finisher at complete, choice flag kept
 	local q
 	it("quest saved once with giver and finisher", function()
+		local earlier = #messages
 		target.questnpc, target.questnpcname = "Creature-0-1-1-1-4784-DDDD", "Argent Guard Manados"
 		quest = { id = 1199, rewards = {}, choices = { 2000, 7 } }
 		fire("QUEST_DETAIL")
+		-- Fails if a quest's line names its title: a quest named for its own reward reads as the recipe.
+		local said = messages[earlier + 1]
+		assert(said and said:find("1 source siphoned from Argent Guard Manados!", 1, true), "said " .. tostring(said))
 		target.questnpc, target.questnpcname = "Creature-0-1-1-1-1444-EEEE", "Brother Kristoff"
 		fire("QUEST_COMPLETE")
 		q = db.found.items[2000]
 		assert(q and #q == 1 and q[1].quest == 1199 and q[1].npc == 4784 and q[1].finisher == 1444 and q[1].choice == true,
 			"quest saved once with giver and finisher")
+		assert(#messages == earlier + 1, "a turn-in with no new source says nothing new")
+	end)
+	-- Fails if a quest that shows no NPC loses its title fallback.
+	it("a quest with no NPC is said by its title", function()
+		local earlier = #messages
+		target.questnpc, target.questnpcname = nil, nil
+		quest = { id = 1200, rewards = { 2002 }, choices = {} }
+		fire("QUEST_DETAIL")
+		local said = messages[earlier + 1]
+		assert(#messages == earlier + 1 and said and said:find("1 source siphoned from Quest Title 1200!", 1, true),
+			"said " .. tostring(said))
+	end)
+	-- Fails if an item-started quest is said by its title, a dungeon quest whose NPC name cannot be shown by anything but
+	-- the dungeon (its hidden creatures' drops are said so), or such a quest outside a dungeon by where the player stands.
+	it("a quest with no NPC name to show is said by its item, its dungeon or its title", function()
+		for _, case in ipairs({
+			{ name = "item-started", guid = "Item-1-0-ABC", quest = 1201, item = 2003, said = "1 source siphoned from A Bulging Coin Purse!" },
+			{ name = "hidden NPC in a dungeon", guid = "Creature-0-1-1-1-61001-GGGG", quest = 1202, item = 2004, instance = 36,
+				said = "1 source siphoned in Instance36!" },
+			{ name = "hidden NPC outside", guid = "Creature-0-1-1-1-61002-HHHH", quest = 1203, item = 2005,
+				said = "1 source siphoned from Quest Title 1203!" },
+		}) do
+			local earlier = #messages
+			target.questnpc, target.questnpcname, place.instance = case.guid, nil, case.instance
+			quest = { id = case.quest, rewards = { case.item }, choices = {} }
+			fire("QUEST_DETAIL")
+			place.instance = nil
+			local said = messages[earlier + 1]
+			assert(#messages == earlier + 1 and said and said:find(case.said, 1, true), case.name .. ": said " .. tostring(said))
+		end
+		target.questnpc = nil
 	end)
 	-- Fails if a quest giver is saved for a quest with no recipe reward.
 	it("quest NPCs are saved only with a recipe reward", function()
@@ -356,7 +417,8 @@ describe("simulation", function()
 			C_TooltipInfo = C_TooltipInfo or {}
 			Enum.TooltipDataType = Enum.TooltipDataType or { Spell = 1 }
 			GetTrainerServiceStepIndex = function() return 1 end
-			GetTrainerServiceInfo = function() return "rank", stepType end
+			GetTrainerServiceInfo = function() return "rank", stepType, nil, 10 end
+			GetTrainerServiceSkillReq = function() return "Mining", 50, true end
 			C_TooltipInfo.GetTrainerService = function() return { type = Enum.TooltipDataType.Spell, id = stepSpell } end
 			C_TradeSkillUI.GetTradeSkillLineForRecipe = function(spell)
 				if spell == 2576 then return 2946, "Mining", 186 end
@@ -368,6 +430,82 @@ describe("simulation", function()
 			stepType, stepSpell = "unavailable", 2576
 			assert(a.NoteTrainerRank(5392) and db.ranks[186] and db.ranks[186][150] and db.ranks[186][150].npcs[5392] ~= nil
 				and db.ranks[2946] == nil, "a rank under a child skill line is kept under its profession, at the character's cap")
+			-- Fails if the trainer's level and skill for the rank are not kept with it (Blizzard_TrainerUI.lua:618-645).
+			local kept = db.ranks[186][150]
+			assert(kept.level == 10 and kept.skill == 50, ("the rank keeps level %s, skill %s"):format(tostring(kept.level), tostring(kept.skill)))
+		end)
+		-- Fails if a trainer's rank is filed by a line or cap the client reads instead of the seed's line and band for its
+		-- spell: Journeyman Mining was saved at ranks[2946][0], the client giving child line 2946 with no parent, whose cap
+		-- the caps lack; or if a rank of a child line, the seed's or the client's, is not kept under the parent line the list
+		-- reads (Professions.GetEffectiveSkillLineID's form). Also if the scan a purchase restarts files the next rank under the cap not yet risen, or, for a spell
+		-- the seed does not name, overwrites the rank already kept at that cap.
+		it("a trainer's rank is filed by the seed's line and band, whatever line and cap the client reads", function()
+			local saved = { a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe, C_TradeSkillUI.GetProfessionInfoBySkillLineID }
+			-- 2946 is Mining's child line, with rank spells of its own in the seed.
+			a.seed = { rankSpell = { [186] = { [1] = 2575, [2] = 2576, [3] = 3564 }, [2946] = { [2] = 1240962 } } }
+			C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(line) return { professionID = line, parentProfessionID = line == 2946 and 186 or nil } end
+			local held, order = {}, { 186, 202 }
+			GetProfessions = function() return 1, 2 end
+			GetProfessionInfo = function(index) return "", 0, 1, held[order[index]], 0, 0, order[index] end
+			C_TradeSkillUI.GetTradeSkillLineForRecipe = function(spell)
+				if spell == 2576 or spell == 3564 or spell == 1240962 or spell == 9999 then return 2946, "Mining", nil end
+				return 202, "Engineering", nil
+			end
+			stepType = "unavailable"
+			local cases = {
+				{ name = "a child line with no parent", caps = { [186] = 75 }, spell = 2576, line = 186, cap = 75 },
+				{ name = "the next rank before the cap rose", caps = { [186] = 75 }, spell = 3564, line = 186, cap = 150,
+					before = { [186] = { [75] = { spell = 2576 } } } },
+				{ name = "a child line's own seeded rank", caps = { [186] = 75 }, spell = 1240962, line = 186, cap = 75 },
+				{ name = "an unseeded rank on a child line with no parent", caps = { [186] = 150 }, spell = 9999, line = 186, cap = 150 },
+				{ name = "an unseeded rank at its cap", caps = { [202] = 75 }, spell = 4037, line = 202, cap = 75 },
+				{ name = "an unseeded rank before the cap rose", caps = { [202] = 75 }, spell = 4038, line = 202, cap = 75,
+					before = { [202] = { [75] = { spell = 4037 } } }, kept = 4037 },
+			}
+			local wrong = {}
+			for _, case in ipairs(cases) do
+				db.ranks = {}
+				for line, byCap in pairs(case.before or {}) do
+					db.ranks[line] = {}
+					for cap, record in pairs(byCap) do db.ranks[line][cap] = { spell = record.spell, npcs = {}, items = {}, quests = {} } end
+				end
+				held, stepSpell = case.caps, case.spell
+				a.NoteTrainerRank(5392)
+				local record = db.ranks[case.line] and db.ranks[case.line][case.cap]
+				local want = case.kept or case.spell
+				local lines = 0
+				for _ in pairs(db.ranks) do lines = lines + 1 end
+				if not (record and record.spell == want and lines == 1) then
+					wrong[#wrong + 1] = ("%s: %s at %d/%d, %d lines"):format(case.name, tostring(record and record.spell), case.line, case.cap, lines)
+				end
+				if case.before then
+					local line, byCap = next(case.before)
+					local cap, earlier = next(byCap)
+					if db.ranks[line][cap].spell ~= earlier.spell then wrong[#wrong + 1] = case.name .. ": the earlier rank was overwritten" end
+				end
+			end
+			a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe, C_TradeSkillUI.GetProfessionInfoBySkillLineID = unpack(saved)
+			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
+		-- Fails if a cap rise of a line the last read lacked is credited: its cap before is not known (a save held Mining's
+		-- first rank credited to an unrelated quest, at cap 0), or if its cause is kept for a later rise.
+		it("a rise of a line the last caps lacked is credited to nothing", function()
+			local saved = { GetProfessions, GetProfessionInfo }
+			local held, order = { [185] = 75 }, { 185, 186 }
+			GetProfessions = function() return 1, held[186] and 2 or nil end
+			GetProfessionInfo = function(index) return "", 0, 1, held[order[index]], 0, 0, order[index] end
+			a.GetTaughtRecipe = function() return false end
+			db.ranks = {}
+			rankFrame.script(rankFrame, "PLAYER_LOGIN")
+			hooks.UseContainerItem(0, 1)
+			held[186] = 75
+			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
+			held[185] = 150
+			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
+			a.GetTaughtRecipe = taught
+			GetProfessions, GetProfessionInfo = unpack(saved)
+			assert(db.ranks[186] == nil, "a rise from a cap not known was credited")
+			assert(db.ranks[185] == nil, "the cause of a rise credited to nothing was kept for the next")
 		end)
 	end)
 
@@ -464,6 +602,29 @@ describe("simulation", function()
 			services = kept
 			assert(toggles == 1, ("three learned services are one pass (%d)"):format(toggles))
 		end)
+		-- Fails if a trainer closed while its scan finishes says its new sources at the next trainer or merchant, not at the close.
+		it("a trainer closed on any frame of its scan's end says its new source at the close, once", function()
+			local kept, run, wrong = services, RunNextFrame, {}
+			for closeAfter = 0, 4 do
+				local queued = {}
+				RunNextFrame = function(fn) queued[#queued + 1] = fn end
+				services = { { name = "Recipe Close " .. closeAfter, type = "available", category = "Recipes", spell = 9100 + closeAfter } }
+				target.npc = "Creature-0-1-0-1-" .. (1250 + closeAfter) .. "-ZZZZ"
+				local heard = #messages
+				show("TRAINER_SHOW"); settle()
+				for _ = 1, closeAfter do if #queued > 0 then table.remove(queued, 1)() end end
+				show("TRAINER_CLOSED")
+				local atClose = #messages - heard
+				while #queued > 0 do table.remove(queued, 1)() end
+				services = {}
+				show("TRAINER_SHOW"); show("TRAINER_CLOSED") -- the next window says what the last one left
+				if not (atClose == 1 and #messages - heard == 1) then
+					wrong[#wrong + 1] = ("closed after %d frames: %d lines at the close, %d in all"):format(closeAfter, atClose, #messages - heard)
+				end
+			end
+			services, RunNextFrame = kept, run
+			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
 	end)
 
 	-- 3b. Group rolls: a recipe someone else looted is kept by zone; one the player looted adds nothing.
@@ -515,10 +676,69 @@ describe("simulation", function()
 		C_Timer.After = after
 		assert(db.found.items[3300] and db.found.items[3300][1].instance == 36, "the roll was lost once its link was gone")
 	end)
+	-- Fails if the place is read after the wait: a player who leaves the dungeon within it saved the roll in the zone outside.
+	it("a roll is kept where it started when the player leaves before it is read", function()
+		rollLinks[10] = "item:3310"
+		local after, pending = C_Timer.After, nil
+		C_Timer.After = function(_, fn) pending = fn end
+		noMap(36, function() fire("START_LOOT_ROLL", 10) end)
+		C_Timer.After = after
+		pending()
+		local saved = db.found.items[3310]
+		assert(saved and #saved == 1 and saved[1].instance == 36 and saved[1].zone == nil,
+			"saved in " .. tostring(saved and saved[1].instance) .. ", zone " .. tostring(saved and saved[1].zone))
+	end)
+	-- Fails if a second roll that gives a zone-only roll its area changes the saved row but neither shares it nor redraws.
+	it("a roll that gives an earlier roll its area is a change that is shared and drawn", function()
+		local redraws, changed = 0, a.SourcesChanged
+		a.SourcesChanged = function() redraws = redraws + 1 end
+		place.area = nil
+		rollLinks[11] = "item:3320"
+		fire("START_LOOT_ROLL", 11)
+		place.area = 41
+		local revision, drawn = db.exchange.revision, redraws
+		fire("START_LOOT_ROLL", 11)
+		place.area = 40
+		a.SourcesChanged = changed
+		local saved = db.found.items[3320]
+		assert(#saved == 1 and saved[1].area == 41, "the roll takes its area")
+		assert(db.exchange.revision > revision and redraws > drawn, ("revision %d to %d, redraws %d"):format(revision, db.exchange.revision, redraws - drawn))
+	end)
 	it("a roll with no map outside a dungeon records nothing", function()
 		rollLinks[4] = "item:3200"
 		noMap(nil, function() fire("START_LOOT_ROLL", 4) end)
 		assert(db.found.items[3200] == nil, "a roll with no map outside a dungeon records nothing")
+	end)
+	-- Fails if a roll on a drop the player looted there earlier says a new source the list hides behind the creature's.
+	it("a roll on a drop the player looted there earlier is saved and says nothing", function()
+		for _, case in ipairs({ { name = "outdoors", item = 3410, link = 6, field = "zone" },
+			{ name = "dungeon", item = 3420, link = 7, field = "instance", instance = 36 } }) do
+			local function inPlace(fn) if case.instance then noMap(case.instance, fn) else fn() end end
+			loot = { { type = 1, link = "item:" .. case.item, sources = { "Creature-0-1-0-1-3401-G", 1 } } }
+			inPlace(function() fire("LOOT_READY"); fire("LOOT_CLOSED") end)
+			clock = clock + 121
+			local heard = #messages
+			rollLinks[case.link] = "item:" .. case.item
+			inPlace(function() fire("START_LOOT_ROLL", case.link) end)
+			local saved = db.found.items[case.item]
+			assert(saved and #saved == 2 and saved[2][case.field] ~= nil and saved[2].npc == nil, case.name .. ": the roll is saved")
+			assert(#messages == heard, case.name .. ": said " .. tostring(messages[#messages]))
+		end
+	end)
+	-- Fails if a drop won by roll and then looted from its corpse is said twice: once by its place, then again by its creature.
+	it("a roll then its corpse looted there says one source", function()
+		for _, case in ipairs({ { name = "outdoors", item = 3510, link = 8 }, { name = "dungeon", item = 3520, link = 9, instance = 36 } }) do
+			local function inPlace(fn) if case.instance then noMap(case.instance, fn) else fn() end end
+			local heard = #messages
+			rollLinks[case.link] = "item:" .. case.item
+			inPlace(function() fire("START_LOOT_ROLL", case.link) end)
+			clock = clock + 30
+			loot = { { type = 1, link = "item:" .. case.item, sources = { "Creature-0-1-0-1-3501-G", 1 } } }
+			inPlace(function() fire("LOOT_READY"); fire("LOOT_CLOSED") end)
+			local saved = db.found.items[case.item]
+			assert(saved and #saved == 2, case.name .. ": the corpse's drop is saved beside the roll")
+			assert(#messages == heard + 1, case.name .. ": said " .. (#messages - heard) .. " lines, the last " .. tostring(messages[#messages]))
+		end
 	end)
 
 	-- 4. SourceInfo names each kind
@@ -530,6 +750,80 @@ describe("simulation", function()
 		assert(select(1, info(f4)) == "Fishing" and select(2, info(f4)) == 1429, "SourceInfo fishing")
 	end)
 	it("SourceInfo quest", function() assert(info(q[1]) == "Quest Title 1199", "SourceInfo quest") end)
+	-- Fails if Map Pin's line names a quest by its title while the NPC pinned can be named, a hidden NPC's quest by
+	-- anything but its title, or keeps the title once the NPC's name arrives after the row was drawn; if the pin is not
+	-- at the named NPC; or if the details row stops naming the quest by its title.
+	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title", function()
+		load("RecipePanel.lua", a)
+		local point
+		C_Map.CanSetUserWaypointOnMap = function() return true end
+		C_Map.SetUserWaypoint = function(given) point = assert(given, "a nil point errors in the client") return true end
+		UiMapPoint = { CreateFromCoordinates = function(mapID, x, y, z) return { uiMapID = mapID, position = CreateVector2D(x, y), z = z } end }
+		C_SuperTrack, MAP_PIN = { SetSuperTrackedUserWaypoint = function() end }, "Map Pin"
+		db.npcs[61003] = { positions = { [1429] = { x = 0.4, y = 0.6, seen = now } } } -- read with its name hidden
+		db.found.recipes[9901] = { q[1], { kind = "quest", quest = 1204, npc = 61003, seen = now } }
+		local rows = a.SourceRows({ recipeID = 9901 })
+		for _, case in ipairs({
+			{ row = 1, x = 0.5, y = 0.25, said = "Coordinates locked! Argent Guard Manados triangulated in Map1429! Map Pin deployed!" },
+			{ row = 2, x = 0.4, y = 0.6, said = "Coordinates locked! Quest Title 1204 triangulated in Map1429! Map Pin deployed!" },
+			{ row = 2, x = 0.4, y = 0.6, named = "Late Name", said = "Coordinates locked! Late Name triangulated in Map1429! Map Pin deployed!" },
+		}) do
+			if case.named then db.npcs[61003].name, db.npcs[61003].locale = case.named, GetLocale() end
+			local row, questID = rows[case.row], db.found.recipes[9901][case.row].quest
+			assert(row and row.label == ("Quest Title %d, Quest"):format(questID) and row.target, "row " .. tostring(row and row.label))
+			local earlier = #messages
+			point = nil
+			a.ShowOnMap(row.target)
+			assert(point and point.uiMapID == 1429 and point.position.x == case.x and point.position.y == case.y, "pinned elsewhere")
+			assert(#messages == earlier + 1 and messages[#messages]:find(case.said, 1, true), "said " .. tostring(messages[earlier + 1]))
+		end
+		db.found.recipes[9901] = nil
+	end)
+	-- Fails if the secure button over a place in Map Pin's scrolled list takes the mouse beyond the part of the place in view (it is
+	-- UIParent's, so the list's clip does not reach it, and a press below the list would pin a hidden place); if it stays enabled
+	-- with its place wholly out of view, where the gamepad's A would still press it (Blizzard_GamepadSmartNavigation/Utility.lua,
+	-- SmartNavigation_IsCurrentButtonClickable, reads only that and a block mark); or if the cursor stopping on it does not run the
+	-- place's own select, which scrolls the place into view.
+	it("Map Pin's secure button over a listed place takes the mouse and the gamepad only where the place shows, and passes the cursor's select on", function()
+		local made, insets, selected
+		local standIn, combat, openMap = CreateFrame, InCombatLockdown, a.options.openMap
+		-- The secure button: its placing calls do nothing here, and only its hit rect is read.
+		CreateFrame = function()
+			made = setmetatable({}, { __index = function() return function() end end })
+			made.GetEffectiveScale = function() return 1 end
+			made.SetHitRectInsets = function(_, left, right, top, bottom) insets = { left, right, top, bottom } end
+			made.SetEnabled = function(self, enabled) self.enabled = enabled end
+			return made
+		end
+		InCombatLockdown, a.options.openMap = function() return false end, true
+		local slash = SLASH_MAPPIN1
+		SLASH_MAPPIN1 = "/mappin" -- the client's GlobalStrings.lua
+		local view = { GetTop = function() return 1000 end, GetBottom = function() return 840 end }
+		local control = { scrollFrame = view, top = 1000, IsVisible = function() return true end, HookScript = function() end,
+			GetFrameStrata = function() return "DIALOG" end, GetFrameLevel = function() return 10 end, GetEffectiveScale = function() return 1 end,
+			OnSmartNavSelect = function() selected = true end }
+		control.GetTop = function(self) return self.top end
+		control.GetBottom = function(self) return self.top - 20 end
+		local ok, err = pcall(function()
+			for _, case in ipairs({
+				{ name = "in view", top = 960, cut = { 0, 0 }, pressable = true },
+				{ name = "6 px above the view", top = 1006, cut = { 6, 0 }, pressable = true },
+				{ name = "half below the view", top = 850, cut = { 0, 10 }, pressable = true },
+				{ name = "scrolled out below", top = 700, cut = { 0, 20 }, pressable = false },
+				{ name = "scrolled out above", top = 1100, cut = { 20, 0 }, pressable = false },
+			}) do
+				control.top, insets = case.top, nil
+				a.PinShield(control, { mapID = 1429, x = 0.5, y = 0.5 })
+				assert(insets and insets[3] == case.cut[1] and insets[4] == case.cut[2],
+					("%s: hit rect cut %s above, %s below"):format(case.name, tostring(insets and insets[3]), tostring(insets and insets[4])))
+				assert(made.enabled == case.pressable, ("%s: enabled %s"):format(case.name, tostring(made.enabled)))
+			end
+			made.OnSmartNavSelect(made)
+			assert(selected, "the cursor's select on the secure button did not reach the place")
+		end)
+		CreateFrame, InCombatLockdown, a.options.openMap, SLASH_MAPPIN1 = standIn, combat, openMap, slash
+		assert(ok, err)
+	end)
 
 	-- 4b. Specialization lock from the made item: an unmet skill requirement without a rank locks.
 	-- Fails if a rank requirement or a met line locks, the answer comes before the item loads, or a later session rereads known items.
@@ -545,6 +839,22 @@ describe("simulation", function()
 			[4] = { { "Requires Engineering (260)", red }, { "Requires Goblin Engineer", red } },
 		}
 		local itemLoaded, itemReads, loadCallbacks = {}, 0, {}
+		local skillFrame -- Unlearned.lua's, once loaded
+		local function SkillChange() skillFrame.script(skillFrame, "SKILL_LINES_CHANGED") end
+		-- The profession's read of the client, which reads learned recipes 1 and 3 for a pick.
+		local function ProfessionRead()
+			local client = G.C_TradeSkillUI
+			G.C_TradeSkillUI = setmetatable({ IsTradeSkillReady = function() return true end, GetAllRecipeIDs = function() return { 1, 3 } end,
+				GetRecipeInfo = function(id) return { recipeID = id, name = "Recipe " .. id, categoryID = 1, learned = true } end,
+				IsRecipeInSkillLine = function() return true end, GetCategoryInfo = function() return { categoryID = 1, name = "Category" } end },
+				{ __index = client })
+			a.NoteKnown = a.NoteKnown or function() return false end -- Heard.lua, not loaded here
+			local professions = G.Professions
+			G.Professions = { GetFirstRecipe = function(recipe) return recipe end }
+			local ok, problem = pcall(a.GetUnlearnedRecipes, { professionID = 202 })
+			G.C_TradeSkillUI, G.Professions = client, professions
+			assert(ok, tostring(problem))
+		end
 		it("no answer while the made item loads", function()
 			Enum.TooltipDataLineType.UsageRequirement = 1
 			Enum.TooltipDataUsageRequirementType.Faction, Enum.TooltipDataUsageRequirementType.Skill = 1, 2
@@ -565,7 +875,7 @@ describe("simulation", function()
 		end)
 		it("no lock while no met specialization has been seen", function()
 			itemLoaded[MADE + 1] = true
-			loadCallbacks[MADE + 1]()
+			loadCallbacks[MADE + 1](MADE + 1, true)
 			assert(a.GetRecipeLock(1) == false, "no lock while no met specialization has been seen")
 		end)
 		-- The list build reads every recipe of the profession; the met line on recipe 3 shows the pick.
@@ -575,6 +885,109 @@ describe("simulation", function()
 			assert(a.GetRecipeLock(1) == "Requires Goblin Engineer"
 				and a.GetRecipeLock(2) == false and a.GetRecipeLock(3) == false and a.GetRecipeLock(4) == "Requires Goblin Engineer"
 				and a.GetRecipeLock(5) == false, "specialization lock uses the made item's requirement line")
+		end)
+		-- Fails if a lock read once its made item loads tells nothing, so a list filtered by reach keeps the recipe where it stood
+		-- while loading (List.lua, ns.LocksRead); or if a failed load tells, with nothing read.
+		it("a made item's load tells the list once its lock is read", function()
+			local told, keep = 0, a.LocksRead
+			a.LocksRead = function() told = told + 1 end
+			requirements[8], requirements[9] = { { "Requires Goblin Engineer", red } }, { { "Requires Goblin Engineer", red } }
+			local first = a.GetRecipeLock(8)
+			a.GetRecipeLock(9)
+			loadCallbacks[MADE + 9](MADE + 9, false)
+			local afterFailure = told
+			itemLoaded[MADE + 8] = true
+			loadCallbacks[MADE + 8](MADE + 8, true)
+			local lock = a.KnownRecipeLock(8)
+			a.LocksRead, requirements[8], requirements[9] = keep, nil, nil
+			assert(first == nil and afterFailure == 0 and told == 1 and lock == "Requires Goblin Engineer",
+				("told %d times after a failure, %d after the load; the lock then reads %s"):format(afterFailure, told, tostring(lock)))
+		end)
+		-- Fails if a lock whose loaded item's tooltip came back empty is never asked again, so a filtered list keeps it in the
+		-- wrong reach until the summaries clear; or if the filters' lookup reads an item for a recipe not in that state.
+		it("a lock whose tooltip came back empty is asked again by the filters' lookup, and only it", function()
+			local tooltip, empty = C_TooltipInfo.GetItemByID, true
+			C_TooltipInfo.GetItemByID = function(id) if empty and id == MADE + 10 then return { lines = {} } end return tooltip(id) end
+			requirements[10] = { { "Requires Goblin Engineer", red } }
+			itemLoaded[MADE + 10] = true
+			local first = a.GetRecipeLock(10)
+			a.ClearRecipeLocks(true) -- a skill change: recipe 2's item is loaded and its lock no longer read
+			local reads = itemReads
+			local unread = a.KnownRecipeLock(2)
+			local readsForUnread = itemReads - reads
+			empty = false
+			local lock = a.KnownRecipeLock(10)
+			C_TooltipInfo.GetItemByID, requirements[10] = tooltip, nil
+			assert(first == nil and unread == nil and readsForUnread == 0 and lock == "Requires Goblin Engineer",
+				("first %s, the lookup read %d items for an unread recipe, then %s"):format(tostring(first), readsForUnread, tostring(lock)))
+		end)
+		-- Fails if a failed load of a made item asks again from its own answer, which asked forever; or if it is never asked again, so
+		-- an item that loads later never shows its lock.
+		it("a made item whose load fails is asked again only by the next read, and its lock shows once it loads", function()
+			requirements[6] = { { "Requires Goblin Engineer", red } }
+			local create, answers = Item.CreateFromItemID, {} -- one load callback per request
+			Item.CreateFromItemID = function() return { ContinueOnItemLoad = function(_, fn) answers[#answers + 1] = fn end } end
+			local first = a.GetRecipeLock(6)
+			answers[1](MADE + 6, false)
+			local afterFailure = #answers
+			local again = a.GetRecipeLock(6)
+			-- Only the next read's own request may load the item.
+			if answers[2] then
+				itemLoaded[MADE + 6] = true
+				answers[2](MADE + 6, true)
+			end
+			local asked = #answers
+			local lockShown = a.GetRecipeLock(6)
+			Item.CreateFromItemID, requirements[6] = create, nil
+			assert(first == nil and again == nil and afterFailure == 1 and asked == 2,
+				("asked %d times after the failure, %d in all"):format(afterFailure, asked))
+			assert(lockShown == "Requires Goblin Engineer", "lock once loaded: " .. tostring(lockShown))
+		end)
+		-- Fails if a skill change forgets the picked specialization: only the profession's first read of the session finds it again, so every
+		-- lock on the other specialization was gone until a recipe was learned or a reload.
+		it("a skill change keeps the lock on the other specialization", function()
+			local framesBefore = #frames
+			load("Unlearned.lua", a)
+			skillFrame = frames[framesBefore + 1]
+			assert(skillFrame and skillFrame.events.SKILL_LINES_CHANGED, "Unlearned.lua listens for skill changes")
+			SkillChange()
+			assert(a.GetRecipeLock(1) == "Requires Goblin Engineer", "lock after a skill change: " .. tostring(a.GetRecipeLock(1)))
+		end)
+		-- Fails if a changed specialization is not found again at the profession's next read: the new pick's other side must lock.
+		it("a specialization changed at a skill change locks the other side after the next profession read", function()
+			ProfessionRead() -- the session's read, kept
+			requirements[3][1][2], requirements[1][1][2] = red, white -- now a Goblin engineer
+			SkillChange()
+			ProfessionRead()
+			local gnomish, goblin = a.GetRecipeLock(3), a.GetRecipeLock(1)
+			assert(gnomish == "Requires Gnomish Engineer" and goblin == false, ("Gnomish %s, Goblin %s"):format(tostring(gnomish), tostring(goblin)))
+		end)
+		-- Fails if a pick lost only when its recipe's item loads after the skill change is not looked for again: the other side never locked.
+		it("a pick whose witness answers unmet after a skill change, once its item loads, is found again on the next profession read", function()
+			ProfessionRead()
+			itemLoaded[MADE + 1] = false -- the Goblin pick's recipe, unloaded at the skill change
+			requirements[1][1][2], requirements[3][1][2] = red, white -- a Gnomish engineer again
+			SkillChange()
+			itemLoaded[MADE + 1] = true
+			loadCallbacks[MADE + 1](MADE + 1, true)
+			ProfessionRead()
+			-- The Goblin side first: reading a Gnomish recipe would itself show the pick.
+			local goblin = a.GetRecipeLock(1)
+			local gnomish = a.GetRecipeLock(3)
+			assert(goblin == "Requires Goblin Engineer" and gnomish == false,
+				("Goblin %s, Gnomish %s"):format(tostring(goblin), tostring(gnomish)))
+		end)
+		-- Fails if a dropped specialization keeps its pick: every specialization's recipes locked, though none is picked.
+		it("a specialization dropped at a skill change leaves no recipe locked", function()
+			requirements[1][1][2], requirements[3][1][2] = red, red -- neither line is met
+			SkillChange()
+			local after = { a.GetRecipeLock(1), a.GetRecipeLock(3), a.GetRecipeLock(4) }
+			ProfessionRead()
+			local reread = { a.GetRecipeLock(1), a.GetRecipeLock(3), a.GetRecipeLock(4) }
+			requirements[3][1][2] = white -- the specs below read a Gnomish engineer
+			for index, lock in ipairs({ after[1], after[2], after[3], reread[1], reread[2], reread[3] }) do
+				assert(lock == false, ("lock %d is %s"):format(index, tostring(lock)))
+			end
 		end)
 		-- Before a specialization is picked every such line is unmet, and nothing locks.
 		it("no lock before a specialization is picked", function()
@@ -604,13 +1017,13 @@ describe("simulation", function()
 
 	-- 5. Sharing: every new kind round-trips, re-merge is a no-op
 	local rows, b, bFrames, s, sq, badFaction
-	-- Fails if a find loses its character (the mark a level for one character alone would need), or a shared row carries it.
-	it("a find keeps its character, and never sends it", function()
+	-- Fails if a find loses its finder's facts, keeps which character found it, or a shared row carries a character.
+	it("a find says its finder, never which character, and never sends one", function()
 		local kept
 		for _, o in ipairs(a.db.found.items[1000]) do
-			if o.by and o.by[a.Me()] then kept = o end
+			if o.finderClass then kept = o end
 		end
-		assert(kept and a.Me() == 1, "the find keeps the character, as its number")
+		assert(kept and kept.by == nil, "the find keeps no character")
 		assert(kept.finderClass == 1 and kept.finderRace == 7 and kept.finderLevel == 1, "the find says its finder's class, race and level")
 		for _, row in ipairs(a.share:Since(0, math.huge)) do
 			for key, value in pairs(row) do
@@ -1262,6 +1675,24 @@ describe("simulation", function()
 		assert(merged == true and m.db.shared.items[1000] ~= nil
 			and m.db.shared.recipes[3464] == nil, "a row of an unknown kind is skipped and the rest merge")
 	end)
+	-- Fails if a peer's row keeps a map its kind never holds: own trainer and vendor rows have none (Record.lua, Save), and
+	-- the row's m is only their NPC's position; drops and quests keep theirs.
+	it("a shared row keeps a map only for a kind that holds one", function()
+		local m = boot(nil)
+		m.share:Merge({ { k = "trainer", r = 7003, n = 9003, m = 1429, x = 0.5, y = 0.5, s = 500 },
+			{ k = "vendor", i = 1001, n = 9004, m = 1429, x = 0.5, y = 0.5, s = 500 },
+			{ k = "quest", i = 1002, q = 9005, m = 1429, s = 500 },
+			{ k = "drop", i = 1003, n = 9006, m = 1429, x = 0.5, y = 0.5, s = 500 } }, 4)
+		local shared, wrong = m.db.shared, {}
+		for _, case in ipairs({ { "trainer", shared.recipes[7003], nil }, { "vendor", shared.items[1001], nil },
+			{ "quest", shared.items[1002], 1429 }, { "drop", shared.items[1003], 1429 } }) do
+			local observation = case[2] and case[2][1]
+			if not observation or observation.map ~= case[3] or (observation.at and observation.at.map ~= nil) ~= (case[3] ~= nil) then
+				wrong[#wrong + 1] = ("%s: map %s"):format(case[1], tostring(observation and observation.map))
+			end
+		end
+		assert(#wrong == 0, table.concat(wrong, "; "))
+	end)
 	-- Fails if two same-second reports of one drop merge into a spot neither stood at, or a drop without its
 	-- own spot takes the creature's position on another map.
 	describe("same-second drop reports", function()
@@ -1483,6 +1914,42 @@ describe("simulation", function()
 		local alone = listed({ dungeon }, nil)
 		assert(#alone == 1 and alone[1] == dungeon, "the dungeon-only drop shows alone")
 	end)
+	-- One drop on map 1426 was listed twice: the looter saved it with creature 6231, two rollers with the zone alone.
+	-- Fails if the roll is listed beside the creature on its map and area, if a roll elsewhere is hidden, if the roll is
+	-- missing at Self Found when only a friend saved the creature, if listing changes the saved tables, or if the
+	-- recipe's list (tooltip and details) and the item's differ.
+	it("an outdoor drop naming its creature hides the roll in its map and area in either layer", function()
+		local m = boot(nil)
+		m.db.recipeItems[7400] = { 3400 }
+		local creature = { kind = "drop", npc = 6231, map = 1426, area = 41, x = 0.5, y = 0.5, count = 1 }
+		local function roll(area, map) return { kind = "drop", zone = map or 1426, map = map or 1426, area = area, count = 1 } end
+		local function listed(found, shared)
+			m.db.found.items[3400], m.db.shared.items[3400] = found, shared
+			local recipe = m.GetSources({ recipeID = 7400 })
+			local item = m.GetItemSources(3400)
+			assert(#recipe == #item, "the recipe's list and the item's differ")
+			for index, source in ipairs(item) do assert(recipe[index] == source, "the recipe's list and the item's differ") end
+			return item
+		end
+		for _, case in ipairs({ { name = "same area", zone = roll(41) }, { name = "no area", zone = roll(nil) } }) do
+			local zone = case.zone
+			for _, layers in ipairs({ { { zone }, { creature } }, { { creature }, { zone } }, { { zone, creature } }, { { creature, zone } } }) do
+				local found, shared = layers[1], layers[2]
+				local sources = listed(found, shared)
+				assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1,
+					case.name .. ": both present show the creature's drop")
+				assert(#found + (shared and #shared or 0) == 2 and m.db.found.items[3400] == found, case.name .. ": the saved tables are unchanged")
+			end
+		end
+		for _, case in ipairs({ { name = "another area", zone = roll(42) }, { name = "another map", zone = roll(41, 1427) } }) do
+			local sources = listed({ case.zone }, { creature })
+			assert(#sources == 2, case.name .. ": the roll stays listed beside the creature")
+		end
+		m.options.sourceLevel = m.LEVEL.SELF
+		local zone = roll(41)
+		local alone = listed({ zone }, { creature })
+		assert(#alone == 1 and alone[1] == zone, "at Self Found the roll shows alone")
+	end)
 	it("reject more rows than the limit", function() assert(b.share:Merge(rows, #rows - 1) == nil, "reject more rows than the limit") end)
 
 	-- 6b. Come across: a chat-linked or nearby-looted recipe is kept with how near it arrived and nothing else.
@@ -1609,6 +2076,20 @@ describe("simulation", function()
 				Event("AUCTION_HOUSE_CLOSED")
 				assert(#said == 0, "nothing new says nothing")
 			end)
+			-- Fails if a linked profession's or a whisper's line is not the owner's words (docs/voice.md, "Lines"), singular and plural.
+			it("a linked profession and a whisper say the owner's words", function()
+				local cases = {
+					{ key = "seenLinked", total = 1, want = "1 recipe read from another crafter!" },
+					{ key = "seenLinked", total = 14, want = "14 recipes read from another crafter!" },
+					{ key = "heardWhisper", total = 1, want = "1 recipe whispered to you!" },
+					{ key = "heardWhisper", total = 3, want = "3 recipes whispered to you!" },
+				}
+				for _, case in ipairs(cases) do
+					local line = h.voice[case.key]
+					local text = (case.total == 1 and line.reportOne or line.report):format(case.total)
+					assert(text == case.want, ("%s %d says %s"):format(case.key, case.total, text))
+				end
+			end)
 			it("one recipe says the singular, and a window says its own count whichever others are open", function()
 				said = {}
 				h.scanned[2105] = 7005 -- a recipe item is read once a session, so each case brings its own
@@ -1713,7 +2194,7 @@ describe("simulation", function()
 				assert(#said == 1, "the bags saw none of their own")
 			end)
 		end)
-		-- Other players' finds merged into the shared layer: one line at the next transition for the sources the player did not hold.
+		-- Other players' finds merged into the shared layer: one line at the next transition for the sources new to it.
 		describe("shared line", function()
 			local said, lineFor
 			local function Event(event) frames[#frames].script(frames[#frames], event) end
@@ -1747,19 +2228,92 @@ describe("simulation", function()
 				Transition()
 				assert(#said == 1, "the bucket is empty once said")
 			end)
-			-- Fails if a source the player found themselves, the same dungeon drop said with or without its creature,
-			-- or a recipe of another profession is counted, or if nothing counted says a line.
-			it("a source the player holds, or of another profession, is not counted, and none says nothing", function()
+			-- Fails if the count leaves out a source new to the shared layer (one for a recipe of a profession the character
+			-- lacks, or one the player found too: 311 rows merged said "1 source", 2026-12), or counts a row that adds none to it:
+			-- a refresh of a shared source, a row past the recipe's cap or a refused row. The tail counts a recipe come across
+			-- with no source the player can see, whatever its profession, once it gets one the player can see: never for the
+			-- other faction's NPC, which the list leaves out.
+			it("the shared line counts every source new to the shared layer, whatever the profession", function()
+				local cases = {
+					{ name = "new, outside the professions", want = "Signal received! 3 sources siphoned from friends! 1 entry traced!",
+						rows = { { k = "vendor", i = 2310, n = 9310 }, { k = "quest", i = 2311, q = 9311 }, { k = "drop", i = 2312, n = 9312, di = 36 } } },
+					{ name = "the other faction's vendor", want = "Signal received! 1 source siphoned from friends!",
+						rows = { { k = "vendor", i = 2311, n = 9317, nf = "Horde" } } },
+					{ name = "the other faction's, then this faction's", want = "Signal received! 2 sources siphoned from friends! 1 entry traced!",
+						rows = { { k = "vendor", i = 2311, n = 9318, nf = "Horde" }, { k = "vendor", i = 2311, n = 9319, nf = "Alliance" } } },
+					{ name = "found by the player too", want = "Signal received! 1 source siphoned from friends!",
+						rows = { { k = "vendor", i = 2313, n = 9313 } } },
+					{ name = "a refresh", rows = { { k = "vendor", i = 2314, n = 9314, m = 1429, x = 0.5, y = 0.5, s = 600 } } },
+					{ name = "past the cap", rows = { { k = "vendor", i = 2315, n = 9399 } } },
+					{ name = "refused", rows = { { k = "vendor", i = 2313, n = 9316, q = 5 } } },
+				}
+				local level = h.options.sourceLevel
+				for _, case in ipairs(cases) do
+					Begin()
+					h.options.sourceLevel = h.LEVEL.FRIENDS -- a merge arrives only when friends' finds are taken
+					Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313); Teach(2314, 7314); Teach(2315, 7315)
+					h.ResetRecipeItems()
+					for id = 7310, 7315 do lineFor[id] = 333 end -- a profession the character lacks
+					h.db.met.recipes[7311] = h.LEVEL.SELF
+					h.db.found.items[2313] = { { kind = "vendor", npc = 9313 } }
+					h.db.shared.items[2314] = { { kind = "vendor", npc = 9314 } }
+					h.db.shared.items[2315] = {}
+					for index = 1, 64 do h.db.shared.items[2315][index] = { kind = "vendor", npc = 9400 + index } end
+					h.share:Merge(case.rows, #case.rows)
+					Transition()
+					assert(#said == (case.want and 1 or 0) and said[1] == case.want, case.name .. ": said " .. tostring(said[1]))
+					h.db.met.recipes[7311], h.db.found.items[2313] = nil, nil
+					for id = 2310, 2315 do h.db.shared.items[id] = nil end
+				end
+				h.options.sourceLevel = level
+			end)
+			-- Fails if the share's self test, which merges onto a scratch copy with no own layer, says a line.
+			it("the sharing self test says nothing", function()
 				Begin()
-				Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313)
-				lineFor[7313] = 333
-				h.db.found.items[2310] = { { kind = "vendor", npc = 9310 } }
-				h.db.found.items[2311] = { { kind = "drop", npc = 9311, instance = 36 } }
-				h.db.found.items[2312] = { { kind = "drop", instance = 36 } }
-				h.share:Merge({ { k = "vendor", i = 2310, n = 9310 }, { k = "drop", i = 2311, di = 36 },
-					{ k = "drop", i = 2312, n = 9312, di = 36 }, { k = "vendor", i = 2313, n = 9313 } }, 4)
+				Teach(2325, 7325)
+				h.ResetRecipeItems()
+				local own = h.db
+				h.db = { npcs = {}, objects = {}, shared = h.NewLayer(), itemRecipe = {}, pendingItems = {} }
+				local ok, err = pcall(h.share.Merge, h.share, { { k = "vendor", i = 2325, n = 9325 } })
+				h.db = own
+				assert(ok, err)
 				Transition()
-				assert(#said == 0, "nothing new to the player says nothing, said " .. tostring(said[1]))
+				assert(#said == 0, "the self test said " .. tostring(said[1]))
+			end)
+			-- Fails if a player who was not there hears two sources for one listed drop: a friend's creature and another's
+			-- roll arriving by sharing, in either order, in one batch or two; or if a roll in another area is not counted.
+			it("a shared drop and its shared twin count as one source", function()
+				local twins = {
+					{ name = "dungeon", named = { k = "drop", n = 9330, di = 36 }, place = { k = "drop", di = 36 }, count = 1 },
+					{ name = "zone", named = { k = "drop", n = 9331, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 40 }, count = 1 },
+					{ name = "zone, no area", named = { k = "drop", n = 9332, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429 }, count = 1 },
+					{ name = "another area", named = { k = "drop", n = 9333, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 41 }, count = 2 },
+				}
+				local item, level = 2330, h.options.sourceLevel
+				for _, case in ipairs(twins) do
+					for _, order in ipairs({ { case.named, case.place }, { case.place, case.named } }) do
+						for _, batches in ipairs({ 1, 2 }) do
+							Begin()
+							item = item + 1
+							Teach(item, item + 5000)
+							h.ResetRecipeItems()
+							h.db.met.recipes[item + 5000] = h.LEVEL.SELF
+							h.options.sourceLevel = h.LEVEL.FRIENDS -- a merge arrives only when friends' finds are taken
+							local batch = {}
+							for index, row in ipairs(order) do batch[index] = CopyTable(row); batch[index].i = item end
+							if batches == 1 then
+								h.share:Merge(batch, 2)
+							else
+								h.share:Merge({ batch[1] }, 1); h.share:Merge({ batch[2] }, 1)
+							end
+							Transition()
+							local want = ("Signal received! %d %s siphoned from friends! 1 entry traced!"):format(case.count,
+								case.count == 1 and "source" or "sources")
+							assert(#said == 1 and said[1] == want, ("%s, %d batches: said %s"):format(case.name, batches, tostring(said[1])))
+						end
+					end
+				end
+				h.options.sourceLevel = level
 			end)
 			-- Fails if a line is said with Show Chat Alerts off, or its count is kept to be said once they are turned on.
 			it("with chat alerts off nothing is said, and nothing is kept for later", function()
@@ -1870,7 +2424,16 @@ describe("simulation", function()
 		local outgoingRegistered, pns, queue, buttons, traces, init, Fake, inLine, learnedIDs, clientDifficulty, clientCapped, skillRank
 		local made = {} -- every stand-in frame, in creation order
 		local strings = {} -- every stand-in font string
+		local blocked = {} -- frames made under the window in combat: each showed the blocked-action message in the game
 		local function Flush() while #queue > 0 do table.remove(queue, 1)() end end
+		-- The caller lifts the lockdown first, as the game does before the event: a global set here would not reach the spec's.
+		local function CombatEnds()
+			for index = 1, #made do
+				local scripts = rawget(made[index], "scripts")
+				if scripts and scripts.OnEvent then scripts.OnEvent(made[index], "PLAYER_REGEN_ENABLED") end
+			end
+			Flush()
+		end
 		local function Names()
 			local names = {}
 			for _, button in ipairs(buttons) do if button:IsShown() and rawget(button, "recipe") then names[#names + 1] = button.Label.text end end
@@ -1890,7 +2453,7 @@ describe("simulation", function()
 		end
 		local realCreateFrame
 		-- The panel's files, in the order the TOC loads them: the loader fails if the TOC puts them in another.
-		local PANEL_FILES = { "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
+		local PANEL_FILES = { "Choice.lua", "Ranks.lua", "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
 		local function LoadPanelFiles(ns)
 			local order = {}
 			for line in io.lines(repo .. "/RecipeVacuum.toc") do
@@ -1929,10 +2492,28 @@ describe("simulation", function()
 				if key == "GetParent" then return function(o) return rawget(o, "parent") end end
 				if key == "SetShown" then return function(o, v) o.shown = v end end
 				if key == "SetWidth" then return function(o, v) o.width = v end end
+				if key == "SetSize" then return function(o, width, height) o.width, o.height = width, height end end
+				if key == "SetHitRectInsets" then return function(o, left, right, top, bottom) o.hitInsets = { left, right, top, bottom } end end
+				-- Points are kept so a spec can lay frames out across the window, as the engine would.
+				if key == "SetPoint" then return function(o, ...) local points = rawget(o, "points") or {}; o.points = points; points[#points + 1] = { ... } end end
+				if key == "ClearAllPoints" then return function(o) o.points = nil end end
+				if key == "SetNormalTexture" then return function(o, file) o.normal = file end end
+				if key == "SetButtonState" then return function(o, state, locked) o.buttonState, o.buttonLocked = state, locked end end
+				if key == "SetChecked" then return function(o, checked) o.checked = checked end end
+				-- A texture holds one art: an atlas or a file, the last set.
+				if key == "SetAtlas" then return function(o, atlas) o.atlas, o.file = atlas, nil end end
+				if key == "SetTexture" then return function(o, file) o.file, o.atlas = file, nil end end
+				if key == "SetBlendMode" then return function(o, mode) o.blend = mode end end
+				if key == "SetCheckedTexture" then return function(o, texture) o.checkedTexture = texture end end
 				if key == "SetText" then return function(o, v) o.text = v end end
 				if key == "SetTextColor" then return function(o, red, green, blue) o.textColor = { red, green, blue } end end
 				if key == "GetText" then return function(o) return rawget(o, "text") or "" end end
-				if key == "SetScript" or key == "HookScript" then return function(o, name, fn) local scripts = rawget(o, "scripts") or {}; o.scripts = scripts; scripts[name] = fn end end
+				if key == "SetScript" or key == "HookScript" then return function(o, name, fn)
+					local scripts = rawget(o, "scripts") or {}
+					o.scripts = scripts
+					local earlier = key == "HookScript" and scripts[name]
+					scripts[name] = earlier and function(...) earlier(...); fn(...) end or fn -- a hook runs after what was there
+				end end
 				if key == "CreateFontString" or key == "CreateTexture" or key == "CreateMaskTexture" or key == "GetFontString" then return function(o) local f = Fake(o); strings[#strings + 1] = f; return f end end
 				if key == "GetStringHeight" then return function() return 0 end end
 				if key == "GetFrameLevel" then return function() return 1 end end
@@ -1949,10 +2530,17 @@ describe("simulation", function()
 				ProfessionsButtonTemplate = { "Icon", "IconBorder" }, -- Blizzard_ProfessionsTemplates.xml:42
 			}
 			CreateFrame = function(kind, _, parent, template)
+				-- Blizzard's navigation refreshes the window's buttons for a frame made under it, through a call combat refuses
+				-- (Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260, SecureHelper.lua:182).
+				local under = parent
+				while under and under ~= ProfessionsFrame do under = type(under) == "table" and rawget(under, "parent") or nil end
+				if under and InCombatLockdown() then blocked[#blocked + 1] = template or kind end
 				local f = Fake(parent)
 				made[#made + 1] = f
 				if kind == "Button" then f.shown = true; buttons[#buttons + 1] = f end
 				for _, key in ipairs(parts[template] or {}) do f[key] = Fake(f) end
+				-- Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.lua: the hint moves to its owner.
+				if template == "GamepadScrollBarHintTemplate" then f.SetOwner = function(self, owner) self:SetParent(owner) end end
 				if template == "ScrollFrameTemplate" then
 					-- A scroll frame with a view of 400 and the child's height as its range, as the engine's methods answer.
 					f.viewHeight, f.offset = 400, 0
@@ -2010,7 +2598,7 @@ describe("simulation", function()
 			color.WrapTextInColorCode = function(_, text) return text end
 			-- Distinct colors, so a spec can tell what a row's number was given.
 			local function Color(red, green, blue) return { GetRGB = function() return red, green, blue end, WrapTextInColorCode = color.WrapTextInColorCode } end
-			HIGHLIGHT_FONT_COLOR, DISABLED_FONT_COLOR = color, Color(0.5, 0.5, 0.5)
+			HIGHLIGHT_FONT_COLOR, DISABLED_FONT_COLOR, NORMAL_FONT_COLOR = color, Color(0.5, 0.5, 0.5), Color(1, 0.82, 0)
 			DIFFICULT_DIFFICULTY_COLOR, FAIR_DIFFICULTY_COLOR = Color(1, 0.5, 0.25), Color(1, 1, 0)
 			EASY_DIFFICULTY_COLOR, TRIVIAL_DIFFICULTY_COLOR = Color(0.25, 0.75, 0.25), Color(0.5, 0.5, 0.5)
 			CaseAccentInsensitiveParse = function(text) return text:lower() end
@@ -2028,6 +2616,15 @@ describe("simulation", function()
 			ProfessionsFrame.CraftingPage.Init = function() end
 			ProfessionsFrame.CraftingPage.RecipeList = Fake(ProfessionsFrame.CraftingPage)
 			ProfessionsFrame.CraftingPage.RecipeList.SearchBox = Fake()
+			-- The window's overview tab the panel is placed beside (Camelot/Blizzard_ProfessionsFrame.xml).
+			ProfessionsFrame.ProfessionsOverviewTab = Fake(ProfessionsFrame)
+			-- The header the toggle is placed in, left edges and widths from the XML: the rank bar at 110 (Camelot/Blizzard_ProfessionsCrafting.lua),
+			-- 453 wide (Blizzard_ProfessionsRankBar.xml), the link button 23 wide, 2 px over its right end (Blizzard_ProfessionsCrafting.xml).
+			local page = ProfessionsFrame.CraftingPage
+			page.RankBar = Fake(page)
+			page.RankBar.left, page.RankBar.width = 110, 453
+			page.LinkButton = Fake(page)
+			page.LinkButton.left, page.LinkButton.width = 110 + 453 - 2, 23
 			Professions = { InLocalCraftingMode = function() return true end, GetFirstRecipe = function(r) return r end,
 				SetupOutputIconCommon = function() end, GetProfessionBackgroundAtlas = function() end }
 			TextureKitConstants = { IgnoreAtlasSize = 1 }
@@ -2035,6 +2632,11 @@ describe("simulation", function()
 			PlaySound, SOUNDKIT = function() end, { UI_90_BLACKSMITHING_TREEITEMCLICK = 1 }
 			ITEM_MIN_SKILL, TRADESKILL_REAGENT_COUNT, PROFESSIONS_REAGENT_CONTAINER_LABEL, PROFESSIONS_CATEGORY_UNLEARNED = "%s %d", "%d/%d", "Reagents:", "Unlearned"
 			RED_FONT_COLOR, GameTooltip_Hide = HIGHLIGHT_FONT_COLOR, function() end
+			-- The trainer filter's words and colors (Blizzard_TrainerUI.lua:263-265), and a learned recipe's color, each its own.
+			AVAILABLE, UNAVAILABLE, USED = "Available", "Unavailable", "Already Known"
+			SOURCES = "Sources" -- the Professions filter's Sources title (Blizzard_Professions.lua:1264)
+			CONTEXT_ACTION_LABEL_RESET_FILTERS = "Reset Filters"
+			GREEN_FONT_COLOR, GRAY_FONT_COLOR, PROFESSION_RECIPE_COLOR = Color(0, 1, 0), Color(0.6, 0.6, 0.6), Color(1, 0.82, 0)
 			Enum.CraftingReagentType = { Basic = 1 }
 			WowStyle1FilterDropdownStateEnabled = "classic"
 			C_Item = C_Item or {}
@@ -2050,6 +2652,7 @@ describe("simulation", function()
 			inLine = { [106] = 999 } -- every other recipe is in the open skill line
 			learnedIDs = {} -- recipes the character knows, set by the discovery bar's test
 			C_TradeSkillUI = { IsTradeSkillReady = function() return true end,
+			  GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end,
 			  GetAllRecipeIDs = function()
 				  local ids = { 101, 102, 103, 104, 105, 106, 107 }
 				  for id in pairs(learnedIDs) do ids[#ids + 1] = id end
@@ -2088,6 +2691,30 @@ describe("simulation", function()
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
 		end)
+		-- Fails if the page's first Init in combat makes a frame under the window, if the panel is not made once combat ends, or
+		-- if Blizzard does not read the window's buttons again for the toggle made with a closed panel (nothing else asks then).
+		it("a first page in combat makes nothing under the window, and the panel and its toggle once combat ends", function()
+			wipe(blocked)
+			local nav = { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
+			local refreshed = 0
+			SmartNavigation = { RefreshButtonGroups = function() refreshed = refreshed + 1 end }
+			SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+			pns.options.panelClosed = true
+			InCombatLockdown = function() return true end
+			local ok, err = pcall(function()
+				init()
+				Flush()
+				assert(#blocked == 0 and not pns.panel, "frames made under the window in combat: " .. table.concat(blocked, ", "))
+				InCombatLockdown = function() return false end
+				CombatEnds()
+				assert(pns.panel and pns.panel.Toggle:IsShown() and not pns.panel:IsShown(), "the panel, closed, and its toggle are made once combat ends")
+				assert(refreshed == 1, "Blizzard reads the window's buttons again for the toggle: " .. refreshed)
+			end)
+			InCombatLockdown = function() return false end
+			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
+			pns.options.panelClosed = nil -- the next page shows it
+			assert(ok, err)
+		end)
 		-- Fails if each Init of the crafting page, several in one frame as the window opens, rebuilds the list: the window froze for 6 s.
 		it("several Init calls in one frame build the list once", function()
 			for _ = 1, 5 do init() end
@@ -2117,12 +2744,12 @@ describe("simulation", function()
 			local ok, err = pcall(function()
 				-- Fails if a rank the client has not spellLoaded yet stays on the fallback (Deck, 2026-11-26: only Apprentice showed).
 				local filled
-				assert(pns.BandTitle(164, 2, function() filled = pns.BandTitle(164, 2) end) == "Skill 76 to 150", "not spellLoaded yet")
+				assert(pns.BandTitle({ professionID = 164 }, 2, function() filled = pns.BandTitle({ professionID = 164 }, 2) end) == "Skill 76 to 150", "not spellLoaded yet")
 				spellLoaded = true
 				waiting()
 				assert(filled == "Journeyman", "the rank spell's subtext once spellLoaded")
-				assert(pns.BandTitle(164, 3) == "Skill 151 to 225", "a step with no spell")
-				assert(pns.BandTitle(999, 2) == "Skill 76 to 150", "a profession with no spells")
+				assert(pns.BandTitle({ professionID = 164 }, 3) == "Skill 151 to 225", "a step with no spell")
+				assert(pns.BandTitle({ professionID = 999 }, 2) == "Skill 76 to 150", "a profession with no spells")
 			end)
 			pns.seed, C_Spell, Spell = seed, spells, spellMixin
 			assert(ok, err)
@@ -2224,6 +2851,451 @@ describe("simulation", function()
 				assert(rawget(row, "Skill") == nil, "a row has no skill number")
 			end
 			clientDifficulty[101], clientDifficulty[102], clientCapped[101] = nil, nil, nil
+		end)
+		-- Fails if a row's name loses its width limit when a second long name is measured on the same frame: the name ran over the marks.
+		it("a long name stays cut to the row's room on a frame that showed another long name", function()
+			local row
+			for _, button in ipairs(buttons) do if button:IsShown() and rawget(button, "recipe") then row = button end end
+			local recipe, measure = row.recipe, row.Label.GetStringWidth
+			row.Label.GetStringWidth = function(label) return #label.text * 6 end
+			local widths = {}
+			for index, letter in ipairs({ "A", "B" }) do
+				row:ShowRecipe({ recipeID = 900 + index, name = letter:rep(100) }, nil, pns.panel.profession)
+				widths[index] = row.Label.width
+			end
+			row.Label.GetStringWidth = measure
+			row:ShowRecipe(recipe, pns.panel.selected, pns.panel.profession)
+			assert(widths[1] > 0 and widths[1] < 600 and widths[2] == widths[1], ("label widths %s, %s"):format(tostring(widths[1]), tostring(widths[2])))
+		end)
+		-- Fails if a source seen again at a new spot keeps Map Pin on the old spot until the details are drawn for something else.
+		it("Map Pin follows a source that moved", function()
+			local sourceRows, details = pns.SourceRows, pns.panel.Details
+			local spot = { mapID = 1429, x = 0.25, y = 0.5 }
+			pns.SourceRows = function()
+				return { { label = "Vendor", target = { label = "Vendor", mapID = spot.mapID, x = spot.x, y = spot.y } } }
+			end
+			details:Fill(pns.panel.selected, pns.panel.profession)
+			spot.x, spot.y = 0.75, 0.125
+			details:Fill(pns.panel.selected, pns.panel.profession)
+			local pinned = details.Pins.mapButton.single
+			pns.SourceRows = sourceRows
+			details:Fill(pns.panel.selected, pns.panel.profession)
+			assert(pinned and pinned.target.x == 0.75 and pinned.target.y == 0.125,
+				"Map Pin is on " .. tostring(pinned and pinned.target.x) .. ", " .. tostring(pinned and pinned.target.y))
+		end)
+		-- Map Pin's list of places scrolls past Blizzard's menu cap (Details.lua, DROP_SCROLL_EXTENT) and never past the screen.
+		describe("Map Pin's list of places", function()
+			local ENTRY, CAP, EDGES = 20, 160, 28 -- a menu entry, 8 of them, and the classic art's insets (14 above, 14 below)
+			local VIEW_TOP = 1000 -- the list's view top on screen, in the stand-ins' units
+			local pins, menu, saved
+			-- The button's place on screen, in its own units, and the screen's top in UIParent's.
+			local screen = { bottom = 500, top = 528, screenTop = 1200, scale = 1 }
+			local function Open(placeCount)
+				local placeRows = {}
+				for index = 1, placeCount do
+					placeRows[index] = { label = "Place " .. index, target = { label = "Place " .. index, mapID = 1400 + index, x = index / 100, y = 0.5 } }
+				end
+				pns.SourceRows = function() return placeRows end
+				pins:Close() -- a press opens it afresh, at its first place
+				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+				pins.mapMore.scripts.OnClick(pins.mapMore)
+				menu = pins.placeMenu
+				if not rawget(menu, "measured") then
+					-- The engine sizes the view from the list's anchors: the list's height less its insets.
+					menu.measured = true
+					menu.SetSize = function(frame, _, height) frame.height = height; frame.scroll.viewHeight = height - EDGES end
+					menu.SetPoint = function(frame, point) frame.point = point end
+					menu.scroll.GetTop = function() return VIEW_TOP end
+					menu.scroll.GetBottom = function(frame) return VIEW_TOP - rawget(frame, "viewHeight") end
+					pins:Update()
+				end
+				for index, entry in ipairs(pins.sourceButtons) do
+					entry.list = false -- the stand-in answers every key; a real frame has no list
+					entry.GetTop = function() return VIEW_TOP - (index - 1) * ENTRY + menu.scroll.offset end
+					entry.GetBottom = function() return VIEW_TOP - index * ENTRY + menu.scroll.offset end
+				end
+				return placeRows
+			end
+			setup(function()
+				saved = { rows = pns.SourceRows, map = pns.ShowOnMap, parent = UIParent }
+				pins = pns.panel.Details.Pins
+				UIParent = { GetTop = function() return screen.screenTop end, GetWidth = function() return 1600 end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
+				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession) -- makes Map Pin's controls
+				local more = pins.mapMore
+				more.GetBottom, more.GetTop = function() return screen.bottom end, function() return screen.top end
+				more.GetEffectiveScale = function() return screen.scale end
+				Open(2)
+			end)
+			teardown(real(function()
+				pins.mapOpen = false
+				pins:Update()
+				pns.SourceRows, pns.ShowOnMap, UIParent = saved.rows, saved.map, saved.parent
+				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+			end))
+			-- Fails if a list that fits changes size or gets scroll room, which would show the scroll bar
+			-- (ScrollFrameTemplate's bar hides only while there is nothing to scroll).
+			it("a short list keeps its size and has nothing to scroll", function()
+				for _, placeCount in ipairs({ 2, 8 }) do
+					Open(placeCount)
+					assert(menu.height == placeCount * ENTRY + EDGES, placeCount .. " places: height " .. tostring(menu.height))
+					assert(menu.scroll:GetVerticalScrollRange() == 0, placeCount .. " places: scroll range " .. menu.scroll:GetVerticalScrollRange())
+					assert(menu.point == "TOPLEFT", placeCount .. " places open below the button")
+				end
+			end)
+			-- Fails if a long list grows past Blizzard's cap, or past the screen where it opens; if it flips above with less room there
+			-- than below; or if the button's scale is not taken into account against the screen's top.
+			it("a long list is capped at Blizzard's extent and at the room on screen", function()
+				local cases = {
+					{ name = "room everywhere", bottom = 500, top = 528, screenTop = 1200, height = CAP, point = "TOPLEFT" },
+					{ name = "little room below, more above", bottom = 100, top = 128, screenTop = 300, height = 7 * ENTRY, point = "BOTTOMLEFT" },
+					{ name = "little room either side, more below", bottom = 150, top = 178, screenTop = 250, height = 6 * ENTRY, point = "TOPLEFT" },
+					{ name = "a button scaled 2 against the screen", bottom = 100, top = 128, screenTop = 600, scale = 2, height = 7 * ENTRY, point = "BOTTOMLEFT" },
+				}
+				for _, case in ipairs(cases) do
+					screen.bottom, screen.top, screen.screenTop, screen.scale = case.bottom, case.top, case.screenTop, case.scale or 1
+					Open(12)
+					assert(menu.height == case.height + EDGES, case.name .. ": height " .. tostring(menu.height))
+					assert(menu.point == case.point, case.name .. ": opens at " .. tostring(menu.point))
+					assert(menu.scroll:GetVerticalScrollRange() == 12 * ENTRY - case.height, case.name .. ": scroll range " .. menu.scroll:GetVerticalScrollRange())
+				end
+			end)
+			-- Fails if a place past the cap cannot be reached: the cursor's jumps must walk every entry from the first, its arrival
+			-- must scroll the entry into view, and pressing it must pin its own place, not the one that sat there before the scroll.
+			-- Or if a jump leads out of the open list: up from the first place, or down from Map Pin into it (the list keeps the
+			-- cursor, Details.lua, ns.MakeDropList).
+			it("every place is reached by the cursor, scrolled into view and pins its own place", function()
+				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
+				local down, up, side = {}, {}, {}
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				local byDirection = { up, down, side, side }
+				SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to) rawset(byDirection[direction], frame, to) end
+				SmartNavigation_ClearJumpNavigationOverridesInDirection = function(frame, direction) rawset(byDirection[direction], frame, nil) end
+				screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1 -- room for the cap below
+				local pinned
+				pns.ShowOnMap = function(spot) pinned = spot end
+				local ok, err = pcall(function()
+					local placeRows = Open(12)
+					local at = pins.sourceButtons[1]
+					local walked = { at }
+					while down[at] and down[at] ~= at and #walked < 20 do
+						at = down[at]
+						walked[#walked + 1] = at
+					end
+					assert(#walked == 12 and walked[12] == pins.sourceButtons[12], "down from the first place walks " .. #walked .. " places, not all 12")
+					assert(down[pins.mapMore] == nil, "down from Map Pin leads into the open list")
+					assert(up[pins.sourceButtons[1]] == nil, "up from the first place leads out of the open list")
+					for index = 1, 12 do
+						assert(side[pins.sourceButtons[index]] == nil, ("place %d leads left or right out of the open list"):format(index))
+					end
+					for index = 1, 12 do
+						local entry = walked[index]
+						entry:OnSmartNavSelect()
+						assert(entry:GetTop() <= VIEW_TOP and entry:GetBottom() >= VIEW_TOP - CAP,
+							("place %d is out of view: %s to %s"):format(index, entry:GetTop(), entry:GetBottom()))
+					end
+					assert(menu.scroll:GetVerticalScroll() == 4 * ENTRY, "the last place scrolls the list to its end: " .. menu.scroll:GetVerticalScroll())
+					for index = 1, 12 do
+						Open(12)
+						local entry = pins.sourceButtons[index]
+						entry:OnSmartNavSelect()
+						pinned = nil
+						entry.scripts.OnClick(entry)
+						assert(pinned and pinned.mapID == placeRows[index].target.mapID, ("place %d pinned %s"):format(index, tostring(pinned and pinned.label)))
+					end
+				end)
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
+				assert(ok, err)
+			end)
+			-- Fails if the right stick keeps scrolling the details under the list while the cursor is in it, or stays on the list's
+			-- hidden scroll frame once a press closes it.
+			it("the right stick scrolls the list of places while the cursor is in it", function()
+				local blizzardScroll = {}
+				local navInfo = { frame = ProfessionsFrame, currentScrollFrame = blizzardScroll }
+				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				SmartNavigation = { activeInfo = navInfo, SetScrollFrameForFrame = function(_, _, frame) navInfo.currentScrollFrame = frame end }
+				pns.ShowOnMap = function() end
+				local ok, err = pcall(function()
+					Open(12)
+					local entry = pins.sourceButtons[10]
+					entry:OnSmartNavSelect()
+					assert(navInfo.currentScrollFrame == menu.scroll, "the stick is not on the list of places")
+					entry.scripts.OnClick(entry)
+					assert(navInfo.currentScrollFrame == pns.panel.Details.scroll, "the stick stays on the closed list")
+					pns.panel.Nav:CursorGone()
+					assert(navInfo.currentScrollFrame == blizzardScroll, "the stick does not go back to the window")
+				end)
+				pns.panel.Nav:CursorGone() -- the stick goes back however the spec ended
+				SmartNavigation = nil
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
+				assert(ok, err)
+			end)
+			-- Fails if the cursor the frame manager puts on an opened list's first plain entry stays there, where A pins the place
+			-- but never opens the map, rather than moving to that place's secure button.
+			it("an opened list moves the cursor from its first place to that place's secure button", function()
+				local kept = { pns.PinNavFrame, SmartNavigation, pns.PinShieldOf }
+				local shield, moved = nil, {}
+				pns.PinShieldOf = function(control) return control == pins.sourceButtons[1] and shield or nil end
+				pns.PinNavFrame = function(control)
+					if control ~= pins.sourceButtons[1] then return control end
+					shield = shield or { control = control }
+					return shield
+				end
+				local ok, err = pcall(function()
+					Open(2)
+					pins:Close()
+					SmartNavigation = { activeInfo = { frame = pins.placeMenu }, currentButton = pins.sourceButtons[1],
+						SetTargetButtonForFrame = function(_, _, button) moved[#moved + 1] = button end }
+					Open(2)
+					assert(shield and moved[1] == shield, "the cursor stays on the first place's plain entry")
+				end)
+				pns.PinNavFrame, SmartNavigation, pns.PinShieldOf = kept[1], kept[2], kept[3]
+				pins:Close()
+				assert(ok, err)
+			end)
+			-- Fails if, with the open list the frame manager's focus (Details.lua, ns.MakeDropList), the stick is set on the window
+			-- rather than the list, or the window's own is taken to be put back later.
+			it("with the open list focused, its stick is set on the list and the window's is left alone", function()
+				local windowScroll = {}
+				local set = {}
+				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				local navInfo = { frame = ProfessionsFrame, currentScrollFrame = windowScroll }
+				SmartNavigation = { activeInfo = navInfo, SetScrollFrameForFrame = function(_, frame, scroll) set[#set + 1] = { frame, scroll } end }
+				pns.ShowOnMap = function() end
+				local nav = pns.panel.Nav
+				local ok, err = pcall(function()
+					Open(12)
+					navInfo.frame, navInfo.currentScrollFrame = menu, nil
+					local holding = nav.holding
+					pins.sourceButtons[3]:OnSmartNavSelect()
+					assert(#set == 1 and set[1][1] == menu and set[1][2] == menu.scroll, "the stick is not set on the open list")
+					assert(nav.holding == holding, "the window's stick is taken while the list has focus")
+					-- Closed, focus back on the window, whose stick was on the details already: the hint follows the details again.
+					pins:Close()
+					assert(#set == 1, "the closing list is given the window's scroll frame")
+					navInfo.frame, navInfo.currentScrollFrame = ProfessionsFrame, pns.panel.Details.scroll
+					nav:Entered(pns.panel.Details.Output)
+					assert(nav.stickAt == "details", "back on the window the stick is taken to be on " .. tostring(nav.stickAt))
+				end)
+				SmartNavigation = nil
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION = jumps[1], jumps[2], jumps[3]
+				pins:Close()
+				nav.zone = "outside"
+				assert(ok, err)
+			end)
+			-- Fails if Blizzard's reselection after a stick scroll moves the cursor off a place's secure button onto a plain entry,
+			-- whose press pins the place but never opens the map; or, with no secure buttons, if the cursor stays behind instead of
+			-- following the scroll. The scroll stays short of moving the place out of view, where the list moves the cursor itself
+			-- (the next spec). The reselection stands in for Blizzard's (SmartNavigation.lua, UpdateScrollSelection and
+			-- SelectClosestScrollFrameButton): unless the scroll frame keeps the previous button, the button nearest the view's
+			-- middle among those FindButtons found under the scroll frame, which are the plain entries.
+			it("Blizzard's reselection after a right-stick scroll keeps the cursor on a place's secure button, or follows the scroll without one", function()
+				local kept = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION,
+					pns.PinNavFrame, SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll, SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll,
+					SmartNavigation_ResetData }
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				-- As Blizzard's own (Utility.lua): a value on the frame, read raw because the stand-in frames answer every key.
+				SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll = function(frame) frame.smartNavMaintainPreviousButtonOnScroll = true end
+				SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll = function(frame) return frame and rawget(frame, "smartNavMaintainPreviousButtonOnScroll") end
+				SmartNavigation_ResetData = function(frame) frame.smartNavMaintainPreviousButtonOnScroll = nil end
+				screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1 -- room for the cap below
+				local function Reselect(cursor)
+					local scroll = menu.scroll
+					if SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll(scroll) then return cursor end
+					local middle = (scroll:GetTop() + scroll:GetBottom()) / 2
+					local best, bestDistance
+					for _, entry in ipairs(pins.sourceButtons) do
+						local distance = math.max(0, entry:GetBottom() - middle, middle - entry:GetTop())
+						if not bestDistance or distance < bestDistance then best, bestDistance = entry, distance end
+					end
+					return best
+				end
+				local ok, err = pcall(function()
+					for _, case in ipairs({
+						{ name = "Open Map With Pin on", secure = true },
+						{ name = "Open Map With Pin off", secure = false },
+					}) do
+						local shields = {}
+						pns.PinNavFrame = function(control)
+							if not (case.secure and tContains(pins.sourceButtons, control)) then return control end
+							shields[control] = shields[control] or { control = control, IsShown = function() return true end }
+							return shields[control]
+						end
+						Open(12)
+						local first = pins.sourceButtons[1]
+						local cursor = pns.PinNavFrame(first) -- where an opened list puts it (Details.lua, PinsMixin:Update)
+						menu.scroll:SetVerticalScroll(ENTRY / 4) -- the first place's middle stays in view
+						cursor = Reselect(cursor)
+						if case.secure then
+							assert(cursor == shields[first], case.name .. ": the cursor left the secure button for a plain entry")
+						else
+							assert(cursor ~= first and cursor:GetBottom() >= VIEW_TOP - CAP and cursor:GetTop() <= VIEW_TOP,
+								case.name .. ": the cursor did not follow the scroll")
+						end
+					end
+				end)
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION,
+					pns.PinNavFrame, SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll, SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll,
+					SmartNavigation_ResetData = unpack(kept, 1, 7)
+				menu.scroll.smartNavMaintainPreviousButtonOnScroll = nil
+				assert(ok, err)
+			end)
+			-- Fails if the cursor stays on a place's secure button once the stick has scrolled that place out of view, where it is
+			-- drawn outside the list and A presses a place the player cannot see; if it lands anywhere but the secure button of the
+			-- nearest place wholly in view, a cut one's select scrolling the list back against the stick; or if it moves more than
+			-- once a place, the hop of answering every scrolled frame. Also if it stays at the one-place floor when both places
+			-- in view have their middle on its edges, or on a place the list stops showing while it is open. Once the list closes
+			-- (Escape, or a find that leaves one place or none), fails if the cursor stays on a place's hidden button instead of
+			-- going back to Map Pin, onto its secure button when it has one; and in every row, if a hidden secure button stays
+			-- enabled, where A still presses it (Blizzard_GamepadSmartNavigation/Utility.lua, SmartNavigation_IsCurrentButtonClickable).
+			-- The selection stands in for Blizzard's SetTargetButtonForFrame (SmartNavigation.lua): it deselects, selects and
+			-- runs the new button's OnSmartNavSelect, which scrolls its place into view. The secure buttons are RecipePanel.lua's
+			-- own; the list, its places and Map Pin's controls run OnShow and OnHide as the engine does, which places and hides them.
+			it("a place scrolled out of view, or no longer listed, moves the cursor to the nearest place in view, and a closed list to Map Pin", function()
+				local kept = { SmartNavigation, pns.PinShield, pns.PinNavFrame, SLASH_MAPPIN1, pns.options.openMap }
+				local patched, moves = {}, 0
+				-- RecipePanel.lua's own secure buttons, through a table that reads the rest from the panel's namespace.
+				local secureNS = setmetatable({}, { __index = pns })
+				load("RecipePanel.lua", secureNS)
+				pns.PinShield, pns.PinNavFrame, pns.PinShieldOf = secureNS.PinShield, secureNS.PinNavFrame, secureNS.PinShieldOf
+				SLASH_MAPPIN1, pns.options.openMap = "/mappin", true -- the client's GlobalStrings.lua; Open Map With Pin on
+				local function Patch(frame, key, value)
+					patched[#patched + 1] = { frame, key, rawget(frame, key) }
+					frame[key] = value
+				end
+				local function Run(frame, name)
+					local script = rawget(frame, "scripts") and frame.scripts[name]
+					if script then script(frame) end
+				end
+				-- Hiding a shown frame runs OnHide on it and on its shown children; showing a hidden one, OnShow.
+				local function Engine(frame, children)
+					local function Set(self, shown)
+						if (rawget(self, "shown") ~= false) == shown then return end
+						self.shown = shown
+						local name = shown and "OnShow" or "OnHide"
+						Run(self, name)
+						for _, child in ipairs(children or {}) do
+							if rawget(child, "shown") ~= false then Run(child, name) end
+						end
+					end
+					Patch(frame, "Show", function(self) Set(self, true) end)
+					Patch(frame, "Hide", function(self) Set(self, false) end)
+					Patch(frame, "SetShown", function(self, shown) Set(self, shown and true or false) end)
+					Patch(frame, "IsVisible", function(self) return self:IsShown() end) -- the stand-in's IsShown reads the parents
+					Patch(frame, "GetEffectiveScale", function() return 1 end)
+				end
+				-- A secure button made here keeps its enabled state, enabled when made, as a Button is.
+				local standIn = CreateFrame
+				CreateFrame = function(kind, name, parent, template)
+					local frame = standIn(kind, name, parent, template)
+					if template == "SecureActionButtonTemplate" then
+						-- Its own fields read nil until set, as on a real frame; the stand-in answers every other key.
+						local answer = getmetatable(frame).__index
+						setmetatable(frame, { __index = function(self, key) if key ~= "target" then return answer(self, key) end end })
+						frame.enabled = true
+						frame.SetEnabled = function(self, on) self.enabled = on and true or false end
+						frame.Enable, frame.Disable = function(self) self.enabled = true end, function(self) self.enabled = false end
+						frame.IsEnabled = function(self) return self.enabled end
+						frame.GetEffectiveScale = function() return 1 end
+					end
+					return frame
+				end
+				SmartNavigation = { activeInfo = { frame = ProfessionsFrame } }
+				function SmartNavigation:SetTargetButtonForFrame(_, button)
+					if not button or button == self.currentButton then return end
+					moves = moves + 1
+					self.currentButton = button
+					button:OnSmartNavSelect()
+				end
+				local ok, err = pcall(function()
+					screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1
+					Open(1) -- a changed draw places Map Pin's own secure button
+					Open(12)
+					local more, button = pins.mapMore, pins.mapButton
+					Engine(menu, pins.sourceButtons)
+					for _, entry in ipairs(pins.sourceButtons) do Engine(entry) end
+					for _, control in ipairs({ more, button }) do
+						Engine(control)
+						Patch(control, "list", false) -- the stand-in answers every key; Map Pin has no list and no scroll frame
+						Patch(control, "scrollFrame", false)
+					end
+					local secure = { pns.PinShieldOf(button) }
+					for _, entry in ipairs(pins.sourceButtons) do secure[#secure + 1] = pns.PinShieldOf(entry) end
+					for _, case in ipairs({
+						-- The view shows 8 of 12 places; the stick moves it a pixel a frame, a long frame further.
+						{ name = "scrolled out above", from = 1, start = 0, stop = 4 * ENTRY, step = 1, lands = 5, moves = 4 },
+						{ name = "scrolled out below", from = 12, start = 4 * ENTRY, stop = 0, step = -1, lands = 8, moves = 4 },
+						{ name = "past part of the next place", from = 1, start = 0, stop = 25, step = 25, lands = 3, moves = 1 },
+						-- One place's room on screen: half way, each place's middle is on an edge of the view. The one coming in is
+						-- taken, and its select scrolls it whole, with the stick.
+						{ name = "a middle on each edge at the one-place floor", from = 1, start = 0, stop = ENTRY / 2, step = ENTRY / 2, settles = ENTRY,
+							lands = 2, moves = 1, screen = { 40, 68, 60 } },
+						{ name = "scrolled up at the one-place floor", from = 2, start = ENTRY, stop = ENTRY / 2, step = -ENTRY / 2, settles = 0,
+							lands = 1, moves = 1, screen = { 40, 68, 60 } },
+						-- A find that takes places away (a drop that became a zone drop has no one place), the list open at its end.
+						{ name = "the list stops showing the cursor's place", from = 12, start = 4 * ENTRY, shrink = 10, lands = 10, moves = 1 },
+						{ name = "a find leaves one place", from = 12, start = 4 * ENTRY, shrink = 1, closes = "Map Pin's secure button", moves = 1 },
+						{ name = "a find leaves no place", from = 3, start = 0, shrink = 0, closes = "Map Pin", moves = 1 },
+						{ name = "Escape", from = 3, start = 0, escape = true, closes = "Map Pin's list button", moves = 1 },
+					}) do
+						local room = case.screen or { 500, 528, 1200 } -- room for the cap below
+						screen.bottom, screen.top, screen.screenTop, screen.scale = room[1], room[2], room[3], 1
+						local placeRows = Open(12)
+						menu.scroll:SetVerticalScroll(case.start)
+						SmartNavigation.currentButton, moves = pns.PinNavFrame(pins.sourceButtons[case.from]), 0
+						assert(SmartNavigation.currentButton == pns.PinShieldOf(pins.sourceButtons[case.from]), case.name .. ": the cursor starts off the place's secure button")
+						local function CursorInView(at)
+							local cursor = SmartNavigation.currentButton
+							local entry = cursor.control
+							assert(cursor == pns.PinShieldOf(entry) and entry:IsShown(), ("%s, %s: the cursor is off a shown place's secure button"):format(case.name, at))
+							local middle = (entry:GetTop() + entry:GetBottom()) / 2
+							assert(middle < VIEW_TOP and middle > menu.scroll:GetBottom(), ("%s, %s: the cursor rests on a place out of view"):format(case.name, at))
+						end
+						if case.shrink then
+							pns.SourceRows = function() return { unpack(placeRows, 1, case.shrink) } end
+							pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+						elseif case.escape then
+							menu.scripts.OnKeyDown(menu, "ESCAPE")
+						else
+							for offset = case.start + case.step, case.stop, case.step do
+								menu.scroll:SetVerticalScroll(offset)
+								CursorInView("offset " .. offset)
+							end
+						end
+						local cursor = SmartNavigation.currentButton
+						if case.closes then
+							local want = case.shrink == 1 and pns.PinShieldOf(button) or case.shrink == 0 and button or more
+							assert(not pins.mapOpen and not menu:IsShown(), case.name .. ": the list stays open")
+							assert(cursor == want and cursor:IsShown(), case.name .. ": the cursor is not on " .. case.closes)
+						else
+							assert(pins.mapOpen, case.name .. ": the list closed")
+							CursorInView("at the end")
+							local settles = case.settles or case.stop or case.start
+							assert(menu.scroll:GetVerticalScroll() == settles, case.name .. ": the cursor's move scrolled the list against the stick")
+							assert(cursor.control == pins.sourceButtons[case.lands], ("%s: the cursor is on %s, not place %d"):format(case.name, cursor.control:GetText(), case.lands))
+						end
+						assert(moves == case.moves, ("%s: %d moves, not %d"):format(case.name, moves, case.moves))
+						for _, shield in ipairs(secure) do
+							assert(shield:IsShown() or not shield:IsEnabled(), ("%s: A can press the hidden secure button over %s"):format(case.name,
+								shield.control == button and "Map Pin" or shield.control:GetText()))
+						end
+					end
+				end)
+				pins:Close()
+				for index = #patched, 1, -1 do
+					local frame, key, value = unpack(patched[index], 1, 3)
+					rawset(frame, key, value)
+				end
+				CreateFrame = standIn
+				pns.PinShield, pns.PinNavFrame, pns.PinShieldOf = kept[2], kept[3], nil
+				SmartNavigation, SLASH_MAPPIN1, pns.options.openMap = kept[1], kept[4], kept[5]
+				Flush()
+				assert(ok, err)
+			end)
 		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()
@@ -2333,6 +3405,228 @@ describe("simulation", function()
 			Flush()
 			assert(not hidden and Builds() == builds + 2, "a content change keeps the shown list up while it rebuilds")
 		end)
+		-- Fails if the player's close does not hold or the show command does not undo it: the panel comes back on the next page,
+		-- its close button would hide it through HideUIPanel (taint, kit game.md D4), a closed panel still reads and lays out its
+		-- list, or the command leaves it closed, with the crafting page up or not.
+		it("a closed panel stays closed and builds nothing until the show command opens it", function()
+			local panel, page = pns.panel, ProfessionsFrame.CraftingPage
+			local box = page.RecipeList.SearchBox
+			strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end -- the kit's tests/stubs.lua
+			load("Settings.lua", pns)
+			pns.toolkit:RegisterCommands(pns.module, pns.commands)
+			local function Type(words) SlashCmdList["BOLTGRIP_" .. pns.module.command:upper()](words) end
+			init(301)
+			Flush()
+			assert(panel:IsShown() and pns.options.panelClosed == nil, "the panel starts open")
+			assert(panel.onCloseCallback(panel.CloseButton) == false, "the close button would hide the panel through HideUIPanel")
+			assert(not panel:IsShown() and pns.options.panelClosed == true, "the close button closes the panel and saves it closed")
+			local builds, listed, reads = Builds(), pns.GetListedRecipes, 0
+			pns.GetListedRecipes = function(...) reads = reads + 1 return listed(...) end
+			box.text = "zzz"
+			init(301)
+			Flush()
+			pns.GetListedRecipes = listed
+			assert(not panel:IsShown() and Builds() == builds and reads == 0, "a closed panel stays closed and reads no list: " .. reads)
+			Type("show")
+			Flush()
+			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the show command opens it and its list is built")
+			-- With no crafting page up, the command only clears the close: the panel shows with the next page.
+			panel.onCloseCallback(panel.CloseButton)
+			page:Hide()
+			page.scripts.OnHide(page)
+			Type("show")
+			Flush()
+			assert(not panel:IsShown() and pns.options.panelClosed == nil, "with no crafting page up the command clears the close and shows nothing")
+			page:Show()
+			page.scripts.OnShow(page)
+			box.text = ""
+			init(301)
+			Flush()
+			assert(panel:IsShown(), "the next crafting page shows the panel")
+		end)
+		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X and the command
+		-- share (the X's close or a character's saved close included), or if a hovered tooltip keeps the old word after a press
+		-- (CharacterFrameRightPaneToggleButtonMixin refreshes it).
+		it("the toggle closes and opens the panel, its tooltip following the saved choice", function()
+			local panel, toggle = pns.panel, pns.panel.Toggle
+			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE }
+			local owner, line
+			GameTooltip = { SetOwner = function(_, frame) owner = frame end, GetOwner = function() return owner end, Show = function() end }
+			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function(_, text) line = text end
+			SHOW, HIDE = "Show", "Hide"
+			local function Press() toggle.scripts.OnClick(toggle); Flush() end
+			init(301)
+			Flush()
+			assert(panel:IsShown() and toggle:IsShown(), "open, the toggle shows")
+			toggle.scripts.OnEnter(toggle)
+			assert(line == "Hide", "open, the tooltip says Hide")
+			Press()
+			assert(not panel:IsShown() and pns.options.panelClosed == true, "the toggle closes the panel and keeps it closed")
+			assert(line == "Show", "the hovered tooltip says Show after the press")
+			Press()
+			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens the panel again")
+			panel.onCloseCallback(panel.CloseButton)
+			assert(not panel:IsShown() and pns.options.panelClosed == true, "the X keeps the panel closed")
+			Press()
+			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens a panel the X closed")
+			pns.options.panelClosed = true -- a character's saved close, read by the next page
+			init(301)
+			Flush()
+			assert(not panel:IsShown() and toggle:IsShown(), "a saved close keeps the panel closed, the toggle shown")
+			Press()
+			assert(panel:IsShown(), "the toggle opens it")
+			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved)
+		end)
+		-- Fails if the toggle's square does not follow the link button's states (Blizzard_ProfessionsCrafting.lua:31-51), the
+		-- mouse or the gamepad cursor on it (both run OnEnter), in a dropdown's order: pressed over hover, hover, held down off
+		-- it (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17); if open does not hold the pressed square, hovered or not, as a
+		-- micro button stays pushed while its window is open (Blizzard_MicroMenu/Mainline/MainMenuBarMicroButtons.lua:482), or a
+		-- press does not turn it at once; or if it takes a checked texture (Deck, 60c09e8, 2026-12-08: a glow thickened its border).
+		it("the toggle draws the link button's square by pointer state, the pressed square held while open", function()
+			local toggle = pns.panel.Toggle
+			local saved = { GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine }
+			GameTooltip = { SetOwner = function() end, GetOwner = function() end, Show = function() end }
+			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function() end
+			local press = { "OnEnter", "OnMouseDown", "OnMouseUp", "OnClick", "OnLeave" }
+			local cases = {
+				{ name = "closed", closed = true, steps = {}, atlas = "common-button-tertiary-square-normal" },
+				{ name = "closed, hovered", closed = true, steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },
+				{ name = "closed, pressed", closed = true, steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "closed, held off it", closed = true, steps = { "OnEnter", "OnMouseDown", "OnLeave" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "closed, released", closed = true, steps = { "OnEnter", "OnMouseDown", "OnMouseUp" }, atlas = "common-button-tertiary-square-hover" },
+				{ name = "closed, opened by a press", closed = true, steps = press, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open", steps = {}, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open, hovered", steps = { "OnEnter" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open, pressed", steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open, held off it", steps = { "OnEnter", "OnMouseDown", "OnLeave" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open, closed by a press", steps = press, atlas = "common-button-tertiary-square-normal" },
+			}
+			local wrong = {}
+			if rawget(toggle, "checkedTexture") or rawget(toggle, "checked") ~= nil then wrong[#wrong + 1] = "the toggle has a checked look" end
+			-- An odd icon in the odd 23 px button centres on whole pixels; an even one sits half a pixel off and blurs.
+			local icon = toggle.Icon
+			if icon.width ~= icon.height or icon.width % 2 ~= toggle.width % 2 or icon.width > toggle.width then
+				wrong[#wrong + 1] = ("the icon is %s by %s in a %s button"):format(tostring(icon.width), tostring(icon.height), tostring(toggle.width))
+			end
+			for _, case in ipairs(cases) do
+				toggle.scripts.OnShow(toggle)
+				pns.options.panelClosed = case.closed -- the look follows a saved close the next page reads
+				init(301)
+				Flush()
+				for _, step in ipairs(case.steps) do toggle.scripts[step](toggle) end
+				if toggle.Background.atlas ~= case.atlas then wrong[#wrong + 1] = case.name .. ": " .. tostring(toggle.Background.atlas) end
+				end
+			pns.options.panelClosed = nil
+			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine = unpack(saved)
+			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
+		-- Fails if the toggle shows where there is no list of this character's to open (the overview, another player's
+		-- profession), stays hidden on the crafting page, or is not among the window's own buttons: Blizzard's navigation
+		-- looks only among the open window's descendants (Blizzard_GamepadSmartNavigation/Utility.lua, FindButtons), and a
+		-- child of the panel would hide with it. Also if the cursor on it counts as inside the panel.
+		it("the toggle shows with this character's crafting page and the d-pad can reach it with the panel closed", function()
+			local panel, toggle, page = pns.panel, pns.panel.Toggle, ProfessionsFrame.CraftingPage
+			local function Under(frame, ancestor)
+				local parent = frame:GetParent()
+				while parent do
+					if parent == ancestor then return true end
+					parent = parent:GetParent()
+				end
+				return false
+			end
+			panel.onCloseCallback(panel.CloseButton)
+			assert(toggle:IsShown() and not panel:IsShown(), "the toggle stays with the panel closed")
+			assert(tContains(buttons, toggle) and Under(toggle, ProfessionsFrame) and not Under(toggle, panel), "the toggle is a button of the window, not of the panel")
+			toggle.list, toggle.scrollFrame = false, false -- a stand-in answers every key, where the game's Button has neither
+			toggle:OnSmartNavSelect()
+			assert(panel.Nav.zone == "outside", "the cursor on the toggle is outside the panel: " .. panel.Nav.zone)
+			toggle:OnSmartNavDeselect()
+			Flush()
+			local local_ = Professions.InLocalCraftingMode
+			for _, case in ipairs({
+				{ name = "the overview page", leave = function() page:Hide(); page.scripts.OnHide(page) end,
+					back = function() page:Show(); page.scripts.OnShow(page) end },
+				{ name = "another player's profession", leave = function() Professions.InLocalCraftingMode = function() return false end; init(301) end,
+					back = function() Professions.InLocalCraftingMode = local_; init(301) end },
+			}) do
+				case.leave()
+				Flush()
+				assert(not toggle:IsShown(), case.name .. ": no toggle")
+				case.back()
+				Flush()
+				assert(toggle:IsShown(), case.name .. ": the toggle is back with the crafting page")
+			end
+			panel:SetOpen(true)
+			Flush()
+			assert(panel:IsShown(), "the panel is open for the specs after")
+		end)
+		-- Fails if a closed panel opened in combat for a new character's first choice makes the choice under the window, or
+		-- shows the panel with no choice in it; or if the choice is not made and shown once combat ends.
+		it("a closed panel opened in combat for the first choice shows it once combat ends", function()
+			wipe(blocked)
+			local panel = pns.panel
+			local saved = { NORMAL_FONT_COLOR, pns.options.levelPicked }
+			NORMAL_FONT_COLOR = NORMAL_FONT_COLOR or { r = 1, g = 1, b = 1 }
+			panel.GetWidth, panel.GetHeight = function() return 300 end, function() return 600 end
+			local ok, err = pcall(function()
+				assert(not panel.choice, "no choice made yet")
+				panel.onCloseCallback(panel.CloseButton)
+				pns.options.levelPicked = false
+				InCombatLockdown = function() return true end
+				pns.ShowPanel() -- the toggle's and the command's open
+				Flush()
+				assert(#blocked == 0 and not panel.choice and not panel:IsShown(), "frames made under the window in combat: " .. table.concat(blocked, ", "))
+				InCombatLockdown = function() return false end
+				CombatEnds()
+				assert(panel.choice and panel.choice:IsShown() and panel:IsShown(), "the choice shows once combat ends")
+			end)
+			InCombatLockdown = function() return false end
+			NORMAL_FONT_COLOR, pns.options.levelPicked = saved[1], saved[2]
+			panel.GetWidth, panel.GetHeight = nil, nil
+			panel.Request()
+			Flush()
+			assert(ok, err)
+			assert(panel:IsShown() and not panel.choice:IsShown(), "the list is back for the specs after")
+		end)
+		-- Fails if the toggle overlaps the link button, with the link button shown (mouse) or hidden by the Gamepad UI
+		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place; if the toggle then reaches into
+		-- the rank bar, which is HIGH strata and draws over it (Blizzard_ProfessionsCrafting.xml); or if a rank mark is placed
+		-- after the toggle: ranks are recorded and not shown (docs/design.md, "Ranks").
+		it("the toggle sits after the link button without overlapping, and no rank mark follows it", function()
+			local page, toggle = ProfessionsFrame.CraftingPage, pns.panel.Toggle
+			local function Left(frame)
+				if rawget(frame, "left") then return frame.left end
+				for _, point in ipairs(rawget(frame, "points") or {}) do
+					if point[1] == "LEFT" then
+						local to, edge, x = point[2], point[3], point[4] or 0
+						return Left(to) + (edge == "RIGHT" and to.width or 0) + x
+					end
+				end
+				error("no left edge")
+			end
+			local function After(frame)
+				for _, other in ipairs(made) do
+					for _, point in ipairs(rawget(other, "points") or {}) do
+						if point[2] == frame then return other end
+					end
+				end
+			end
+			local link = page.LinkButton
+			for _, case in ipairs({ { name = "mouse", linkShown = true }, { name = "Gamepad UI", linkShown = false } }) do
+				link:SetShown(case.linkShown)
+				init(301)
+				Flush()
+				assert(After(toggle) == nil, case.name .. ": no rank mark is placed after the toggle")
+				local toggleLeft, linkRight = Left(toggle), link.left + link.width
+				if case.linkShown then
+					assert(toggleLeft >= linkRight, case.name .. ": the toggle overlaps the link button")
+				else
+					local bar = page.RankBar
+					assert(toggleLeft > bar.left + bar.width, case.name .. ": the toggle is clear of the rank bar, in the hidden link button's place")
+				end
+			end
+			link:Show()
+		end)
 		-- Fails if choosing a recipe resizes or moves the details or the list: the list scrolled and moved under the gamepad cursor when
 		-- the details sized to their reagents.
 		it("choosing a recipe leaves the list and the details where they are", function()
@@ -2390,6 +3684,91 @@ describe("simulation", function()
 			end)
 			schematic.reagentSlotSchematics = {}
 			assert(ok, err)
+		end)
+		-- Fails if a frame the details or the stick's hint make on first need, which can come in combat, is made under the window
+		-- there, or never reaches where it shows: reagent rows past those made ahead, Map Pin's controls when combat came before
+		-- they were made ahead, the hint on the list's scroll bar's thumb when the window's glow comes back in combat.
+		it("frames made on first need in combat are made off the window and still show", function()
+			wipe(blocked)
+			local panel = pns.panel
+			local details, pins, nav = panel.Details, panel.Details.Pins, panel.Nav
+			local schematic, picked = C_TradeSkillUI.GetRecipeSchematic, { reagentSlotSchematics = {} }
+			local saved = { pins.mapButton, pins.mapMore, nav.stickAt, nav.hints, GamepadScrollBarHint, rawget(panel, "FrameGlow"), ProfessionsFrame.FrameGlow }
+			C_TradeSkillUI.GetRecipeSchematic = function() return picked end
+			local function Pick(reagents)
+				wipe(picked.reagentSlotSchematics)
+				for id = 1, reagents do picked.reagentSlotSchematics[id] = { reagentType = 1, quantityRequired = 1, reagents = { { itemID = id } } } end
+				local row
+				for _, button in ipairs(buttons) do if button:IsShown() and rawget(button, "recipe") then row = row or button end end
+				row.scripts.OnClick(row, "LeftButton")
+				Flush()
+			end
+			local cases = {
+				{ name = "reagent rows", run = function() Pick(#details.reagentRows + 4) end, shown = function()
+					for _, button in ipairs(details.reagentRows) do if not (button:IsShown() and button:GetParent() == details.child) then return false end end
+					return true
+				end },
+				{ name = "Map Pin's controls", run = function()
+					pins.mapButton, pins.mapMore = false, false
+					Pick(1)
+				end, shown = function() return pins.mapButton and pins.mapButton:IsShown() and pins.mapButton:GetParent() == details end },
+				{ name = "the stick's hint", run = function()
+					GamepadScrollBarHint = Fake()
+					local bar = panel.List.scroll.ScrollBar
+					bar.Track = Fake(bar)
+					bar.Track.Thumb = Fake(bar.Track)
+					nav.stickAt, nav.hints = "list", {}
+					panel.FrameGlow, ProfessionsFrame.FrameGlow = Fake(panel), Fake(ProfessionsFrame)
+					panel.FrameGlow:Hide()
+					nav:Glow("OnShow")
+				end, shown = function()
+					local hint = nav.hints.list
+					return hint ~= nil and hint:IsShown() and hint:GetParent() == panel.List.scroll.ScrollBar.Track.Thumb
+				end },
+			}
+			local ok, err = pcall(function()
+				for _, case in ipairs(cases) do
+					InCombatLockdown = function() return true end
+					case.run()
+					assert(#blocked == 0, case.name .. ": made under the window in combat: " .. table.concat(blocked, ", "))
+					assert(case.shown(), case.name .. ": shown in combat")
+					InCombatLockdown = function() return false end
+					CombatEnds()
+				end
+			end)
+			InCombatLockdown = function() return false end
+			C_TradeSkillUI.GetRecipeSchematic = schematic
+			pins.mapButton, pins.mapMore, nav.stickAt, nav.hints, GamepadScrollBarHint = saved[1], saved[2], saved[3], saved[4], saved[5]
+			panel.FrameGlow, ProfessionsFrame.FrameGlow = saved[6], saved[7]
+			assert(ok, err)
+		end)
+		-- Fails if a failed load of a reagent asks again from its own answer, which redrew and asked every frame; or if it is never asked
+		-- again, so a reagent that loads later keeps a blank name.
+		it("a reagent whose load fails is asked again only by the next draw, and its name shows once it loads", function()
+			local details, schematic, name, item = pns.panel.Details, C_TradeSkillUI.GetRecipeSchematic, C_Item.GetItemNameByID, Item
+			local answers, asked, loadedName = {}, 0, nil
+			C_TradeSkillUI.GetRecipeSchematic = function()
+				return { reagentSlotSchematics = { { reagentType = 1, quantityRequired = 1, reagents = { { itemID = 8888 } } } } }
+			end
+			C_Item.GetItemNameByID = function(id) if id == 8888 then return loadedName end return name(id) end
+			Item = { CreateFromItemID = function()
+				asked = asked + 1
+				return { ContinueOnItemLoad = function(_, fn) answers[#answers + 1] = fn end }
+			end }
+			local function Draw() details:Invalidate(); pns.panel:ShowDetails(); Flush() end
+			local function Answer(success) local pending = answers; answers = {}; for _, fn in ipairs(pending) do fn(8888, success) end; Flush() end
+			Draw()
+			Answer(false)
+			Flush()
+			local afterFailure, blank = asked, details.reagentRows[1].Text.text
+			Draw() -- the next draw, from anything else that asks
+			loadedName = "Linen Cloth"
+			Answer(true)
+			local shown = details.reagentRows[1].Text.text
+			C_TradeSkillUI.GetRecipeSchematic, C_Item.GetItemNameByID, Item = schematic, name, item
+			Draw()
+			assert(afterFailure == 1 and asked == 2, ("asked %d times after the failure, %d in all"):format(afterFailure, asked))
+			assert(blank == "0/1 " and shown == "0/1 Linen Cloth", ("shown %q after the failure, %q once loaded"):format(tostring(blank), tostring(shown)))
 		end)
 		-- Fails if the details' header stays fixed above the reagents: the whole box is one scroll, as the quest
 		-- log's details scroll their title (QuestMapFrame.xml:801), and a new recipe must open at its name.
@@ -2495,6 +3874,823 @@ describe("simulation", function()
 			pns.db.found.recipes, pns.db.met.recipes, pns.options.sourceLevel = foundBefore, metBefore, levelBefore
 			Relearned()
 			assert(ok, err)
+		end)
+		-- The filter arrow beside the discovery bar and its list of boxes (Panel.lua), pressed as the player does. Four recipes stand
+		-- in: a trainer's at skill 30, one sold and dropped, a quest's, and one come across with no source.
+		describe("the filter arrow", function()
+			local saved, bar
+			local ALL = "Plans: High,Plans: Near,Plans: Sourced,Plans: Unseen"
+			local function Filters() return pns.panel.Filters end
+			-- Every recipe the list holds, placed in view or not.
+			local function Listed()
+				local names = {}
+				for _, item in ipairs(pns.panel.List.items) do if item.recipe then names[#names + 1] = item.recipe.name end end
+				table.sort(names)
+				return table.concat(names, ",")
+			end
+			local function Open()
+				local filters = Filters()
+				if not filters.open then filters.arrow.scripts.OnClick(filters.arrow) end
+				Flush()
+				local entries = {}
+				for _, entry in ipairs(filters.entries) do
+					if entry:IsShown() then
+						entry.list = false -- the stand-in answers every key; a real entry has no list
+						entries[#entries + 1] = entry
+					end
+				end
+				return entries
+			end
+			local function Press(key)
+				for _, entry in ipairs(Open()) do if entry.filter and entry.filter.key == key then entry.scripts.OnClick(entry) end end
+				Flush()
+			end
+			local function Ticks()
+				local ticks = {}
+				for _, entry in ipairs(Open()) do if entry.filter then ticks[#ticks + 1] = entry.checked and "x" or "-" end end
+				return table.concat(ticks)
+			end
+			-- The client's NEW_RECIPE_LEARNED clears the read, which is how the learned recipes change.
+			local function Relist(skill)
+				for _, frame in ipairs(made) do
+					local scripts = rawget(frame, "scripts")
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "NEW_RECIPE_LEARNED") end
+				end
+				pns.ClearUnlearnedCache()
+				init(skill)
+				Flush()
+			end
+			local function Reads(withLearned)
+				local finished = 0
+				for _, line in ipairs(traces) do
+					if line:find("recipes read ", 1, true) and line:find("learned=" .. tostring(withLearned), 1, true) then finished = finished + 1 end
+				end
+				return finished
+			end
+			local function RowColor(name)
+				for _, button in ipairs(buttons) do
+					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button.color end
+				end
+			end
+			local function RowOf(name)
+				for _, button in ipairs(buttons) do
+					if button:IsShown() and rawget(button, "recipe") and button.Label.text == name then return button end
+				end
+			end
+			local function BandOfRow(name)
+				local band
+				for _, item in ipairs(pns.panel.List.items) do
+					if item.band then band = item.band elseif item.recipe.name == name then return band end
+				end
+			end
+			setup(function()
+				saved = { found = pns.db.found.recipes, met = pns.db.met.recipes, parent = UIParent, shield = pns.PinShieldOf, learnSkill = pns.seed.learnSkill }
+				UIParent = { GetTop = function() return 1200 end, GetWidth = function() return 1600 end, GetEffectiveScale = function() return 1 end, IsShown = function() return true end }
+				pns.PinShieldOf = function() end -- RecipePanel.lua's: no entry of this list has a secure button
+				-- The stand-in's IsShown reads the parents, as the game's IsVisible does.
+				Filters().arrow.IsVisible = function(arrow) local parent = arrow:GetParent(); return rawget(arrow, "shown") ~= false and parent:IsShown() end
+				pns.db.found.recipes = { [101] = { { kind = "trainer", count = 1, skill = 30 } },
+					[104] = { { kind = "vendor", npc = 7001, count = 1 }, { kind = "drop", npc = 7002, count = 1 } },
+					[107] = { { kind = "quest", quest = 5, count = 1 } } }
+				pns.db.met.recipes = { [102] = pns.LEVEL.FRIENDS }
+				pns.seed.learnSkill = { [901] = 10, [902] = 100 }
+				for _, frame in ipairs(made) do if rawget(frame, "Fill") and rawget(frame, "text") then bar = frame end end
+				Relist(20)
+			end)
+			teardown(real(function()
+				Filters():Close()
+				Filters().arrow.IsVisible = nil
+				pns.options.listFilters, learnedIDs = nil, {}
+				pns.db.found.recipes, pns.db.met.recipes, UIParent, pns.PinShieldOf, pns.seed.learnSkill = saved.found, saved.met, saved.parent, saved.shield, saved.learnSkill
+				Relist(40)
+			end))
+			-- Fails if a full bar's fill does not end 5 px inside the art on both sides, as the template's 441 px fill sits in its
+			-- 451 px art (Blizzard_ProfessionsRankBar.xml), or if the mask stops short of the fill's end.
+			it("a full discovery bar's fill ends 5 px inside the art on both sides", function()
+				bar:UpdateDiscovery(0, 7)
+				local fill, mask = bar.Fill, bar.Mask
+				local left = rawget(fill, "points")[1][2]
+				local right = bar.width - (left + fill.width)
+				local maskRight = left + rawget(mask, "points")[1][4] + mask.width
+				bar.shownKey = false
+				pns.RequestPanel()
+				Flush()
+				assert(left == 5 and right == 5, ("the full fill leaves %s px left and %s px right"):format(left, right))
+				assert(maskRight >= left + fill.width, ("the full mask ends at %s, the fill at %s"):format(maskRight, left + fill.width))
+			end)
+			-- Fails if the arrow's visible box is off the bar's visible middle, 13 px under the bar frame's top (Deck, 80c02dc,
+			-- 2026-12-08), where the link button's drop puts a button beside the window's bar; the arrow art's own box sits 2 px
+			-- above its texture's middle (same screenshot), so the art is drawn 2 lower in its button. Or if it is not right of the bar.
+			it("the arrow sits right of the discovery bar, its visible box on the bar's visible middle", function()
+				local function Point(frame) return rawget(frame, "points")[1] end
+				-- A point's height below the bar's top: TOP points from the top, LEFT, RIGHT and CENTER from the middle.
+				local function BelowTop(relPoint, y) return (relPoint:find("TOP") and 0 or bar.height / 2) - y end
+				local arrow = Point(Filters().arrow)
+				assert(arrow[1] == "LEFT" and arrow[2] == bar and arrow[3]:find("RIGHT") and arrow[4] > 0, "the arrow is right of the bar")
+				local icon = Point(Filters().arrow.Icon)
+				local artMiddle = BelowTop(arrow[3], arrow[5]) - (icon[3] or 0)
+				local visible = artMiddle - 2
+				assert(visible == 13, ("the arrow's visible box is centred %s below the bar's top, not 13"):format(visible))
+			end)
+			-- Fails if the reset mark is not the 23 px template mark scaled from a 22 px tall dropdown button to the arrow's 16
+			-- (17 px, its middle 2 px in from the arrow's top right corner): at 23 it covered the arrow (Deck, 60c09e8, 2026-12-08).
+			it("the reset mark covers the arrow's corner at the arrow's scale", function()
+				local filters = Filters()
+				local reset, point = filters.resetButton, rawget(filters.resetButton, "points")[1]
+				assert(reset.width == 17 and reset.height == 17, ("the mark is %s by %s"):format(tostring(reset.width), tostring(reset.height)))
+				assert(point[1] == "CENTER" and point[2] == filters.arrow and point[3] == "TOPRIGHT" and point[4] == -2 and point[5] == 0,
+					("the mark's middle is at %s %s, %s"):format(tostring(point[3]), tostring(point[4]), tostring(point[5])))
+			end)
+			-- Fails if a press at the arrow's middle, its lower left or its upper left lands on the reset mark, which sits over the arrow as its
+			-- child, or if the mark's own middle does not take the press: a stray press would reset every box.
+			it("the reset mark takes presses only at the arrow's corner, the arrow keeps its middle", function()
+				local filters = Filters()
+				local reset, arrow = filters.resetButton, filters.arrow
+				local point, insets = rawget(reset, "points")[1], rawget(reset, "hitInsets") or { 0, 0, 0, 0 }
+				-- In the arrow's own units, from its bottom left; the mark's middle at the arrow's top right plus its offsets.
+				local middleX, middleY = arrow.width + point[4], arrow.height + point[5]
+				local function OnMark(x, y)
+					return x >= middleX - reset.width / 2 + insets[1] and x <= middleX + reset.width / 2 - insets[2]
+						and y >= middleY - reset.height / 2 + insets[4] and y <= middleY + reset.height / 2 - insets[3]
+				end
+				local cases = {
+					{ name = "the arrow's middle", x = arrow.width / 2 - 0.5, y = arrow.height / 2 - 0.5, mark = false },
+					{ name = "the arrow's lower left", x = 1, y = 1, mark = false },
+					{ name = "the arrow's upper left", x = arrow.width / 2 - 1.5, y = arrow.height - 2, mark = false },
+					{ name = "the mark's middle", x = middleX, y = middleY, mark = true },
+				}
+				for _, case in ipairs(cases) do
+					assert(OnMark(case.x, case.y) == case.mark, ("%s %s the mark"):format(case.name, case.mark and "misses" or "hits"))
+				end
+			end)
+			-- Fails if the reset mark or the list's reset entry shows with every box at its default, or not once one is away from it;
+			-- if a press of either leaves a box away from its default, saved, rebuilds the list other than once or leaves the list
+			-- open; or if the mark works in combat, where the arrow does not.
+			it("the reset mark and entry show only away from the defaults, and set every box back", function()
+				local filters = Filters()
+				local reset = filters.resetButton
+				local function Reopen() filters:Close(); return Open() end
+				local function Rebuilds(press)
+					local start = Builds()
+					press()
+					Flush()
+					return Builds() - start
+				end
+				local wrong = {}
+				local function Check(ok, text) if not ok then wrong[#wrong + 1] = text end end
+				Check(not reset:IsShown(), "at the defaults the mark shows")
+				local function Last() return Filters().entries[#Filters().slots] end
+				Reopen()
+				Check(Last().filter, "at the defaults the list has a reset entry")
+				Press("quest")
+				Check(reset:IsShown(), "with a box changed the mark is hidden")
+				local entry = Last()
+				Check(not entry.filter and entry:IsShown() and entry.text == "Reset Filters", "with a box changed the open list's last entry is " .. tostring(entry.text))
+				local builds = Rebuilds(function() entry.scripts.OnClick(entry) end)
+				Check(pns.options.listFilters == nil and not reset:IsShown() and not filters.open and builds == 1,
+					("the reset entry leaves %s saved, the mark %s, the list %s, %d rebuilds"):format(tostring(pns.options.listFilters), tostring(reset:IsShown()), tostring(filters.open), builds))
+				Press("quest")
+				filters:Close()
+				InCombatLockdown = function() return true end
+				reset.scripts.OnClick(reset)
+				InCombatLockdown = function() return false end
+				Check(pns.options.listFilters ~= nil, "the mark resets in combat")
+				builds = Rebuilds(function() reset.scripts.OnClick(reset) end)
+				Check(pns.options.listFilters == nil and not reset:IsShown() and builds == 1, ("the mark leaves %s saved, %d rebuilds"):format(tostring(pns.options.listFilters), builds))
+				Check(Listed() == ALL, "after a reset the list shows " .. Listed())
+				filters:Close()
+				pns.options.listFilters = nil
+				assert(#wrong == 0, table.concat(wrong, "; "))
+			end)
+			-- Fails if the sources are not set off from the reach boxes as a section of Blizzard's menus, a divider then the SOURCES
+			-- title (Blizzard_Menu/MenuTemplates.lua:294-303, :568-575), or if either is a box the cursor can stop on.
+			it("the source boxes follow a divider and the Sources title, neither a stop", function()
+				local filters = Filters()
+				Open()
+				local slots, wrong = {}, {}
+				for index = 1, #filters.slots do
+					local entry = filters.entries[index]
+					if entry:IsShown() then
+						slots[#slots + 1] = entry.filter and entry.filter.key or "reset"
+					else
+						for _, part in pairs(filters.parts or {}) do
+							if part.slot == index then slots[#slots + 1] = part.Text and ("title:" .. tostring(part.Text.text)) or "divider" end
+						end
+					end
+				end
+				Filters():Close()
+				local want = "available,unavailable,learned,divider,title:Sources,drop,quest,vendor,trainer,unknown"
+				assert(table.concat(slots, ",") == want, "the list's slots: " .. table.concat(slots, ","))
+			end)
+			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one; or if
+			-- the marks, of different widths, are not centred on one line in a column of the widest mark's width at the entries' right.
+			it("each source box shows its rows' mark, the reach boxes none, centred in one column", function()
+				local wrong = {}
+				local column = 0
+				for _, filter in ipairs(pns.LIST_FILTERS) do if filter.mark then column = math.max(column, pns.MarkWidth(filter.mark)) end end
+				for _, entry in ipairs(Open()) do
+					if entry.filter.mark then
+						local points = rawget(entry.Mark.Texture, "points")
+						local point = points and points[#points]
+						if not (point and point[1] == "CENTER" and point[2] == entry and point[3] == "RIGHT" and point[4] == -column / 2) then
+							wrong[#wrong + 1] = entry.filter.key .. " is not centred in the marks' column"
+						end
+					end
+				end
+				for _, entry in ipairs(Open()) do
+					local key, texture = entry.filter.key, entry.Mark.Texture
+					local kind = pns.sourceTypes[key]
+					local want = kind and (kind.atlas or kind.texture) or (key == "unknown" and "common-search-magnifyingglass") or nil
+					local shown = texture:IsShown() and (rawget(texture, "atlas") or rawget(texture, "file")) or nil
+					if shown ~= want then wrong[#wrong + 1] = ("%s: %s"):format(key, tostring(shown)) end
+				end
+				Filters():Close()
+				assert(#wrong == 0, table.concat(wrong, "; "))
+			end)
+			-- Fails if a box is labelled other than in the trainer's or the source marks' words, in another order, or starts other than
+			-- ticked but Already Known; if a box does not hide what it names (a recipe of two source types shows while either is
+			-- ticked, one with no source follows Unknown); if ticking it again does not bring the list back and save nothing; if a
+			-- character's saved choice is not read at the next page; or if any box moves the discovery bar's count.
+			it("every box but Already Known starts ticked, and each hides what it names", function()
+				local ok, err = pcall(function()
+					local labels = {}
+					for _, entry in ipairs(Open()) do labels[#labels + 1] = entry.text end
+					assert(table.concat(labels, ",") == "Available,Unavailable,Already Known,Drop,Quest,Vendor,Trainer,Unknown", "labels: " .. table.concat(labels, ","))
+					assert(Ticks() == "xx-xxxxx", "ticks: " .. Ticks())
+					assert(Listed() == ALL, "the defaults list: " .. Listed())
+					local counted = bar.text.text
+					for _, case in ipairs({
+						{ off = { "available" }, shows = "Plans: Sourced", ticks = "-x-xxxxx" },
+						{ off = { "unavailable" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "x--xxxxx" },
+						{ off = { "trainer" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "xx-xxx-x" },
+						{ off = { "vendor" }, shows = ALL, ticks = "xx-xx-xx" },
+						{ off = { "vendor", "drop" }, shows = "Plans: High,Plans: Near,Plans: Sourced", ticks = "xx--x-xx" },
+						{ off = { "quest" }, shows = "Plans: Near,Plans: Sourced,Plans: Unseen", ticks = "xx-x-xxx" },
+						{ off = { "unknown" }, shows = "Plans: High,Plans: Sourced,Plans: Unseen", ticks = "xx-xxxx-" },
+					}) do
+						local name = table.concat(case.off, "+") .. " off"
+						for _, key in ipairs(case.off) do Press(key) end
+						assert(Listed() == case.shows, name .. " lists " .. Listed())
+						assert(Ticks() == case.ticks, name .. " ticks " .. Ticks())
+						assert(bar.text.text == counted, name .. " moved the discovery bar: " .. bar.text.text)
+						for _, key in ipairs(case.off) do Press(key) end
+						assert(Listed() == ALL and pns.options.listFilters == nil, name .. ", ticked again, lists " .. Listed() .. " and saves " .. tostring(pns.options.listFilters))
+					end
+					Filters():Close()
+					pns.options.listFilters = { quest = false } -- a character's saved choice, read by the next page
+					init(20)
+					Flush()
+					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-x-xxx", "the saved choice is read: " .. Listed())
+				end)
+				Filters():Close()
+				pns.options.listFilters = nil
+				init(20)
+				Flush()
+				assert(ok, err)
+			end)
+			-- Fails if Already Known reads the learned recipes while unticked, leaves one out ticked, sets it in another band than its
+			-- skill's, draws learned and unlearned rows alike (Blizzard's list colors a learned one apart) or recolors the unlearned
+			-- ones, rebuilds the list other than once a press, or moves the discovery bar's count.
+			it("Already Known lists learned recipes only while ticked, read only then, in their bands and Blizzard's learned color", function()
+				local ok, err = pcall(function()
+					learnedIDs = { [901] = true, [902] = true }
+					Relist(20)
+					assert(Listed() == ALL and Reads(true) == 0, "unticked, no learned recipe is read or listed: " .. Listed())
+					local counted, readsBefore = bar.text.text, Reads(false)
+					Press("quest")
+					Press("quest")
+					assert(Reads(false) == readsBefore and Reads(true) == 0, "another box reads nothing")
+					local builds = Builds()
+					Press("learned")
+					assert(Builds() == builds + 1, "a press rebuilds the list once: " .. (Builds() - builds))
+					assert(Reads(true) == 1 and BandOfRow("Known 901") == 1 and BandOfRow("Known 902") == 2, "ticked, learned recipes are read once and listed in their bands: " .. Listed())
+					assert(bar.text.text == counted, "the discovery bar still counts the unlearned: " .. bar.text.text)
+					-- Learned in the recipe list's learned color, in reach white, out of reach grey (List.lua, NameColor).
+					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
+					for name, want in pairs(colors) do assert(RowColor(name) == want, name .. " is not drawn in its state's color") end
+					-- Fails if a known row has no check in the skill-up arrow's slot (fixed, not moved by a recycled row's Optimal lift), an unlearned one has one, or the check is not
+					-- the tracker's; or if a known row that could give skill shows an arrow, or either row loses its count.
+					local checks = { ["Known 901"] = "ui-questtracker-tracker-check", ["Plans: Near"] = false, ["Plans: Sourced"] = false }
+					for name, want in pairs(checks) do
+						local row = RowOf(name)
+						local known = row.Known
+						local shown = known:IsShown() and rawget(known, "atlas") or false
+						assert(shown == want, name .. " shows check " .. tostring(shown))
+						-- Anchored to the row at the slot's right (SKILL_X -9 + SKILL_WIDTH 26), never to the slot an Optimal arrow lifts.
+						local at = known.points[1]
+						assert(not want or (at[2] == row and at[3] == "LEFT" and at[4] == 17 and at[5] == -1), name .. "'s check is not fixed in the arrow's slot")
+					end
+					local cases = {
+						{ name = "known", learned = true, arrow = false, count = true },
+						{ name = "unlearned", learned = false, arrow = true, count = true },
+					}
+					local row = RowOf("Known 901")
+					local recipe = row.recipe
+					local craftable = row.list.CraftableCount
+					row.list.CraftableCount = function() return 3 end
+					for _, case in ipairs(cases) do
+						local shownInfo = setmetatable({ learned = case.learned, canSkillUp = true,
+							relativeDifficulty = Enum.TradeskillRelativeDifficulty.Optimal }, { __index = recipe })
+						row.shownArrow, row.shownCount = nil, nil
+						row:ShowRecipe(shownInfo, nil, pns.panel.profession)
+						assert(row.SkillUps:IsShown() == case.arrow, case.name .. " row's arrow shown: " .. tostring(row.SkillUps:IsShown()))
+						assert(row.Count:IsShown() == case.count, case.name .. " row's count shown: " .. tostring(row.Count:IsShown()))
+					end
+					row.list.CraftableCount = craftable
+					row:ShowRecipe(recipe, nil, pns.panel.profession)
+					Press("available")
+					Press("unavailable")
+					assert(Listed() == "Known 901,Known 902", "learned recipes follow Already Known alone: " .. Listed())
+					Press("available")
+					Press("unavailable")
+					builds = Builds()
+					Press("learned")
+					assert(Builds() == builds + 1 and Listed() == ALL and Reads(true) == 1, "unticked again lists what it did, rebuilt once, read nothing: " .. Listed())
+				end)
+				Filters():Close()
+				pns.options.listFilters, learnedIDs = nil, {}
+				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if a list the filters empty closes the panel or says that nothing was discovered, where the window says its own
+			-- sentence for its filters.
+			it("with every box unticked the panel stays up and says the window's sentence for its filters", function()
+				local empty
+				for _, text in ipairs(strings) do if text.text == "There are no results with your current filters." then empty = text end end
+				pns.options.listFilters = {}
+				for _, filter in ipairs(pns.LIST_FILTERS) do if filter.default then pns.options.listFilters[filter.key] = false end end
+				pns.RequestPanel()
+				Flush()
+				local ok, err = pcall(function()
+					assert(Listed() == "" and pns.panel:IsShown(), "the panel stays up: " .. Listed())
+					assert(empty and empty:IsShown() and not empty.Head:IsShown() and empty.text == PROFESSIONS_NO_JOURNAL_ENTRIES,
+						"the window's sentence, with no heading: " .. tostring(empty and empty.text))
+				end)
+				pns.options.listFilters = nil
+				pns.RequestPanel()
+				Flush()
+				assert(ok, err)
+			end)
+			-- Fails if up from the list's first item is not the arrow, up from the arrow not the close button, or the arrow's way down
+			-- is a jump of ours while closed; if a jump of ours leads into the open list or out of it (it keeps the cursor and
+			-- Blizzard's search walks it, Details.lua, ns.MakeDropList); if the cursor in it counts as elsewhere; if Escape, a press
+			-- outside, the arrow again or the event before combat leaves the list open or the cursor on a hidden entry instead of
+			-- the arrow; if the arrow opens it in combat; if, with the bar hidden as the first choice hides it, up from the first
+			-- item no longer reaches the close button; if the arrow is a way into the panel from outside, nearer the window than
+			-- the list's entry; or if the reset entry is not last once a box changes.
+			it("the arrow is one stop between the list's first item and the close button, and its list keeps the cursor and gives it back", function()
+				local kept = { SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection,
+					SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus }
+				local jumps, ignored = {}, {}
+				SmartNavigation_MarkFrameIgnored = function(frame) ignored[frame] = true end
+				SmartNavigation_ClearIgnoreStatus = function(frame) ignored[frame] = nil end
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				local UP, DOWN = 1, 2
+				SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to) jumps[frame] = jumps[frame] or {}; jumps[frame][direction] = to end
+				SmartNavigation_ClearJumpNavigationOverridesInDirection = function(frame, direction) if jumps[frame] then jumps[frame][direction] = nil end end
+				local function Jump(frame, direction) return jumps[frame] and jumps[frame][direction] end
+				-- Blizzard's SetTargetButtonForFrame (SmartNavigation.lua) selects the button and runs its OnSmartNavSelect.
+				local game = { activeInfo = { frame = ProfessionsFrame } }
+				function game:SetTargetButtonForFrame(_, button)
+					if button then
+						self.currentButton = button
+						button:OnSmartNavSelect()
+					end
+				end
+				SmartNavigation = game
+				local nav, filters, close = pns.panel.Nav, Filters(), pns.panel.CloseButton
+				local arrow = filters.arrow
+				arrow.list, arrow.scrollFrame = false, false -- a stand-in answers every key, where the game's Button has neither
+				local function OutsidePress()
+					for _, frame in ipairs(made) do
+						local scripts = rawget(frame, "scripts")
+						if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "GLOBAL_MOUSE_DOWN") end
+					end
+					Flush()
+				end
+				local ok, err = pcall(function()
+					nav:Clear() -- the jumps set before these stand-ins are set again through them
+					init(20)
+					Flush()
+					nav:Sync()
+					local first = pns.panel.List.frames[1]
+					assert(Jump(first, UP) == arrow, "up from the list's first item is not the arrow")
+					assert(Jump(arrow, UP) == close, "up from the arrow is not the close button")
+					-- Down from the closed arrow goes back into the list, never to the details while the list has a stop in view
+					-- (Deck, 2026-12-08: down from the arrow went to the details): to the stop the cursor left for the arrow if it
+					-- still shows its row in view, else the first in view, read as the cursor enters the arrow; with none in view no
+					-- jump of ours, so the search finds the details or the empty list's reason. Right stays.
+					local list = pns.panel.List
+					local RIGHT, VIEW_TOP, VIEW_BOTTOM, PITCH = 4, 1000, 800, 40
+					local function Place(offset)
+						for index, frame in pairs(list.frames) do
+							local top = VIEW_TOP - (index - 1) * PITCH + offset
+							frame.GetTop, frame.GetBottom = function() return top end, function() return top - PITCH end
+						end
+					end
+					local function On(frame) game:SetTargetButtonForFrame(ProfessionsFrame, frame) end
+					local function Name(frame) return frame and tostring(frame.index or frame.navKind) or "the search" end
+					list.scroll.GetTop, list.scroll.GetBottom = function() return VIEW_TOP end, function() return VIEW_BOTTOM end
+					Place(0)
+					nav:Sync()
+					-- A on a lower row, then up the list to its first item and up to the arrow: down is that first item.
+					local lower
+					for index = 5, list.high do
+						local frame = list.frames[index]
+						if frame and frame:IsShown() and frame.recipe then lower = frame break end
+					end
+					On(lower)
+					lower.scripts.OnClick(lower, "LeftButton")
+					Flush()
+					local climbed, steps = lower, 0
+					while climbed ~= arrow and steps < 30 do
+						climbed, steps = Jump(climbed, UP), steps + 1
+						On(climbed)
+					end
+					assert(climbed == arrow, "up from the lower row never reached the arrow")
+					assert(Jump(arrow, DOWN) == first, "after walking up from a lower row, down from the arrow is " .. Name(Jump(arrow, DOWN)))
+					assert(Jump(arrow, RIGHT) == arrow, "right from the arrow leaves it")
+					-- The stop left for the arrow scrolled out of view inside the window of frames: down is the first in view.
+					On(list.frames[3])
+					Place(3 * PITCH)
+					On(arrow)
+					assert(Jump(arrow, DOWN) == list.frames[4], "with the stop left out of view, down from the arrow is " .. Name(Jump(arrow, DOWN)))
+					Place(0)
+					-- A filter change rebuilds the list under the cursor on the arrow: the frame left shows another row now.
+					On(list.frames[4])
+					On(arrow)
+					pns.options.listFilters = { quest = false }
+					pns.RequestPanel()
+					Flush()
+					Place(0)
+					nav:Sync()
+					assert(Jump(arrow, DOWN) == list.frames[1], "after a filter change, down from the arrow is " .. Name(Jump(arrow, DOWN)))
+					pns.options.listFilters = nil
+					pns.RequestPanel()
+					Flush()
+					-- Nothing in view: no jump of ours.
+					Place(100 * PITCH)
+					On(arrow)
+					assert(not Jump(arrow, DOWN), "with no stop in view, down from the arrow is " .. Name(Jump(arrow, DOWN)))
+					list.scroll.GetTop, list.scroll.GetBottom = nil, nil
+					for _, frame in pairs(list.frames) do frame.GetTop, frame.GetBottom = nil, nil end
+					nav.lastFocused, nav.arrowFrom, pns.panel.selected = false, false, false
+					nav:Sync()
+					nav.zone = "outside"
+					nav:ApplyIgnore()
+					assert(ignored[arrow] and ignored[pns.panel.Details.Output], "outside the panel the arrow is a way in")
+					nav.zone = "list"
+					nav:ApplyIgnore()
+					assert(not ignored[arrow], "inside the panel the arrow is not reachable")
+					local boxes = Open()
+					boxes[8].scripts.OnClick(boxes[8])
+					Flush()
+					local last = filters.entries[#filters.slots]
+					local resetLast = not last.filter and last:IsShown()
+					boxes[8].scripts.OnClick(boxes[8])
+					Flush()
+					assert(resetLast, "with a box changed the reset entry is not last")
+					filters:Close()
+					for _, case in ipairs({
+						{ name = "Escape", close = function() filters.menu.scripts.OnKeyDown(filters.menu, "ESCAPE") end },
+						{ name = "a press outside", close = OutsidePress },
+						{ name = "the arrow again", close = function() arrow.scripts.OnClick(arrow); Flush() end },
+						{ name = "combat", close = function()
+							for _, frame in ipairs(made) do
+								local scripts = rawget(frame, "scripts")
+								if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "PLAYER_REGEN_DISABLED") end
+							end
+							InCombatLockdown = function() return true end
+							arrow.scripts.OnClick(arrow)
+							Flush()
+							InCombatLockdown = function() return false end
+							CombatEnds()
+						end },
+					}) do
+						local entries = Open()
+						local into = false
+						for _, entry in ipairs(entries) do
+							into = into or Jump(arrow, DOWN) == entry or Jump(entry, UP) ~= nil or Jump(entry, DOWN) ~= nil
+						end
+						assert(not into, case.name .. ": a jump of ours leads into or out of the open list")
+						game:SetTargetButtonForFrame(ProfessionsFrame, entries[3])
+						assert(nav.zone == "filters", case.name .. ": the cursor in the list is in " .. nav.zone)
+						case.close()
+						assert(not filters.open and not filters.menu:IsShown(), case.name .. ": the list stays open")
+						assert(game.currentButton == arrow, case.name .. ": the cursor is not back on the arrow")
+						assert(not Jump(arrow, DOWN) and Jump(first, UP) == arrow, case.name .. ": the jumps did not go back to the closed arrow's")
+					end
+					-- The game's IsShown is the arrow's own flag; only IsVisible reads the bar the first choice hides.
+					local discovery = pns.panel.DiscoveryBar
+					arrow.IsShown = function(own) return rawget(own, "shown") ~= false end
+					discovery:Hide()
+					nav:Sync()
+					local hidden = Jump(first, UP) == close and not Jump(arrow, UP)
+					discovery:Show()
+					arrow.IsShown = nil
+					nav:Sync()
+					assert(hidden, "with the bar hidden, up from the first item is not the close button")
+				end)
+				InCombatLockdown = function() return false end
+				filters:Close()
+				nav:Clear() -- while the stand-ins answer, so no jump of the spec's stays recorded for the specs after
+				SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection,
+					SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus = unpack(kept, 1, 6)
+				assert(ok, err)
+			end)
+			-- Fails if an open list is no popup of Blizzard's frame manager under the Gamepad UI, so B closes the window behind it;
+			-- if B's close handler leaves it open or is not taken as handled; if it is a popup when opened with the gamepad's focus
+			-- off the windows, or opened or let go while the combat restriction is active; if the restriction's start leaves it
+			-- open, or one hidden under the restriction is never let go; if focus moved to another window or off the windows leaves
+			-- it open; if one hidden with the panel is never let go or shows again with it; if it carries a field the manager reads outside its taint barrier (dismissOnUnfocus,
+			-- FrameControlsManager.lua:672); or if a move of ours takes the cursor out of it (Details.lua, ns.MakeDropList).
+			it("an open list is a popup of Blizzard's frame manager: B closes it, and the cursor stays in it", function()
+				local filters = Filters()
+				local calls, restricted = {}, false
+				local manager = { isUIFocused = true, active = false }
+				function manager:HandlePopupShown(frame) calls[#calls + 1] = "shown"; self.active = frame end
+				function manager:HandlePopupHide(frame) calls[#calls + 1] = "hide"; if self.active == frame then self.active = false end end
+				function manager:GetActiveFrame() return self.active end
+				local kept = { GamepadMode, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState, SmartNavigation }
+				GamepadMode = { FrameControlsManager = manager }
+				C_RestrictedActions = { IsAddOnRestrictionActive = function() return restricted end }
+				Enum.AddOnRestrictionType = { Combat = 0, Encounter = 1 }
+				Enum.AddOnRestrictionState = { Inactive = 0, Activating = 1, Active = 2 }
+				local function Event(...)
+					for _, frame in ipairs(made) do
+						local scripts = rawget(frame, "scripts")
+						if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, ...) end
+					end
+					Flush()
+				end
+				local ok, err = pcall(function()
+					Open()
+					filters:Close()
+					-- The engine runs OnShow and OnHide as the shown state changes.
+					local menu = filters.menu
+					assert(rawget(menu, "dismissOnUnfocus") == nil, "the list sets dismissOnUnfocus, which the manager reads unwrapped")
+					-- The game's IsShown is the list's own flag, IsVisible its parent's too; the scripts run as seen changes.
+					local parentUp = true
+					menu.IsShown = function(own) return rawget(own, "shown") == true end
+					menu.IsVisible = function(own) return parentUp and own:IsShown() end
+					menu.Show = function(own)
+						local was = own:IsVisible()
+						own.shown = true
+						if not was and own:IsVisible() then own.scripts.OnShow(own) end
+					end
+					menu.Hide = function(own)
+						local was = own:IsVisible()
+						own.shown = false
+						if was then own.scripts.OnHide(own) end
+					end
+					local cases = {
+						{ name = "B", calls = "shown,hide", act = function()
+							assert(menu:SmartNavigationCloseHandler() == true, "B's close is not taken as handled")
+						end },
+						{ name = "opened by the mouse, the gamepad's focus off", focus = false, calls = "", act = function() filters:Close() end },
+						{ name = "the restriction's start", calls = "shown,hide", act = function()
+							Event("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Combat, Enum.AddOnRestrictionState.Activating)
+						end },
+						{ name = "another restriction's start", open = true, calls = "shown", act = function()
+							Event("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Encounter, Enum.AddOnRestrictionState.Activating)
+						end },
+						{ name = "hidden under the restriction", calls = "shown,hide", act = function()
+							restricted = true
+							filters:Close()
+							assert(table.concat(calls, ",") == "shown", "let go under the restriction")
+							restricted = false
+							Event("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Combat, Enum.AddOnRestrictionState.Inactive)
+						end },
+						{ name = "focus moved to another window", calls = "shown,hide", act = function()
+							manager.active = ProfessionsFrame
+							menu.UnfocusGamepad()
+							Flush() -- a frame later
+						end },
+						{ name = "the panel hidden by its window or page", calls = "shown,hide", act = function()
+							parentUp = false
+							menu.scripts.OnHide(menu) -- the list's own flag still set
+							pns.panel:Hidden()
+							parentUp = true -- the window again: the list stays closed
+						end },
+						{ name = "the panel hidden before the list's OnHide runs", calls = "shown,hide", act = function()
+							parentUp = false
+							pns.panel:Hidden() -- the list unseen already, so hiding it runs no OnHide
+							parentUp = true
+						end },
+						{ name = "the gamepad's focus left the windows", calls = "shown,hide", act = function()
+							manager.isUIFocused = false -- the list stays the manager's focused frame
+							menu.UnfocusGamepad()
+							Flush()
+						end },
+					}
+					for _, case in ipairs(cases) do
+						wipe(calls)
+						manager.isUIFocused = case.focus ~= false
+						Open()
+						case.act()
+						assert(filters.open == (case.open or false) and menu:IsShown() == (case.open or false), case.name .. ": the list is open " .. tostring(filters.open))
+						assert(table.concat(calls, ",") == case.calls, case.name .. ": the manager heard " .. table.concat(calls, ","))
+						filters:Close()
+					end
+					wipe(calls)
+					restricted = true
+					filters.arrow.scripts.OnClick(filters.arrow)
+					Flush()
+					restricted = false
+					assert(not filters.open and #calls == 0, "the arrow opens the list under the restriction")
+					restricted = true
+					menu:Show() -- shown by any other way
+					menu:Hide()
+					restricted = false
+					assert(#calls == 0, "a list shown under the restriction is given to the manager: " .. table.concat(calls, ","))
+					-- A move of ours while the list holds the cursor: only its own stops take it.
+					local entries = Open()
+					local moved = {}
+					SmartNavigation = { activeInfo = { frame = menu }, SetTargetButtonForFrame = function(_, _, button) moved[#moved + 1] = button end }
+					local row = pns.panel.List.frames[1]
+					assert(not pns.Retarget(row) and #moved == 0, "a move of ours takes the cursor to a row out of the open list")
+					assert(pns.Retarget(entries[2]) and moved[1] == entries[2], "a move of ours to the list's own entry is refused")
+					SmartNavigation = kept[5]
+					filters:Close()
+					menu.Show, menu.Hide, menu.IsShown, menu.IsVisible = nil, nil, nil, nil
+				end)
+				GamepadMode, C_RestrictedActions, SmartNavigation = kept[1], kept[2], kept[5]
+				Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = kept[3], kept[4]
+				filters:Close()
+				assert(ok, err)
+			end)
+			-- Fails if the list is sized from its labels as cut by the entries it is laid out in, rather than their whole text, so
+			-- the widest is clipped; if the widest label's mark gets no room; or if a list that scrolls leaves its widest label
+			-- no room beside the bar.
+			it("the list is as wide as its widest label, with the bar's room while it scrolls", function()
+				local filters, WIDE, NARROW, BAR = Filters(), 100, 10, 8
+				local function Width(wideKey)
+					filters:Close()
+					local entries = Open()
+					for _, entry in ipairs(entries) do
+						entry.Label.GetUnboundedStringWidth = function() return entry.filter.key == wideKey and WIDE or NARROW end
+					end
+					filters:Close()
+					Open()
+					return filters.menu.width
+				end
+				local ok, err = pcall(function()
+					local narrow, wide = Width(nil), Width("quest")
+					assert(wide - narrow == WIDE - NARROW, ("the widest label asks %d more, the list grows %d"):format(WIDE - NARROW, wide - narrow))
+					local unmarked = Width("learned")
+					assert(wide - unmarked > pns.MarkWidth("quest"), ("a widest label with a mark gives it room: %d more"):format(wide - unmarked))
+					-- Little room either side of the arrow: the list scrolls.
+					local arrow, top = filters.arrow, UIParent.GetTop
+					arrow.GetBottom, arrow.GetTop, arrow.GetEffectiveScale = function() return 100 end, function() return 116 end, function() return 1 end
+					UIParent.GetTop = function() return 250 end
+					filters.menu.scroll.ScrollBar.GetWidth = function() return BAR end
+					local scrolled = Width("quest")
+					-- A screen narrower than the list: the list is no wider than it.
+					local screenWidth = UIParent.GetWidth
+					UIParent.GetWidth = function() return 50 end
+					local capped = Width("quest")
+					UIParent.GetWidth = screenWidth
+					arrow.GetBottom, arrow.GetTop, arrow.GetEffectiveScale, UIParent.GetTop = nil, nil, nil, top
+					assert(capped == 50, "on a screen 50 wide the list is " .. tostring(capped))
+					assert(scrolled - wide == 10 + BAR, ("a scrolling list gives the bar %d, not %d"):format(scrolled - wide, 10 + BAR))
+				end)
+				filters:Close()
+				assert(ok, err)
+			end)
+			-- Fails if the reach boxes read a lock, an item's tooltip, for each recipe in the one call that filters the list,
+			-- where the sliced read reads them; if a lock whose item loads later leaves its recipe in the reach it had while
+			-- loading; or if items loaded together rebuild the list more than once.
+			it("the reach boxes use the locks the sliced read took, and a lock loaded later moves its recipe", function()
+				-- The panel's stand-in for Sources.lua's locks: what each made item's line says, nil while it loads, and what is read
+				-- already, cleared by a skill event. Each answer of GetRecipeLock reads an item's tooltip.
+				local kept = { get = pns.GetRecipeLock, known = pns.KnownRecipeLock }
+				local state, read, itemReads = { [101] = false, [104] = false }, {}, 0
+				pns.GetRecipeLock = function(id)
+					itemReads = itemReads + 1
+					read[id] = state[id]
+					return state[id]
+				end
+				pns.KnownRecipeLock = function(id) return read[id] end
+				local list, collect = pns.panel.List, pns.panel.List.CollectRecipes
+				local ok, err = pcall(function()
+					Relist(20)
+					Press("available")
+					assert(Listed() == "Plans: Sourced", "unavailable alone, with the quest recipe's lock loading: " .. Listed())
+					-- Two items load in one frame (Sources.lua tells for each): the panel asks once.
+					local builds = Builds()
+					state[107], state[102] = "Requires Weaponsmith", false
+					for _, id in ipairs({ 107, 102 }) do
+						read[id] = state[id]
+						pns.LocksRead()
+					end
+					Flush()
+					assert(Listed() == "Plans: High,Plans: Sourced", "the loaded lock moves its recipe to Unavailable: " .. Listed())
+					assert(Builds() == builds + 1, "two items loaded rebuilt the list " .. (Builds() - builds) .. " times")
+					-- A skill event clears the locks read; the filters read no item to filter again.
+					local inCollect = 0
+					list.CollectRecipes = function(...)
+						local readsBefore = itemReads
+						local found, search = collect(...)
+						inCollect = inCollect + itemReads - readsBefore
+						return found, search
+					end
+					wipe(read)
+					Press("quest")
+					Press("quest")
+					assert(inCollect == 0, "the filters read " .. inCollect .. " items")
+					assert(Listed() == "Plans: High,Plans: Sourced", "the lock read before still holds: " .. Listed())
+				end)
+				list.CollectRecipes = collect
+				Filters():Close()
+				pns.options.listFilters = nil
+				pns.GetRecipeLock, pns.KnownRecipeLock = kept.get, kept.known
+				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if a read whose job a specialization change cleared while it ran caches the summary of the read it wiped, so the
+			-- profession is not read again for the new pick.
+			it("a read cleared while it runs caches nothing, and the profession is read again", function()
+				local kept, changed = pns.GetRecipeLock, false
+				pns.GetRecipeLock = function()
+					if not changed then
+						changed = true
+						pns.ForgetSpecialization() -- the read found the pick changed
+					end
+					return false
+				end
+				local function ClientReads()
+					local seen = 0
+					for _, line in ipairs(traces) do if line:find("known ", 1, true) then seen = seen + 1 end end
+					return seen
+				end
+				local readsBefore = ClientReads()
+				local ok, err = pcall(function()
+					Relist(20)
+					assert(changed and ClientReads() - readsBefore == 2, "the client was read " .. (ClientReads() - readsBefore) .. " times")
+					assert(Listed() == ALL, "the list after the reread: " .. Listed())
+				end)
+				pns.GetRecipeLock = kept
+				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if a learned recipe whose skill-up answer is still loading holds back the list Already Known adds it to, or keeps
+			-- its read from the cache, so each request reads the profession again.
+			it("a learned recipe still loading holds back neither the list nor the cache", function()
+				local ok, err = pcall(function()
+					learnedIDs = { [901] = true }
+					Relist(20)
+					-- A skill point: the learned recipes' skill-up answers are read again once listed, and 901's is not loaded.
+					skillRank = skillRank + 1
+					for _, frame in ipairs(made) do
+						local scripts = rawget(frame, "scripts")
+						if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "SKILL_LINES_CHANGED") end
+					end
+					Flush()
+					Press("learned")
+					local reads = Reads(true)
+					assert(Listed() == "Known 901," .. ALL, "Already Known lists " .. Listed())
+					pns.RequestPanel()
+					Flush()
+					assert(Reads(true) == reads, "a request reads the profession again: " .. (Reads(true) - reads))
+				end)
+				skillRank = skillRank - 1
+				Filters():Close()
+				pns.options.listFilters, learnedIDs = nil, {}
+				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if one list stays open under the other, if a recipe picked leaves the filter list open over the details it
+			-- changes, or if the first choice leaves it open with the bar it hangs from hidden.
+			it("one list at a time, and a pick or the first choice closes the filter list", function()
+				local filters, pins, sourceRows = Filters(), pns.panel.Details.Pins, pns.SourceRows
+				local ok, err = pcall(function()
+					pns.SourceRows = function()
+						return { { label = "Place 1", target = { label = "Place 1", mapID = 1401, x = 0.1, y = 0.5 } },
+							{ label = "Place 2", target = { label = "Place 2", mapID = 1402, x = 0.2, y = 0.5 } } }
+					end
+					pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+					Open()
+					pins.mapMore.scripts.OnClick(pins.mapMore)
+					assert(pins.mapOpen and not filters.open and not filters.menu:IsShown(), "Map Pin's list opened over the open filter list")
+					filters.arrow.scripts.OnClick(filters.arrow)
+					assert(filters.open and not pins.mapOpen and not pins.placeMenu:IsShown(), "the filter list opened over Map Pin's open list")
+					local recipe
+					for _, item in ipairs(pns.panel.List.items) do if item.recipe and item.recipe ~= pns.panel.selected then recipe = item.recipe end end
+					pns.panel:SelectRecipe(recipe)
+					assert(not filters.open and not filters.menu:IsShown(), "a pick leaves the filter list open")
+					Open()
+					pns.panel:ShowChoice(true)
+					local closed = not filters.open and not filters.menu:IsShown()
+					pns.panel:ShowChoice(false)
+					assert(closed, "the first choice leaves the filter list open")
+				end)
+				pns.SourceRows = sourceRows
+				filters:Close()
+				pins:Close()
+				pns.RequestPanel()
+				Flush()
+				assert(ok, err)
+			end)
 		end)
 		-- The list's frames are those near the view, at their true tops, and follow the scroll (List.lua, ListMixin:Fill). A long list stands in:
 		-- 200 recipes of skills 1 to 200, in three bands, in a view of 400 px (about 19 rows).
@@ -2672,6 +4868,186 @@ describe("simulation", function()
 				assert(rowsLeft == 0 and closedShown > 0 and closedBarred == 0,
 					("with every band closed each heading is a way in (%d rows, %d of %d barred)"):format(rowsLeft, closedBarred, closedShown))
 			end)
+			-- Fails if the first entry into a profession's list lands on the chosen recipe's row, which reads as a pick the player
+			-- never made ("First right to our panel selects the first recipe and not the heading", Deck); if a heading stays an
+			-- entry once a row was on, against the return row that stops the list creeping (Deck, 16929c4); if the heading
+			-- landed on is not the only way back before a row, so each entry centres another heading; or if a view with no
+			-- heading, or a list of closed bands, leaves the panel with nothing to land on; if a heading's cursor point sits on the
+			-- list's left edge, where Blizzard's nearest search never takes it (SmartNavigation.lua, IsButtonValid: strictly inside);
+			-- if another profession's list keeps the row rule, or the player's own pick restored with its profession does not;
+			-- or if a rebuild of the same profession, after a row, enters on a heading.
+			it("before the first row the gamepad enters on a heading in view, after it on the return row", function()
+				local nav, list, ignored = pns.panel.Nav, pns.panel.List, {}
+				local realMark, realClear = SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus
+				SmartNavigation_MarkFrameIgnored = function(frame) ignored[frame] = true end
+				SmartNavigation_ClearIgnoreStatus = function(frame) ignored[frame] = nil end
+				local VIEW_TOP = 1000
+				-- The cursor's anchors as each frame's Setup has Nav:Prepare set them. The harness makes its frames while the game's
+				-- navigation is absent, where Prepare sets nothing, so each frame made so far runs its Setup again with it present;
+				-- frames made later in this spec run it as the pool makes them.
+				local anchors, realNav, realAnchor, realCreate = {}, SmartNavigation, SmartNavigation_SetCustomCursorAnchorPointForFrame, CreateAnchor
+				SmartNavigation = setmetatable({ cursorOffsetX = 0 }, { __index = realNav }) -- the fields other paths read stay
+				CreateAnchor = function(point, relativeTo, relativePoint, x, y) return { point = point, relativeTo = relativeTo, relativePoint = relativePoint, x = x, y = y } end
+				SmartNavigation_SetCustomCursorAnchorPointForFrame = function(frame, anchor) anchors[frame] = anchor end
+				for _, button in ipairs(buttons) do
+					if rawget(button, "isRow") ~= nil then button:Setup() end
+				end
+				-- Blizzard's test of a button in a scroll frame (SmartNavigation.lua:1220-1238, IsButtonValid): the anchor's relative
+				-- point on its region, offsets ignored, strictly inside the scroll frame. A list frame's left is its own TOPLEFT point
+				-- on the scroll child (List.lua, Place), the child at the scroll frame's left (x 0 here); the title sits 8 px in
+				-- (Blizzard_SharedXML ListTemplates.xml:35), its middle the heading's.
+				local function Searchable(frame)
+					local anchor = anchors[frame]
+					if not anchor then return false end
+					local left
+					for _, point in ipairs(rawget(frame, "points") or {}) do
+						if point[1] == "TOPLEFT" and point[2] == list.child then left = point[4] end
+					end
+					if anchor.relativeTo == frame.ButtonText and frame.ButtonText then left = left and left + 8
+					elseif anchor.relativeTo ~= frame then left = nil end
+					assert(anchor.relativePoint == "LEFT", "a cursor anchor this stand-in cannot place: " .. tostring(anchor.relativePoint))
+					local middle = (frame:GetTop() + frame:GetBottom()) / 2
+					return left ~= nil and left > 0 and left < (rawget(list.child, "width") or 0) and middle < scroll:GetTop() and middle > scroll:GetBottom()
+				end
+				-- Screen edges from each item's place in the content and the scroll's offset.
+				-- A pooled frame's old index may be past the list; it has no place, as a frame with no anchors.
+				local function Edge(frame, side)
+					local item = list.items[rawget(frame, "index")]
+					return item and VIEW_TOP + scroll:GetVerticalScroll() - item[side] or nil
+				end
+				local function Top(frame) return Edge(frame, "top") end
+				local function Bottom(frame) return Edge(frame, "bottom") end
+				local function InView(frame)
+					local middle = (Top(frame) + Bottom(frame)) / 2
+					return middle < VIEW_TOP and middle > VIEW_TOP - scroll:GetHeight()
+				end
+				-- The entries the game's search may land on: shown frames not marked ignored, rows and headings in view.
+				local function Entries()
+					for _, button in ipairs(buttons) do button.GetTop, button.GetBottom = Top, Bottom end
+					scroll.GetTop, scroll.GetBottom = function() return VIEW_TOP end, function(self) return VIEW_TOP - self:GetHeight() end
+					nav.zone, nav.combat = "outside", false
+					nav:ApplyIgnore()
+					local entryRows, headings, headingsInView = {}, {}, 0
+					for _, frame in pairs(list.frames) do
+						if frame:IsShown() and not frame.isRow and InView(frame) then headingsInView = headingsInView + 1 end
+						if frame:IsShown() and not ignored[frame] and Searchable(frame) then
+							if frame.isRow then entryRows[#entryRows + 1] = frame else headings[#headings + 1] = frame end
+						end
+					end
+					return entryRows, headings, headingsInView
+				end
+				-- The lowest row or heading in view, or with top the highest.
+				local function InViewFrame(isRow, top)
+					for _, button in ipairs(buttons) do button.GetTop, button.GetBottom = Top, Bottom end
+					local found
+					for index, frame in pairs(list.frames) do
+						if frame:IsShown() and frame.isRow == isRow and InView(frame) and (not found or (index < found.index) == (top or false)) then found = frame end
+					end
+					return found
+				end
+				-- An offset with no heading's middle in view: inside the long second band.
+				local function NoHeadingOffset()
+					for offset = 0, scroll:GetVerticalScrollRange(), 20 do
+						local clear = true
+						for _, item in ipairs(list.items) do
+							local middle = (item.top + item.bottom) / 2
+							if not item.recipe and middle > offset and middle < offset + scroll:GetHeight() then clear = false end
+						end
+						if clear then return offset end
+					end
+				end
+				local picked
+				local cases = {
+					{ name = "first entry", at = 0, run = function() nav:ForgetFocus(true) end,
+						check = function(entryRows, headings, inView)
+							return #entryRows == 0 and inView > 1 and #headings == inView, "only the headings in view are entries"
+						end },
+					{ name = "a heading was on, no row yet", at = 0, run = function() nav:ForgetFocus(true); nav:NoteListFocus(InViewFrame(false)) end,
+						check = function(entryRows, headings)
+							return #entryRows == 0 and #headings == 1 and headings[1].index == nav.lastFocused, "only the heading last on is an entry"
+						end },
+					{ name = "after a row", at = 0, run = function() nav:ForgetFocus(true); nav:NoteListFocus(InViewFrame(true)) end,
+						check = function(entryRows, headings)
+							return #headings == 0 and #entryRows == 1 and entryRows[1].index == nav.lastFocused, "only the row last on is an entry"
+						end },
+					{ name = "another profession, nothing picked there", at = 0, run = function()
+							nav:ForgetFocus(true)
+							local row = InViewFrame(true, true) -- its heading stays in view once the pick is centred
+							row.scripts.OnClick(row, "LeftButton")
+							picked = row.recipe.recipeID
+							ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 165, professionName = "Leatherworking", skillLevel = 300, maxSkillLevel = 300 })
+							Flush()
+						end,
+						check = function(entryRows, headings)
+							return #entryRows == 0 and #headings > 0, "only headings are entries"
+						end },
+					{ name = "a search after a row, nothing picked in this profession", at = 0, run = function()
+							nav:ForgetFocus(true)
+							nav:NoteListFocus(InViewFrame(true))
+							local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+							box:SetText("recipe 3")
+							box.scripts.OnTextChanged(box, true)
+							Flush()
+						end,
+						after = function()
+							local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+							box:SetText("")
+							box.scripts.OnTextChanged(box, true)
+							Flush()
+						end,
+						check = function(entryRows, headings)
+							return #headings == 0 and #entryRows > 0, "rows are entries, no heading"
+						end },
+					{ name = "the first profession again, its pick restored", at = false, run = function() init(300); Flush() end,
+						check = function(entryRows, headings)
+							return #headings == 0 and #entryRows == 1 and entryRows[1].recipe.recipeID == picked, "only the picked recipe's row is an entry"
+						end },
+					{ name = "no heading in view", at = NoHeadingOffset, run = function() nav:ForgetFocus(true) end,
+						check = function(entryRows, headings, inView)
+							return inView == 0 and #headings == 0 and #entryRows > 0, "the rows are entries, as with no first entry rule"
+						end },
+					{ name = "every band closed", at = 0, run = function()
+							nav:ForgetFocus(true)
+							for _ = 1, 10 do
+								if #Shown() == 0 then break end
+								for _, button in ipairs(buttons) do
+									if button:IsShown() and rawget(button, "isRow") == false and list:IsOpen(button.band) then button.scripts.OnClick(button) end
+								end
+								Flush()
+							end
+							nav:ForgetFocus(true)
+						end,
+						check = function(entryRows, headings)
+							return #entryRows == 0 and #headings > 0, "the headings are entries"
+						end },
+				}
+				local results = {}
+				local ok, err = pcall(function()
+					-- The first band closed brings the second band's heading into view under it.
+					Scroll(0)
+					for _, frame in pairs(list.frames) do
+						if frame:IsShown() and frame.band == 1 and not frame.isRow then frame.scripts.OnClick(frame) break end
+					end
+					Flush()
+					for _, case in ipairs(cases) do
+						if case.at then Scroll(type(case.at) == "function" and case.at() or case.at) end
+						case.run()
+						local entryRows, headings, inView = Entries()
+						if case.after then case.after() end
+						local passed, want = case.check(entryRows, headings, inView)
+						results[#results + 1] = not passed and ("%s: %s (%d rows, %d headings, %d headings in view)"):format(case.name, want, #entryRows, #headings, inView) or nil
+					end
+				end)
+				for _, button in ipairs(buttons) do button.GetTop, button.GetBottom = nil, nil end
+				scroll.GetTop, scroll.GetBottom = nil, nil
+				nav:ForgetFocus(true)
+				list.toggled = {}
+				Reread()
+				SmartNavigation_MarkFrameIgnored, SmartNavigation_ClearIgnoreStatus = realMark, realClear
+				SmartNavigation, SmartNavigation_SetCustomCursorAnchorPointForFrame, CreateAnchor = realNav, realAnchor, realCreate
+				assert(ok, err)
+				assert(#results == 0, table.concat(results, "; "))
+			end)
 			-- Fails if the selection follows frames, not the recipe: scrolled away and back, the chosen recipe's row must look chosen.
 			it("the chosen recipe looks chosen on whichever frame shows it", function()
 				Scroll(0)
@@ -2729,6 +5105,567 @@ describe("simulation", function()
 				Flush()
 				assert(#Shown() > 10, "the whole list is back")
 			end)
+			-- Fails if closing the panel with the cursor on it leaves the right stick on the hidden panel: the stick then scrolled nothing
+			-- until Blizzard set its own scroll frame again. In combat the stick may not change, so it goes back once combat ends.
+			it("closing the panel gives the right stick back to the window, after combat if it closes in one", function()
+				local blizzardScroll, panel = {}, pns.panel
+				local navInfo = { frame = ProfessionsFrame, currentScrollFrame = blizzardScroll }
+				local jumps = { SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection, SMART_NAV_INPUT_DIRECTION }
+				SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				SmartNavigation = { activeInfo = navInfo, SetScrollFrameForFrame = function(_, _, frame) navInfo.currentScrollFrame = frame end }
+				for _, case in ipairs({ { name = "out of combat" }, { name = "in combat", combat = true } }) do
+					Scroll(0)
+					panel.Nav:Entered(Shown()[1])
+					local ours = navInfo.currentScrollFrame
+					assert(ours == scroll or ours == panel.Details.scroll, case.name .. ": the stick points at the panel while the cursor is on it")
+					InCombatLockdown = function() return case.combat == true end
+					panel:Hide()
+					panel.scripts.OnHide(panel)
+					if case.combat then
+						assert(navInfo.currentScrollFrame == ours, case.name .. ": the stick changed in combat")
+						InCombatLockdown = function() return false end
+						panel.Nav:CombatEnded()
+					end
+					assert(navInfo.currentScrollFrame == blizzardScroll, case.name .. ": the stick stays on the closed panel")
+					panel:Show()
+					panel:RequestAndNav()
+					Flush()
+				end
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = jumps[1], jumps[2]
+				SMART_NAV_INPUT_DIRECTION, SmartNavigation = jumps[3], nil
+			end)
+		end)
+		-- The list's rank rows (Ranks.lua, ns.BandRanks; docs/design.md, "Ranks"). Blacksmithing's rank spells stand in for the seed's,
+		-- with a child line (2937) of spells of its own; the cap is the client's max rank for line 164. Two recipes are keyed as a rank
+		-- could be: by its band (2) and by its spell (3100).
+		describe("rank rows", function()
+			local saved, cap
+			local SPELLS = { [2018] = "Apprentice", [5101] = "Child Apprentice", [3100] = "Journeyman", [3538] = "Expert", [9785] = "Artisan", [5102] = "Child Journeyman", [5103] = "Child Expert", [5104] = "Child Artisan" }
+			local NAMES = { [2] = "Blacksmithing (Journeyman)", [3] = "Blacksmithing (Expert)", [4] = "Blacksmithing (Artisan)" }
+			local KEYS = { 2, 3100 }
+			local TRAINER, RIVAL, VENDOR, BOOK, QUEST = 91001, 91002, 91003, 16072, 6607
+			local uncached, subtexts, waits, descriptions, learnedAt = {}, {}, {}, {}, {}
+			-- Every stand-in frame's handler for the event, as the client sends it.
+			local function Fire(event, ...)
+				for _, frame in ipairs(made) do
+					local scripts = rawget(frame, "scripts")
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, event, ...) end
+				end
+				Flush()
+			end
+			local function Reread()
+				Fire("NEW_RECIPE_LEARNED")
+				pns.ClearUnlearnedCache()
+				init(300)
+				Flush()
+			end
+			-- The client's cap moves: the skill event is the only news of it.
+			local function Cap(value)
+				cap = value
+				Fire("SKILL_LINES_CHANGED")
+			end
+			-- Saved records as a reload brings them; nothing in play writes them this way.
+			local function Records(ranks)
+				pns.db.ranks[164] = ranks
+				pns.RanksChanged()
+				Flush()
+			end
+			-- What the list shows, top to bottom: a heading's band, a row's text.
+			local function Shown()
+				local shownFrames = {}
+				for _, button in ipairs(buttons) do
+					if button:IsShown() and (rawget(button, "recipe") or rawget(button, "band")) and rawget(button, "points") then shownFrames[#shownFrames + 1] = button end
+				end
+				table.sort(shownFrames, function(left, right) return left.points[1][5] > right.points[1][5] end)
+				return shownFrames
+			end
+			local function RankRow(band)
+				for _, frame in ipairs(Shown()) do
+					local recipe = rawget(frame, "recipe")
+					if recipe and frame.Label.text == NAMES[band] then return frame end
+				end
+			end
+			local function Heading(band)
+				for _, frame in ipairs(Shown()) do if not rawget(frame, "recipe") and frame.band == band then return frame end end
+			end
+			local function Marks(row) return table.concat(row.markNames, ",") end
+			local function Search(text)
+				local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+				box:SetText(text)
+				box.scripts.OnTextChanged(box, true)
+				Flush()
+			end
+			setup(function()
+				saved = { known = ITEM_SPELL_KNOWN, spell = C_Spell, spellMixin = Spell, info = GetProfessionInfo, parens = PARENS_TEMPLATE, icon = QUESTION_MARK_ICON, markup = CreateAtlasMarkup,
+					all = C_TradeSkillUI.GetAllRecipeIDs, recipe = C_TradeSkillUI.GetRecipeInfo, rankRows = pns.SourceRows, waypoint = C_Map.CanSetUserWaypointOnMap,
+					step = GetTrainerServiceStepIndex, service = GetTrainerServiceInfo, tooltip = C_TooltipInfo, skillReq = GetTrainerServiceSkillReq,
+					strings = { ITEM_MIN_SKILL, TRAINER_REQ_LEVEL, TRAINER_REQ_LEVEL_RED, PLAYER_LIST_DELIMITER, REQUIRES_LABEL }, level = UnitLevel }
+				pns.seed.rankSpell = { [164] = { [1] = 2018, [2] = 3100, [3] = 3538, [4] = 9785 }, [2937] = { [1] = 5101, [2] = 5102, [3] = 5103, [4] = 5104 } }
+				-- A spell's text is empty until its data loads, as the client's.
+				C_Spell = { IsSpellDataCached = function(id) return not uncached[id] end, GetSpellName = function() return "Blacksmithing" end,
+					GetSpellSubtext = function(id) return not uncached[id] and (subtexts[id] or SPELLS[id]) or "" end, GetSpellTexture = function(id) return id end,
+					GetSpellDescription = function(id) return not uncached[id] and (descriptions[id] or "Teaches " .. tostring(SPELLS[id])) or "" end,
+					GetSpellLevelLearned = function(id) return learnedAt[id] or 0 end }
+				Spell = { CreateFromSpellID = function(_, id) return { ContinueOnSpellLoad = function(_, fn) waits[#waits + 1] = { id, fn } end } end }
+				PARENS_TEMPLATE, QUESTION_MARK_ICON, ITEM_SPELL_KNOWN = "(%s)", "question mark", "Already known"
+				ITEM_MIN_SKILL, TRAINER_REQ_LEVEL, TRAINER_REQ_LEVEL_RED, PLAYER_LIST_DELIMITER, REQUIRES_LABEL = "%s %d", "Level %d", "Level red %d", ", ", "Requires:"
+				CreateAtlasMarkup = function(atlas) return atlas end
+				cap = 75
+				GetProfessionInfo = function() return "Blacksmithing", 0, 40, cap, 0, 0, 164 end
+				-- A trainer offering the next rank's spell.
+				GetTrainerServiceStepIndex = function() return 1 end
+				GetTrainerServiceInfo = function() return "Blacksmithing", "available" end
+				GetTrainerServiceSkillReq = function() return "Blacksmithing", 0, true end
+				C_TooltipInfo = { GetTrainerService = function() return { type = Enum.TooltipDataType.Spell, id = pns.seed.rankSpell[164][pns.NextBand(cap)] } end }
+				C_TradeSkillUI.GetAllRecipeIDs = function()
+					local ids = saved.all()
+					for _, id in ipairs(KEYS) do ids[#ids + 1] = id end
+					return ids
+				end
+				C_TradeSkillUI.GetRecipeInfo = function(id)
+					if not tContains(KEYS, id) then return saved.recipe(id) end
+					return { recipeID = id, name = "Plans: Key " .. id, categoryID = 1, learned = false, maxTrivialLevel = 10, icon = 1,
+						relativeDifficulty = Enum.TradeskillRelativeDifficulty.Trivial, canSkillUp = false }
+				end
+				for _, id in ipairs(KEYS) do pns.db.found.recipes[id] = { { kind = "trainer", count = 1, skill = 10 } } end
+				-- Map Pin's rows are RecipePanel.lua's own, read from the panel's data.
+				local pinning = setmetatable({}, { __index = pns })
+				load("RecipePanel.lua", pinning)
+				pns.SourceRows = pinning.SourceRows
+				C_Map.CanSetUserWaypointOnMap = function() return true end
+				pns.db.npcs[TRAINER] = { name = "Trainer", positions = { [1429] = { x = 0.5, y = 0.5, seen = 1 } } }
+				pns.db.npcs[RIVAL] = { name = "Rival", faction = "Horde", positions = { [1429] = { x = 0.5, y = 0.5, seen = 1 } } }
+				pns.db.found.items[BOOK] = { { kind = "vendor", npc = VENDOR, seen = 1 } }
+				Fire("PLAYER_LOGIN") -- the caps the skill event compares with
+				Records(nil)
+				Reread()
+				for _, button in ipairs(buttons) do button.SetHeaderText = function(self, text) self.title = text end end
+			end)
+			teardown(real(function()
+				C_Spell, Spell, GetProfessionInfo, PARENS_TEMPLATE, QUESTION_MARK_ICON, CreateAtlasMarkup = saved.spell, saved.spellMixin, saved.info, saved.parens, saved.icon, saved.markup
+				ITEM_SPELL_KNOWN = saved.known
+				C_TradeSkillUI.GetAllRecipeIDs, C_TradeSkillUI.GetRecipeInfo, pns.SourceRows = saved.all, saved.recipe, saved.rankRows
+				C_Map.CanSetUserWaypointOnMap, GetTrainerServiceStepIndex, GetTrainerServiceInfo, C_TooltipInfo = saved.waypoint, saved.step, saved.service, saved.tooltip
+				GetTrainerServiceSkillReq, UnitLevel = saved.skillReq, saved.level
+				ITEM_MIN_SKILL, TRAINER_REQ_LEVEL, TRAINER_REQ_LEVEL_RED, PLAYER_LIST_DELIMITER, REQUIRES_LABEL = unpack(saved.strings, 1, 5)
+				pns.seed.rankSpell, pns.db.ranks[164], pns.db.found.items[BOOK] = nil, nil, nil
+				for _, id in ipairs(KEYS) do pns.db.found.recipes[id] = nil end
+				pns.db.npcs[TRAINER], pns.db.npcs[RIVAL] = nil, nil
+				pns.panel.lastPick[164] = nil
+				Search("")
+				Reread()
+				pns.RanksChanged()
+				Flush()
+			end))
+			-- Fails if a rank past the next one reads as in reach (white) with nothing recorded: a rank is learned only after the one
+			-- before it. Also if the next one, with nothing recorded, does not.
+			it("only the next rank reads as in reach; the ones past it are out of reach whatever is recorded", function()
+				Records(nil)
+				Cap(75)
+				local wrong = {}
+				for band, want in pairs({ [2] = HIGHLIGHT_FONT_COLOR, [3] = DISABLED_FONT_COLOR, [4] = DISABLED_FONT_COLOR }) do
+					local row = RankRow(band)
+					if not row or row.color ~= want then wrong[#wrong + 1] = ("band %d"):format(band) end
+				end
+				-- A trainer recorded band 3's with requirements the character meets: still past the next.
+				Records({ [150] = { spell = 3538, npcs = {}, items = {}, quests = {}, skill = 1, level = 1 } })
+				local row = RankRow(3)
+				if not row or row.color ~= DISABLED_FONT_COLOR then wrong[#wrong + 1] = "band 3, recorded and met" end
+				Records(nil)
+				assert(#wrong == 0, "drawn in the wrong reach: " .. table.concat(wrong, ", "))
+			end)
+			-- Fails if a rank shows once its cap is reached or hides before; if one not reached is not the first row under its band's
+			-- heading; if a band that holds only its rank row is left out; if a cap that is no multiple of 75 (90, 165) loses its rank
+			-- or the source recorded at it; if the cap's own event or a trainer's record does not redraw the rows; or if the row is not
+			-- named as the trainer names a rank: the spell's name, its rank in parentheses (Blizzard_TrainerUI.lua, ClassTrainerFrame_InitServiceButton).
+			it("a rank not reached is the first row under its band, whatever the cap, with what a trainer recorded at it", function()
+				-- No recipe here is in band 4: its heading shows only with its rank row.
+				local cases = { { cap = 75, ranks = { 2, 3, 4 } }, { cap = 90, ranks = { 2, 3, 4 } }, { cap = 150, ranks = { 3, 4 } },
+					{ cap = 165, ranks = { 3, 4 } }, { cap = 300, ranks = {} } }
+				for _, case in ipairs(cases) do
+					Records(nil)
+					Cap(case.cap)
+					local shownFrames, shown = Shown(), {}
+					for index, frame in ipairs(shownFrames) do
+						for band, name in pairs(NAMES) do
+							if rawget(frame, "recipe") and frame.Label.text == name then
+								shown[#shown + 1] = band
+								local above = shownFrames[index - 1]
+								assert(above and not rawget(above, "recipe") and above.band == band, ("cap %d: %s is not first under its heading"):format(case.cap, name))
+							end
+						end
+					end
+					assert(table.concat(shown, ",") == table.concat(case.ranks, ","), ("cap %d: rank rows for bands %s"):format(case.cap, table.concat(shown, ",")))
+					assert((Heading(4) ~= nil) == (tContains(case.ranks, 4) and true or false), ("cap %d: band 4's heading"):format(case.cap))
+					if case.ranks[1] then
+						local next = case.ranks[1]
+						assert(Marks(RankRow(next)) == "unknown", ("cap %d: a rank with no record shows %s"):format(case.cap, Marks(RankRow(next))))
+						assert(pns.NoteTrainerRank(TRAINER), ("cap %d: the trainer's rank is not recorded"):format(case.cap))
+						Flush()
+						assert(Marks(RankRow(next)) == "trainer", ("cap %d: the trainer recorded at it shows %s"):format(case.cap, Marks(RankRow(next))))
+					end
+				end
+				Records(nil)
+				Cap(75)
+			end)
+			-- Fails if a child line's page reads headings and rank rows from different lines, or, with no parent given, reads its cap as 0
+			-- and lists every rank, Apprentice included.
+			it("a child line's headings and rank rows read one line, and its own cap without a parent", function()
+				local page = ProfessionsFrame.CraftingPage
+				local cases = {
+					{ name = "with its parent", id = 2938, parent = 164, title = "Journeyman", first = 2 },
+					{ name = "without a parent", id = 2937, title = "Child Journeyman", first = 2 },
+				}
+				for _, case in ipairs(cases) do
+					page.Init(page, { professionID = case.id, parentProfessionID = case.parent, professionName = "Blacksmithing", skillLevel = 40, maxSkillLevel = 75 })
+					Flush()
+					local heading, rankRows = Heading(case.first), {}
+					for _, frame in ipairs(Shown()) do
+						local recipe = rawget(frame, "recipe")
+						if recipe and frame.Label.text:find("(", 1, true) then rankRows[#rankRows + 1] = frame.Label.text end
+					end
+					assert(heading and heading.title == case.title, ("%s: band 2's heading says %s"):format(case.name, tostring(heading and heading.title)))
+					assert(rankRows[1] == ("Blacksmithing (%s)"):format(case.title), ("%s: band 2's rank row says %s"):format(case.name, tostring(rankRows[1])))
+					assert(#rankRows == 3, ("%s: %d rank rows at cap 75"):format(case.name, #rankRows))
+				end
+				init(300)
+				Flush()
+			end)
+			-- Fails if a rank row's mark is not the type of what was recorded for it (a trainer, a book's own sellers, a quest), the unknown
+			-- mark with nothing recorded or only the other faction's, if an NPC's faction learned later leaves its mark, or if it shows a
+			-- recipe's skill-up arrow or craftable count.
+			it("a rank row carries its sources' marks, else the unknown mark, and no arrow or count", function()
+				local function Sources(npcs, items, quests) return { [75] = { npcs = npcs or {}, items = items or {}, quests = quests or {} } } end
+				local cases = {
+					{ name = "a trainer", ranks = Sources({ [TRAINER] = 1 }), marks = "trainer" },
+					{ name = "a book a vendor sells", ranks = Sources(nil, { [BOOK] = 1 }), marks = "vendor" },
+					{ name = "a quest", ranks = Sources(nil, nil, { [QUEST] = TRAINER }), marks = "quest" },
+					{ name = "a trainer and a book", ranks = Sources({ [TRAINER] = 1 }, { [BOOK] = 1 }), marks = "trainer,vendor" },
+					{ name = "the other faction's trainer", ranks = Sources({ [RIVAL] = 1 }), marks = "unknown" },
+					{ name = "nothing recorded", marks = "unknown" },
+				}
+				for _, case in ipairs(cases) do
+					Records(case.ranks)
+					local row = RankRow(2)
+					assert(Marks(row) == case.marks, ("%s: marks %s"):format(case.name, Marks(row)))
+					assert(not row.SkillUps:IsShown() and not row.Count:IsShown(), case.name .. ": a rank row shows an arrow or a count")
+				end
+				Records(Sources({ [TRAINER] = 1 }))
+				pns.NoteNPCFaction(TRAINER, "Horde")
+				Flush()
+				assert(Marks(RankRow(2)) == "unknown", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
+				pns.db.npcs[TRAINER].faction = nil
+				Records(nil)
+			end)
+			-- Fails if a rank's name stays on the band's title once its spell loads, or, with no rank in the spell's data, reads as the bare
+			-- profession name on every band.
+			it("a rank row is named once its spell loads, and by its band's title while the spell gives no rank", function()
+				uncached[3100] = true
+				wipe(waits)
+				pns.RanksChanged()
+				Flush()
+				assert(RankRow(2) == nil and Heading(2), "a rank whose spell has not loaded is named before it loads")
+				local fallback
+				for _, frame in ipairs(Shown()) do if rawget(frame, "recipe") and frame.Label.text == pns.BandTitle(pns.panel.profession, 2) then fallback = frame end end
+				assert(fallback and fallback.Label.text == "Skill 76 to 150", "the waiting rank row says " .. tostring(fallback and fallback.Label.text))
+				uncached[3100] = nil
+				for _, wait in ipairs(waits) do wait[2]() end
+				Flush()
+				assert(RankRow(2), "the rank row is not named once its spell loads")
+				subtexts[3538] = ""
+				pns.RanksChanged()
+				Flush()
+				local expert
+				for _, frame in ipairs(Shown()) do if rawget(frame, "recipe") and frame.Label.text == "Skill 151 to 225" then expert = frame end end
+				assert(expert and RankRow(3) == nil, "a spell with no rank names the row " .. tostring(expert and expert.Label.text))
+				subtexts[3538] = nil
+				pns.RanksChanged()
+				Flush()
+			end)
+			-- Fails if a reached rank shows with Already Known off, or reads its spell then (the box off reads only the ranks it
+			-- lists); if with the box on a reached rank is not the first row under its band in the learned color with the known check, the unreached
+			-- rows change, or the box off again keeps them (the kept rows tell the two states apart); if a learned rank cannot be
+			-- chosen with its sources and Map Pin; if a list of only rank rows opens on a reached one while one is not reached; or
+			-- if showing them moves the discovery bar's count.
+			it("with Already Known ticked the reached ranks show first under their bands in the learned color", function()
+				local panel, details = pns.panel, pns.panel.Details
+				local bar = panel.DiscoveryBar
+				local texture, read = C_Spell.GetSpellTexture, {}
+				C_Spell.GetSpellTexture = function(id) read[id] = true; return texture(id) end
+				local function Box(on)
+					pns.options.listFilters = on and { learned = true } or nil
+					pns.RequestPanel()
+					Flush()
+				end
+				local function RankBands()
+					local shown = {}
+					for index, frame in ipairs(Shown()) do
+						local recipe = rawget(frame, "recipe")
+						if recipe and recipe.isRank then
+							local above = Shown()[index - 1]
+							assert(above and not rawget(above, "recipe") and above.band == recipe.band, ("band %d's rank is not first under its heading"):format(recipe.band))
+							-- K: the known check shows after the name.
+							shown[#shown + 1] = recipe.band .. (frame.color == PROFESSION_RECIPE_COLOR and "L" or "") .. (frame.Known:IsShown() and "K" or "")
+						end
+					end
+					return table.concat(shown, ",")
+				end
+				local ok, err = pcall(function()
+					Cap(150)
+					wipe(read)
+					Records({ [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } })
+					local counted = bar.text.text
+					assert(RankBands() == "3,4", "the box off lists ranks " .. RankBands())
+					assert(not (read[2018] or read[3100]), "the box off reads a reached rank's spell")
+					Box(true)
+					assert(RankBands() == "1LK,2LK,3,4", "the box on lists ranks " .. RankBands())
+					assert(bar.text.text == counted, "the reached ranks moved the discovery bar: " .. bar.text.text)
+					local row = RankRow(2)
+					row.scripts.OnClick(row, "LeftButton")
+					Flush()
+					local single = details.Pins.mapButton.single
+					assert(details.Name.text == NAMES[2], "a learned rank's details name " .. tostring(details.Name.text))
+					assert(single and single.label == "Trainer, Trainer", "a learned rank's Map Pin is at " .. tostring(single and single.label))
+					-- Every source box off: only rank rows, and the list opens on the first not reached.
+					panel.lastPick[164], panel.selected = nil, false
+					pns.options.listFilters = { learned = true, trainer = false, vendor = false, quest = false, drop = false, unknown = false }
+					pns.RequestPanel()
+					Flush()
+					assert(RankBands() == "1LK,2LK,3,4", "with only rank rows the list shows " .. RankBands())
+					assert(details.Name.text == NAMES[3], "with only rank rows the list opens on " .. tostring(details.Name.text))
+					panel.lastPick[164], panel.selected = nil, false
+					Box(false)
+					assert(RankBands() == "3,4", "the box off again lists ranks " .. RankBands())
+					assert(bar.text.text == counted, "the box off again moved the discovery bar: " .. bar.text.text)
+				end)
+				C_Spell.GetSpellTexture = texture
+				pns.options.listFilters = nil
+				panel.lastPick[164], panel.selected = nil, false
+				Records(nil)
+				Cap(75)
+				assert(ok, err)
+			end)
+			-- Fails if the list opens on a rank row while it holds a recipe, if a pick of it is not kept as the profession's last pick, the
+			-- way back from the details or through its band closing, if its key is shared with a recipe (both keyed rows would look
+			-- chosen), or if its details show reagents, lose its sources and Map Pin (a trainer's, a quest's giver's), or say nothing of
+			-- a rank with no source.
+			it("a rank row is chosen only as the player's pick, keyed apart from every recipe, and its details show its sources and no reagents", function()
+				local panel, page, details = pns.panel, ProfessionsFrame.CraftingPage, pns.panel.Details
+				local schematic = C_TradeSkillUI.GetRecipeSchematic
+				-- Every recipe needs two reagents.
+				local reagents = { { reagentType = 1, quantityRequired = 1, reagents = { { itemID = 1 } } }, { reagentType = 1, quantityRequired = 1, reagents = { { itemID = 2 } } } }
+				C_TradeSkillUI.GetRecipeSchematic = function() return { reagentSlotSchematics = reagents } end
+				Records({ [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } })
+				-- With band 1 closed, band 2's rank row is the list's first row.
+				panel.List.toggled["164:1"] = false
+				panel.lastPick[164], panel.selected = nil, false
+				pns.RanksChanged()
+				Flush()
+				assert(details.Name.text ~= NAMES[2], "the list opened on a rank row")
+				panel.List.toggled["164:1"] = nil
+				pns.RanksChanged()
+				Flush()
+				local chosen = {}
+				for _, button in ipairs(buttons) do button.SetSelected = function(self, on) chosen[self] = on end end
+				local row = RankRow(2)
+				row.scripts.OnClick(row, "LeftButton")
+				Flush()
+				for _, frame in ipairs(Shown()) do
+					if rawget(frame, "recipe") then assert((chosen[frame] == true) == (frame == row), frame.Label.text .. " looks chosen with the rank row") end
+				end
+				assert(panel.Nav:BackFrame() == row, "the way back from the details is not the rank row")
+				assert(details.Name.text == NAMES[2], "the details name " .. tostring(details.Name.text))
+				assert(not details.ReagentsLabel:IsShown(), "the details show reagents")
+				for _, button in ipairs(details.reagentRows) do assert(not button:IsShown(), "a reagent row shows") end
+				local single = details.Pins.mapButton.single
+				assert(single and single.target.mapID == 1429 and single.label == "Trainer, Trainer", "Map Pin is at " .. tostring(single and single.label))
+				assert(not details.Sub:IsShown(), "a rank with a source says it has none")
+				-- Its band closed and opened again: the pick and its details stay.
+				local heading = Heading(2)
+				heading.scripts.OnClick(heading)
+				Flush()
+				assert(details.Name.text == NAMES[2], "closing the rank's band moved the details to " .. tostring(details.Name.text))
+				heading = Heading(2)
+				heading.scripts.OnClick(heading)
+				Flush()
+				assert(details.Name.text == NAMES[2] and chosen[RankRow(2)] == true, "opening the rank's band lost the pick")
+				-- A quest's giver is its place on the map.
+				Records({ [75] = { npcs = {}, items = {}, quests = { [QUEST] = TRAINER } } })
+				single = details.Pins.mapButton.single
+				assert(single and single.target.mapID == 1429 and single.label == "Quest Title 6607, Quest", "Map Pin for a quest is at " .. tostring(single and single.label))
+				local unsourced = RankRow(3)
+				unsourced.scripts.OnClick(unsourced, "LeftButton")
+				Flush()
+				assert(details.Sub:IsShown() and details.Sub.text == pns.UnknownSourceText(), "a rank with no source says " .. tostring(details.Sub.text))
+				row = RankRow(2)
+				row.scripts.OnClick(row, "LeftButton")
+				Flush()
+				-- Another profession, then this one again: its pick comes back, a row to return to.
+				page.Init(page, { professionID = 165, professionName = "Other", skillLevel = 40, maxSkillLevel = 75 })
+				Flush()
+				assert(details.Name.text ~= NAMES[2], "another profession opened on a rank row")
+				init(300)
+				Flush()
+				assert(details.Name.text == NAMES[2], "the rank pick did not come back with its profession: " .. tostring(details.Name.text))
+				assert(panel.Nav.rowFocused, "the restored rank pick is no row to return to")
+				C_TradeSkillUI.GetRecipeSchematic = schematic
+				Records(nil)
+			end)
+			-- Fails if a rank row's name is not in a recipe's three states: white while what a trainer recorded it requires is met
+			-- or nothing is recorded, grey while it is not, the learned color once reached.
+			it("a rank row's name follows the three states", function()
+				local function Rank(records)
+					Records(records)
+					for _, frame in ipairs(Shown()) do
+						local recipe = rawget(frame, "recipe")
+						if recipe and recipe.isRank and recipe.band == 2 then return frame.color end
+					end
+				end
+				local cases = {
+					{ name = "nothing recorded", want = HIGHLIGHT_FONT_COLOR },
+					{ name = "requirements met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 1, level = 1 } }, want = HIGHLIGHT_FONT_COLOR },
+					{ name = "skill not met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 999 } }, want = DISABLED_FONT_COLOR },
+					{ name = "level not met", records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, level = 999 } }, want = DISABLED_FONT_COLOR },
+				}
+				local wrong = {}
+				for _, case in ipairs(cases) do
+					local color = Rank(case.records)
+					if color ~= case.want then wrong[#wrong + 1] = case.name end
+				end
+				Records(nil)
+				assert(#wrong == 0, "rank rows in the wrong color: " .. table.concat(wrong, ", "))
+			end)
+			-- Fails if a rank's details show only its name (Deck, 2026-12-08: a reached Engineering rank with a trainer showed its
+			-- name alone): if its spell's description is not under it once loaded, or shows before; if a reached rank does not say
+			-- so as the trainer's used service does; if one with no source does not say so, or one with a source does; or if any
+			-- shows only its name.
+			it("a rank's details show its spell's description, what the records hold and never only its name", function()
+				local details = pns.panel.Details
+				local trainer = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } }
+				local cases = {
+					{ name = "a rank with a trainer", cap = 75, band = 2, records = trainer, description = "Teaches Journeyman" },
+					{ name = "its spell still loading", cap = 75, band = 2, records = trainer, loading = 3100, description = "Teaches Journeyman" },
+					{ name = "a rank with no source", cap = 75, band = 3, description = "Teaches Expert", sub = "unknown" },
+					{ name = "no source and no description", cap = 75, band = 3, empty = 3538, sub = "unknown" },
+					{ name = "a reached rank with a trainer", cap = 150, band = 2, learned = true, records = trainer, description = "Teaches Journeyman",
+						sub = "Already known" },
+					{ name = "a reached rank whose trainer gave requirements", cap = 150, band = 2, learned = true, description = "Teaches Journeyman",
+						records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 50, level = 10 } }, sub = "Already known" },
+					{ name = "a trainer's requirements, met", cap = 75, band = 2, level = 20, description = "Teaches Journeyman",
+						records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 1, level = 10 } }, sub = "Blacksmithing 1, Level 10" },
+					{ name = "a trainer's requirements, unmet", cap = 75, band = 2, level = 5, description = "Teaches Journeyman",
+						records = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {}, skill = 999, level = 10 } }, sub = "red:Blacksmithing 999, Level red 10" },
+					{ name = "the level from the rank spell alone", cap = 75, band = 2, level = 20, records = trainer, learnedAt = 10,
+						description = "Teaches Journeyman", sub = "Requires: Level 10" },
+				}
+				local red = RED_FONT_COLOR
+				RED_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "red:" .. text end }
+				local wrong = {}
+				local ok, err = pcall(function()
+					for _, case in ipairs(cases) do
+						Cap(case.cap)
+						pns.options.listFilters = case.learned and { learned = true } or nil
+						if case.empty then descriptions[case.empty] = "" end
+						if case.loading then uncached[case.loading] = true end
+						UnitLevel = function() return case.level or 1 end
+						learnedAt[3100] = case.learnedAt
+						wipe(waits)
+						Records(case.records)
+						local row
+						for _, frame in ipairs(Shown()) do
+							local recipe = rawget(frame, "recipe")
+							if recipe and recipe.isRank and recipe.band == case.band then row = frame end
+						end
+						row.scripts.OnClick(row, "LeftButton")
+						Flush()
+						if case.loading then
+							if details.Description:IsShown() then wrong[#wrong + 1] = case.name .. ": a description shows before the spell loads" end
+							uncached[case.loading] = nil
+							for _, wait in ipairs(waits) do wait[2]() end
+							Flush()
+						end
+						local described = details.Description:IsShown() and details.Description.text or nil
+						if described ~= case.description then wrong[#wrong + 1] = ("%s: description %s"):format(case.name, tostring(described)) end
+						local sub = details.Sub:IsShown() and details.Sub.text or nil
+						local want = case.sub == "unknown" and pns.UnknownSourceText() or case.sub
+						if sub ~= want then wrong[#wrong + 1] = ("%s: requirement line %s"):format(case.name, tostring(sub)) end
+						if not (described or sub) then wrong[#wrong + 1] = case.name .. ": only its name" end
+						if case.empty then descriptions[case.empty] = nil end
+					end
+				end)
+				pns.options.listFilters = nil
+				pns.panel.lastPick[164], pns.panel.selected = nil, false
+				RED_FONT_COLOR = red
+				wipe(uncached)
+				wipe(descriptions)
+				wipe(learnedAt)
+				Records(nil)
+				Cap(75)
+				assert(ok, err)
+				assert(#wrong == 0, table.concat(wrong, "; "))
+			end)
+			-- Fails if a rank row ignores the search the list follows, if the list holding only rank rows chooses none, or if a rank is
+			-- counted as a recipe on the discovery bar.
+			it("a rank row follows the search, is chosen when alone, and is no recipe on the discovery bar", function()
+				local panel, bar = pns.panel, nil
+				for _, frame in ipairs(made) do if rawget(frame, "Fill") and rawget(frame, "text") then bar = frame end end
+				local function Ranks()
+					local bands = {}
+					for band = 2, 4 do if RankRow(band) then bands[#bands + 1] = band end end
+					return table.concat(bands, ",")
+				end
+				Search("")
+				local list = pns.GetListedRecipes(panel.profession)
+				assert(Ranks() == "2,3,4" and bar.text.text == ("%d Unlearned"):format(#list), "the bar says " .. bar.text.text .. " with rank rows")
+				local recipeRow
+				for _, frame in ipairs(Shown()) do if rawget(frame, "recipe") and frame.Label.text:find("Plans", 1, true) then recipeRow = recipeRow or frame end end
+				recipeRow.scripts.OnClick(recipeRow, "LeftButton")
+				Search("journeyman")
+				assert(Ranks() == "2" and #Shown() == 2, "a search for its rank shows " .. #Shown() .. " shownFrames, rank rows " .. Ranks())
+				assert(panel.Details.Name.text == NAMES[2], "a list of only a rank row chose " .. tostring(panel.Details.Name.text))
+				Search("plans")
+				assert(Ranks() == "", "a search for recipes shows rank rows " .. Ranks())
+				Search("")
+			end)
+			-- Fails if a rank row, which is no recipe, is hidden by a box of the filter arrow's list (List.lua, LIST_FILTERS). Every box
+			-- turned ticks Already Known, which adds the reached Apprentice rank to the three not reached at cap 75.
+			it("a rank row ignores every filter", function()
+				pns.options.listFilters = {}
+				for _, filter in ipairs(pns.LIST_FILTERS) do pns.options.listFilters[filter.key] = not filter.default end
+				Reread()
+				local ranks, recipes = 0, 0
+				for _, item in ipairs(pns.panel.List.items) do
+					if item.recipe and item.recipe.isRank then ranks = ranks + 1 elseif item.recipe then recipes = recipes + 1 end
+				end
+				pns.options.listFilters = nil
+				Reread()
+				assert(ranks == 4 and recipes == 0, ("every box turned shows %d rank rows and %d recipes"):format(ranks, recipes))
+			end)
+			-- Fails if a cap the character's professions do not list, read from the page, leaves the rank rows of the cap they were
+			-- built from: the skill event compares only the professions' caps.
+			it("a cap seen only on the page moves the rank rows", function()
+				local page, professionInfo = ProfessionsFrame.CraftingPage, GetProfessionInfo
+				local function RankBands()
+					local bands = {}
+					for band = 2, 4 do if RankRow(band) then bands[#bands + 1] = band end end
+					return table.concat(bands, ",")
+				end
+				local function Page(maxSkill)
+					page.Init(page, { professionID = 164, professionName = "Blacksmithing", skillLevel = 300, maxSkillLevel = maxSkill })
+					Flush()
+				end
+				GetProfessionInfo = function() return "Mining", 0, 40, 75, 0, 0, 186 end -- the professions list no Blacksmithing
+				local ok, err = pcall(function()
+					Page(75)
+					local atFirst = RankBands()
+					Page(150)
+					assert(atFirst == "2,3,4" and RankBands() == "3,4", ("rank rows at a page cap of 75: %s, then 150: %s"):format(atFirst, RankBands()))
+				end)
+				GetProfessionInfo = professionInfo
+				Reread()
+				assert(ok, err)
+			end)
 		end)
 		-- Fails if a recipe of another expansion's skill line shows, however found: 518 Blacksmithing rows came from the client's whole list.
 		it("a recipe outside the open skill line never shows", function()
@@ -2749,7 +5686,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 20 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 22 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
@@ -2786,5 +5723,107 @@ describe("simulation", function()
 			"a name the player read was lost")
 		assert(npcs[9902].name == nil and npcs[9903].name == nil and npcs[9903].peer == nil and objects[9912].name == nil,
 			"a peer's name survived the upgrade")
+	end)
+	-- Fails if a rank record from before schema 21 stays where a trainer's child line or a cap the caps lacked put it
+	-- (Journeyman Mining at ranks[2946][0]) instead of under the seed's line and band for its spell, merged with the
+	-- record already there, the later meeting and the lowest requirement kept; if a book or quest credit at cap 0, a rise from a cap not known, survives; or if a record
+	-- the seed cannot place, or one filed right, is changed.
+	it("an upgrade from schema 20 files each rank record by its seeded spell", function()
+		local function Record(spell, npcs, extra)
+			local record = { spell = spell, npcs = npcs or {}, items = {}, quests = {} }
+			for key, value in pairs(extra or {}) do record[key] = value end
+			return record
+		end
+		local savedDB = a.db
+		savedDB.schema = 20
+		savedDB.ranks = {
+			[2946] = { [0] = Record(2576, { [5392] = 100, [4254] = 300 }, { level = 10, skill = 50 }) },
+			[186] = { [0] = Record(nil, nil, { quests = { [6395] = 1661 } }), [75] = Record(2576, { [5392] = 200 }, { skill = 75 }) },
+			[182] = { [0] = Record(2366, { [2114] = 1 }, { items = { [77] = 1 }, quests = { [5] = 6 } }) },
+			[185] = { [150] = Record(3102, { [5159] = 1 }), [225] = Record(nil, nil, { items = { [2000] = 5 } }) },
+			[999] = { [75] = Record(123456, { [1] = 1 }) },
+		}
+		RecipeVacuumDB = savedDB; loaded = {}
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
+		local ranks, wrong = c.db.ranks, {}
+		local mining = ranks[186] and ranks[186][75]
+		local checks = {
+			{ "the child line's record is gone", ranks[2946] == nil },
+			{ "the child line's record merged into Mining's at 75", mining and mining.spell == 2576 and mining.npcs[5392] == 200
+				and mining.npcs[4254] == 300 and mining.level == 10 and mining.skill == 50 },
+			{ "a quest credit at cap 0 is dropped with its empty record", ranks[186] and ranks[186][0] == nil },
+			{ "a trainer record at 0 keeps its trainer and loses its credits", ranks[182] and ranks[182][0] and ranks[182][0].npcs[2114] == 1
+				and next(ranks[182][0].items) == nil and next(ranks[182][0].quests) == nil },
+			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
+			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
+			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
+			{ "the schema is current", c.db.schema == 22 },
+		}
+		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
+		assert(#wrong == 0, table.concat(wrong, "; "))
+	end)
+	-- Fails if schema 21 stopping partway loses a rank record: the kit stamps a step only when it returns, the client saves
+	-- what the step left, and the next load runs it again on that. A time that is not a number stops the merge.
+	it("schema 21 stopped partway leaves the rank records for the next load", function()
+		local savedDB = a.db
+		savedDB.schema = 20
+		savedDB.ranks = {
+			[2946] = { [0] = { spell = 2576, npcs = { [5392] = "damaged" }, items = {}, quests = {} } },
+			[186] = { [75] = { spell = 2576, npcs = { [5392] = 200 }, items = {}, quests = {} } },
+		}
+		RecipeVacuumDB = savedDB; loaded = {}
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		local ok = true
+		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok = pcall(entry[2]) end end
+		local ranks = savedDB.ranks
+		assert(not ok and savedDB.schema == 20, "the damaged time did not stop the step")
+		assert(ranks[2946] and ranks[2946][0] and ranks[2946][0].npcs[5392] == "damaged" and ranks[186][75].npcs[5392] == 200,
+			"a rank record was lost or changed by the stopped step")
+	end)
+	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes
+	-- a view's record, a typed record keyed by profession and recipe, or a development table still in use; or if a release
+	-- tree, which drops the debug block and the cleanup with it, removes anything at logout.
+	it("the logout cleanup removes old probes' data and keeps what is in use", function()
+		local c = boot(nil)
+		local stub, nop = c.PerfMs, function() end
+		-- The panel's files are not loaded here; the working build hooks their steps at load.
+		c.PanelMixin, c.ListMixin = { Update = nop, ShowChoice = nop }, { ShowEmpty = nop }
+		c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
+		load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
+		local cleans = c.PerfMs ~= stub -- the release tree drops the file's debug block, and the cleanup with it
+		local saved = c.db
+		saved.devMade, saved.devMadeDone, saved.devTaught, saved.devHover = {}, {}, {}, {}
+		saved.devLayout = {
+			["Mining / Smelt Copper @ 2026-12-01 10:11:12"] = { recipe = "Smelt Copper" },
+			["Mining / Smelt Copper"] = { recipe = "Smelt Copper" },
+			details = { view = "details" },
+			["places @ 2026-12-01 10:11:12"] = { view = "places" },
+		}
+		saved.devLog = { [1] = "line" }
+		for _, frame in ipairs(frames) do
+			if frame.events.PLAYER_LOGOUT then frame.script(frame, "PLAYER_LOGOUT") end
+		end
+		local wrong = {}
+		for _, case in ipairs({
+			{ "devMade", (saved.devMade == nil) == cleans }, { "devMadeDone", (saved.devMadeDone == nil) == cleans },
+			{ "devTaught", (saved.devTaught == nil) == cleans }, { "devHover", (saved.devHover == nil) == cleans },
+			{ "a typed record keyed with its time", (saved.devLayout["Mining / Smelt Copper @ 2026-12-01 10:11:12"] == nil) == cleans },
+			{ "a typed record", saved.devLayout["Mining / Smelt Copper"] ~= nil },
+			{ "a view's record", saved.devLayout.details ~= nil and saved.devLayout["places @ 2026-12-01 10:11:12"] ~= nil },
+			{ "the log", saved.devLog ~= nil },
+		}) do if not case[2] then wrong[#wrong + 1] = case[1] end end
+		assert(#wrong == 0, (cleans and "" or "release tree: ") .. table.concat(wrong, "; "))
+	end)
+	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.
+	it("a character save that is not a table loads", function()
+		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		local ok, problem = true, nil
+		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok, problem = pcall(entry[2]) end end
+		assert(ok and type(c.options) == "table", tostring(problem))
 	end)
 end)

@@ -3,7 +3,12 @@
 --   lua Libs/JigBoltgripToolkit/tests/conformance.lua <addon folder>
 -- Style is checked here, at commit time; the library itself refuses only what would break the page or
 -- the line at runtime (docs/rules.md, "Conformance").
--- Also: lua conformance.lua --comments <file.lua>..., the comment rule alone (the kit's own checks use it).
+-- Also: lua conformance.lua --comments <file.lua>..., the comment rule alone, and --client, the client check alone (the
+-- kit's own checks use both); --commands <file.lua>, the command text rules alone (the kit's specs use it).
+
+-- Lua's own library, read before anything here sets a global.
+local LUA_NAMES = {}
+for name in pairs(_G) do LUA_NAMES[name] = true end
 
 -- Comments carry no history (docs/rules.md, "Comments").
 -- Debug-only blocks are exempt; a packager marker line is not a comment.
@@ -238,6 +243,135 @@ local function SourceProblems(path, text)
 	end, "%s line %d: %q cites another addon as a source" .. SOURCE_MESSAGE)
 end
 
+-- Calls the client lacks (docs/rules.md, "Conformance"). A call is read from the compiler's listing (tests/listing.lua)
+-- only when its function's origin is certain. A call to a global, or to a field of a global C_ table read with a constant
+-- key (C_Item.GetItemCount), passes when tests/clientapi.lua lists it, a file of the addon or its libraries sets it, Lua's
+-- own library has it, or the same file tests that exact name's value anywhere (`if C_X.Y then`, `C_X.Y and C_X.Y()`,
+-- `X ~= nil`), which is how code guards a call some clients lack. Anything else is declared in .luacheckrc on its own line, `-- undocumented: <name>, <reason>`:
+-- the client has natives its docs and Blizzard's own code never name, and only the game shows one.
+local compiled = dofile((arg[0]:match("^(.*)/[^/]*$") or ".") .. "/listing.lua")
+-- checked: the files whose calls are read; others: files whose globals count as the addon's own (its libraries). Both are
+-- paths under root.
+local function ClientProblems(api, root, checked, others, luacheckrc, deprecated)
+	local luac = compiled.Compiler(arg[-1])
+	local own, found, problems = {}, {}, {}
+	for _, path in ipairs(checked) do
+		found[path] = compiled.Read(luac, root .. "/" .. path)
+		for name in pairs(found[path].sets) do own[name] = true end
+	end
+	for _, path in ipairs(others) do
+		for name in pairs(compiled.Read(luac, root .. "/" .. path).sets) do own[name] = true end
+	end
+	local declared, needed = {}, {}
+	for line in ((luacheckrc or "") .. "\n"):gmatch("(.-)\n") do
+		local name, reason = line:match("^%s*%-%-%s*undocumented:%s*([%w_.]+)[,%s]*(.-)%s*$")
+		if name and reason == "" then problems[#problems + 1] = ".luacheckrc declares " .. name .. " without a reason" end
+		if name then declared[name] = true end
+	end
+	local function Known(name)
+		if api.documented[name] or api.used[name] or own[name] or LUA_NAMES[name] or deprecated[name] then return true end
+		if declared[name] then needed[name] = true return true end
+	end
+	for _, path in ipairs(checked) do
+		for _, call in ipairs(found[path].calls) do
+			local shaped = call.name:find("^[%a_][%w_]*$") or call.name:find("^C_[%w_]+%.")
+			if shaped and not found[path].tests[call.name] and not Known(call.name) then
+				problems[#problems + 1] = ("%s:%d calls %s"):format(path, call.line, call.name)
+			end
+		end
+	end
+	for name in pairs(declared) do
+		if not needed[name] then problems[#problems + 1] = ".luacheckrc declares " .. name .. ", which no call needs" end
+	end
+	table.sort(problems)
+	return problems
+end
+
+-- Style rules, as rules.md words them ("Plain text", "Options"): WoW-style plain language, simple
+-- sentences, no colons in settings text, and short notes.
+local SMALL_WORDS = { a = true, an = true, ["and"] = true, as = true, at = true, by = true, ["for"] = true,
+	["in"] = true, of = true, on = true, ["or"] = true, the = true, to = true }
+local NOT_GAME_WORDS = { "addon", "addons", "data", "database", "community", "server", "upload", "sync",
+	"author", "export", "record", "recorded", "records" }
+local DESCRIPTION_LIMIT = 60 -- a help row fits one chat line beside its command
+local NOTE_LIMIT = 120 -- a note is a line or two under its row
+local SENTENCE_WORDS = 16 -- a simple sentence
+
+local RULES = {}
+function RULES.titleCase(text)
+	-- A game slash command (an EMOTEnn_CMD1 string such as "/thank") is the game's own text, lowercase by design.
+	if text:find("^/[%l%d_]+$") then return end
+	local first = true
+	-- A hyphenated name is one word, so a gnomish "-o-" name (Alarm-o-Bot, the game's own) passes on its first letter.
+	for word in text:gmatch("[%a'%-]+") do
+		if not (word:find("^%u") or (not first and SMALL_WORDS[word])) then return "is not in Title Case" end
+		first = false
+	end
+end
+function RULES.oneSentence(text)
+	if text:find("[%.!?]%s+%u") then return "is more than one sentence" end
+end
+function RULES.gameTerms(text)
+	local lower = text:lower()
+	for _, word in ipairs(NOT_GAME_WORDS) do
+		if lower:find("%f[%a]" .. word .. "%f[%A]") then return ("says %q, not a game term"):format(word) end
+	end
+end
+function RULES.plain(text)
+	if text:find("[:;]") then return "uses a colon or semicolon" end
+	for sentence in text:gmatch("[^%.!?]+") do
+		local words = select(2, sentence:gsub("%S+", ""))
+		if words > SENTENCE_WORDS then return ("has a sentence of %d words"):format(words) end
+	end
+end
+-- A choice's description in the shape every module's source choices share, so they read alike across modules. The Self
+-- Found verb may be the one the module's finds really come from ("the chests you open yourself").
+local CHOICE_SHAPES = { "^Tracks only .+ this character %l+%.$", "^Tracks only .+ you see for yourself%.$", "^Tracks only .+ you %l+ yourself%.$",
+	"^Also tracks what your party, guild and friends find%.$",
+	"^Also tracks .+%.$" }
+function RULES.choice(text)
+	local body = text:gsub("^%a+ range%. ", "", 1)
+	for _, shape in ipairs(CHOICE_SHAPES) do
+		if body:find(shape) then return end
+	end
+	return "is not in the source choices' sentence shape"
+end
+function RULES.note(text)
+	if #text > NOTE_LIMIT then return ("is %d characters, over %d"):format(#text, NOTE_LIMIT) end
+end
+function RULES.description(text)
+	if #text > DESCRIPTION_LIMIT then return ("is %d characters, over %d"):format(#text, DESCRIPTION_LIMIT) end
+	if text:find("[<%[]") then return "puts arguments in the description, not in usage" end
+end
+
+-- The problems the named rules find in one text, joined, or nil.
+local function TextProblems(text, rules)
+	local problems = {}
+	for _, rule in ipairs(rules) do
+		local found = RULES[rule](text)
+		if found then problems[#problems + 1] = found end
+	end
+	return #problems > 0 and table.concat(problems, "; ") or nil
+end
+
+-- A command's player text: chat help shows its usage, description and note, its options row its label, button and
+-- description. A troubleshooting entry is the working build's and is held to the description rule alone.
+local COMMAND_TEXT = {
+	{ "description", { "description", "gameTerms", "plain" } },
+	{ "note", { "gameTerms", "plain", "note" } },
+	{ "label", { "gameTerms" } },
+	{ "button", { "gameTerms" } },
+	{ "usage", { "gameTerms" } },
+}
+local TROUBLESHOOTING_TEXT = { { "description", { "description" } } }
+-- The fields of one command entry to check, each with its rules.
+local function CommandText(entry)
+	return entry.troubleshooting and TROUBLESHOOTING_TEXT or COMMAND_TEXT
+end
+
+local CLIENT_CHECK = "every call the listing resolves is to a function the client has (tests/clientapi.lua)"
+local CLIENT_FIX = "; check the name, or declare a native seen in game in .luacheckrc: `-- undocumented: <name>, <reason>`"
+
 if arg[1] == "--voice" then
 	local problems = {}
 	for i = 2, #arg do
@@ -251,6 +385,24 @@ if arg[1] == "--voice" then
 	os.exit(#problems == 0 and 0 or 1)
 end
 
+-- lua conformance.lua --client <file.lua>... [--libraries <file.lua>...]: the client check alone, with this folder's
+-- clientapi.lua and deprecated.lua and the current folder's .luacheckrc (the kit's own checks use it).
+if arg[1] == "--client" then
+	local here = arg[0]:match("^(.*)/[^/]*$") or "."
+	local paths, libraries = {}, {}
+	local into = paths
+	for index = 2, #arg do
+		if arg[index] == "--libraries" then into = libraries else into[#into + 1] = arg[index] end
+	end
+	assert(paths[1], "usage: lua conformance.lua --client <file.lua>... [--libraries <file.lua>...]")
+	local lint = io.open(".luacheckrc")
+	local problems = ClientProblems(dofile(here .. "/clientapi.lua"), ".", paths, libraries, lint and lint:read("*a"),
+		dofile(here .. "/deprecated.lua"))
+	for _, problem in ipairs(problems) do print("FAIL " .. problem) end
+	print(#problems == 0 and "CLIENT PASS" or (#problems .. " CLIENT PROBLEMS"))
+	os.exit(#problems == 0 and 0 or 1)
+end
+
 if arg[1] == "--comments" then
 	local count = 0
 	for index = 2, #arg do
@@ -261,6 +413,24 @@ if arg[1] == "--comments" then
 	end
 	assert(arg[2], "usage: lua conformance.lua --comments <file.lua>...")
 	print(count == 0 and "COMMENTS PASS" or (count .. " COMMENT PROBLEMS"))
+	os.exit(count == 0 and 0 or 1)
+end
+
+-- lua conformance.lua --commands <file.lua>: the command text rules alone, on the entries the file returns (the kit's
+-- specs use it).
+if arg[1] == "--commands" then
+	local count = 0
+	for _, entry in ipairs(dofile(assert(arg[2], "usage: lua conformance.lua --commands <file.lua>"))) do
+		for _, field in ipairs(CommandText(entry)) do
+			local text = entry[field[1]]
+			local problems = type(text) == "string" and TextProblems(text, field[2])
+			if problems then
+				print(("FAIL command %s %s %q: %s"):format(tostring(entry.action), field[1], text, problems))
+				count = count + 1
+			end
+		end
+	end
+	print(count == 0 and "COMMANDS PASS" or (count .. " COMMAND PROBLEMS"))
 	os.exit(count == 0 and 0 or 1)
 end
 
@@ -554,6 +724,18 @@ local function LogCallProblems(text)
 	return problems
 end
 EachFile("log lines go through the kit's event and pairs", LogCallProblems)
+do
+	local checked, others = {}, {}
+	for _, file in ipairs(files) do
+		if file:find("%.lua$") then checked[#checked + 1] = file end
+	end
+	for _, file in ipairs(libraries) do
+		if file:find("%.lua$") then others[#others + 1] = file end
+	end
+	local problems = ClientProblems(assert(dofile(kitDir .. "/tests/clientapi.lua"), "no client list"), addonDir, checked, others,
+		Read(addonDir .. "/.luacheckrc"), assert(dofile(kitDir .. "/tests/deprecated.lua"), "no deprecated list"))
+	check(CLIENT_CHECK, #problems == 0, table.concat(problems, "; ") .. CLIENT_FIX)
+end
 
 -- The work file sets ns.toolkit when the TOC loads it, so no module file looks the kit up.
 local kitLookups = {}
@@ -879,7 +1061,7 @@ check("the embedded kit has no XML", listing == "")
 local toolkitCheckout = addonDir .. "/../JigBoltgripToolkit"
 -- The embedded tests folder holds these shared files only: a stray copy is checked by nothing and goes stale.
 local SHARED = { "stubs.lua", "conformance.lua", "module-check.sh", "check-steps.sh", "deploy-deck.sh", "agents-opening.md", "readme-license.md",
-	"deprecated.lua", "globalstrings.lua" }
+	"deprecated.lua", "globalstrings.lua", "clientapi.lua", "listing.lua" }
 local embedded, strays = { unpack(KIT_FILES) }, {}
 for _, name in ipairs(SHARED) do
 	SHARED[name] = true
@@ -1098,7 +1280,7 @@ end
 
 -- Temporary lines (docs/rules.md, "Working build"): Troubleshooting.lua names each once, `-- question <event>:
 -- <question>`. An entry no Trace writes is answered and goes; a listed Trace outside a debug block must be one a tester
--- build keeps (read from the module as loaded above), or release code carries a line nobody reads.
+-- build keeps, a beta's or a release's (read from the module as loaded above), or release code carries a line nobody reads.
 local questions, traced = {}, {}
 for line in ((Read(addonDir .. "/Troubleshooting.lua") or "") .. "\n"):gmatch("(.-)\n") do
 	local event, question = line:match("^%s*%-%- question ([a-z][a-z0-9 ]-): (%S.*)$")
@@ -1113,7 +1295,11 @@ for _, file in ipairs(files) do
 		if event and traced[event] then table.insert(traced[event], { file = file, debug = inDebug }) end
 	end
 end
-local kept = type(ns.module) == "table" and type(ns.module.testerKeep) == "table" and ns.module.testerKeep or {}
+local kept = {}
+for _, field in ipairs({ "testerKeep", "releaseKeep" }) do
+	local list = type(ns.module) == "table" and type(ns.module[field]) == "table" and ns.module[field] or {}
+	for event in pairs(list) do kept[event] = true end
+end
 for _, entry in ipairs(questions) do
 	local loose = {}
 	for _, at in ipairs(traced[entry.event]) do
@@ -1123,63 +1309,6 @@ for _, entry in ipairs(questions) do
 		"no Trace writes it: its question is answered, so delete its entry")
 	check(("temporary line %q is in a debug block or kept by a tester build"):format(entry.event), #loose == 0,
 		table.concat(loose, ", "))
-end
-
--- Style rules, as rules.md words them ("Plain text", "Options"): WoW-style plain language, simple
--- sentences, no colons in settings text, and short notes.
-local SMALL_WORDS = { a = true, an = true, ["and"] = true, as = true, at = true, by = true, ["for"] = true,
-	["in"] = true, of = true, on = true, ["or"] = true, the = true, to = true }
-local NOT_GAME_WORDS = { "addon", "addons", "data", "database", "community", "server", "upload", "sync",
-	"author", "export", "record", "recorded", "records" }
-local DESCRIPTION_LIMIT = 60 -- a help row fits one chat line beside its command
-local NOTE_LIMIT = 120 -- a note is a line or two under its row
-local SENTENCE_WORDS = 16 -- a simple sentence
-
-local RULES = {}
-function RULES.titleCase(text)
-	-- A game slash command (an EMOTEnn_CMD1 string such as "/thank") is the game's own text, lowercase by design.
-	if text:find("^/[%l%d_]+$") then return end
-	local first = true
-	-- A hyphenated name is one word, so a gnomish "-o-" name (Alarm-o-Bot, the game's own) passes on its first letter.
-	for word in text:gmatch("[%a'%-]+") do
-		if not (word:find("^%u") or (not first and SMALL_WORDS[word])) then return "is not in Title Case" end
-		first = false
-	end
-end
-function RULES.oneSentence(text)
-	if text:find("[%.!?]%s+%u") then return "is more than one sentence" end
-end
-function RULES.gameTerms(text)
-	local lower = text:lower()
-	for _, word in ipairs(NOT_GAME_WORDS) do
-		if lower:find("%f[%a]" .. word .. "%f[%A]") then return ("says %q, not a game term"):format(word) end
-	end
-end
-function RULES.plain(text)
-	if text:find("[:;]") then return "uses a colon or semicolon" end
-	for sentence in text:gmatch("[^%.!?]+") do
-		local words = select(2, sentence:gsub("%S+", ""))
-		if words > SENTENCE_WORDS then return ("has a sentence of %d words"):format(words) end
-	end
-end
--- A choice's description in the shape every module's source choices share, so they read alike across modules. The Self
--- Found verb may be the one the module's finds really come from ("the chests you open yourself").
-local CHOICE_SHAPES = { "^Tracks only .+ this character %l+%.$", "^Tracks only .+ you see for yourself%.$", "^Tracks only .+ you %l+ yourself%.$",
-	"^Also tracks what your party, guild and friends find%.$",
-	"^Also tracks .+%.$" }
-function RULES.choice(text)
-	local body = text:gsub("^%a+ range%. ", "", 1)
-	for _, shape in ipairs(CHOICE_SHAPES) do
-		if body:find(shape) then return end
-	end
-	return "is not in the source choices' sentence shape"
-end
-function RULES.note(text)
-	if #text > NOTE_LIMIT then return ("is %d characters, over %d"):format(#text, NOTE_LIMIT) end
-end
-function RULES.description(text)
-	if #text > DESCRIPTION_LIMIT then return ("is %d characters, over %d"):format(#text, DESCRIPTION_LIMIT) end
-	if text:find("[<%[]") then return "puts arguments in the description, not in usage" end
 end
 
 -- Text checked against the named rules. A Blizzard global string (an all-caps name the stand-ins do not
@@ -1195,12 +1324,8 @@ local function Text(what, text, rules)
 		check(what .. " is text", false, "got " .. type(text))
 		return
 	end
-	local problems = {}
-	for _, rule in ipairs(rules) do
-		local found = RULES[rule](text)
-		if found then problems[#problems + 1] = found end
-	end
-	check(("%s %q"):format(what, text), #problems == 0, table.concat(problems, "; "))
+	local problems = TextProblems(text, rules)
+	check(("%s %q"):format(what, text), problems == nil, problems)
 end
 
 local ROW_KINDS = { checkbox = true, choice = true, keybinding = true }
@@ -1209,10 +1334,12 @@ for _, sections in pairs(pages) do
 	pageCount = pageCount + 1
 	for _, section in ipairs(sections) do
 		Text("heading", section.heading, { "titleCase", "gameTerms" })
+		Text("heading tooltip", section.tooltip, { "gameTerms" })
 		for _, row in ipairs(section.rows) do
 			check(("row kind %q"):format(tostring(row.kind)), ROW_KINDS[row.kind] == true,
 				"only checkbox, choice and keybinding rows: BuildOptions builds nothing else, and the kit adds the buttons (docs/options.md, \"Allowed controls\")")
 			for _, choice in ipairs(row.kind == "choice" and row.values or {}) do
+				Text("choice", choice.label, { "gameTerms" })
 				if section.place == "sources" then
 					Text("choice " .. tostring(choice.label), choice.description, { "gameTerms", "plain", "choice" })
 				else
@@ -1228,11 +1355,9 @@ end
 for _, entries in pairs(commandTables) do
 	commandCount = commandCount + 1
 	for _, entry in ipairs(entries) do
-		if entry.troubleshooting then
-			Text("troubleshooting command " .. tostring(entry.action), entry.description, { "description" })
-		else
-			Text("command " .. tostring(entry.action), entry.description, { "description", "gameTerms", "plain" })
-			Text("note under command " .. tostring(entry.action), entry.note, { "gameTerms", "plain", "note" })
+		for _, field in ipairs(CommandText(entry)) do
+			Text(("%scommand %s %s"):format(entry.troubleshooting and "troubleshooting " or "", tostring(entry.action), field[1]),
+				entry[field[1]], field[2])
 		end
 	end
 end

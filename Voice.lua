@@ -27,7 +27,7 @@ ns.voice = {
 		reportOne = L["Extraction complete! %d source siphoned in %s! %d entry traced!"] },
 	intakeInLocatedOne = { noise = NOISE,
 		report = L["Extraction complete! %d sources siphoned in %s! %d entry traced!"] },
-	-- Other players' finds brought sources the player did not hold; said at the next transition.
+	-- Other players' finds added sources to the shared layer; said at the next transition.
 	-- Argument: count.
 	shared = { noise = NOISE, report = L["Signal received! %d sources siphoned from friends!"],
 		reportOne = L["Signal received! %d source siphoned from friends!"] },
@@ -53,8 +53,8 @@ ns.voice = {
 	seenMail = { noise = NOISE, report = L["%d recipes seen in the mail!"], reportOne = L["%d recipe seen in the mail!"] },
 	-- Another player's profession, linked or a guild member's;
 	-- said when it closes or at the next transition.
-	seenLinked = { noise = NOISE, report = L["%d recipes seen in a linked profession!"],
-		reportOne = L["%d recipe seen in a linked profession!"] },
+	seenLinked = { noise = NOISE, report = L["%d recipes read from another crafter!"],
+		reportOne = L["%d recipe read from another crafter!"] },
 	-- Recipes linked in chat, by where they were heard; said at the player's next transition.
 	heardChannel = { noise = NOISE, report = L["%d recipes heard in public chat!"],
 		reportOne = L["%d recipe heard in public chat!"] },
@@ -62,13 +62,17 @@ ns.voice = {
 		reportOne = L["%d recipe heard from your group!"] },
 	heardGuild = { noise = NOISE, report = L["%d recipes heard from your guild!"],
 		reportOne = L["%d recipe heard from your guild!"] },
-	heardWhisper = { noise = NOISE, report = L["%d recipes heard in whispers!"], reportOne = L["%d recipe heard in whispers!"] },
+	heardWhisper = { noise = NOISE, report = L["%d recipes whispered to you!"], reportOne = L["%d recipe whispered to you!"] },
 	heardNearby = { noise = NOISE, report = L["%d recipes heard nearby!"], reportOne = L["%d recipe heard nearby!"] },
 	-- Arguments: who, where, and the game's own pin link, which sets the pin again from chat.
 	pinned = { noise = NOISE, report = L["Coordinates locked! %s triangulated in %s! %s deployed!"] },
 	-- The same for a source with no name. Arguments: where, the link.
 	pinnedPlace = { noise = NOISE, report = L["Coordinates locked! %s triangulated! %s deployed!"] },
 	-- Once a session, when combat starts on a recipe whose Map Pin greys out.
+	-- A saved variable that was not a table, backed up and started again; said by the kit at the login that repairs it.
+	savedRepaired = { noise = L["sputters and grinds"], report = L["Malfunction detected! Saved entries unreadable! Backed up and starting over!"] },
+	-- A save from a newer version, left as it is; said by the kit at each login while it is there.
+	savedNewer = { noise = L["clicks rapidly"], report = L["Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!"] },
 	underFire = { noise = NOISE, report = L["Hostiles detected! Refusing to triangulate under fire!"] },
 }
 

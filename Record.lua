@@ -81,7 +81,6 @@ local function Save(bucket, id, kind, npc, details)
 		map = details.map, area = details.area, instance = details.instance })
 	local isNew = observation == nil
 	if isNew then
-		if ns.OnlySeen(bucket, id, ns.db.found) then located[kind] = (located[kind] or 0) + 1 end
 		observation = { kind = kind, [npc.field] = npc.value }
 		local class, race, level, skills = ns.toolkit.CharacterFacts()
 		-- A level the client has not answered yet is left out: a peer refuses a row whose level is 0.
@@ -102,9 +101,10 @@ local function Save(bucket, id, kind, npc, details)
 			changed = true
 		end
 	end
+	-- Asked once the giver is on it: a quest's is a detail.
+	if isNew and ns.Traces(bucket, id, observation, ns.db.found) then located[kind] = (located[kind] or 0) + 1 end
 	-- Nothing is deleted on absence: a visit only refreshes seen time and build.
 	observation.seen, observation.build = npc.seen, BUILD
-	ns.MarkMine(observation, "by") -- not a change: it is never sent
 	if changed then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
 	end
@@ -133,7 +133,7 @@ local INTAKE = {
 	place = { line = ns.voice.intakeIn, located = ns.voice.intakeInLocated, locatedOne = ns.voice.intakeInLocatedOne },
 }
 
--- giver: the creature, NPC, object or quest the sources came from, nil when none may be shown; the line then says
+-- giver: the creature, NPC, object, container or quest the sources came from, nil when none may be shown; the line then says
 -- the place, or where the player stands. The rest are the kinds whose first sources this visit traced.
 local function Announce(count, giver, place, ...)
 	local first = 0
@@ -350,11 +350,13 @@ local function TrainerStep(job)
 		Closing("visit", function()
 			if job.rankNoted or job.recipes > 0 then NoteVisit(job.npc) end
 		end, function()
-			-- The job is over; the last step runs unguarded.
-			EndTrainerJob(job)
+			-- The job ends as its count is handed over: a visit that ends first finishes it itself, and says it at the close.
 			RunNextFrame(function()
+				if trainerJob ~= job then return end
+				if job.stale then return TrainerStep(job) end
 				local finishStart = debugprofilestop()
 				FinishScan(job.count, job.npc, job.changed)
+				EndTrainerJob(job)
 				local ms = debugprofilestop() - finishStart
 				--@debug@
 				ns.PerfMs("trainer scan finish", ms)
@@ -1285,11 +1287,14 @@ local function ReadLoot()
 					counted[key] = true
 					NotePendingItem(itemID)
 					lootedAt[itemID] = GetTime()
+					-- A roll already said this drop by its place.
+					local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", [source.field] = source.value,
+						map = details.map, area = details.area, instance = details.instance })
 					local isNew, updated = Save("items", itemID, "drop", source, details)
 					ns.toolkit:Trace(ns.module, "drop kept", "item", itemID, "from", source.field, "id", source.value, "named", name ~= nil,
 						"map", details.map, "area", details.area, "instance", details.instance, "new", isNew, FinderPairs())
 					changed = changed or updated
-					if isNew then
+					if isNew and not held then
 						newItems[itemID] = true
 						-- A dungeon hides its creatures' names; the line names the place instead.
 						if name then names[name] = true else unnamed = true end
@@ -1310,6 +1315,19 @@ local function ReadLoot()
 		ns.SourcesChanged()
 	end
 end
+
+--@debug@
+-- Whether a quest with a recipe reward is given or finished by anything but a creature, an object above all: such a
+-- quest is said by its title (docs/design.md, "Known gaps"). Names and GUIDs are never logged, only the GUID's type.
+local questGivers = {} -- [questID] = true once logged this session
+local function TraceQuestGiver(event, questID, guid, unitType, giverItem)
+	if ns.tester or unitType == "Creature" or questGivers[questID] then return end
+	questGivers[questID] = true
+	local name = UnitName("questnpc")
+	ns.toolkit:Trace(ns.module, "quest giver", "event", event, "type", unitType or (ns.toolkit.Describe(guid) == "<secret>" and "hidden" or "none"),
+		"name_readable", Readable(name) and name ~= "", "giver_item", giverItem ~= nil, "instance", (InDungeon()))
+end
+--@end-debug@
 
 -- QUEST_DETAIL has the giver, QUEST_COMPLETE the finisher;
 -- an item-started quest reports an Item GUID as giver.
@@ -1341,6 +1359,9 @@ local function ReadQuest(event)
 		for index = 1, total do
 			local _, _, _, _, _, itemID = GetQuestItemInfo(kind, index)
 			if IsRecipeItem(itemID) then
+				--@debug@
+				TraceQuestGiver(event, questID, guid, unitType, details.giverItem)
+				--@end-debug@
 				NotePendingItem(itemID)
 				if questNPC then
 					ns.NoteNPC(ns.db.npcs, unpack(questNPC))
@@ -1355,33 +1376,37 @@ local function ReadQuest(event)
 			end
 		end
 	end
-	Announce(count, C_QuestLog.GetTitleForQuestID(questID), nil, "quest")
+	local npcID = details.npc or details.finisher
+	local giver = ns.NPCName(npcID) or details.giverItem and C_Item.GetItemNameByID(details.giverItem)
+	-- A quest named for its reward reads as the recipe, so its title comes last.
+	if not giver and not (npcID and InDungeon()) then giver = C_QuestLog.GetTitleForQuestID(questID) end
+	Announce(count, giver, nil, "quest")
 	if changed then
 		ns.SourcesChanged()
 	end
 end
 
 -- A roll names no creature, so the find is kept by its place,
--- read a moment later so the player's own loot counts first.
+-- saved a moment later so the player's own loot counts first.
 local ROLL_SETTLE = 1 -- seconds
 local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is that drop
 
 -- Inside a dungeon the dungeon is the whole place: what dropped it is unknown.
+-- A roll on a drop the player already holds with its creature is saved, but is no news: the list shows the creature's.
 local function SaveInstanceDrop(itemID, instance)
 	NotePendingItem(itemID)
+	local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", instance = instance })
 	local isNew, updated = Save("items", itemID, "drop", Source("instance", instance), { instance = instance })
-	Announce(isNew and 1 or 0, nil, GetRealZoneText(instance), "drop")
+	Announce(isNew and not held and 1 or 0, nil, GetRealZoneText(instance), "drop")
 	if updated then
 		ns.SourcesChanged()
 	end
 end
 
-local function ReadRoll(itemID)
+local function ReadRoll(itemID, mapID, area, instance)
 	if not (ns.db and ns.options.selfFound) then
 		return
 	end
-	local mapID, x, y = GetPlayerLocation()
-	local area, instance = DropPlace(mapID, x, y)
 	local looted = lootedAt[itemID]
 	local skipped = looted and GetTime() - looted < ROLL_AFTER_LOOT and "looted" or not (mapID or instance) and "no_place" or nil
 	ns.toolkit:Trace(ns.module, "roll read", "item", itemID, "instance", instance or false, "recorded", skipped == nil,
@@ -1394,12 +1419,19 @@ local function ReadRoll(itemID)
 	end
 	NotePendingItem(itemID)
 	-- A roll saved without a place takes this one, so the same roll is not a second find.
-	for _, saved in ipairs(ns.db.found.items[itemID] or {}) do
-		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area = area end
+	local filled
+	for _, saved in ipairs(area and ns.db.found.items[itemID] or {}) do
+		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area, filled = area, saved end
 	end
+	local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", zone = mapID, map = mapID, area = area })
 	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area })
+	-- Save finds the filled row unchanged; the area is still news to peers and the list.
+	if filled and not updated then
+		ns.MarkFind(filled, "item", itemID)
+		updated = true
+	end
 	local mapInfo = C_Map.GetMapInfo(mapID)
-	Announce(isNew and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
+	Announce(isNew and not held and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
 	if updated then
 		ns.SourcesChanged()
 	end
@@ -1415,7 +1447,10 @@ lookupFrame = ns.toolkit:EventFrame(ns.module, {
 		--@end-debug@
 		local itemID = Readable(link) and ns.IsRecipeItem(link)
 		if itemID then
-			C_Timer.After(ROLL_SETTLE, function() ReadRoll(itemID) end)
+			-- The place too: the player can leave the dungeon before the wait ends.
+			local mapID, x, y = GetPlayerLocation()
+			local area, instance = DropPlace(mapID, x, y)
+			C_Timer.After(ROLL_SETTLE, function() ReadRoll(itemID, mapID, area, instance) end)
 		end
 	end,
 	UNIT_SPELLCAST_SENT = function(unit, target)

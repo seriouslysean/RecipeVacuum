@@ -5,6 +5,7 @@ local L = ns.L
 
 function ns.SourcesChanged()
 	ns.ClearUnlearnedCache()
+	if ns.RanksChanged then ns.RanksChanged() end -- a rank book's sellers are its sources
 	if ns.RequestPanel then ns.RequestPanel() end -- the panel hides itself when empty, so it must hear of a find
 end
 
@@ -60,10 +61,15 @@ local function OwnPosition(observation)
 	end
 end
 
+-- The NPC a quest is pinned at, so the names said with the pin are that NPC's: the giver once read, else the finisher.
+function ns.QuestNPC(observation)
+	return ns.GetNPC(observation.npc) and observation.npc or observation.finisher
+end
+
 -- Name, positions ({ [mapID] = { x, y, seen } }) and a map ID for a source with no position (instance drops).
 function ns.SourceInfo(observation)
 	if observation.quest then
-		local giver = ns.GetNPC(observation.npc) or ns.GetNPC(observation.finisher)
+		local giver = ns.GetNPC(ns.QuestNPC(observation))
 		return C_QuestLog.GetTitleForQuestID(observation.quest) or ("%s %d"):format(QUEST or "Quest", observation.quest),
 			giver and giver.positions, observation.map
 	elseif observation.object then
@@ -186,6 +192,7 @@ local function AppendOnce(list, observation)
 	table.insert(list, observation)
 end
 
+-- Whether the list shows this source to the player; an entry is traced by these alone (ns.Traces).
 local function Listed(observation)
 	return not ns.IsOtherFactionNPC(observation)
 end
@@ -202,24 +209,32 @@ local function AppendLayer(list, layer, recipeID, itemIDs)
 	end
 end
 
--- Trap: one dungeon drop is saved twice when one player loots the corpse (creature and dungeon) and
--- another rolls for it (dungeon alone). While a drop naming its creature or object in that dungeon is
--- listed, the dungeon-only one is the same drop said less exactly, so it is left out of the list.
-local function NamedDungeonDrop(observation)
-	return observation.kind == "drop" and observation.instance ~= nil and (observation.npc or observation.object) ~= nil
+-- Trap: one drop is saved twice when one player loots the corpse (creature and place) and another rolls for it
+-- (place alone: the dungeon, or the map and the area the roller stood in). While a drop naming its creature or object
+-- in that place is listed, the place-only one is the same drop said less exactly, so it is left out of the list.
+-- A roll with no area read is in any area of its map; one with an area is not the same drop as a creature elsewhere.
+local function NamedDrop(observation)
+	return observation.kind == "drop" and (observation.npc or observation.object) ~= nil
 end
 
-local function DungeonOnlyDrop(observation)
-	return observation.kind == "drop" and observation.instance ~= nil and not (observation.npc or observation.object
-		or observation.container or observation.fishing or observation.zone)
+local function PlaceOnlyDrop(observation)
+	return observation.kind == "drop" and not (observation.npc or observation.object or observation.container
+		or observation.fishing) and (observation.instance == nil) ~= (observation.zone == nil)
 end
 
-local function DropDungeonOnly(list)
+local function SameDrop(placeOnly, named)
+	if placeOnly.instance then
+		return named.instance == placeOnly.instance
+	end
+	return named.instance == nil and named.map == placeOnly.zone and (placeOnly.area == nil or placeOnly.area == named.area)
+end
+
+local function DropPlaceOnly(list)
 	local named
 	for _, observation in ipairs(list) do
-		if NamedDungeonDrop(observation) then
+		if NamedDrop(observation) then
 			named = named or {}
-			named[observation.instance] = true
+			table.insert(named, observation)
 		end
 	end
 	if not named then
@@ -227,43 +242,52 @@ local function DropDungeonOnly(list)
 	end
 	for index = #list, 1, -1 do
 		local observation = list[index]
-		if DungeonOnlyDrop(observation) and named[observation.instance] then
-			table.remove(list, index)
+		if PlaceOnlyDrop(observation) then
+			for _, held in ipairs(named) do
+				if SameDrop(observation, held) then
+					table.remove(list, index)
+					break
+				end
+			end
 		end
 	end
 	return list
 end
 
--- Whether a list already holds this source, the dungeon drop said with or without its creature
--- counting as one, as DropDungeonOnly lists them.
-function ns.HoldsSource(list, observation)
-	if not list then return false end
-	if ns.FindSource(list, observation) then return true end
-	local twin = NamedDungeonDrop(observation) and DungeonOnlyDrop or DungeonOnlyDrop(observation) and NamedDungeonDrop
-	if not twin then return false end
+-- Whether a list holds the same drop said with or without its creature, which DropPlaceOnly lists once.
+function ns.HoldsTwin(list, observation)
+	local named, placeOnly = NamedDrop(observation), PlaceOnlyDrop(observation)
+	if not (list and (named or placeOnly)) then return false end
 	for _, held in ipairs(list) do
-		if held.instance == observation.instance and twin(held) then return true end
+		if named and PlaceOnlyDrop(held) and SameDrop(held, observation)
+			or placeOnly and NamedDrop(held) and SameDrop(observation, held) then
+			return true
+		end
 	end
 	return false
 end
 
-local function HasSource(layer, bucket, id)
-	local list = id and layer[bucket][id]
-	return list ~= nil and #list > 0
+local function HasSource(layer, bucket, id, added)
+	for _, observation in ipairs(id and layer[bucket][id] or {}) do
+		if observation ~= added and Listed(observation) then return true end
+	end
+	return false
 end
 
--- A recipe or recipe item come across with no source in any of the given layers, so the
--- source about to be saved for it is its first: an "entry traced" (docs/voice.md, rule 2).
-function ns.OnlySeen(bucket, id, ...)
+-- Whether a source just saved, once its giver and place are on it, traces a recipe or recipe item come across:
+-- it is listed, and no other source is listed from the given layers (docs/voice.md, rule 2). The one test for
+-- the player's own records and friends' finds.
+function ns.Traces(bucket, id, added, ...)
+	if not Listed(added) then return false end
 	local db = ns.db
 	local recipeID = id
 	if bucket == "items" then recipeID = ns.GetSeededRecipe(id) or db.itemRecipe[id] end
 	for index = 1, select("#", ...) do
 		local layer = select(index, ...)
-		if HasSource(layer, bucket, id) or (recipeID and HasSource(layer, "recipes", recipeID)) then return false end
+		if HasSource(layer, bucket, id, added) or (recipeID and HasSource(layer, "recipes", recipeID, added)) then return false end
 		-- Another item that teaches the same recipe already has a source.
 		for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
-			if HasSource(layer, "items", itemID) then return false end
+			if HasSource(layer, "items", itemID, added) then return false end
 		end
 	end
 	if bucket == "recipes" then return db.met.recipes[id] ~= nil end
@@ -274,12 +298,13 @@ function ns.GetSources(recipeInfo)
 	if not ns.db then
 		return nil
 	end
+	if recipeInfo.isRank then return recipeInfo.entries end -- a rank row's own (Ranks.lua)
 	local list = {}
 	local itemIDs = ns.GetRecipeItems(recipeInfo.recipeID)
 	local found, shared = VisibleLayers()
 	AppendLayer(list, found, recipeInfo.recipeID, itemIDs)
 	AppendLayer(list, shared, recipeInfo.recipeID, itemIDs)
-	DropDungeonOnly(list)
+	DropPlaceOnly(list)
 	return #list > 0 and list or nil
 end
 
@@ -288,7 +313,7 @@ function ns.GetItemSources(itemID)
 	local found, shared = VisibleLayers()
 	AppendLayer(list, found, nil, { itemID })
 	AppendLayer(list, shared, nil, { itemID })
-	return DropDungeonOnly(list)
+	return DropPlaceOnly(list)
 end
 
 function ns.IsRecipeItem(item)
@@ -343,6 +368,14 @@ function ns.ProfessionLine(line, _, parent)
 	return parent and parent > 0 and parent or line
 end
 
+-- The line a child line's ranks are kept and listed under, its parent's, in Blizzard's form for the window's own line
+-- (Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1678-1681, GetEffectiveSkillLineID); the profession book
+-- reads the same call away from the window (Camelot/Blizzard_ProfessionsBook.lua:30). A line it gives no parent is its own.
+function ns.EffectiveLine(line)
+	local info = C_TradeSkillUI.GetProfessionInfoBySkillLineID(line)
+	return info and info.parentProfessionID or line
+end
+
 function ns.GetProfessionCaps()
 	local caps = {}
 	-- GetProfessions leaves nil for an empty slot, which pairs skips.
@@ -351,6 +384,33 @@ function ns.GetProfessionCaps()
 		if skillLine then caps[skillLine] = maxRank end
 	end
 	return caps
+end
+
+-- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75. Kept here for the migrations, which file rank records by band.
+ns.RANK_BAND = 75
+
+-- The band whose rank a character learns next at this cap: the first band whose top the cap has not reached. Cap 75
+-- learns band 2's, Journeyman; a cap that is no multiple of 75 still names the band of its next rank.
+function ns.NextBand(cap)
+	return math.floor(cap / ns.RANK_BAND) + 1
+end
+
+-- The cap a band's rank is learned from, the key its records are kept by: band 2's, Journeyman, is learned at 75.
+function ns.BandCap(band)
+	return (band - 1) * ns.RANK_BAND
+end
+
+-- [rank spell] = { line, band } from the seed's rank spells, each spell under one line; read once, at first use.
+local seededRanks
+function ns.SeededRank(spellID)
+	if not seededRanks then
+		if not (ns.seed and ns.seed.rankSpell) then return nil end
+		seededRanks = {}
+		for line, bands in pairs(ns.seed.rankSpell) do
+			for band, spell in pairs(bands) do seededRanks[spell] = { line = line, band = band } end
+		end
+	end
+	return seededRanks[spellID]
 end
 
 -- caps from ns.GetProfessionCaps, read once by a caller that asks for many recipes.
@@ -501,14 +561,6 @@ function ns.LinkPending(yield)
 				awaitedItems[itemID] = not C_Item.IsItemDataCachedByID(itemID) and GetTime() or nil
 				complete = false
 			elseif recipeID then
-				--@debug@
-				-- What the game says about the taught spell, to tell a profession rank from a recipe.
-				local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
-				db.devTaught = db.devTaught or {}
-				db.devTaught[itemID] = ("spell %d | line %s | recipeInfo %s category %s learned %s | known %s"):format(recipeID,
-					strjoin(",", tostringall(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))), tostring(info ~= nil),
-					tostring(info and info.categoryID), tostring(info and info.learned), tostring(C_SpellBook.IsSpellKnown(recipeID)))
-				--@end-debug@
 				db.itemRecipe[itemID] = recipeID
 				db.recipeItems[recipeID] = db.recipeItems[recipeID] or {}
 				if not tContains(db.recipeItems[recipeID], itemID) then
@@ -734,7 +786,7 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 			end
 			GameTooltip_AddColoredDoubleLine(tooltip, name or UNKNOWN, where, HIGHLIGHT_FONT_COLOR, GRAY_FONT_COLOR,
 				false, MARK_TEXT_INDENT)
-			local questNPC = observation.quest and (ns.GetNPC(observation.npc) and observation.npc or observation.finisher)
+			local questNPC = observation.quest and ns.QuestNPC(observation)
 			local questNPCName = questNPC and ns.NPCName(questNPC)
 			if questNPCName then
 				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
@@ -754,11 +806,8 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 end
 
 
--- Without a title: the rank tooltip names its own rows.
-function ns.AddEntryLines(tooltip, entries, detailed)
-	for _, kind in ipairs(ns.sourceOrder) do
-		AddKindLines(tooltip, entries, kind, detailed, true)
-	end
+function ns.UnknownSourceText()
+	return MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN))
 end
 
 -- appended: the tooltip already holds the game's tooltip for what the recipe makes,
@@ -772,10 +821,12 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	end
 	local entries = ns.GetSources(recipeInfo)
 	if not entries then
-		GameTooltip_AddNormalLine(tooltip, MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN)))
+		GameTooltip_AddNormalLine(tooltip, ns.UnknownSourceText())
 		return
 	end
-	ns.AddEntryLines(tooltip, entries, detailed)
+	for _, kind in ipairs(ns.sourceOrder) do
+		AddKindLines(tooltip, entries, kind, detailed, true)
+	end
 end
 
 -- Faction comes from the recipe's tooltip, a specialization from the made item's.
@@ -838,9 +889,13 @@ local function IsUnmet(color)
 end
 
 local loadingItems = {}
+-- [recipeID] = true while its made item is loaded but its tooltip came back without lines: no load is left to answer,
+-- so the list's filters ask these again (ns.KnownRecipeLock).
+local unfilled = {}
 
 -- recipeSpecs: false for no specialization requirement, MET, or the requirement text when unmet.
--- specialized: professions where the character meets one, the only sign of a picked specialization.
+-- specialized: [profession] = a recipe whose made item's line the character meets, the only sign of a picked
+-- specialization; that recipe is read again to tell the pick still holds.
 local MET = true
 local specialized = {}
 
@@ -882,17 +937,22 @@ function ns.ReadSpecialization(recipeID)
 		if not waiting then
 			waiting = {}
 			loadingItems[itemID] = waiting
-			Item:CreateFromItemID(itemID):ContinueOnItemLoad(function()
+			-- A failed load answers too. Reading again from here would ask again at once, forever;
+			-- the recipe's next read asks.
+			Item:CreateFromItemID(itemID):ContinueOnItemLoad(function(_, success)
 				loadingItems[itemID] = nil
+				if not success then return end
 				for waitingRecipeID in pairs(waiting) do
 					ns.ReadSpecialization(waitingRecipeID)
 				end
+				if ns.LocksRead then ns.LocksRead() end
 			end)
 		end
 		waiting[recipeID] = true
 		return nil
 	end
 	local lines = TooltipLines(C_TooltipInfo.GetItemByID(itemID))
+	unfilled[recipeID] = not lines or nil
 	if not lines then
 		return nil
 	end
@@ -913,7 +973,11 @@ function ns.ReadSpecialization(recipeID)
 	end
 	local profession = Profession(recipeID)
 	if state == MET and profession then
-		specialized[profession] = true
+		specialized[profession] = recipeID
+	elseif profession and specialized[profession] == recipeID then
+		-- Its line no longer met: the pick was dropped or changed, whenever its item answered.
+		specialized[profession] = nil
+		ns.ForgetSpecialization()
 	end
 	facts.spec[recipeID], recipeSpecs[recipeID] = hasLine or false, state
 	return state
@@ -921,13 +985,12 @@ end
 
 function ns.HasSpecialization(recipeID)
 	local profession = Profession(recipeID)
-	return profession and specialized[profession] or false
+	return profession and specialized[profession] ~= nil or false
 end
 
 -- The requirement text when a specialization other than the made item's is picked;
 -- false for no lock, nil while data loads. Nothing locks before a specialization is picked.
-function ns.GetRecipeLock(recipeID)
-	local state = ns.ReadSpecialization(recipeID)
+local function Lock(recipeID, state)
 	if state == nil then
 		return nil
 	end
@@ -935,7 +998,25 @@ function ns.GetRecipeLock(recipeID)
 	return state ~= MET and state and profession and specialized[profession] and state or false
 end
 
-function ns.ClearRecipeLocks()
+function ns.GetRecipeLock(recipeID)
+	return Lock(recipeID, ns.ReadSpecialization(recipeID))
+end
+
+-- The lock as last read: nil when not read since the last clear. The list's filters run in one call, so this reads an item
+-- only for a recipe whose loaded item's tooltip came back empty (docs/design.md, "Filter arrow").
+function ns.KnownRecipeLock(recipeID)
+	if recipeSpecs[recipeID] == nil and unfilled[recipeID] then return ns.GetRecipeLock(recipeID) end
+	return Lock(recipeID, recipeSpecs[recipeID])
+end
+
+-- keepPicked: a skill change reads each pick's recipe again, which drops the pick if it no longer reads met.
+function ns.ClearRecipeLocks(keepPicked)
 	wipe(recipeSpecs)
-	wipe(specialized)
+	if not keepPicked then
+		wipe(specialized)
+		return
+	end
+	for _, recipeID in pairs(specialized) do
+		ns.ReadSpecialization(recipeID)
+	end
 end
