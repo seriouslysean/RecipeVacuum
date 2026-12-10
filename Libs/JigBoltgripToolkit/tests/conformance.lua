@@ -1280,7 +1280,7 @@ end
 
 -- Temporary lines (docs/rules.md, "Working build"): Troubleshooting.lua names each once, `-- question <event>:
 -- <question>`. An entry no Trace writes is answered and goes; a listed Trace outside a debug block must be one a tester
--- build keeps (read from the module as loaded above), or release code carries a line nobody reads.
+-- build keeps, a beta's or a release's (read from the module as loaded above), or release code carries a line nobody reads.
 local questions, traced = {}, {}
 for line in ((Read(addonDir .. "/Troubleshooting.lua") or "") .. "\n"):gmatch("(.-)\n") do
 	local event, question = line:match("^%s*%-%- question ([a-z][a-z0-9 ]-): (%S.*)$")
@@ -1295,7 +1295,11 @@ for _, file in ipairs(files) do
 		if event and traced[event] then table.insert(traced[event], { file = file, debug = inDebug }) end
 	end
 end
-local kept = type(ns.module) == "table" and type(ns.module.testerKeep) == "table" and ns.module.testerKeep or {}
+local kept = {}
+for _, field in ipairs({ "testerKeep", "releaseKeep" }) do
+	local list = type(ns.module) == "table" and type(ns.module[field]) == "table" and ns.module[field] or {}
+	for event in pairs(list) do kept[event] = true end
+end
 for _, entry in ipairs(questions) do
 	local loose = {}
 	for _, at in ipairs(traced[entry.event]) do
