@@ -323,16 +323,17 @@ end
 -- module.releaseKeep, which a beta keeps too. A share line not listed is left out, so a new one cannot fill a player's log
 -- unasked: one sync's routine lines filled the 4,000 (2,212 in 24 minutes from 3 peers; decision 0101 names the logs).
 local RELEASE_KEEP = { input = true, ["handler error"] = true, state = true, character = true, ["saved held"] = true,
-	["saved repaired"] = true }
+	["saved repaired"] = true, ["watch on"] = true }
 -- The share's session counts, its failures (what went wrong, rare in a working sync) and the lines that say why sharing did
--- nothing: the switches, chat, the client's restrictions and the prefixes it took.
+-- nothing: the switches, chat, the client's restrictions and the prefixes it took. And each validation, on both sides: one a
+-- sender's session, and the only line that says a receiver's cursor went back to 0.
 -- A failure a peer can repeat at will (a row, a whisper) is counted on the session line instead (Ignored).
 local SHARE_RELEASE = { "session", "request dropped", "request capped", "no answer", "gave up", "send failed", "not sent",
 	"batch rejected", "rows skipped", "reply missing", "chunks dropped", "wait dropped", "whisper paused", "lockdown",
-	"disconnected", "connected", "chat", "restrictions", "prefixes" }
--- A beta's too: each request answered, a send that took more than one message or failed, and the other lines written once a
--- session.
-local SHARE_BETA = { "request", "data sent", "loaded", "generation kept", "counter reset", "way kept", "arrival shape", "own id",
+	"disconnected", "connected", "chat", "restrictions", "prefixes", "validation", "validated" }
+-- A beta's too: each request answered, a send that took more than one message or failed, a split message heard (its other
+-- side), and the other lines written once a session.
+local SHARE_BETA = { "request", "data sent", "chunks heard", "loaded", "generation kept", "counter reset", "way kept", "arrival shape", "own id",
 	"arrival lookups" }
 local TESTER_KEEP = {}
 for event in pairs(RELEASE_KEEP) do TESTER_KEEP[event] = true end
@@ -646,7 +647,9 @@ function work:StartLog(module, saved, handlers)
 	if cpu then core:Log(module, cpu) end
 	if fresh then
 		core:StartRun(module)
-		core:Log(module, date("%Y-%m-%d %H:%M:%S ") .. core.LogLine("watch on", LinePlace(module)), true)
+		if Kept(module, "watch on") then
+			core:Log(module, date("%Y-%m-%d %H:%M:%S ") .. core.LogLine("watch on", LinePlace(module)), true)
+		end
 	end
 	-- A save held at load, and so a share that stays off, shows in every build's log.
 	if module.savedHeld then self:Trace(module, "saved held", "reason", module.savedHeld, "sharing", false) end
