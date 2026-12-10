@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Recipe Vacuum
-## Notes: There are way too many recipes for sale around here! Some use materials I don't have access to, and others are just too expensive. I didn't feel like thinking about it anymore, so I "repurposed" the guild vacuum to siphon up the information for me. Now I'm free to go smash something worth a few silver instead!
+## Notes: Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recipe Vacuum remembers every recipe you come across and where you saw it.
 ## Category: Jig Boltgrip's Toolkit
 ## Author: Jig Boltgrip
 ## Version: @project-version@

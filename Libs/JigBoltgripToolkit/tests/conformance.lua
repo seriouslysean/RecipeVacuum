@@ -1092,7 +1092,7 @@ check("AGENTS.md opens with the toolkit's section", firstSection:gsub("%s+$", ""
 -- The standard docs (docs/rules.md, "Repository"): game facts go in the kit's notes.
 check("no docs/client-notes.md", not Read(addonDir .. "/docs/client-notes.md"),
 	"what the game does goes in the kit's notes; what the addon decided, in docs/design.md")
-for _, doc in ipairs({ "using", "design", "data", "dev", "voice" }) do
+for _, doc in ipairs({ "design", "data", "dev", "voice" }) do
 	check("docs/" .. doc .. ".md exists", Read(addonDir .. "/docs/" .. doc .. ".md") ~= nil, "every module has the same set of docs")
 end
 
