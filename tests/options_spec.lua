@@ -115,6 +115,35 @@ describe("options per character", function()
 		assert(#wrong == 0, "not a first load " .. table.concat(wrong, "; "))
 	end)
 
+	-- Fails if a save fault is not said for its cause: a save that is not a table, once at the login that backs it up; a
+	-- save from a newer version, at each login while it is there.
+	it("a save fault says its own line, as often as its cause holds", function()
+		local said = {}
+		ClientG.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) said[#said + 1] = text end }
+		local function Heard(report)
+			local count = 0
+			for _, text in ipairs(said) do if text:find(report, 1, true) then count = count + 1 end end
+			return count
+		end
+		local jammed, newer = "Malfunction detected! Saved entries unreadable! Backed up and starting over!",
+			"Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!"
+		local wrong = {}
+		for _, case in ipairs({
+			{ name = "a save that is not a table", account = function() return "damaged" end, line = jammed, other = newer, times = 1 },
+			{ name = "a save from a newer version", account = function() return { schema = 99 } end, line = newer, other = jammed, times = 2 },
+		}) do
+			said = {}
+			local account = case.account()
+			login(account, nil)
+			login(ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB) -- the next login, on what the first left
+			if Heard(case.line) ~= case.times or Heard(case.other) ~= 0 then
+				wrong[#wrong + 1] = ("%s: said %d times, the other line %d"):format(case.name, Heard(case.line), Heard(case.other))
+			end
+		end
+		ClientG.DEFAULT_CHAT_FRAME = nil
+		assert(#wrong == 0, table.concat(wrong, "; "))
+	end)
+
 	-- Fails if a character with Share My Finds on could send what a character with it off found (kit decision 0103).
 	it("Share My Finds off on one character is off on the next", function()
 		local account = { schema = 17, found = { recipes = {}, items = {} } }

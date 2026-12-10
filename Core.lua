@@ -445,7 +445,8 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	local firstLoad = type(_G[addonName .. "CharDB"]) ~= "table"
 	local db, options = toolkit:LoadSaved(ns.module, addonName .. "DB", { schema = SCHEMA, migrations = migrations,
 		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
-		character = addonName .. "CharDB", characterDefaults = optionDefaults, characterMigrations = characterMigrations })
+		character = addonName .. "CharDB", characterDefaults = optionDefaults, characterMigrations = characterMigrations,
+		unreadable = ns.voice.savedRepaired, newer = ns.voice.savedNewer })
 	if firstLoad then
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end

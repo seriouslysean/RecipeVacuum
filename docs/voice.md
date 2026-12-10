@@ -16,6 +16,8 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 - "3 recipes whispered to you!": recipes linked in a whisper (Everything).
 - "Coordinates locked! Stephen Ryback triangulated in Stormwind City! [Map Pin Location] deployed!": a press set a map pin (any level).
 - "Hostiles detected! Refusing to triangulate under fire!": once a session, combat greyed out Map Pin (any level).
+- "Malfunction detected! Saved entries unreadable! Backed up and starting over!", after the noise "sputters and grinds": once, at the login that finds a saved file that is not a table and backs it up (always; Show Chat Alerts does not turn it off).
+- "Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!", after the noise "clicks rapidly": at each login while the saved file is from a newer version (always; Show Chat Alerts does not turn it off).
 - Add "N entries traced!" when recipes only seen before got their first source.
 
 ## Counting
