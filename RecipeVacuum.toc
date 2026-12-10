@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Recipe Vacuum
-## Notes: The amount of recipes being sold around here is way too high! Some I don't understand, but most I just can't afford. I "repurposed" the guild vacuum to siphon up the telemetry for me, so I can go smash something worth a few silver instead!
+## Notes: There are way too many recipes for sale around here! Some use materials I don't have access to, and others are just too expensive. I didn't feel like thinking about it anymore, so I "repurposed" the guild vacuum to siphon up the information for me. Now I'm free to go smash something worth a few silver instead!
 ## Category: Jig Boltgrip's Toolkit
 ## Author: Jig Boltgrip
 ## Version: @project-version@

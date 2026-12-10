@@ -5,7 +5,7 @@
 
 > The name's Jig Boltgrip! I make gadgets to make my life easier. Why, you ask? It's simple. I may be smart, but I'm a warrior at heart. Every second saved is another for smashing!
 
-The amount of recipes being sold around here is way too high! Some I don't understand, but most I just can't afford. I "repurposed" the guild vacuum to siphon up the telemetry for me, so I can go smash something worth a few silver instead!
+There are way too many recipes for sale around here! Some use materials I don't have access to, and others are just too expensive. I didn't feel like thinking about it anymore, so I "repurposed" the guild vacuum to siphon up the information for me. Now I'm free to go smash something worth a few silver instead!
 
 ## Features
 
