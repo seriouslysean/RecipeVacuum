@@ -38,7 +38,7 @@ Open an issue on [GitHub](https://github.com/seriouslysean/RecipeVacuum/issues) 
 
 `_forever_\WTF\Account\<account>\SavedVariables\RecipeVacuum.lua`
 
-Part of [Jig Boltgrip's Toolkit](https://github.com/seriouslysean/JigBoltgripToolkit), the main repository: the shared library, the standards and the list of addons.
+Part of [Jig Boltgrip's Toolkit](https://github.com/seriouslysean/JigBoltgripToolkit).
 
 ## Install
 
