@@ -64,7 +64,7 @@ Reference material lives in `docs/`; code comments stay short and point there.
 
 | Doc | Holds |
 |---|---|
-| [docs/using.md](docs/using.md) | What a player does with it |
+| [README.md](README.md) | What a player does with it: the project page |
 | [docs/design.md](docs/design.md) | This addon's rules and choices, each with its test or measurement; known gaps; what is not seen in game |
 | [docs/data.md](docs/data.md) | Saved data and the sharing wire |
 | [docs/voice.md](docs/voice.md) | The chat voice: rules, sources, delivery |
