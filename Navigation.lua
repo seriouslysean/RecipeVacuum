@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: README.md, "License".
-
 local _, ns = ...
 
 -- Right from a row goes to the details and left from the details back to the row, through

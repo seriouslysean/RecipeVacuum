@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: README.md, "License".
-
 -- Development commands and their log, all in debug blocks. A tagged build keeps them as a tester build,
 -- whose log keeps only listed lines (docs/dev.md, "Working build").
 local addonName, ns = ...

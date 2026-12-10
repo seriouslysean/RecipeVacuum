@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: README.md, "License".
-
 -- The working build records each view the addon names once per session, a frame after its
 -- condition first holds. The whole file is a debug block, so a release build has none.
 --@debug@

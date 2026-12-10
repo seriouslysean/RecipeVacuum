@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: README.md, "License".
-
 local _, ns = ...
 
 -- Map pins for recipe sources. A pin is the user waypoint, super-tracked, and the map opens

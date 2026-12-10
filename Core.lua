@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: README.md, "License".
-
 local addonName, ns = ...
 ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)
 local toolkit = ns.toolkit

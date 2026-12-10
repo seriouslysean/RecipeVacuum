@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: the toolkit's README.md, "License".
-
 -- What exists once per game session: the module registry and the toolkit's settings page, /boltgrip, the copy window,
 -- log storage and views, the fault listeners and the corner label. LibStub keeps the newest copy.
 
@@ -8,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 126
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 127
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
