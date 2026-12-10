@@ -6,13 +6,60 @@ Client: WoW Forever 1.60.1 (Interface 16001; measured on builds 71037 to 71139),
 
 ## Toolkit
 
-A module of Jig Boltgrip's Toolkit. Every module follows the toolkit's shared [standards](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/rules.md) and meets its [quality bar](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/rules.md#part-4-quality-bar) before a release; this file adds only what is specific to this module. `Libs/JigBoltgripToolkit` is the toolkit's own file: change it in the toolkit repository, never here.
+This is a module of Jig Boltgrip's Toolkit.
 
-- `scripts/check` runs everything CI runs. Turn on the pre-push hook once per clone with `git config core.hooksPath .githooks`, and never skip it. A clone symlinked into the game's `AddOns` folder also sets `git config core.fileMode false`; a new script gets its execute bit with `git update-index --chmod=+x`.
-- Find Blizzard's form for a job first, from its source; a departure needs a measured reason, the owner's approval and an entry in the module's `docs/design.md`, "Departs from Blizzard".
-- Mouse and keyboard and gamepad are both first-class: nothing releases until both are checked in game.
-- Comments say why or a measurement, never history; decisions go in the toolkit's [docs/decisions](https://github.com/seriouslysean/JigBoltgripToolkit/tree/main/docs/decisions).
-- Review each committed batch and each release or Deck copy with the toolkit's `module-review` skill (`~/Developer/JigBoltgripToolkit/.claude/skills/module-review/SKILL.md`).
+- Follow the toolkit's [rules](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/rules.md).
+- Meet its [quality bar](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/rules.md#part-4-quality-bar) before a release.
+- Add only this module's own rules below.
+- Never change `Libs/JigBoltgripToolkit` here. Change it in the toolkit repository.
+
+Check.
+
+- Run `scripts/check` before every push. It runs everything CI runs.
+- Turn the hook on once per clone with `git config core.hooksPath .githooks`.
+- Never skip the hook.
+- Set `git config core.fileMode false` in a clone symlinked into the game's `AddOns` folder.
+- Give a new script its bit with `git update-index --chmod=+x`.
+
+Build.
+
+- Find Blizzard's form for a job first, from its source.
+- Get a measured reason and the owner's approval before a departure.
+- Record a departure in `docs/design.md`, "Departs from Blizzard".
+- Check mouse and keyboard and gamepad in game before a release.
+- Read saved data and the game's data before stating a game fact or asking for one.
+- Put decisions in the toolkit's [docs/decisions](https://github.com/seriouslysean/JigBoltgripToolkit/tree/main/docs/decisions).
+
+Write.
+
+- Write short imperative lines.
+- Give each line one idea.
+- Use plain, everyday words.
+- State the fact. Cut filler, history and inline reasons.
+- Never join clauses with a colon or semicolon.
+- Keep exact names and numbers.
+- Write only what was asked.
+- Say why or a measurement in a comment. Never history.
+
+Answer.
+
+- Restate a missed point in one line. Wait for a yes.
+- Answer why with the effect seen in game and one example.
+- Write the rule the first time a correction costs a round.
+
+Test in game.
+
+- Write steps for one module at a time.
+- Give each step one named action.
+- Use buttons and menu actions only.
+- Ask for no Reload UI or settings change unless it is the test.
+
+Skills are in `~/Developer/JigBoltgripToolkit/.claude/skills/<name>/SKILL.md`.
+
+- Build with `module-build`.
+- Review every committed batch, release and Deck copy with `module-review`.
+- Debug, profile or measure in game with `module-profile`. Ask one question per run.
+- Audit every client update with `client-audit`.
 
 ## Rules
 
