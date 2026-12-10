@@ -27,6 +27,9 @@ Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recip
 ## Features
 
 - Lists recipes you haven't learned
+- Filters by what you can learn and where it comes from
+- Shows the next profession rank and where to learn it
+- Opens and closes from a button on the Professions window
 - Shows who sells, teaches or drops them
 - Can mark the place on your map
 - Adds recipes from vendors, trainers, quests and loot
