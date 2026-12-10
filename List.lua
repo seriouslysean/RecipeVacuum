@@ -304,8 +304,9 @@ local function NameColor(recipeInfo, inReach)
 	return inReach and HIGHLIGHT_FONT_COLOR or DISABLED_FONT_COLOR
 end
 
--- A rank not reached is in reach when it is the next one, learned only after the one before it, and what a trainer recorded
--- it requires is met; the next one with nothing recorded, as a recipe with no required skill (Ranks.lua, MakeRank).
+-- A rank not reached is in reach when it is the next one, learned only after the one before it, and its requirements are
+-- met: the skill a trainer recorded, and the level a trainer recorded, else the spell's learned level above 1. The next one
+-- with no skill recorded is in reach on its level alone, as a recipe with no required skill (Ranks.lua, MakeRank).
 local function RankInReach(rank, profession)
 	local cap = profession and ns.RankCap(profession)
 	return cap ~= nil and rank.band <= ns.NextBand(cap)
