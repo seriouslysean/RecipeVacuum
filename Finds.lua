@@ -82,38 +82,41 @@ end
 
 -- Called by the toolkit for each row of a kind this
 -- version reads; false carries the reason the log shows.
+-- Number fields, each with its own refusal: a reason is a fixed snake_case code, never built from the row (kit docs/sharing.md).
+local NUMBER_FIELDS = { b = "bad_field_b", sk = "bad_field_sk", c = "bad_field_c", p = "bad_field_p", sp = "bad_field_sp" }
+
 local function ValidRow(row)
-	if not SourceField(row) then return false, "has no valid source" end
+	if not SourceField(row) then return false, "no_valid_source" end
 	-- An ID that is not a recipe item would wait in pendingItems for good.
-	if row.i and not ns.IsRecipeItem(row.i) then return false, "item is not a recipe item" end
-	if row.r and not C_TradeSkillUI.GetTradeSkillLineForRecipe(row.r) then return false, "recipe is unknown" end
+	if row.i and not ns.IsRecipeItem(row.i) then return false, "item_not_recipe_item" end
+	if row.r and not C_TradeSkillUI.GetTradeSkillLineForRecipe(row.r) then return false, "recipe_unknown" end
 	-- Each kind carries only its own identity: a quest ID on quests, a drop's origin on drops.
 	-- Absent means nil: false is a value a peer can send, and it would be saved as the source.
-	if row.k ~= "quest" and row.q ~= nil then return false, "carries a quest ID" end
+	if row.k ~= "quest" and row.q ~= nil then return false, "carries_quest_id" end
 	for _, field in ipairs({ "o", "ci", "fi", "z", "a", "di", "cn" }) do
-		if row.k ~= "drop" and row[field] ~= nil then return false, "carries a drop's fields" end
+		if row.k ~= "drop" and row[field] ~= nil then return false, "carries_drop_fields" end
 	end
-	if not (OptionalID(row.a) and OptionalID(row.di) and OptionalID(row.cn)) then return false, "bad area, instance or count" end
-	if (row.x == nil) ~= (row.y == nil) then return false, "position has one coordinate" end
-	if not (wire.Optional(wire.Name, row.nm, MAX_NAME_LENGTH) and wire.Optional(wire.Name, row.on, MAX_NAME_LENGTH)) then return false, "bad name" end
-	if not (OptionalID(row.n) and OptionalID(row.fn) and OptionalID(row.gi)) then return false, "bad NPC, finisher or giver item" end
-	if row.m ~= nil and not (PositiveID(row.m) and C_Map.GetMapInfo(row.m)) then return false, "unknown map" end
-	if row.fi ~= nil and not (PositiveID(row.fi) and C_Map.GetMapInfo(row.fi)) then return false, "unknown fishing zone" end
-	if row.z ~= nil and not (PositiveID(row.z) and C_Map.GetMapInfo(row.z)) then return false, "unknown roll zone" end
-	if not (wire.Optional(wire.Coordinate, row.x) and wire.Optional(wire.Coordinate, row.y)) then return false, "coordinate out of range" end
-	if row.f ~= nil and not FACTIONS[row.f] then return false, "bad faction" end
-	if row.nf ~= nil and not NPC_FACTIONS[row.nf] then return false, "bad NPC faction" end
-	if row.s ~= nil and not wire.Time(row.s) then return false, "seen time is not a past time" end
-	for _, field in ipairs({ "b", "sk", "c", "p", "sp" }) do
-		if not wire.Optional(wire.Number, row[field]) then return false, "bad " .. field end
+	if not (OptionalID(row.a) and OptionalID(row.di) and OptionalID(row.cn)) then return false, "bad_area_instance_or_count" end
+	if (row.x == nil) ~= (row.y == nil) then return false, "one_coordinate" end
+	if not (wire.Optional(wire.Name, row.nm, MAX_NAME_LENGTH) and wire.Optional(wire.Name, row.on, MAX_NAME_LENGTH)) then return false, "bad_name" end
+	if not (OptionalID(row.n) and OptionalID(row.fn) and OptionalID(row.gi)) then return false, "bad_npc_finisher_or_giver_item" end
+	if row.m ~= nil and not (PositiveID(row.m) and C_Map.GetMapInfo(row.m)) then return false, "unknown_map" end
+	if row.fi ~= nil and not (PositiveID(row.fi) and C_Map.GetMapInfo(row.fi)) then return false, "unknown_fishing_zone" end
+	if row.z ~= nil and not (PositiveID(row.z) and C_Map.GetMapInfo(row.z)) then return false, "unknown_roll_zone" end
+	if not (wire.Optional(wire.Coordinate, row.x) and wire.Optional(wire.Coordinate, row.y)) then return false, "coordinate_out_of_range" end
+	if row.f ~= nil and not FACTIONS[row.f] then return false, "bad_faction" end
+	if row.nf ~= nil and not NPC_FACTIONS[row.nf] then return false, "bad_npc_faction" end
+	if row.s ~= nil and not wire.Time(row.s) then return false, "seen_not_past" end
+	for field, reason in pairs(NUMBER_FIELDS) do
+		if not wire.Optional(wire.Number, row[field]) then return false, reason end
 	end
-	if row.sp ~= nil and not PositiveID(row.sp) then return false, "bad spell" end
-	if not (wire.Optional(wire.Flag, row.l) and wire.Optional(wire.Flag, row.ch)) then return false, "bad flag" end
-	if not (OptionalID(row.wc) and OptionalID(row.wr) and OptionalID(row.wl)) then return false, "bad finder" end
+	if row.sp ~= nil and not PositiveID(row.sp) then return false, "bad_spell" end
+	if not (wire.Optional(wire.Flag, row.l) and wire.Optional(wire.Flag, row.ch)) then return false, "bad_flag" end
+	if not (OptionalID(row.wc) and OptionalID(row.wr) and OptionalID(row.wl)) then return false, "bad_finder" end
 	-- Skill line and rank pairs, "164:210,185:75": digits
 	-- only, and at most as long as a character's professions.
 	if row.wp ~= nil and not (type(row.wp) == "string" and #row.wp <= MAX_SKILLS_LENGTH and row.wp:find("^%d+:%d+[%d:,]*$")) then
-		return false, "bad finder skills"
+		return false, "bad_finder_skills"
 	end
 	return true
 end
