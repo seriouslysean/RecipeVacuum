@@ -6,8 +6,19 @@
 
 Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recipe Vacuum remembers every recipe you come across and where you saw it.
 
+![The panel, where a recipe comes from, the map pin and the chat alert](docs/media/main.png)
+
+<details>
+<summary>More images</summary>
+
 ![The panel beside the profession window, with a mouse](docs/media/1-panel-mouse.png)
 ![The panel beside the profession window, on a gamepad](docs/media/2-panel-gamepad.png)
+![The first choice](docs/media/3-first-choice.png)
+![Where a recipe comes from](docs/media/4-where-it-comes-from.png)
+![The map pin](docs/media/5-map-pin.png)
+![The chat alert](docs/media/6-chat-alert.png)
+
+</details>
 
 > The name's Jig Boltgrip! I make gadgets to make my life easier. Why, you ask? It's simple. I may be smart, but I'm a warrior at heart. Every second saved is another for smashing!
 >
