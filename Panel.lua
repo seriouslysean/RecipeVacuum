@@ -536,18 +536,14 @@ end
 
 -- The link button's atlases (Blizzard_ProfessionsCrafting.lua:31-51) in a dropdown's order: pressed over hover, hover,
 -- held down off the button, then normal (Blizzard_Menu/Mainline/MenuTemplates.lua:2-17, GetWowStyle1ArrowButtonState).
--- Open holds the hover square, as the window's concentration toggle checks with its highlight art
--- (Blizzard_ProfessionsTemplates.xml:362-363; docs/design.md, "Toggle"). Over is set by OnEnter, which the
--- gamepad cursor runs too (FocusEnter, SmartNavigation.lua:747-751).
+-- Open holds the pressed square, as a micro button stays pushed while its window is open
+-- (Blizzard_MicroMenu/Mainline/MainMenuBarMicroButtons.lua:482; docs/design.md, "Toggle"). Over is set by OnEnter,
+-- which the gamepad cursor runs too (FocusEnter, SmartNavigation.lua:747-751).
 local function ToggleLook(toggle)
 	local atlas = TOGGLE_NORMAL
-	if toggle.down and toggle.over then
+	if toggle.down or not Closed() then
 		atlas = TOGGLE_PRESSED
 	elseif toggle.over then
-		atlas = TOGGLE_HOVER
-	elseif toggle.down then
-		atlas = TOGGLE_PRESSED
-	elseif not Closed() then
 		atlas = TOGGLE_HOVER
 	end
 	toggle.Background:SetAtlas(atlas, TextureKitConstants.UseAtlasSize)
