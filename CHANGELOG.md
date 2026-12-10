@@ -1,10 +1,20 @@
 # Changelog
 
-## Unreleased
+## v0.1.0-beta.6 (2026-12-09)
 
 ### Added
 
 - Show and hide the recipe panel by the button beside the profession window's link button
+- Filter the recipe panel by reach, source and Already Known, with a reset
+- Show learned recipes with a check when Already Known is ticked
+- List each profession rank not reached, with its requirements and sources
+
+### Changed
+
+- Reword the chat lines for a linked profession and a whisper
+- Rename Export Recipe Sources to Copy Recipe Sources
+- Keep a smaller log
+- Rewrite the description in Jig's words
 
 ### Fixed
 
@@ -13,6 +23,9 @@
 - Name a quest's NPC in its chat lines, and its title only when nothing better can be shown
 - Scroll Map Pin's list of places when it is too long for the screen
 - Make none of the recipe panel's frames under the profession window in combat, where the Gamepad UI shows a blocked-action message for one
+- Close an open list with B, in combat and when focus leaves
+- Back up saved entries that cannot be read and start again, and say so in chat
+- Leave saved entries from a newer version unchanged, and say so in chat
 
 ## v0.1.0-beta.5 (2026-12-01)
 
