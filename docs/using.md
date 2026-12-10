@@ -5,7 +5,7 @@
 
 > The name's Jig Boltgrip! I make gadgets to make my life easier. Why, you ask? It's simple. I may be smart, but I'm a warrior at heart. Every second saved is another for smashing!
 
-Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recipe Vacuum remembers every recipe you come across and where you saw it.
+The amount of recipes being sold around here is way too high! Some I don't understand, but most I just can't afford. I "repurposed" the guild vacuum to siphon them all up for me, so I can go smash something worth a few silver instead!
 
 ## Features
 
