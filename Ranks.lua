@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: README.md, "License".
-
 local _, ns = ...
 
 -- Ranks come only from what the client shows, so no rank list ships.

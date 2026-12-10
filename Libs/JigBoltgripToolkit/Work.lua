@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: the toolkit's README.md, "License".
-
 -- Everything a module's own code calls: saved data, voice, options pages, commands, events, timing, the working-build log
 -- and sharing. Each addon loads this file into its own namespace at the version it shipped with, and gets ns.toolkit.
 -- What must exist once per session is in JigBoltgripToolkit.lua, called only through `core`.

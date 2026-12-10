@@ -1,5 +1,3 @@
--- GPL-3.0 with additional terms under section 7: README.md, "License".
-
 local _, ns = ...
 
 -- Only the recipe and its level are kept, never who or which channel.
