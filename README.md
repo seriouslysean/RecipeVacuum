@@ -32,6 +32,10 @@ You'll find these under AddOns, in Jig Boltgrip's Toolkit.
 - **Friends** includes recipes your friends, guild and group have found
 - **Self Found** only includes recipes your characters have found
 
+## Install
+
+Get it from [CurseForge](https://www.curseforge.com/wow/addons/recipe-vacuum), or download the latest [release](https://github.com/seriouslysean/RecipeVacuum/releases) and put the `RecipeVacuum` folder in the game's `Interface/AddOns` folder.
+
 ## Bugs, Suggestions?
 
 Open an issue on [GitHub](https://github.com/seriouslysean/RecipeVacuum/issues) and attach your log.
@@ -39,10 +43,6 @@ Open an issue on [GitHub](https://github.com/seriouslysean/RecipeVacuum/issues) 
 `_forever_\WTF\Account\<account>\SavedVariables\RecipeVacuum.lua`
 
 Part of [Jig Boltgrip's Toolkit](https://github.com/seriouslysean/JigBoltgripToolkit).
-
-## Install
-
-Get it from [CurseForge](https://www.curseforge.com/wow/addons/recipe-vacuum), or download the latest [release](https://github.com/seriouslysean/RecipeVacuum/releases) and put the `RecipeVacuum` folder in the game's `Interface/AddOns` folder.
 
 ## License
 
