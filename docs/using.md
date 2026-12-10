@@ -1,5 +1,7 @@
 # Using Recipe Vacuum
 
+Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recipe Vacuum remembers every recipe you come across and where you saw it.
+
 ![The panel beside the profession window, with a mouse](media/1-panel-mouse.png)
 ![The panel beside the profession window, on a gamepad](media/2-panel-gamepad.png)
 
