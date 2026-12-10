@@ -225,9 +225,11 @@ local function Repaired(globalName)
 end
 
 -- The player's line for a held or repaired save: a module's voiced line ({ noise, report }) in its voice, a string printed
--- plain (the form released kits take, docs/setup.md), anything else the kit's own line.
+-- plain (the form released kits take, docs/setup.md), anything else the kit's own line. A voiced line that fails to say gives
+-- the kit's line instead, so the load goes on; the log's saved line says said=false.
 local function TellSave(module, line, fallback)
-	if type(line) == "table" then return work:Say(module, line) end
+	if type(line) == "table" and pcall(work.Say, work, module, line) then return end
+	if type(line) == "table" then module.savedLineFailed = true end
 	work:Print(type(line) == "string" and line or fallback:format(module.title))
 end
 
@@ -242,6 +244,7 @@ local function Upgrade(target, steps, from, to, ...)
 end
 
 function work:LoadSaved(module, globalName, spec)
+	module.savedLineFailed = nil
 	local db, held = UsableSave(globalName, spec.schema)
 	local characterDb, characterHeld
 	if spec.character then
@@ -253,7 +256,6 @@ function work:LoadSaved(module, globalName, spec)
 	-- every peer would be asked for everything again. The log has not started yet; StartLog writes the held line.
 	if held == "newer" or characterHeld == "newer" then
 		module.savedHeld, module.savedRepaired = "newer", nil
-		TellSave(module, spec.newer, L["Saved data is from a newer version of %s; it was left unchanged."])
 		db, characterDb = {}, characterDb and {}
 		FillDefaults(db, spec.defaults)
 		db.schema = spec.schema
@@ -262,6 +264,7 @@ function work:LoadSaved(module, globalName, spec)
 			characterDb.schema = spec.schema
 		end
 		module.saved, module.characterSaved = db, characterDb
+		TellSave(module, spec.newer, L["Saved data is from a newer version of %s; it was left unchanged."])
 		return db, characterDb
 	end
 	module.savedHeld = nil
@@ -282,6 +285,10 @@ function work:LoadSaved(module, globalName, spec)
 	module.saved, module.characterSaved = db, characterDb
 	_G[globalName] = db
 	if characterDb then _G[spec.character] = characterDb end
+	-- Told before any step, so a step that fails cannot leave the repair untold: the next login finds a table.
+	if module.savedRepaired then
+		TellSave(module, spec.unreadable, L["Saved data for %s could not be read; it was set aside and started again."])
+	end
 	local version = type(db.schema) == "number" and db.schema or (spec.legacy and spec.legacy(db)) or spec.schema
 	-- A character table with no number is taken as current: it was made before the number was kept, and no step ran
 	-- for it.
@@ -291,10 +298,6 @@ function work:LoadSaved(module, globalName, spec)
 	if characterDb then Upgrade(characterDb, spec.characterMigrations, characterVersion, spec.schema) end
 	FillDefaults(db, spec.defaults)
 	if characterDb then FillDefaults(characterDb, spec.characterDefaults) end
-	-- Told once the tables are whole: a line that fails to say leaves no half-loaded save behind it.
-	if module.savedRepaired then
-		TellSave(module, spec.unreadable, L["Saved data for %s could not be read; it was set aside and started again."])
-	end
 	return db, characterDb
 end
 
@@ -325,17 +328,16 @@ end
 local RELEASE_KEEP = { input = true, ["handler error"] = true, state = true, character = true, ["saved held"] = true,
 	["saved repaired"] = true, ["watch on"] = true }
 -- The share's session counts, its failures (what went wrong, rare in a working sync) and the lines that say why sharing did
--- nothing: the switches, chat, the client's restrictions and the prefixes it took. And each validation, on both sides: one a
--- sender's session, and the only line that says a receiver's cursor went back to 0.
--- A refusal a peer can repeat at will (a row, a whisper) is written the first time for each reason, then counted on the session
--- line (Ignored), and so is an unasked batch that does not decode; a validation that resets a cursor, the first from each
--- sender.
+-- nothing: the switches, chat, the client's restrictions and the prefixes it took. And a validation on either side that resets
+-- a cursor, the only line that says it went back to 0, the first from each sender (Resets).
+-- A refusal a peer can repeat at will (a row, a whisper, an unasked batch refused) is written the first time for each reason,
+-- then counted on the session line (Ignored).
 local SHARE_RELEASE = { "session", "request dropped", "request capped", "no answer", "gave up", "send failed", "not sent",
 	"batch rejected", "rows skipped", "reply missing", "chunks dropped", "wait dropped", "whisper paused", "lockdown",
 	"disconnected", "connected", "chat", "restrictions", "prefixes", "validation", "validated", "request ignored",
 	"validation ignored", "row rejected" }
--- A beta's too: each request answered, a send that took more than one message or failed, a split message heard (its other
--- side), and the other lines written once a session.
+-- A beta's too: each request answered, a send that took more than one message or failed, the split reply it awaits heard (its
+-- other side), and the other lines written once a session.
 local SHARE_BETA = { "request", "data sent", "chunks heard", "loaded", "generation kept", "counter reset", "way kept", "arrival shape", "own id",
 	"arrival lookups" }
 local TESTER_KEEP = {}
@@ -655,8 +657,9 @@ function work:StartLog(module, saved, handlers)
 		end
 	end
 	-- A save held at load, and so a share that stays off, shows in every build's log.
-	if module.savedHeld then self:Trace(module, "saved held", "reason", module.savedHeld, "sharing", false) end
-	if module.savedRepaired then self:Trace(module, "saved repaired", "which", module.savedRepaired) end
+	local said = module.savedLineFailed and { "said", false } or {}
+	if module.savedHeld then self:Trace(module, "saved held", "reason", module.savedHeld, "sharing", false, unpack(said)) end
+	if module.savedRepaired then self:Trace(module, "saved repaired", "which", module.savedRepaired, unpack(said)) end
 end
 
 -- A line for the module's log while it is logging, built only then, and in a tester build only when its list keeps it.
@@ -666,15 +669,14 @@ function work:Trace(module, event, ...)
 	core:Log(module, core.LogLine(event, ...))
 end
 
--- Counts by name in one value, sorted, as name:count,... (the form of slow frame's ran=); nil for none. The names are strings. A
--- name's own "," or ":" is written ";", as LogValue writes a quote as an apostrophe, so free text (a module's reason for refusing
--- a row) reads back as one name.
+-- Counts by name in one value, sorted, as name:count,... (the form of slow frame's ran=); nil for none. The names are strings
+-- holding no "," or ":" (Ignored makes them so).
 local function CountList(counts)
 	local list = {}
 	for name in pairs(counts) do list[#list + 1] = name end
 	if #list == 0 then return nil end
 	table.sort(list)
-	for index, name in ipairs(list) do list[index] = name:gsub("[,:]", ";") .. ":" .. counts[name] end
+	for index, name in ipairs(list) do list[index] = name .. ":" .. counts[name] end
 	return table.concat(list, ",")
 end
 
@@ -1458,13 +1460,39 @@ end
 -- A message ignored or a row refused, counted by reason for the session line. A sender can repeat one at will, enough to fill a
 -- tester build's 4,000 lines, so a tester build writes only the first of each reason a session, which a copy taken mid-session
 -- or a crash still holds; a working build writes each.
+-- A module's reason is meant to be a fixed literal (sharing.md, "The module's part"), but may be anything. Anything but a string
+-- or number is NOT_TEXT; a control character, "|" or a separator of the session line's list is written ";" before counting, so
+-- two reasons are never one name and none splits a line. Past MAX_ROWS reasons for one event, the most one batch can give,
+-- the rest count as OTHER_REASONS with no line: literals never reach it, and reasons built from rows stop at one batch's worth.
+local NOT_TEXT, OTHER_REASONS = "not_text", "other"
 local function Ignored(share, event, reason, ...)
-	-- A module's reason may be any value; the session line sorts them as strings.
-	reason = tostring(reason)
+	local kind = type(reason)
+	reason = (kind == "string" or kind == "number") and tostring(reason):gsub("[%c|,:]", ";") or NOT_TEXT
 	local reasons = share.ignored[event]
 	local first = reasons[reason] == nil
+	if first then
+		share.reasonCount[event] = (share.reasonCount[event] or 0) + 1
+		if share.reasonCount[event] > MAX_ROWS then reason, first = OTHER_REASONS, false end
+	end
 	reasons[reason] = (reasons[reason] or 0) + 1
-	if first or not share.module.tester then Trace(share, event, "reason", reason, ...) end
+	if first or not share.module.tester and reason ~= OTHER_REASONS then Trace(share, event, "reason", reason, ...) end
+end
+
+-- A validation, on either side: a peer can bring one again as each answer lands, or by changing generation. A confirmation explains
+-- nothing later, and a reset, the cause of a re-ask from 0, needs only its first from each sender: a tester build writes that and
+-- counts the rest by outcome on the session line. One key per trusted sender reset, which the guild roster, the friends list and
+-- the session's groups bound.
+local function Resets(share, event, sender, reset, ...)
+	if share.module.tester then
+		local written = share.resetsWritten[event]
+		if not reset or written[sender] then
+			local counted, outcome = share.resetCounts[event], reset and "reset" or "kept"
+			counted[outcome] = (counted[outcome] or 0) + 1
+			return
+		end
+		written[sender] = true
+	end
+	Trace(share, event, ...)
 end
 
 -- The messages AceComm makes of a text (SendCommMessage).
@@ -1632,12 +1660,12 @@ function work:NewShare(module, spec)
 		counts = { hellos_sent = 0, hellos_heard = 0, offers_sent = 0, offers_heard = 0, requests_answered = 0,
 			batches_received = 0, batches_changed = 0, rows_received = 0, rows_rejected = 0, gave_up = 0, dropped = 0,
 			group_sent = 0, group_joined = 0, passive_received = 0, group_ignored = 0,
-			data_arrived = 0, sends_refused = 0, split_heard_others = 0,
+			data_arrived = 0, sends_refused = 0, split_heard_others = 0, split_dropped_others = 0,
 			probe_party = 0, probe_raid = 0, probe_instance = 0, probe_guild = 0, probe_whisper = 0,
 			own_party = 0, own_raid = 0, own_instance = 0, own_guild = 0 },
 		ignored = { ["probe ignored"] = {}, ["data ignored"] = {}, ["request ignored"] = {}, ["validation ignored"] = {},
-			["row rejected"] = {}, ["batch rejected"] = {} },
-		resetsWritten = {}, validationsCounted = {},
+			["row rejected"] = {}, ["batch rejected"] = {}, ["request dropped"] = {} },
+		resetsWritten = { validation = {}, validated = {} }, resetCounts = { validation = {}, validated = {} }, reasonCount = {},
 	}, { __index = Share })
 	self.shares[module.addon] = share
 	-- The connection events are registered while the share is connected (Share:UpdateEvents).
@@ -1756,23 +1784,31 @@ function Share:Since(after, limit)
 	return rows, self.exchange.revision
 end
 
+-- A refused batch. Group data no one asked for (passive) can come again at will, and may leave the position, so it is counted
+-- by reason (Ignored), an unreadable one by its step; the reply to this player's own request is written each time, its tries
+-- bounding it.
+local function Rejected(share, passive, reason, step, ...)
+	if passive then return Ignored(share, "batch rejected", step and (reason .. "_" .. step) or reason, ...) end
+	Trace(share, "batch rejected", "reason", reason, ...)
+end
+
 -- Checks a received batch and hands the valid rows of known kinds to the module. Returns whether anything
 -- changed and how many rows were dropped as invalid; nil for a batch that is not a list of rows (nothing written).
-function Share:Merge(rows, maxRows)
+function Share:Merge(rows, maxRows, passive)
 	local spec = self.spec
 	if type(rows) ~= "table" then
-		Trace(self, "batch rejected", "reason", "not_a_list")
+		Rejected(self, passive, "not_a_list")
 		return nil
 	end
 	if #rows > (maxRows or MAX_ROWS) then
-		Trace(self, "batch rejected", "rows", #rows, "limit", maxRows or MAX_ROWS)
+		Rejected(self, passive, "too_many_rows", nil, "rows", #rows, "limit", maxRows or MAX_ROWS)
 		return nil
 	end
 	local count, skipped, unknown = 0, 0, 0
 	local known = {}
 	for index, row in pairs(rows) do
 		if not wire.ID(index) or index > #rows or type(row) ~= "table" then
-			Trace(self, "batch rejected", "row", index, "reason", "not_a_table")
+			Rejected(self, passive, "not_a_table", nil, "row", index)
 			return nil
 		end
 		-- One bad row is dropped, not the batch: the same batch would be refused every time it is asked for.
@@ -1791,7 +1827,7 @@ function Share:Merge(rows, maxRows)
 		count = count + 1
 	end
 	if count ~= #rows then
-		Trace(self, "batch rejected", "reason", "gaps")
+		Rejected(self, passive, "gaps")
 		return nil
 	end
 	if unknown > 0 then Trace(self, "rows skipped", "count", unknown, "reason", "unknown_kind") end
@@ -2210,17 +2246,8 @@ function Share:AnswerValidation(sender, id, target, saved, cursor, rest)
 	end
 	local tip = self.ledger[saved]
 	local accepted = tip and cursor <= tip and cursor or 0
-	-- A peer can ask again as each answer lands. A confirmation explains nothing later, and a reset, the cause of a re-ask from
-	-- 0, needs only its first from each sender: a tester build writes that and counts the rest. One key per trusted sender
-	-- reset, which the guild roster, the friends list and the session's groups bound.
-	local reset = accepted ~= cursor
-	if self.module.tester and (not reset or self.resetsWritten[sender]) then
-		local outcome = reset and "reset" or "kept"
-		self.validationsCounted[outcome] = (self.validationsCounted[outcome] or 0) + 1
-	else
-		if reset then self.resetsWritten[sender] = true end
-		Trace(self, "validation", "name", sender, "collection", id, "saved", saved, "cursor", cursor, "tip", tip, "accepted", accepted)
-	end
+	Resets(self, "validation", sender, accepted ~= cursor, "name", sender, "collection", id, "saved", saved, "cursor", cursor,
+		"tip", tip, "accepted", accepted)
 	self:SendData(("%s %s %s %d"):format(KIND.RESULT, id, GENERATION, accepted), sender, true)
 end
 
@@ -2240,6 +2267,7 @@ function Share:Ask(peer)
 	Trace(self, "asked", "name", peer.sender, "collection", peer.id, "generation", peer.generation, "from", peer.after,
 		"to", peer.tip, "tries_left", peer.retries, "way", group and WAY_GROUP or WAY_WHISPER, "validate", peer.validate)
 	self:WatchChunks(true)
+	self.awaitedReply = self.readChunks and { sender = Ambiguate(peer.sender, "none"), whisper = not group } or nil
 	if peer.timer then peer.timer:Cancel() end
 	local exchange = self.exchange
 	if peer.validate then
@@ -2292,7 +2320,7 @@ function Share:Validated(peer, accepted)
 	local cursor = self.exchange.received[peer.id] or 0
 	local after = accepted == cursor and cursor or 0
 	self.validated[peer.id] = { generation = peer.generation, after = after }
-	Trace(self, "validated", "name", peer.sender, "collection", peer.id, "generation", peer.generation,
+	Resets(self, "validated", peer.sender, after ~= cursor, "name", peer.sender, "collection", peer.id, "generation", peer.generation,
 		"saved", self.exchange.receivedGeneration[peer.id], "cursor", cursor, "from", after)
 	peer.validate, peer.after, peer.retries = nil, after, REQUEST_RETRIES
 	if after < peer.tip then
@@ -2350,7 +2378,8 @@ function Share:QueuePeer(sender, id, generation, tip, repair)
 		"behind_request", active and true or false)
 	-- A request open under the sender's earlier generation can only be refused now.
 	if peer and peer == active and peer.id == id then
-		Trace(self, "request dropped", "name", sender, "reason", "new_generation")
+		-- A peer can change generation at will: counted, the first written.
+		Ignored(self, "request dropped", "new_generation", "name", sender)
 		return self:FinishRequest()
 	end
 	self:NextPeer()
@@ -2541,17 +2570,11 @@ function Share:ReadBatch(sender, way, channel, id, after, rest, passive)
 	-- A row is one revision, so a reply never holds more rows than the revisions it covers; one that does is refused.
 	if step then
 		-- A failure every build keeps; "received" below is the routine line.
-		-- Group data no one asked for can come again at will and leaves the position, so it is counted (Ignored); the reply to
-		-- this player's own request is written each time, its tries bounding it.
-		if passive then
-			Ignored(self, "batch rejected", "unreadable", "step", step, "name", sender, "collection", id, "from", after, "to", through)
-		else
-			Trace(self, "batch rejected", "reason", "unreadable", "step", step, "name", sender, "collection", id, "from", after, "to", through)
-		end
+		Rejected(self, passive, "unreadable", step, "step", step, "name", sender, "collection", id, "from", after, "to", through)
 	elseif count > through - after then
-		Trace(self, "batch rejected", "rows", count, "revisions", through - after)
+		Rejected(self, passive, "more_rows_than_revisions", nil, "rows", count, "revisions", through - after)
 	else
-		changed, skipped = self:Merge(rows)
+		changed, skipped = self:Merge(rows, nil, passive)
 	end
 	Trace(self, "received", "bytes", #encoded, "name", sender, "collection", id, "from", after, "to", through,
 		"result", step and "unreadable" or changed == nil and "rejected" or changed and "merged" or "nothing_new",
@@ -2650,7 +2673,7 @@ end
 
 -- While a request is out and the log is on, the data prefix's chunks are read as they arrive, beside AceComm on the same
 -- event, so the log can say how many came. The first event after the request ends stops it: the reply's last chunk may
--- reach AceComm first and end the request. Nothing is read between requests or in a release.
+-- reach AceComm first and end the request. Nothing is read between requests or with the log off.
 function Share:OnChunk(prefix, message, channel, sender)
 	self:CountArrival(prefix, channel, sender)
 	if not self.readChunks then return end
@@ -2750,6 +2773,25 @@ function Share:TraceLookups(channel, sender)
 	Trace(self, "arrival lookups", unpack(fields))
 end
 
+-- The reply a request awaits, from the sender asked: by whisper, or on a group channel for a group request. Ask sets it; the
+-- first split message that finishes for it, put together or dropped, takes it.
+function Share:Awaited(channel, sender)
+	local awaited = self.awaitedReply
+	if awaited and awaited.sender == sender and (channel == "WHISPER") == awaited.whisper then return awaited end
+	return nil
+end
+
+-- A split message's line. A tester build writes only the one reply this player awaits, the one its asked line is read against;
+-- a group's or guild's sync heard meanwhile, or the same sender again, is counted, one a message.
+local function ChunkLine(share, open, counter, event, ...)
+	if open.own and open.own == share.awaitedReply then
+		share.awaitedReply = nil
+		return Trace(share, event, ...)
+	end
+	Count(share, counter)
+	if not share.module.tester then Trace(share, event, ...) end
+end
+
 -- One line per split message put together, one per message AceComm drops: a next or last chunk with no first, or a
 -- first chunk that replaces an unfinished message. AceComm numbers no chunk, so a lost middle chunk shows only as
 -- fewer chunks than the sender's line says. A single-chunk message is logged where it is read.
@@ -2762,16 +2804,14 @@ function Share:ReadChunk(prefix, message, channel, sender)
 	local open = self.chunks[key]
 	if control == CHUNK_FIRST then
 		if open and self:IsTrusted(sender) then
-			Trace(self, "chunks dropped", "name", sender, "reason", open.noFirst and "no_first" or "first_again",
-				"chunks_seen", open.seen, "bytes", open.bytes)
+			ChunkLine(self, open, "split_dropped_others", "chunks dropped", "name", sender, "reason",
+				open.noFirst and "no_first" or "first_again", "chunks_seen", open.seen, "bytes", open.bytes)
 		end
-		-- Asked while the request is open: the reply's last chunk may end it before this reads that chunk.
-		local active = self.active
-		self.chunks[key] = { seen = 1, bytes = #message - 1, own = active ~= nil and Ambiguate(active.sender, "none") == sender }
+		self.chunks[key] = { seen = 1, bytes = #message - 1, own = self:Awaited(channel, sender) }
 		return
 	end
 	if not open then
-		open = { seen = 0, bytes = 0, noFirst = true }
+		open = { seen = 0, bytes = 0, noFirst = true, own = self:Awaited(channel, sender) }
 		self.chunks[key] = open
 	end
 	open.seen, open.bytes = open.seen + 1, open.bytes + #message - 1
@@ -2779,14 +2819,10 @@ function Share:ReadChunk(prefix, message, channel, sender)
 	self.chunks[key] = nil
 	if not self:IsTrusted(sender) then return end
 	if open.noFirst then
-		Trace(self, "chunks dropped", "name", sender, "reason", "no_first", "chunks_seen", open.seen, "bytes", open.bytes)
+		ChunkLine(self, open, "split_dropped_others", "chunks dropped", "name", sender, "reason", "no_first", "chunks_seen", open.seen,
+			"bytes", open.bytes)
 	else
-		-- A tester build writes only the reply to this player's own request, the one its asked line is read against; a group's
-		-- or guild's sync heard meanwhile is counted, one a batch.
-		if not open.own then Count(self, "split_heard_others") end
-		if open.own or not self.module.tester then
-			Trace(self, "chunks heard", "name", sender, "chunks_seen", open.seen, "bytes", open.bytes)
-		end
+		ChunkLine(self, open, "split_heard_others", "chunks heard", "name", sender, "chunks_seen", open.seen, "bytes", open.bytes)
 	end
 end
 
@@ -2990,9 +3026,11 @@ function Share:LogSession()
 		"probe_guild", counts.probe_guild, "probe_whisper", counts.probe_whisper, "own_party", counts.own_party,
 		"own_raid", counts.own_raid, "own_instance", counts.own_instance, "own_guild", counts.own_guild,
 		"data_arrived", counts.data_arrived, "sends_refused", counts.sends_refused, "split_heard_others", counts.split_heard_others,
+		"split_dropped_others", counts.split_dropped_others,
 		"probe_ignored", CountList(self.ignored["probe ignored"]), "data_ignored", CountList(self.ignored["data ignored"]),
 		"request_ignored", CountList(self.ignored["request ignored"]), "validation_ignored", CountList(self.ignored["validation ignored"]),
-		"row_rejected", CountList(self.ignored["row rejected"]), "validations_counted", CountList(self.validationsCounted),
+		"row_rejected", CountList(self.ignored["row rejected"]), "validations_counted", CountList(self.resetCounts.validation),
+		"validated_counted", CountList(self.resetCounts.validated), "request_dropped", CountList(self.ignored["request dropped"]),
 		"passive_rejected", CountList(self.ignored["batch rejected"]))
 end
 
