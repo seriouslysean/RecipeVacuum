@@ -97,6 +97,24 @@ describe("options per character", function()
 		assert(account.found.recipes[101][1].npc == 5, "the account's finds changed on a character's login")
 	end)
 
+	-- Fails if a character save the kit set aside, which loads as a first run, is not one: it would skip the account's start
+	-- options, and on a new install the first choice.
+	it("a character save that is not a table starts as a new character", function()
+		ClientG.DEFAULT_CHAT_FRAME = { AddMessage = function() end } -- the kit says the repair
+		local wrong = {}
+		for _, case in ipairs({
+			{ name = "on an account with start options", account = { schema = 22, newCharacter = { sourceLevel = 2, announceNewFinds = false } },
+				check = function(options) return options.announceNewFinds == false and options.levelPicked == true end },
+			{ name = "on a new install", account = nil,
+				check = function(options) return options.levelPicked == false and options.sourceLevel == 1 end },
+		}) do
+			local ns = login(case.account, "damaged")
+			if not case.check(ns.options) then wrong[#wrong + 1] = case.name end
+		end
+		ClientG.DEFAULT_CHAT_FRAME = nil
+		assert(#wrong == 0, "not a first load " .. table.concat(wrong, "; "))
+	end)
+
 	-- Fails if a character with Share My Finds on could send what a character with it off found (kit decision 0103).
 	it("Share My Finds off on one character is off on the next", function()
 		local account = { schema = 17, found = { recipes = {}, items = {} } }

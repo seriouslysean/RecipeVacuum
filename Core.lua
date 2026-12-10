@@ -441,8 +441,8 @@ local characterMigrations = {
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	-- A character with no saved table yet starts from the account's options;
 	-- the migration alone would serve only the first character to log in.
-	local character = _G[addonName .. "CharDB"]
-	local firstLoad = character == nil
+	-- Read before the load: one that is not a table is set aside there and loads as a first run.
+	local firstLoad = type(_G[addonName .. "CharDB"]) ~= "table"
 	local db, options = toolkit:LoadSaved(ns.module, addonName .. "DB", { schema = SCHEMA, migrations = migrations,
 		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
 		character = addonName .. "CharDB", characterDefaults = optionDefaults, characterMigrations = characterMigrations })
