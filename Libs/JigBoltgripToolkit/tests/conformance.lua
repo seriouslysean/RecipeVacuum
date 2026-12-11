@@ -1017,12 +1017,13 @@ do
 			for name in source.bare:gmatch("%f[%w_]L%.([%a_][%w_]*)") do dotted[name] = true end
 		end
 	end
-	local unusedKeys, line = {}, 0
+	local unusedKeys, englishKeys, line = {}, {}, 0
 	for text in ((Read(localeDir .. "/enUS.lua") or "") .. "\n"):gmatch("(.-)\n") do
 		line = line + 1
 		local quoted, rest = text:match('^L%[(".-")%]%s*=%s*true(.*)$')
 		if quoted then
 			local key = Unescape(quoted:sub(2, -2))
+			englishKeys[key] = true
 			if not (indexedKeys[key] or dotted[key] or rest:find("%-%-%s*run time:%s*%S")) then
 				unusedKeys[#unusedKeys + 1] = ("%q (enUS.lua:%d)"):format(key, line)
 			end
@@ -1030,6 +1031,17 @@ do
 	end
 	check("every key in enUS.lua is used by the code", #unusedKeys == 0,
 		table.concat(unusedKeys, "; ") .. ": remove it, or mark a key built at run time with `-- run time: <where>`")
+	-- AceLocale errors on a key enUS.lua lacks, when the line first runs in game (Sparklescope 6000, Mac, 2026-12-11).
+	local missingKeys = {}
+	for _, source in ipairs(sources) do
+		if not source.locale then
+			for key in pairs(source.indexed) do
+				if not englishKeys[key] then missingKeys[#missingKeys + 1] = ("%q (%s)"):format(key, source.path) end
+			end
+		end
+	end
+	table.sort(missingKeys)
+	check("every L[\"text\"] in the code is a key in enUS.lua", #missingKeys == 0, table.concat(missingKeys, "; "))
 
 	-- 3. Every name in .luacheckrc's read_globals is an identifier in the addon's code, its tests or its tools.
 	local used, unusedGlobals = {}, {}
@@ -1445,23 +1457,33 @@ local OPTION_RULES = {
 	{ "Notes 5: a keybinding row has no note or tooltip", function(row, _, _, found, name)
 		if row.kind == "keybinding" and (row.note or row.tooltip) then Flag(found, name, "has a note or tooltip the row never shows") end
 	end },
-	{ "Dependent settings 2: a row with under follows its parent or a sibling, or its whole section is that parent's", function(row, section, _, found, name)
+	{ "Dependent settings 2: a row with under follows its parent or a sibling, or its whole section is that parent's", function(row, section, _, found, name, sections)
 		if not row.under then return end
 		-- A pick-several section: every row is a child of one switch in a section above (docs/options.md, "Headings" 6).
 		local shared = true
 		for _, other in ipairs(section.rows) do
 			if other.key == row.under or other.under ~= row.under then shared = false end
 		end
-		if shared then return end
+		if shared then
+			for _, above in ipairs(sections) do
+				if above == section then break end
+				for _, other in ipairs(above.rows) do
+					if other.key == row.under and other.kind == "checkbox" then return end
+				end
+			end
+			Flag(found, name, "has no parent switch in a section above")
+			return
+		end
 		local parent
 		for position, other in ipairs(section.rows) do
 			if other.key == row.under then parent = position end
 			if other == row then
 				if not parent then Flag(found, name, "has its parent in another section or below it") return end
-				for between = parent + 1, position - 1 do
-					-- A key binding sits straight after its switch, above that switch's children (docs/options.md, "Order and grouping" 4).
-					local middle = section.rows[between]
-					if middle.under ~= row.under and middle.kind ~= "keybinding" then Flag(found, name, "is separated from its parent") return end
+				-- A key binding sits straight after its switch, above that switch's children (docs/options.md, "Order and grouping" 4).
+				local first = parent + 1
+				while first < position and section.rows[first].kind == "keybinding" do first = first + 1 end
+				for between = first, position - 1 do
+					if section.rows[between].under ~= row.under then Flag(found, name, "is separated from its parent") return end
 				end
 			end
 		end
@@ -1476,7 +1498,7 @@ for _, rule in ipairs(OPTION_RULES) do
 		for _, section in ipairs(sections) do
 			for index, row in ipairs(Released(section) and section.rows or {}) do
 				local before = #found
-				rule[2](row, section, index, found, tostring(Str(row.label) or row.key or row.binding))
+				rule[2](row, section, index, found, tostring(Str(row.label) or row.key or row.binding), sections)
 				for at = before + 1, #found do found[at] = addon .. " " .. found[at] end
 			end
 		end
