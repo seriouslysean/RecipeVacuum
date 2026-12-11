@@ -35,10 +35,10 @@ local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_Professio
 local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
 local TOGGLE_NORMAL, TOGGLE_HOVER = "common-button-tertiary-square-normal", "common-button-tertiary-square-hover"
 local TOGGLE_PRESSED = "common-button-tertiary-square-pressed"
--- The square's art draws about 28 px (by eye, docs/design.md, "Toggle"), its 1 px border about 13 from the middle and its
--- corners cut about 3. 21 is the largest square icon whose corners stay inside the cut corners (10.5 + 10.5 under 13 + 13
--- - 3) with the border seen around it, and odd, so it centres on whole pixels in the 23 px button.
-local TOGGLE_ICON_SIZE = 21
+-- The square keeps the normal atlas's size in every state, the link button's at rest: the pressed and hover squares
+-- draw larger (docs/design.md, "Toggle"). The icon keeps the share of the square it was fitted to, 21 of about 28,
+-- rounded to odd so it centres on whole pixels.
+local TOGGLE_ICON_SHARE = 0.75
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
@@ -544,7 +544,7 @@ local function ToggleLook(toggle)
 	elseif toggle.over then
 		atlas = TOGGLE_HOVER
 	end
-	toggle.Background:SetAtlas(atlas, TextureKitConstants.UseAtlasSize)
+	toggle.Background:SetAtlas(atlas)
 end
 
 -- Placed by reading the window's position only: after the link button, or in its place when it is hidden.
@@ -578,11 +578,14 @@ function ns.PanelMixin:MakeToggle()
 	toggle:SetFrameLevel(TOGGLE_LEVEL)
 	toggle.Background = toggle:CreateTexture(nil, "BACKGROUND")
 	toggle.Background:SetPoint("CENTER")
+	local normal = C_Texture.GetAtlasInfo(TOGGLE_NORMAL)
+	toggle.Background:SetSize(normal.width, normal.height)
 	local icon = toggle:CreateTexture(nil, "ARTWORK")
 	toggle.Icon = icon
 	icon:SetTexture(PORTRAIT_ICON)
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
-	icon:SetSize(TOGGLE_ICON_SIZE, TOGGLE_ICON_SIZE)
+	local side = 2 * math.floor(normal.width * TOGGLE_ICON_SHARE / 2) + 1
+	icon:SetSize(side, side)
 	icon:SetPoint("CENTER")
 	toggle.over, toggle.down = false, false
 	-- Over and down are kept as ButtonStateBehaviorMixin keeps them (Blizzard_SharedXMLBase/ButtonStateBehavior.lua).

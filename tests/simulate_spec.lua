@@ -2609,7 +2609,7 @@ describe("simulation", function()
 				local original = owner[name]
 				owner[name] = function(...) original(...); fn(...) end
 			end
-			C_Texture = { GetAtlasInfo = function() return nil end }
+			C_Texture = { GetAtlasInfo = function(atlas) if atlas == "common-button-tertiary-square-normal" then return { width = 23, height = 23 } end end }
 			debugprofilestop = os.clock
 			ProfessionsFrame = Fake()
 			ProfessionsFrame.CraftingPage = Fake(ProfessionsFrame)
@@ -3515,6 +3515,10 @@ describe("simulation", function()
 				Flush()
 				for _, step in ipairs(case.steps) do toggle.scripts[step](toggle) end
 				if toggle.Background.atlas ~= case.atlas then wrong[#wrong + 1] = case.name .. ": " .. tostring(toggle.Background.atlas) end
+				-- The pressed and hover squares draw larger than the normal one, so every state keeps the normal one's size.
+				if toggle.Background.width ~= 23 or toggle.Background.height ~= 23 then
+					wrong[#wrong + 1] = ("%s: the square is %s by %s"):format(case.name, tostring(toggle.Background.width), tostring(toggle.Background.height))
+				end
 				end
 			pns.options.panelClosed = nil
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine = unpack(saved)
