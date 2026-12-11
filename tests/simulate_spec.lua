@@ -2497,11 +2497,12 @@ describe("simulation", function()
 				-- Points are kept so a spec can lay frames out across the window, as the engine would.
 				if key == "SetPoint" then return function(o, ...) local points = rawget(o, "points") or {}; o.points = points; points[#points + 1] = { ... } end end
 				if key == "ClearAllPoints" then return function(o) o.points = nil end end
+				if key == "SetAllPoints" then return function(o) o.fills = true end end
 				if key == "SetNormalTexture" then return function(o, file) o.normal = file end end
 				if key == "SetButtonState" then return function(o, state, locked) o.buttonState, o.buttonLocked = state, locked end end
 				if key == "SetChecked" then return function(o, checked) o.checked = checked end end
 				-- A texture holds one art: an atlas or a file, the last set.
-				if key == "SetAtlas" then return function(o, atlas) o.atlas, o.file = atlas, nil end end
+				if key == "SetAtlas" then return function(o, atlas, useAtlasSize) o.atlas, o.file, o.atlasSize = atlas, nil, useAtlasSize end end
 				if key == "SetTexture" then return function(o, file) o.file, o.atlas = file, nil end end
 				if key == "SetBlendMode" then return function(o, mode) o.blend = mode end end
 				if key == "SetCheckedTexture" then return function(o, texture) o.checkedTexture = texture end end
@@ -2609,7 +2610,7 @@ describe("simulation", function()
 				local original = owner[name]
 				owner[name] = function(...) original(...); fn(...) end
 			end
-			C_Texture = { GetAtlasInfo = function(atlas) if atlas == "common-button-tertiary-square-normal" then return { width = 23, height = 23 } end end }
+			C_Texture = { GetAtlasInfo = function() return nil end }
 			debugprofilestop = os.clock
 			ProfessionsFrame = Fake()
 			ProfessionsFrame.CraftingPage = Fake(ProfessionsFrame)
@@ -3515,9 +3516,10 @@ describe("simulation", function()
 				Flush()
 				for _, step in ipairs(case.steps) do toggle.scripts[step](toggle) end
 				if toggle.Background.atlas ~= case.atlas then wrong[#wrong + 1] = case.name .. ": " .. tostring(toggle.Background.atlas) end
-				-- The pressed and hover squares draw larger than the normal one, so every state keeps the normal one's size.
-				if toggle.Background.width ~= 23 or toggle.Background.height ~= 23 then
-					wrong[#wrong + 1] = ("%s: the square is %s by %s"):format(case.name, tostring(toggle.Background.width), tostring(toggle.Background.height))
+				-- The square's atlases are 34 px or more, so a square sized to its atlas draws past the 23 px button.
+				local square = toggle.Background
+				if not rawget(square, "fills") or rawget(square, "atlasSize") or rawget(square, "width") then
+					wrong[#wrong + 1] = case.name .. ": the square does not fill the button"
 				end
 				end
 			pns.options.panelClosed = nil
@@ -3592,8 +3594,9 @@ describe("simulation", function()
 			assert(ok, err)
 			assert(panel:IsShown() and not panel.choice:IsShown(), "the list is back for the specs after")
 		end)
-		-- Fails if the toggle overlaps the link button, with the link button shown (mouse) or hidden by the Gamepad UI
-		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place; if the toggle then reaches into
+		-- Fails if the toggle's square overlaps the link button's with the link button shown (mouse), past the 2 px the square's
+		-- art sits inside its frame (docs/design.md, "Toggle"); if, with the link button hidden by the Gamepad UI
+		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into
 		-- the rank bar, which is HIGH strata and draws over it (Blizzard_ProfessionsCrafting.xml); or if a rank mark is placed
 		-- after the toggle: ranks are recorded and not shown (docs/design.md, "Ranks").
 		it("the toggle sits after the link button without overlapping, and no rank mark follows it", function()
@@ -3623,10 +3626,10 @@ describe("simulation", function()
 				assert(After(toggle) == nil, case.name .. ": no rank mark is placed after the toggle")
 				local toggleLeft, linkRight = Left(toggle), link.left + link.width
 				if case.linkShown then
-					assert(toggleLeft >= linkRight, case.name .. ": the toggle overlaps the link button")
+					assert(toggleLeft >= linkRight - 2, case.name .. ": the toggle's square overlaps the link button's")
 				else
 					local bar = page.RankBar
-					assert(toggleLeft > bar.left + bar.width, case.name .. ": the toggle is clear of the rank bar, in the hidden link button's place")
+					assert(toggleLeft >= bar.left + bar.width, case.name .. ": the toggle is clear of the rank bar, in the hidden link button's place")
 				end
 			end
 			link:Show()

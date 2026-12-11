@@ -35,15 +35,17 @@ local WINDOW_BACKGROUND = "Profession-Background-Overview" -- Blizzard_Professio
 local TOGGLE_SIZE, TOGGLE_LEVEL = 23, 510
 local TOGGLE_NORMAL, TOGGLE_HOVER = "common-button-tertiary-square-normal", "common-button-tertiary-square-hover"
 local TOGGLE_PRESSED = "common-button-tertiary-square-pressed"
--- The square keeps the normal atlas's size in every state, the link button's at rest: the pressed and hover squares
--- draw larger (docs/design.md, "Toggle"). The icon keeps the share of the square it was fitted to, 21 of about 28,
--- rounded to odd so it centres on whole pixels.
+-- The square fills the button in every state, as the link button's unanchored Background does: its 34 px atlas draws
+-- at 23 (docs/design.md, "Toggle"). The icon is three quarters of the square, rounded to odd to centre on whole pixels.
 local TOGGLE_ICON_SHARE = 0.75
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
 local LINK_Y = -4
-local TOGGLE_GAP = 4 -- space after the link button, or after the rank bar where the Gamepad UI hides it
+-- The square's art is about 2 px inside its frame on each side (docs/design.md, "Toggle"), so -2 puts the art as far
+-- from the link button's as the link button's is from the bar's. Where the Gamepad UI hides the link button the toggle
+-- takes its place, flush with the bar.
+local TOGGLE_GAP = -2
 -- The filter arrow is the spell book's settings arrow (Blizzard_PlayerSpells/Camelot/SpellBook/Blizzard_SpellBookTemplates.xml:63,
 -- SpellBookSettingsDropdownTemplate), whose art and size are UIPanelArrowDropdownButtonTemplate's
 -- (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:2336): the icon at its atlas size, the same atlas added at 0.4
@@ -554,7 +556,7 @@ function ns.PanelMixin:UpdateToggle()
 	if page.LinkButton:IsShown() then
 		toggle:SetPoint("LEFT", page.LinkButton, "RIGHT", TOGGLE_GAP, 0)
 	else
-		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", TOGGLE_GAP, LINK_Y)
+		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", 0, LINK_Y)
 	end
 	ToggleLook(toggle)
 	toggle:SetShown(self.wanted)
@@ -577,14 +579,12 @@ function ns.PanelMixin:MakeToggle()
 	toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
 	toggle:SetFrameLevel(TOGGLE_LEVEL)
 	toggle.Background = toggle:CreateTexture(nil, "BACKGROUND")
-	toggle.Background:SetPoint("CENTER")
-	local normal = C_Texture.GetAtlasInfo(TOGGLE_NORMAL)
-	toggle.Background:SetSize(normal.width, normal.height)
+	toggle.Background:SetAllPoints()
 	local icon = toggle:CreateTexture(nil, "ARTWORK")
 	toggle.Icon = icon
 	icon:SetTexture(PORTRAIT_ICON)
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
-	local side = 2 * math.floor(normal.width * TOGGLE_ICON_SHARE / 2) + 1
+	local side = 2 * math.floor(TOGGLE_SIZE * TOGGLE_ICON_SHARE / 2) + 1
 	icon:SetSize(side, side)
 	icon:SetPoint("CENTER")
 	toggle.over, toggle.down = false, false
