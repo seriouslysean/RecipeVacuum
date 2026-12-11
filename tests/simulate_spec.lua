@@ -3594,8 +3594,7 @@ describe("simulation", function()
 			assert(ok, err)
 			assert(panel:IsShown() and not panel.choice:IsShown(), "the list is back for the specs after")
 		end)
-		-- Fails if the toggle's square overlaps the link button's with the link button shown (mouse), past the 2 px the square's
-		-- art sits inside its frame (docs/design.md, "Toggle"); if, with the link button hidden by the Gamepad UI
+		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into
 		-- the rank bar, which is HIGH strata and draws over it (Blizzard_ProfessionsCrafting.xml); or if a rank mark is placed
 		-- after the toggle: ranks are recorded and not shown (docs/design.md, "Ranks").
@@ -3626,7 +3625,7 @@ describe("simulation", function()
 				assert(After(toggle) == nil, case.name .. ": no rank mark is placed after the toggle")
 				local toggleLeft, linkRight = Left(toggle), link.left + link.width
 				if case.linkShown then
-					assert(toggleLeft >= linkRight - 2, case.name .. ": the toggle's square overlaps the link button's")
+					assert(toggleLeft >= linkRight, case.name .. ": the toggle overlaps the link button")
 				else
 					local bar = page.RankBar
 					assert(toggleLeft >= bar.left + bar.width, case.name .. ": the toggle is clear of the rank bar, in the hidden link button's place")

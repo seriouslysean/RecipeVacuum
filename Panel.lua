@@ -42,10 +42,9 @@ local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButt
 -- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
 -- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
 local LINK_Y = -4
--- The square's art is about 2 px inside its frame on each side (docs/design.md, "Toggle"), so -2 puts the art as far
--- from the link button's as the link button's is from the bar's. Where the Gamepad UI hides the link button the toggle
--- takes its place, flush with the bar.
-local TOGGLE_GAP = -2
+-- Puts the toggle's square as far from the link button's as the link button's is from the rank bar, 8 px on screen
+-- (docs/design.md, "Toggle"). Where the Gamepad UI hides the link button the toggle takes its place, flush with the bar.
+local TOGGLE_GAP = 3
 -- The filter arrow is the spell book's settings arrow (Blizzard_PlayerSpells/Camelot/SpellBook/Blizzard_SpellBookTemplates.xml:63,
 -- SpellBookSettingsDropdownTemplate), whose art and size are UIPanelArrowDropdownButtonTemplate's
 -- (Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:2336): the icon at its atlas size, the same atlas added at 0.4
