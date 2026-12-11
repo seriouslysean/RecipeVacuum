@@ -1688,7 +1688,7 @@ function Share:UpdateEvents()
 	for _, event in ipairs(SHARE_EVENTS) do
 		if self.enabled then self.frame:RegisterEvent(event) else self.frame:UnregisterEvent(event) end
 	end
-	-- Every addon's messages reach it, so only a working build listens, to count the ones on our prefixes.
+	-- Every addon's messages reach it, so it listens only while the log is on, to count the ones on our prefixes.
 	if self.enabled and work:IsLogging(self.module) then
 		self.frame:RegisterEvent("CHAT_MSG_ADDON")
 	else
@@ -2856,10 +2856,18 @@ function Share:RefreshChannels(force)
 end
 
 -- BN_FRIEND_INFO_CHANGED also fires for zone or status changes, so reachable character names are compared before the roster is rebuilt.
-local function BattleNetCharacters(index, online)
+-- `realms` counts the characters of this game, and how many give realm 0 or ours, for the log.
+local function BattleNetCharacters(index, online, realms)
 	local names = ""
+	local own = realms and GetRealmID()
 	for j = 1, C_BattleNet.GetFriendNumGameAccounts(index) do
 		local game = C_BattleNet.GetFriendGameAccountInfo(index, j)
+		if realms and game and game.isOnline and game.clientProgram == BNET_CLIENT_WOW and game.wowProjectID == WOW_PROJECT_ID
+			and not issecretvalue(game.realmID) and not issecretvalue(own) then
+			realms.accounts = realms.accounts + 1
+			if game.realmID == 0 then realms.zero = realms.zero + 1 end
+			if game.realmID == own then realms.equal = realms.equal + 1 end
+		end
 		-- A whisper only goes to a character it can reach: online in this game, on this realm, same faction.
 		if game and game.isOnline and game.isInCurrentRegion and game.clientProgram == BNET_CLIENT_WOW
 			and game.wowProjectID == WOW_PROJECT_ID and game.characterName and game.characterName ~= ""
@@ -2872,6 +2880,17 @@ local function BattleNetCharacters(index, online)
 	return names
 end
 
+-- Once a session, and once more when a Battle.net friend is first seen in this game: whether the client gives realm 0
+-- for us and for them (game.md, "Names, loot and places"). The friends test compares the two. Counts only, no name.
+function Share:TraceRealm(realms)
+	local seen = realms.accounts > 0 and "accounts" or "none"
+	if self.realmTraced == "accounts" or self.realmTraced == seen or not work:IsLogging(self.module) then return end
+	self.realmTraced = seen
+	local own = Reading(GetRealmID)
+	Trace(self, "realm", "own_zero", own == "n/a" and own or own == 0, "accounts", realms.accounts,
+		"account_zero", realms.zero, "account_equal", realms.equal)
+end
+
 function Share:RefreshFriends(force)
 	local online = {}
 	for i = 1, C_FriendList.GetNumFriends() do
@@ -2879,7 +2898,9 @@ function Share:RefreshFriends(force)
 		if info and info.connected then online[Ambiguate(info.name, "none")] = true end
 	end
 	wipe(self.bnetPresence)
-	for i = 1, BNGetNumFriends() do self.bnetPresence[i] = BattleNetCharacters(i, online) end
+	local realms = { accounts = 0, zero = 0, equal = 0 }
+	for i = 1, BNGetNumFriends() do self.bnetPresence[i] = BattleNetCharacters(i, online, realms) end
+	self:TraceRealm(realms)
 	-- A name the game could not reach is tried again once it has been offline.
 	for name in pairs(self.unreachable) do
 		if not online[name] then self.unreachable[name], self.whispered[name] = nil, nil end

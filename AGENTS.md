@@ -44,7 +44,7 @@ Write.
 Answer.
 
 - Restate a missed point in one line. Wait for a yes.
-- Answer why with the effect seen in game and one example.
+- Answer why, or what something means, with the effect seen in game and one example.
 - Write the rule the first time a correction costs a round.
 
 Test in game.
@@ -52,14 +52,18 @@ Test in game.
 - Write steps for one module at a time.
 - Give each step one named action.
 - Use buttons and menu actions only.
+- Never ask to press every one of something.
 - Ask for no Reload UI or settings change unless it is the test.
 
 Skills are in `~/Developer/JigBoltgripToolkit/.claude/skills/<name>/SKILL.md`.
 
-- Build with `module-build`.
-- Review every committed batch, release and Deck copy with `module-review`.
-- Debug, profile or measure in game with `module-profile`. Ask one question per run.
-- Audit every client update with `client-audit`.
+- Load `module-build` before building or changing a feature or a pattern.
+- Load `module-review` after every committed batch, and before every release and Deck copy.
+- Load `module-profile` to debug, profile or measure in game.
+  - Read the module's records and logs first.
+  - Ask the owner only for what they do not hold.
+  - Ask one question per run.
+- Load `client-audit` on every client update, and when Gethe's `forever` branch moves.
 
 ## Rules
 

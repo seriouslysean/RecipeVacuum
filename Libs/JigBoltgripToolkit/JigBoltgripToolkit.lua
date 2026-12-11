@@ -6,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 127
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 128
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
