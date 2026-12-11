@@ -3497,7 +3497,7 @@ describe("simulation", function()
 				{ name = "closed, released", closed = true, steps = { "OnEnter", "OnMouseDown", "OnMouseUp" }, atlas = "common-button-tertiary-square-hover" },
 				{ name = "closed, opened by a press", closed = true, steps = press, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "open", steps = {}, atlas = "common-button-tertiary-square-pressed" },
-				{ name = "open, hovered", steps = { "OnEnter" }, atlas = "common-button-tertiary-square-pressed" },
+				{ name = "open, hovered", steps = { "OnEnter" }, atlas = "common-button-tertiary-square-hover" },
 				{ name = "open, pressed", steps = { "OnEnter", "OnMouseDown" }, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "open, held off it", steps = { "OnEnter", "OnMouseDown", "OnLeave" }, atlas = "common-button-tertiary-square-pressed" },
 				{ name = "open, closed by a press", steps = press, atlas = "common-button-tertiary-square-normal" },
