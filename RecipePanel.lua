@@ -63,7 +63,7 @@ function ns.ShowOnMap(target)
 		return
 	end
 	C_SuperTrack.SetSuperTrackedUserWaypoint(true)
-	if not ns.options.announceNewFinds then return end
+	if ns.options.alertLevel == ns.ALERT.OFF then return end
 	-- A click on the game's own pin link sets this pin again
 	-- and opens the map, so chat keeps the pins set before.
 	local link = C_Map.GetUserWaypointHyperlink and C_Map.GetUserWaypointHyperlink()

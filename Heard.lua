@@ -54,7 +54,7 @@ end
 local function Say(window)
 	local count = counts[window] or 0
 	counts[window] = nil
-	local announce = ns.options.announceNewFinds and ns.options.alertLevel >= (CHAT_LEVEL[window] or ns.ALERT.SIGHTINGS)
+	local announce = ns.options.alertLevel >= (CHAT_LEVEL[window] or ns.ALERT.SIGHTINGS)
 	ns.toolkit:Trace(ns.module, "window closed", "window", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
 	if count > 0 and announce then
 		ns.toolkit:Say(ns.module, SEEN_LINES[window], count)

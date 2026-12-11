@@ -63,7 +63,7 @@ describe("options per character", function()
 		local ns = login(account, nil)
 		assert(ns.options.sourceLevel == 2, "Public is not offered: it loads as Friends")
 		assert(ns.toolkit:SharesFinds(ns.module) == false and account.shareFinds == false, "the account's sharing choice holds, for the account")
-		assert(ns.options.announceNewFinds == false, "the account's alerts choice is copied")
+		assert(ns.options.alertLevel == ns.ALERT.OFF, "the account's alerts turned off are copied as None")
 		assert(account.sourceLevel == nil, "the account no longer holds the option")
 		assert(account.met.recipes[101] == 3, "a recipe met at Public stays saved")
 	end)
@@ -85,7 +85,7 @@ describe("options per character", function()
 			met = { recipes = { [202] = 1 }, items = {} } }
 		local old = login(account, { schema = 16, sourceLevel = 0 })
 		assert(old.options.sourceLevel == 1, "Solo Self Found is not offered, so a character saved on it is on Self Found")
-		assert(old.db.schema == 22 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
+		assert(old.db.schema == 23 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
 			"the steps that wrote the marks stopped the upgrade, or a mark survived it")
 	end)
 
@@ -93,8 +93,25 @@ describe("options per character", function()
 	it("a character table behind the account loses fromBefore on its own login", function()
 		local account = { schema = 22, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} } }
 		local later = login(account, { schema = 21, character = 2, sourceLevel = 1, fromBefore = true })
-		assert(later.options.fromBefore == nil and later.options.schema == 22, "the character kept fromBefore")
+		assert(later.options.fromBefore == nil and later.options.schema == 23, "the character kept fromBefore")
 		assert(account.found.recipes[101][1].npc == 5, "the account's finds changed on a character's login")
+	end)
+
+	-- Fails if a character with Show Chat Alerts off has alerts after the fold into Chat Alerts, or one with them on loses its level.
+	it("a character's Show Chat Alerts folds into Chat Alerts", function()
+		local account = { schema = 22, newCharacter = { announceNewFinds = false } }
+		local wrong = {}
+		for _, case in ipairs({
+			{ name = "off", saved = { announceNewFinds = false, alertLevel = 3 }, level = 0 },
+			{ name = "on, at Everything", saved = { announceNewFinds = true, alertLevel = 3 }, level = 3 },
+		}) do
+			local saved = { schema = 22, character = 1, sourceLevel = 2, levelPicked = true }
+			for key, value in pairs(case.saved) do saved[key] = value end
+			local options = login(account, saved).options
+			if options.alertLevel ~= case.level or options.announceNewFinds ~= nil then wrong[#wrong + 1] = case.name end
+		end
+		assert(#wrong == 0, "folded wrong " .. table.concat(wrong, "; "))
+		assert(account.newCharacter.alertLevel == 0 and account.newCharacter.announceNewFinds == nil, "the account's start value did not fold")
 	end)
 
 	-- Fails if a character save the kit set aside, which loads as a first run, is not one: it would skip the account's start
@@ -103,8 +120,8 @@ describe("options per character", function()
 		ClientG.DEFAULT_CHAT_FRAME = { AddMessage = function() end } -- the kit says the repair
 		local wrong = {}
 		for _, case in ipairs({
-			{ name = "on an account with start options", account = { schema = 22, newCharacter = { sourceLevel = 2, announceNewFinds = false } },
-				check = function(options) return options.announceNewFinds == false and options.levelPicked == true end },
+			{ name = "on an account with start options", account = { schema = 22, newCharacter = { sourceLevel = 2, alertLevel = 0 } },
+				check = function(options) return options.alertLevel == 0 and options.levelPicked == true end },
 			{ name = "on a new install", account = nil,
 				check = function(options) return options.levelPicked == false and options.sourceLevel == 1 end },
 		}) do
@@ -176,10 +193,10 @@ describe("options per character", function()
 		local second = login(account, nil)
 		assert(second.options.sourceLevel == 2, "a new character starts from the account's value, not the first character's change")
 		assert(second.options.panelClosed == nil, "a new character's panel starts open")
-		second.options.announceNewFinds = true
+		second.options.alertLevel = second.ALERT.ALL
 		local again = login(account, firstSaved)
 		assert(again.options.sourceLevel == 1, "the first character keeps its change")
 		assert(again.options.panelClosed == true, "the first character's panel stays closed after a reload")
-		assert(firstSaved.announceNewFinds == false, "the second character's change stays off the first")
+		assert(firstSaved.alertLevel == first.ALERT.OFF, "the second character's change stays off the first")
 	end)
 end)

@@ -139,7 +139,7 @@ local function Announce(count, giver, place, ...)
 		local kind = select(index, ...)
 		first, located[kind] = first + (located[kind] or 0), nil
 	end
-	if count > 0 and ns.options.announceNewFinds then
+	if count > 0 and ns.options.alertLevel ~= ns.ALERT.OFF then
 		local lines = giver and INTAKE.giver or INTAKE.place
 		local name = giver or place or Here() or GetRealZoneText() or UNKNOWN
 		if first > 0 then
@@ -1172,8 +1172,8 @@ function ns.SayDungeonNames()
 			table.remove(dungeonOrder, index)
 			dungeons[instance] = nil
 			local options = ns.options
-			local result = run.sources == 0 and "nothing_named" or not options.announceNewFinds and "alerts_off"
-				or options.alertLevel < ns.ALERT.SOURCES and "level" or "said"
+			local result = run.sources == 0 and "nothing_named" or options.alertLevel == ns.ALERT.OFF and "alerts_off"
+				or "said"
 			ns.toolkit:Trace(ns.module, "dungeon line", "instance", instance, "count", run.sources, "result", result)
 			if result == "said" then ns.toolkit:Say(ns.module, ns.voice.identified, run.sources, ns.DropPlaceName("instance", instance)) end
 		end
@@ -1268,7 +1268,7 @@ local function ReadLoot()
 	lootRead = true
 	local counted, newItems, names, changed, unnamed = {}, {}, {}, false, false
 	-- The drop line's count, each recipe item credited once to an unnamed dungeon creature it came from.
-	local credited, announced = {}, ns.options.announceNewFinds
+	local credited, announced = {}, ns.options.alertLevel ~= ns.ALERT.OFF
 	for slot = 1, GetNumLootItems() do
 		local link = GetLootSlotType(slot) == Enum.LootSlotType.Item and GetLootSlotLink(slot)
 		local itemID = link and ns.IsRecipeItem(link)

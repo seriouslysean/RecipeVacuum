@@ -52,7 +52,7 @@ function ns.MakeChoice(parent, picked)
 	local width = parent:GetWidth() - 2 * INSET
 	local title = Text(frame, "GameFontNormal", width)
 	title:SetPoint("TOP")
-	title:SetText(L["Track recipes from"])
+	title:SetText(L["Track Recipes From"])
 	frame.buttons = {}
 	local room = parent:GetHeight() - TOP - INSET - TITLE_ROOM
 	local scale = math.min(width / ART_WIDTH, room > 0 and room / #CHOICES / ART_HEIGHT or 1)

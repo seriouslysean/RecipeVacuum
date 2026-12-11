@@ -66,19 +66,18 @@ L["dev"] = true
 -- Options (Settings.lua)
 L["Recipe Sources"] = true
 L["Track Recipes From"] = true
-L["Alert Me About"] = true
+L["Chat Alerts"] = true
 L["Choose which recipes get a message in chat."] = true
 L["Sources"] = true
 L["Sightings"] = true
 L["Everything"] = true
+L["No messages in chat."] = true
 L["Recipes with a new source."] = true
 L["Also recipes seen in bags, banks, mail, trades and the auction house."] = true
 L["Also recipes linked in chat."] = true
 L["Open Map With Pin"] = true
 L["Opens the map when Map Pin marks a place."] = true
-L["Prints a message in chat for new recipes and map pins."] = true
 L["Self Found"] = true
-L["Track recipes from"] = true
 L["You and your friends"] = true
 L["Your characters"] = true
 L["Recommended"] = true
@@ -88,7 +87,6 @@ L["Others can tell your characters are one player, and see where you found drops
 L["Personal Finds"] = true
 L["Track Personal Finds"] = true
 L["Remembers the trainers, vendors, quests and loot this character sees, for all your characters."] = true
-L["Show Chat Alerts"] = true
 
 -- Commands (Settings.lua)
 L["Copy the recipe sources you found"] = true

@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 22
+local SCHEMA = 23
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -30,10 +30,10 @@ end
 local optionDefaults = {
 	sourceLevel = ns.LEVEL.FRIENDS,
 }
--- Share My Finds is one switch for the account, kept by the kit, so it is not among them.
-local OPTION_KEYS = { "sourceLevel", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
--- What Show Chat Alerts speaks of; each level includes the ones before it.
-ns.ALERT = { SOURCES = 1, SIGHTINGS = 2, ALL = 3 }
+-- The options schema 15 moved. Share My Finds is one switch for the account, kept by the kit, so it is not among them.
+local SCHEMA_15_OPTIONS = { "sourceLevel", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
+-- What Chat Alerts speaks of; each level includes the ones before it.
+ns.ALERT = { OFF = 0, SOURCES = 1, SIGHTINGS = 2, ALL = 3 }
 
 local defaults = {
 	met = { recipes = {}, items = {} }, -- come across without a source: [recipeID or recipe itemID] = ns.LEVEL
@@ -294,7 +294,7 @@ end
 -- the start of every character's first load.
 migrations[15] = function(db)
 	db.newCharacter = db.newCharacter or {}
-	for _, key in ipairs(OPTION_KEYS) do
+	for _, key in ipairs(SCHEMA_15_OPTIONS) do
 		if db[key] ~= nil then db.newCharacter[key] = db[key] end
 		db[key] = nil
 	end
@@ -431,9 +431,19 @@ migrations[22] = function(db)
 	end
 end
 
+-- Schema 23 folds Show Chat Alerts into Chat Alerts: alerts turned off are its None stop.
+local function FoldAlerts(options)
+	if options.announceNewFinds == false then options.alertLevel = ns.ALERT.OFF end
+	options.announceNewFinds = nil
+end
+migrations[23] = function(db)
+	if db.newCharacter then FoldAlerts(db.newCharacter) end
+end
+
 -- Each character's own table comes up to the schema on that character's login.
 local characterMigrations = {
 	[22] = function(character) character.fromBefore = nil end,
+	[23] = FoldAlerts,
 }
 
 EventUtil.ContinueOnAddOnLoaded(addonName, function()

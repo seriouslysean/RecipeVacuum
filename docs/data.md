@@ -5,7 +5,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
-- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `announceNewFinds`, `alertLevel`, `openMap`, `levelPicked`, `panelClosed`, `listFilters`.
+- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `alertLevel`, `openMap`, `levelPicked`, `panelClosed`, `listFilters`.
 - `panelClosed` is `true` while the player keeps the panel closed; unset is open, so it needs no schema step.
 - `listFilters` holds the filter arrow's boxes set away from their default, by key (`List.lua`, `LIST_FILTERS`): `available`, `unavailable`, `learned`, a source kind, `unknown`; unset is every default, so it needs no schema step.
 - Found: `RecipeVacuumDB.found`: what this account saw in play.
@@ -181,3 +181,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 20 | Names a peer sent dropped; a name is this client's own reading from here on |
 | 21 | Rank records whose spell the seed names moved to its line and band, merged with the record there; book and quest credits at cap 0 dropped |
 | 22 | `by` on finds and `metBy` removed, and the map on a peer's trainer and vendor rows; a character's `fromBefore` is removed as its own table comes up to 22 |
+| 23 | `announceNewFinds` folded into `alertLevel`: alerts turned off become `ns.ALERT.OFF`, in `newCharacter` and in each character's table as it comes up to 23 |
