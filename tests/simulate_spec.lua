@@ -3596,7 +3596,8 @@ describe("simulation", function()
 		end)
 		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into
-		-- the rank bar, which is HIGH strata and draws over it (Blizzard_ProfessionsCrafting.xml); or if a rank mark is placed
+		-- the rank bar past the link button's 2 px, which are clear in both arts: the bar is HIGH strata and draws over it
+		-- (Blizzard_ProfessionsCrafting.xml); or if a rank mark is placed
 		-- after the toggle: ranks are recorded and not shown (docs/design.md, "Ranks").
 		it("the toggle sits after the link button without overlapping, and no rank mark follows it", function()
 			local page, toggle = ProfessionsFrame.CraftingPage, pns.panel.Toggle
@@ -3628,7 +3629,7 @@ describe("simulation", function()
 					assert(toggleLeft >= linkRight, case.name .. ": the toggle overlaps the link button")
 				else
 					local bar = page.RankBar
-					assert(toggleLeft >= bar.left + bar.width, case.name .. ": the toggle is clear of the rank bar, in the hidden link button's place")
+					assert(toggleLeft >= bar.left + bar.width - 2, case.name .. ": the toggle is clear of the rank bar, in the hidden link button's place")
 				end
 			end
 			link:Show()

@@ -39,12 +39,12 @@ local TOGGLE_PRESSED = "common-button-tertiary-square-pressed"
 -- at 23 (docs/design.md, "Toggle"). The icon is three quarters of the square, rounded to odd to centre on whole pixels.
 local TOGGLE_ICON_SHARE = 0.75
 local ICON_CROP = 0.078125 -- an item icon's border cut from each side (ItemButtonTemplate.xml, CircularGiantItemButtonTemplate)
--- The link button's drop on the rank bar (Blizzard_ProfessionsCrafting.xml), without its x of -2: that puts 2 px
--- under the bar, which is HIGH strata (same file, RankBar) and covers them whatever the toggle's level.
-local LINK_Y = -4
+-- The link button's place on the rank bar (Blizzard_ProfessionsCrafting.xml). Its 2 px under the HIGH strata bar are
+-- clear in both arts (docs/design.md, "Toggle").
+local LINK_X, LINK_Y = -2, -4
 -- Puts the toggle's square as far from the link button's as the link button's is from the rank bar's art: the bar's
 -- frame art is clear 5 px at its right, the square 3 of its 34 texels a side, 2 at 23 px, so 5 + 2 = 2 + 3 + 2
--- (docs/design.md, "Toggle"). Where the Gamepad UI hides the link button the toggle takes its place, flush with the bar.
+-- (docs/design.md, "Toggle"). Where the Gamepad UI hides the link button the toggle takes its place.
 local TOGGLE_GAP = 3
 -- The filter arrow is the spell book's settings arrow (Blizzard_PlayerSpells/Camelot/SpellBook/Blizzard_SpellBookTemplates.xml:63,
 -- SpellBookSettingsDropdownTemplate), whose art and size are UIPanelArrowDropdownButtonTemplate's
@@ -556,7 +556,7 @@ function ns.PanelMixin:UpdateToggle()
 	if page.LinkButton:IsShown() then
 		toggle:SetPoint("LEFT", page.LinkButton, "RIGHT", TOGGLE_GAP, 0)
 	else
-		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", 0, LINK_Y)
+		toggle:SetPoint("LEFT", page.RankBar, "RIGHT", LINK_X, LINK_Y)
 	end
 	ToggleLook(toggle)
 	toggle:SetShown(self.wanted)
