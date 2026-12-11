@@ -1120,6 +1120,10 @@ local function LayoutRecord(parts, view)
 	Rank("bar border", rank.Border, parts.rankBar.Border)
 	Rank("bar fill", rank.Fill, parts.rankBar.Fill)
 	Rank("bar text", Path(rank, "Rank.Text"), Path(parts.rankBar, "text"))
+	-- The toggle against the link button it follows: the same square, and its place from the frames' lefts.
+	Both("toggle", "button", window, page.LinkButton, window, Path(parts.panel, "Toggle"))
+	Both("toggle", "square", window, Path(page, "LinkButton.Background"), window, Path(parts.panel, "Toggle.Background"))
+	Both("toggle", "icon", window, Path(page, "LinkButton.Icon"), window, Path(parts.panel, "Toggle.Icon"))
 	Both("portrait", "portrait", window, Path(window, "PortraitContainer.portrait"), parts.panel, Path(parts.panel, "PortraitContainer.portrait"))
 	Both("portrait", "portrait box", window, Path(window, "PortraitContainer"), parts.panel, Path(parts.panel, "PortraitContainer"))
 	Pair("portrait", "details icon against the window's portrait", Measure(Path(window, "PortraitContainer.portrait"), window),
