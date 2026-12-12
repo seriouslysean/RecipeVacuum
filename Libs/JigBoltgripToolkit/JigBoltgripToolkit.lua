@@ -6,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 130
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 132
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -526,7 +526,7 @@ local function KitCommand(name, word)
 end
 
 -- Working builds get buttons, since a gamepad has no keyboard; no reload row, the game menu has one. A module's own
--- development commands go on its own page.
+-- development commands are typed in chat (decision 0115).
 local function AddKitWorkingRows()
 	local _, layout = GetCategory()
 	layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L["Working Build"],

@@ -13,8 +13,8 @@ do
 	for _, text in ipairs({
 		"%s commands:", "Troubleshooting", "List these commands",
 		"Prints these commands in your chat window, with what each one does.",
-		"Commands", "Type these in chat, or run them here. /%s help lists them all.", "Run", "Working Build",
-		"Links", "Copy Link", "Website", "CurseForge", "Find it in Options, then %s, %s, %s.",
+		"Commands", "Type these in chat, or run them here. /%s help lists them all.", "Run",
+		"Find it in Options, then %s, %s, %s.",
 		"Open the options", "Saved data is from a newer version of %s; it was left unchanged.",
 		"Saved data for %s could not be read; it was set aside and started again.",
 		"Self Found", "Public", "Short range.", "Medium range.", "Long range.", "Solo Self Found", "Close range.", "Share My Finds",
@@ -27,19 +27,6 @@ do
 end
 
 work.records = {} -- module records made by NewModule, by addon name, before settings load
-
--- Links from the standard TOC fields X-Website and X-Curse-Project-ID. LaunchURL and CopyToClipboard
--- are restricted, so a button opens the copy window with the address selected.
-local CURSEFORGE_PROJECT_URL = "https://www.curseforge.com/projects/"
-
-local function ModuleLinks(addonName)
-	local links = {}
-	local website = C_AddOns.GetAddOnMetadata(addonName, "X-Website")
-	if website then table.insert(links, { L["Website"], website }) end
-	local curse = C_AddOns.GetAddOnMetadata(addonName, "X-Curse-Project-ID")
-	if curse then table.insert(links, { L["CurseForge"], CURSEFORGE_PROJECT_URL .. curse }) end
-	return links
-end
 
 local ALIGN = "|TInterface\\Common\\spacer:0|t " -- Blizzard's inline spacer, so a sub-heading's rows sit one step in
 local NAME_LINE_MIX = 0.25 -- share of the line color in a device's name, so the names sit together
@@ -133,15 +120,6 @@ end
 
 function work.IsGamepadUI()
 	return core.IsGamepadUI()
-end
-
--- A copy window is of no use without a keyboard, so under the gamepad interface the address goes to chat.
-local function ShowLink(title, url)
-	if core.IsGamepadUI() then
-		core:Print(url)
-	else
-		core:ShowText(title, url)
-	end
 end
 
 function work.Readable(value)
@@ -1204,20 +1182,8 @@ function work:BuildOptions(module, db, sections)
 	return settings
 end
 
--- A module's own development commands get buttons on its page, since a gamepad has no keyboard.
-local function AddWorkingRows(module)
-	local command, working = work.commands[module.command or ""], {}
-	for _, entry in ipairs(command and command.entries or {}) do
-		if entry.troubleshooting then table.insert(working, entry) end
-	end
-	if #working == 0 then return end
-	module.layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L["Working Build"]))
-	for _, entry in ipairs(working) do
-		module.layout:AddInitializer(CreateSettingsButtonInitializer(entry.label or ("/" .. command.name .. " " .. entry.action),
-			entry.button or L["Run"], function() entry.run("") end, entry.description, false))
-	end
-end
-
+-- A working build turns on the toolkit page's Working Build rows. Its own development commands are typed in chat
+-- (`/command help` lists them), with no rows on its page.
 function work:AddWorkingSection(module)
 	if module.workingSection or not module.finished then return end
 	local command = self.commands[module.command or ""]
@@ -1228,16 +1194,6 @@ function work:AddWorkingSection(module)
 	if not (hasCommands or core:IsLogging(module)) then return end
 	module.workingSection = true
 	core:ShowBuilds()
-	if self.workingBuilt then return AddWorkingRows(module) end
-	self.workingQueue = self.workingQueue or {}
-	table.insert(self.workingQueue, module)
-	if not self.workingWaiter then
-		self.workingWaiter = true
-		EventUtil.ContinueOnPlayerLogin(function()
-			work.workingBuilt = true
-			for _, queued in ipairs(work.workingQueue) do AddWorkingRows(queued) end
-		end)
-	end
 end
 
 function work:FinishModule(module)
@@ -1245,7 +1201,8 @@ function work:FinishModule(module)
 	if command then
 		local rows = {}
 		for _, entry in ipairs(command.entries) do
-			if entry.action ~= "" and not entry.troubleshooting then
+			-- help has no row: a row never shows a slash command, and typing it still works.
+			if entry.action ~= "" and entry.action ~= "help" and not entry.troubleshooting then
 				table.insert(rows, entry)
 			end
 		end
@@ -1262,15 +1219,6 @@ function work:FinishModule(module)
 	end
 	module.finished = true
 	work:AddWorkingSection(module)
-	local links = ModuleLinks(module.addon)
-	if #links > 0 then
-		module.layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L["Links"]))
-		for _, link in ipairs(links) do
-			module.layout:AddInitializer(CreateSettingsButtonInitializer(link[1], L["Copy Link"], function()
-				ShowLink(module.title .. ": " .. link[1], link[2])
-			end, link[2], false))
-		end
-	end
 end
 
 -- One table of entries drives the chat help and the Commands rows; troubleshooting entries show in chat help only. Full
@@ -1875,7 +1823,7 @@ function Share:Ready()
 end
 
 -- A whisper to someone the game cannot reach is answered with the system line ERR_CHAT_PLAYER_NOT_FOUND_S;
--- it is only read, so a failed name is not whispered again until it has been offline.
+-- it is only read, so a failed name is not whispered again until it comes online or is heard from.
 function Share:WhisperSent(target)
 	self.whispered[target] = GetTime()
 end
@@ -2412,8 +2360,15 @@ function Share:Dropped()
 	if self.enabled then Count(self, "dropped") end
 end
 
+-- A message from a player shows they are playing, which ends a pause on whispers to them.
+-- The pause is kept under the name as it was whispered, which is the sender as chat gave it or its short form.
+function Share:Heard(sender)
+	self.unreachable[sender], self.unreachable[Ambiguate(sender, "none")] = nil, nil
+end
+
 function Share:OnProbe(message, channel, sender)
 	if not self:Ready() or issecretvalue(sender) or issecretvalue(message) then return self:Dropped() end
+	self:Heard(sender)
 	if channel == "WHISPER" then
 		if not self:IsTrusted(sender) then
 			Ignored(self, "probe ignored", "not_friend_guild_or_group", "name", sender)
@@ -2464,6 +2419,7 @@ end
 
 function Share:OnData(message, channel, sender)
 	if not self:Ready() or issecretvalue(sender) or issecretvalue(message) then return self:Dropped() end
+	self:Heard(sender)
 	local started = debugprofilestop()
 	self:HandleData(message, channel, sender)
 	work:Time(self.module, "share data", started)
@@ -2908,9 +2864,10 @@ function Share:RefreshFriends(force)
 	local realms = { accounts = 0, zero = 0, equal = 0 }
 	for i = 1, BNGetNumFriends() do self.bnetPresence[i] = BattleNetCharacters(i, online, realms) end
 	self:TraceRealm(realms)
-	-- A name the game could not reach is tried again once it has been offline.
+	-- A friend the game could not reach is tried again when the list shows them come online. Anyone else, and a friend
+	-- the list never showed offline, is tried again once they are heard from (Share:Heard).
 	for name in pairs(self.unreachable) do
-		if not online[name] then self.unreachable[name], self.whispered[name] = nil, nil end
+		if online[name] and not self.friends[name] then self.unreachable[name], self.whispered[name] = nil, nil end
 	end
 	local probe = self:Offer(KIND.HELLO)
 	local previous = self.friends
