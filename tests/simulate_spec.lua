@@ -1481,6 +1481,31 @@ describe("simulation", function()
 				assert(#messages == earlier + 1 and said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
 		end)
+		-- Fails if the player's own first visit says a source a friend's find already put on the list (Deck, 2026-12-12), or
+		-- if a source the list does not show goes unsaid.
+		it("a source already listed from a friend is saved without a line", function()
+			local cases = {
+				{ case = "both from friends", shared = { 2150, 2151 }, level = "FRIENDS" },
+				{ case = "one from friends", shared = { 2150 }, level = "FRIENDS", said = "Extraction complete! 1 source siphoned from Stephen Ryback!" },
+				{ case = "friends' finds hidden", shared = { 2150, 2151 }, level = "SELF", said = "Extraction complete! 2 sources siphoned from Stephen Ryback!" },
+			}
+			for _, row in ipairs(cases) do
+				local run = bootRun()
+				run.options.alertLevel, run.options.sourceLevel = run.ALERT.SOURCES, run.LEVEL[row.level]
+				for _, item in ipairs(row.shared) do run.db.shared.items[item] = { { kind = "vendor", npc = 951 } } end
+				local visit
+				for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+				GetMerchantNumItems, GetMerchantItemID = function() return 2 end, function(index) return 2149 + index end
+				C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
+				target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
+				local earlier = #messages
+				visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+				target.npc, target.npcname = nil, nil
+				assert(run.db.found.items[2150] and run.db.found.items[2151], row.case .. ": a find was not saved")
+				local said = #messages > earlier and Report(messages[#messages]) or nil
+				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
+			end
+		end)
 		-- The "Analysis complete!" line. Each run is its own boot with Heard.lua, whose transitions say it; a zone change
 		-- stands in for every transition, since the loading screen's own handler also reads the bags, which these do not fake.
 		local function DungeonRun(saved)

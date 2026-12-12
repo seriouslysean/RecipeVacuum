@@ -265,6 +265,14 @@ function ns.HoldsTwin(list, observation)
 	return false
 end
 
+-- Whether the list showed a source before the player's own record of it, added: a friend's find, or the same drop said
+-- with or without its creature.
+function ns.WasListed(bucket, id, added)
+	local found, shared = ns.VisibleLayers()
+	local own, friends = found[bucket][id], shared and shared[bucket][id]
+	return ns.HoldsTwin(own, added) or friends ~= nil and (ns.FindSource(friends, added) ~= nil or ns.HoldsTwin(friends, added))
+end
+
 local function HasSource(layer, bucket, id, added)
 	for _, observation in ipairs(id and layer[bucket][id] or {}) do
 		if observation ~= added and Listed(observation) then return true end

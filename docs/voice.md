@@ -6,7 +6,7 @@ Voiced lines show the Vacuum at work. Each opens "Boltgrip's Recipe Vacuum whirs
 
 Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 
-- "Extraction complete! 8 sources siphoned from Stephen Ryback!": a vendor, trainer, quest, loot window or roll recorded new sources (Sources).
+- "Extraction complete! 8 sources siphoned from Stephen Ryback!": a vendor, trainer, quest, loot window or roll gave sources not yet on the list (Sources).
 - "... siphoned in The Deadmines!": the same with no giver to show (Sources).
 - "Signal received! 3 sources siphoned from friends!": peers' finds added sources to the shared layer, at the next transition (Sources).
 - "Analysis complete! 3 sources identified in The Deadmines!": outside, once a dungeon's unnamed creatures are asked to the end, the sources a lookup named (Sources).
@@ -22,6 +22,7 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 
 ## Counting
 
+- Count an own find only when the list did not show it yet. A source already listed from a friend is saved and shared without a line.
 - Count a shared source when new to the shared layer, whatever its recipe's profession and whether the own layer holds it too.
 - Count a drop with or without its creature, in a dungeon or a zone, as one source, in either layer and in a roll.
 - Count nothing for a refreshed shared source or a drop everyone saw.

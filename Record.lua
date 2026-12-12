@@ -68,7 +68,8 @@ local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID
 -- Recipes only seen before whose first source was just saved, by kind, for the announcement.
 local located = {}
 
--- Returns isNew and whether anything besides the seen time changed, which bumps the revision.
+-- Returns whether the source is news, new here and not yet on the player's list, and whether anything besides the seen
+-- time changed, which bumps the revision.
 local function Save(bucket, id, kind, npc, details)
 	local observations = ns.db.found[bucket][id]
 	if not observations then
@@ -100,13 +101,14 @@ local function Save(bucket, id, kind, npc, details)
 		end
 	end
 	-- Asked once the giver is on it: a quest's is a detail.
-	if isNew and ns.Traces(bucket, id, observation, ns.db.found) then located[kind] = (located[kind] or 0) + 1 end
+	local news = isNew and not ns.WasListed(bucket, id, observation)
+	if news and ns.Traces(bucket, id, observation, ns.VisibleLayers()) then located[kind] = (located[kind] or 0) + 1 end
 	-- Nothing is deleted on absence: a visit only refreshes seen time and build.
 	observation.seen, observation.build = npc.seen, BUILD
 	if changed then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
 	end
-	return isNew, changed
+	return news, changed
 end
 
 -- A source with no name is said by where the player stands, never as "Unknown".
@@ -280,11 +282,11 @@ local function ReadTrainerService(job, index)
 				if not (skillRank and skillRank > 0) then details.skill = nil end
 				if not (cost and cost > 0) then details.cost = nil end
 			end
-			local isNew, updated = Save("recipes", spellID, "trainer", npc, details)
+			local news, updated = Save("recipes", spellID, "trainer", npc, details)
 			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
 			job.recipes = job.recipes + 1
 			job.changed = job.changed or updated
-			if isNew then job.count = job.count + 1 end
+			if news then job.count = job.count + 1 end
 		else
 			Skip(job, "not a profession")
 		end
@@ -584,10 +586,10 @@ local function LearnedPass(job)
 			local details = {}
 			if row.skill and row.skill > 0 then details.skill = row.skill end
 			if row.cost and row.cost > 0 then details.cost = row.cost end
-			local isNew, updated = Save("recipes", row.spellID, "trainer", npc, details)
+			local news, updated = Save("recipes", row.spellID, "trainer", npc, details)
 			job.saved = job.saved + 1
 			job.changed = job.changed or updated
-			if isNew then job.count = job.count + 1 end
+			if news then job.count = job.count + 1 end
 		else
 			Skip(job, "not a profession")
 		end
@@ -751,14 +753,14 @@ local function RecordVendor()
 			end
 			if info then
 				NotePendingItem(itemID)
-				local isNew, updated = Save("items", itemID, "vendor", npc, {
+				local news, updated = Save("items", itemID, "vendor", npc, {
 					spellID = info.spellID,
 					price = info.price,
 					limited = info.numAvailable >= 0,
 				})
 				recipes = recipes + 1
 				changed = changed or updated
-				if isNew then count = count + 1 end
+				if news then count = count + 1 end
 			end
 		end
 	end
@@ -1265,14 +1267,11 @@ local function ReadLoot()
 					counted[key] = true
 					NotePendingItem(itemID)
 					lootedAt[itemID] = GetTime()
-					-- A roll already said this drop by its place.
-					local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", [source.field] = source.value,
-						map = details.map, area = details.area, instance = details.instance })
-					local isNew, updated = Save("items", itemID, "drop", source, details)
+					local news, updated = Save("items", itemID, "drop", source, details)
 					ns.toolkit:Trace(ns.module, "drop kept", "item", itemID, "from", source.field, "id", source.value, "named", name ~= nil,
-						"map", details.map, "area", details.area, "instance", details.instance, "new", isNew, FinderPairs())
+						"map", details.map, "area", details.area, "instance", details.instance, "new", news, FinderPairs())
 					changed = changed or updated
-					if isNew and not held then
+					if news then
 						newItems[itemID] = true
 						-- A dungeon hides its creatures' names; the line names the place instead.
 						if name then names[name] = true else unnamed = true end
@@ -1348,9 +1347,9 @@ local function ReadQuest(event)
 				end
 				local rowDetails = CopyTable(details)
 				rowDetails.choice = kind == "choice"
-				local isNew, updated = Save("items", itemID, "quest", Source("quest", questID), rowDetails)
+				local news, updated = Save("items", itemID, "quest", Source("quest", questID), rowDetails)
 				changed = changed or updated
-				if isNew then count = count + 1 end
+				if news then count = count + 1 end
 			end
 		end
 	end
@@ -1373,9 +1372,8 @@ local ROLL_AFTER_LOOT = 120 -- a roll this soon after looting the same item is t
 -- A roll on a drop the player already holds with its creature is saved, but is no news: the list shows the creature's.
 local function SaveInstanceDrop(itemID, instance)
 	NotePendingItem(itemID)
-	local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", instance = instance })
-	local isNew, updated = Save("items", itemID, "drop", Source("instance", instance), { instance = instance })
-	Announce(isNew and not held and 1 or 0, nil, GetRealZoneText(instance), "drop")
+	local news, updated = Save("items", itemID, "drop", Source("instance", instance), { instance = instance })
+	Announce(news and 1 or 0, nil, GetRealZoneText(instance), "drop")
 	if updated then
 		ns.SourcesChanged()
 	end
@@ -1401,15 +1399,14 @@ local function ReadRoll(itemID, mapID, area, instance)
 	for _, saved in ipairs(area and ns.db.found.items[itemID] or {}) do
 		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area, filled = area, saved end
 	end
-	local held = ns.HoldsTwin(ns.db.found.items[itemID], { kind = "drop", zone = mapID, map = mapID, area = area })
-	local isNew, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area })
+	local news, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area })
 	-- Save finds the filled row unchanged; the area is still news to peers and the list.
 	if filled and not updated then
 		ns.MarkFind(filled, "item", itemID)
 		updated = true
 	end
 	local mapInfo = C_Map.GetMapInfo(mapID)
-	Announce(isNew and not held and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
+	Announce(news and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
 	if updated then
 		ns.SourcesChanged()
 	end
