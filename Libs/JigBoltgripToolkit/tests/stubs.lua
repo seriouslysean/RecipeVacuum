@@ -95,7 +95,23 @@ GetTime = os.clock
 GetServerTime = os.time
 UnitName = function() return "Tester" end
 UnitLevel = function() return 1 end
-UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
+-- The player's class, a warrior unless JBT_CLASS names another: module-check.sh runs a module once as each class its code
+-- names, or what it builds for one class is never checked. Class IDs: Blizzard's ChrClasses table.
+local CLASS_IDS = { WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11 }
+local class = os.getenv("JBT_CLASS") or "WARRIOR"
+assert(CLASS_IDS[class], "JBT_CLASS names no class of this client: " .. class)
+UnitClass = function() return class:sub(1, 1) .. class:sub(2):lower(), class, CLASS_IDS[class] end
+UnitClassBase = function() return class, CLASS_IDS[class] end
+UnitRace = function() return "Gnome", "Gnome", 7 end
+-- A spell's name is text, with a colon as the game's own "Power Word: Fortitude" has one. conformance.lua knows the shape
+-- (client.SPELL_NAME) and holds no name of the game's to the rules for an addon's words.
+client.SPELL_NAME = "Word: Spell %d+"
+C_Spell = setmetatable({ GetSpellName = function(id) return "Word: Spell " .. (tonumber(id) or 0) end },
+	{ __index = function(spells, name)
+		local stub = client.Stub("C_Spell." .. name)
+		rawset(spells, name, stub)
+		return stub
+	end })
 GetProfessions, GetProfessionInfo = function() end, function() end
 UnitFactionGroup = function() return "Alliance", "Alliance" end
 GetZoneText, GetSubZoneText, GetMinimapZoneText = function() return "Elwynn Forest" end, function() return "" end, function()

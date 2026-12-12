@@ -1320,51 +1320,6 @@ if not ns.tester then
 		hooksecurefunc(hook[1], hook[2], check)
 	end
 end
--- Sharing self-test for one account: the toolkit's share builds, checks and whispers every reply;
--- the merge goes into a scratch copy of the data and the line counts what arrived.
-local function CountFinds(layer)
-	local count = 0
-	for _, bucket in pairs({ layer.recipes, layer.items }) do
-		for _, observations in pairs(bucket) do
-			count = count + #observations
-		end
-	end
-	return count
-end
-
-table.insert(troubleshooting, { "sharetest", "Test sharing without a second player", function()
-	ns.db.devShareTest = { date("%Y-%m-%d %H:%M:%S") }
-	local real = ns.db
-	local scratch = { npcs = {}, objects = {}, shared = ns.NewLayer(), itemRecipe = {}, pendingItems = {} }
-	ns.share:SelfTest(function(line)
-		table.insert(real.devShareTest, line)
-		ns.toolkit:Debug(line)
-	end, function(rows)
-		ns.db = scratch
-		local ok, changed, skipped = pcall(ns.share.Merge, ns.share, rows)
-		ns.db = real
-		if not ok then error(changed) end
-		return changed, skipped
-	end, function()
-		local own, arrived = CountFinds(real.found), CountFinds(scratch.shared)
-		return ("%d of this character's %d finds arrive%s"):format(arrived, own, arrived == own and "" or " (MISMATCH)")
-	end)
-end, quiet = true })
--- The way this account sends shared finds, to compare group delivery with whisper in play (kit docs/sharing.md,
--- "Group delivery"). With no word the way switches to the other.
-local SHARE_WAYS = { group = "whisper", whisper = "group" }
-table.insert(troubleshooting, { "way", "Show the way this account sends shared finds", function()
-	ns.toolkit:Debug(("share way=%s"):format(ns.share:Way()))
-end, quiet = true })
-table.insert(troubleshooting, { "setway", usage = "[group | whisper]",
-	"Send shared finds by group or whisper, or switch the way", function(text)
-	local way = (text or ""):match("^%s*(%S*)"):lower()
-	if way == "" then way = SHARE_WAYS[ns.share:Way()] end
-	if not SHARE_WAYS[way] then
-		return ns.toolkit:Debug("share way needs=group_or_whisper example=\"/recipevacuum setway group\"")
-	end
-	ns.toolkit:Debug(("share way=%s"):format(ns.share:SetWay(way)))
-end, quiet = true })
 table.insert(troubleshooting, { "choice", "Ask this character again whose recipes should show", function()
 	ns.options.levelPicked = false
 	ns.SourcesChanged()

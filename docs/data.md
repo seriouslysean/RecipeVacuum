@@ -17,7 +17,6 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - `devScan`: `/recipevacuum scan`'s recipe items, laid over the seed for the session; `tools/seed.lua` reads it.
   - `devLayout`: the layout records, one per view (`LayoutViews.lua`) and one per profession and recipe typed (`/recipevacuum layout`), read by `tools/layout-diff.lua`.
   - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
-  - `devShareTest`: the last `/recipevacuum sharetest` run's lines.
   - The rest are the working build's alone: a tester build has no development commands and records no layout.
 - Share My Finds (`RecipeVacuumDB.shareFinds`) is the one account option (kit decision 0103).
 - Every other `RecipeVacuumDB` key is the account's.
@@ -113,7 +112,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - `generation`: this session's, 16 characters; `exposed` once a message carried it.
   - `ledger`: earlier sessions' generations peers heard, each with its tip, at most 4096.
   - `reread`: `1` once a cursor saved before it was emptied.
-  - `delivery`: `"group"` only where a working build switched it (`setway`).
+  - `delivery`: `"group"` only where a working build switched it (`shareway`).
 
 1. A probe (collection ID, generation, revision) goes out on joining a guild or group, reconnecting, and a friend coming online. With Share My Finds off it carries `0-0`, a generation of `A`s and revision 0.
 2. A peer that is behind whispers a request for everything after its revision.

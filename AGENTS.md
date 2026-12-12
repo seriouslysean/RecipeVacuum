@@ -107,7 +107,7 @@ The short form of the shared standards, as they apply here.
 | `Locales/enUS.lua` | Player text, keyed by its English words (AceLocale) |
 | `tools/layout-diff.lua` | Prints Blizzard's profession window against our panel from the working build's layout records (repository only) |
 | `Troubleshooting.lua` | Development commands and their log, in debug blocks; a tagged build keeps them as a tester build |
-| `Libs/JigBoltgripToolkit` | The toolkit's core (shared page, `/boltgrip`, copy window, log views) and `Work.lua`, which loads into this addon's namespace as `ns.toolkit` (commands, help, voice, options rows, the log's lines and the sharing transport) |
+| `Libs/JigBoltgripToolkit` | The toolkit's core (shared page, `/boltgrip`, copy window, log views) and `Work.lua`, which loads into this addon's namespace as `ns.toolkit` (commands, help, voice, options rows and the log's lines), and `Share.lua`, the sharing transport |
 
 ## Docs
 
