@@ -725,7 +725,7 @@ local troubleshooting = {}
 -- Development commands, each removed once its question is answered; perf backs the performance claims.
 -- Item probe: saves an item's tooltip lines with every plain field, to learn what the game says about
 -- items the addon cannot place yet (profession rank books first).
-table.insert(troubleshooting, { "item", label = "Item Tooltip Data", button = "Save", "Save an item's tooltip data to the log", function(text)
+table.insert(troubleshooting, { "item", "Save an item's tooltip data to the log", function(text)
 	local itemID = tonumber(text)
 	if not itemID then
 		return ns.toolkit:Debug("item probe needs=item_id example=\"/recipevacuum item 16083\"")
@@ -774,7 +774,7 @@ local MOCK_QUEST_RANK = { quest = 6607, npc = 12919, name = "Nat Pagle", map = 1
 local MOCK_TRAINER = -1 -- an NPC ID no creature has
 -- The mock's NPCs and book sources, read through the two lookups it wraps; never saved.
 local mockNPCs, mockItems
-table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button = "Add", "Add test rank sources for this session", function()
+table.insert(troubleshooting, { "mockranks", "Add test rank sources for this session", function()
 	local now = GetServerTime()
 	if not mockNPCs then
 		mockNPCs, mockItems = {}, {}
@@ -825,13 +825,13 @@ end, quiet = true })
 
 -- Drops the facts cache, so the next unlearned-recipe build runs cold.
 -- Compare that build's "unlearned recipes" timing with one after a plain reload.
-table.insert(troubleshooting, { "nofacts", label = "Recipe Facts Cache", button = "Drop", "Drop the recipe facts cache for a timing test", function()
+table.insert(troubleshooting, { "nofacts", "Drop the recipe facts cache for a timing test", function()
 	ns.db.recipeFacts = nil
 	ns.ClearRecipeLocks()
 	ns.SourcesChanged()
 	ns.toolkit:Debug("facts cache dropped=true next=reload")
 end, quiet = true })
-table.insert(troubleshooting, { "perf", label = "Window Timings", button = "Show", "Show how long the window and its lookups took", function()
+table.insert(troubleshooting, { "perf", "Show how long the window and its lookups took", function()
 	local function Ms(value)
 		return value and ("%.1f ms"):format(value) or voice.noSample
 	end
@@ -1305,7 +1305,7 @@ local function RecordLayout(view)
 	return record
 end
 
-table.insert(troubleshooting, { "layout", label = "Window Layout", button = "Record", "Record Blizzard's profession window and our panel layout", function()
+table.insert(troubleshooting, { "layout", "Record Blizzard's profession window and our panel layout", function()
 	local record, reason = RecordLayout()
 	if not record then return ns.toolkit:Debug("layout not_recorded reason=" .. LV(reason)) end
 	if record.overview then
@@ -1376,7 +1376,7 @@ local function CountFinds(layer)
 	return count
 end
 
-table.insert(troubleshooting, { "sharetest", label = "Sharing", button = "Test", "Test sharing without a second player", function()
+table.insert(troubleshooting, { "sharetest", "Test sharing without a second player", function()
 	ns.db.devShareTest = { date("%Y-%m-%d %H:%M:%S") }
 	local real = ns.db
 	local scratch = { npcs = {}, objects = {}, shared = ns.NewLayer(), itemRecipe = {}, pendingItems = {} }
@@ -1395,12 +1395,12 @@ table.insert(troubleshooting, { "sharetest", label = "Sharing", button = "Test",
 	end)
 end, quiet = true })
 -- The way this account sends shared finds, to compare group delivery with whisper in play (kit docs/sharing.md,
--- "Group delivery"). The button has no text to give, so with none the way switches to the other.
+-- "Group delivery"). With no word the way switches to the other.
 local SHARE_WAYS = { group = "whisper", whisper = "group" }
-table.insert(troubleshooting, { "way", label = "Sharing Way", button = "Show", "Show the way this account sends shared finds", function()
+table.insert(troubleshooting, { "way", "Show the way this account sends shared finds", function()
 	ns.toolkit:Debug(("share way=%s"):format(ns.share:Way()))
 end, quiet = true })
-table.insert(troubleshooting, { "setway", label = "Sharing Way", button = "Switch", usage = "[group | whisper]",
+table.insert(troubleshooting, { "setway", usage = "[group | whisper]",
 	"Send shared finds by group or whisper, or switch the way", function(text)
 	local way = (text or ""):match("^%s*(%S*)"):lower()
 	if way == "" then way = SHARE_WAYS[ns.share:Way()] end
@@ -1411,21 +1411,20 @@ table.insert(troubleshooting, { "setway", label = "Sharing Way", button = "Switc
 end, quiet = true })
 -- Forces one read of the open trainer's learned services,
 -- to see on the Deck whether "used" rows appear at all.
-table.insert(troubleshooting, { "learned", label = "Learned Services", button = "Read", "Read the open trainer's learned services once", function()
+table.insert(troubleshooting, { "learned", "Read the open trainer's learned services once", function()
 	ns.ReadLearnedNow()
 end })
-table.insert(troubleshooting, { "choice", label = "First Choice", button = "Show", "Ask this character again whose recipes should show", function()
+table.insert(troubleshooting, { "choice", "Ask this character again whose recipes should show", function()
 	ns.options.levelPicked = false
 	ns.SourcesChanged()
 end, quiet = true })
-table.insert(troubleshooting, { "scan", label = "Recipe Items", button = "Find", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
+table.insert(troubleshooting, { "scan", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
 
 ns.commands = ns.commands or {}
 for _, command in ipairs(troubleshooting) do
 	local action, description, run = command[1], command[2], command[3]
 	-- Quiet commands print to chat only, so the profession window stays in view.
 	table.insert(ns.commands, { action = action, usage = command.usage, description = description, troubleshooting = true,
-		label = command.label, button = command.button,
 		run = command.quiet and run or toolkit:LoggedCommand(ns.module, action, run, ProfessionLine) })
 end
 
