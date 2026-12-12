@@ -854,26 +854,6 @@ local function OnVisitEvent(event, itemID)
 	end
 end
 
---@debug@
--- One learned read at the open trainer, whatever this session's
--- reads did, to see whether "used" rows appear at all.
-function ns.ReadLearnedNow()
-	local npc = CurrentNPC()
-	if record ~= RecordTrainer or not npc then
-		ns.toolkit:Print("Open a trainer first.")
-		return
-	end
-	if learnedJob or trainerJob then
-		ns.toolkit:Print("A trainer read is running; press again when it ends.")
-		return
-	end
-	learned[npc.npcID] = nil
-	learnedQueued = npc.npcID
-	ns.toolkit:Trace(ns.module, "trainer read forced", "npc", npc.npcID)
-	LearnedStep(npc, true, (ns.db.learnedReads[npc.npcID] or {}).line)
-end
---@end-debug@
-
 local visitHandlers = {}
 for _, event in ipairs({ "TRAINER_SHOW", "TRAINER_SERVICE_INFO_NAME_UPDATE", "TRAINER_UPDATE", "TRAINER_CLOSED", "MERCHANT_SHOW",
 	"MERCHANT_UPDATE", "MERCHANT_CLOSED", "GET_ITEM_INFO_RECEIVED" }) do

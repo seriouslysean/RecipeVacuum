@@ -16,10 +16,9 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - `devLog`, `devLogRun`, `devLogKind`, `watch`: the toolkit's log, its run's first line, the kind of build that wrote it and whether a run is open; written by the working build and a tester build.
   - `devScan`: `/recipevacuum scan`'s recipe items, laid over the seed for the session; `tools/seed.lua` reads it.
   - `devLayout`: the layout records, one per view (`LayoutViews.lua`) and one per profession and recipe typed (`/recipevacuum layout`), read by `tools/layout-diff.lua`.
-  - `devAreas`: the map and area log as the player moves.
   - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
   - `devShareTest`: the last `/recipevacuum sharetest` run's lines.
-  - The rest are the working build's alone: a tester build has no development commands and records no layout or areas.
+  - The rest are the working build's alone: a tester build has no development commands and records no layout.
 - Share My Finds (`RecipeVacuumDB.shareFinds`) is the one account option (kit decision 0103).
 - Every other `RecipeVacuumDB` key is the account's.
 - A character with no saved options starts from `RecipeVacuumDB.newCharacter`, then from the defaults.

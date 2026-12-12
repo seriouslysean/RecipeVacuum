@@ -66,11 +66,11 @@ ns.voice = {
 	pinned = { noise = NOISE, report = L["Coordinates locked! %s triangulated in %s! %s deployed!"] },
 	-- The same for a source with no name. Arguments: where, the link.
 	pinnedPlace = { noise = NOISE, report = L["Coordinates locked! %s triangulated! %s deployed!"] },
-	-- Once a session, when combat starts on a recipe whose Map Pin greys out.
 	-- A saved variable that was not a table, backed up and started again; said by the kit at the login that repairs it.
 	savedRepaired = { noise = L["sputters and grinds"], report = L["Malfunction detected! Saved entries unreadable! Backed up and starting over!"] },
 	-- A save from a newer version, left as it is; said by the kit at each login while it is there.
 	savedNewer = { noise = L["clicks rapidly"], report = L["Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!"] },
+	-- Once a session, when combat starts on a recipe whose Map Pin greys out.
 	underFire = { noise = NOISE, report = L["Hostiles detected! Refusing to triangulate under fire!"] },
 }
 

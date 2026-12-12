@@ -848,50 +848,6 @@ table.insert(troubleshooting, { "perf", "Show how long the window and its lookup
 		Say(voice.perfNoScan)
 	end
 end })
--- Area capture: do several area IDs come back at one spot, and which is
--- the subzone; do unexplored areas return anything; what does a dungeon
--- report. One entry per zone or subzone change, to the saved file only.
-local AREA_LOG_LIMIT = 400
-local lastArea
-
-local function CaptureArea(event)
-	local mapID = C_Map.GetBestMapForUnit("player")
-	local position = mapID and C_Map.GetPlayerMapPosition(mapID, "player")
-	local areas = position and C_MapExplorationInfo.GetExploredAreaIDsAtPosition(mapID, position) or {}
-	local named = {}
-	for _, areaID in ipairs(areas) do
-		named[#named + 1] = ("%d %s"):format(areaID, C_Map.GetAreaInfo(areaID) or "?")
-	end
-	local inInstance, instanceType = IsInInstance()
-	local instance = ""
-	if inInstance then
-		local name, _, _, _, _, _, _, instanceID = GetInstanceInfo()
-		instance = (" | instance %s %s %s"):format(instanceType, tostring(instanceID), name)
-	end
-	local entry = ("map %s %s | areas [%s] | zone %s | subzone %s | minimap %s%s"):format(tostring(mapID),
-		position and ("%.3f,%.3f"):format(position:GetXY()) or "no position", table.concat(named, "; "),
-		GetZoneText(), GetSubZoneText(), GetMinimapZoneText(), instance)
-	if entry:gsub("^map %S+ %S+ ", "") == lastArea then
-		return -- same place as the last entry, only moved
-	end
-	lastArea = entry:gsub("^map %S+ %S+ ", "")
-	local log = ns.db.devAreas or {}
-	ns.db.devAreas = log
-	log[#log + 1] = date("%H:%M:%S ") .. event .. " | " .. entry
-	if #log > AREA_LOG_LIMIT then
-		table.remove(log, 1)
-	end
-end
-
-local areaHandlers = {}
-for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }) do
-	areaHandlers[event] = function()
-		if ns.db and not ns.tester then
-			CaptureArea(event)
-		end
-	end
-end
-toolkit:EventFrame(ns.module, areaHandlers)
 -- Layout measuring: Blizzard's profession window and our panel, each element relative to its pane's
 -- own top-left in the pane's own scale, read only (tools/layout-diff.lua prints the differences).
 
@@ -1409,11 +1365,6 @@ table.insert(troubleshooting, { "setway", usage = "[group | whisper]",
 	end
 	ns.toolkit:Debug(("share way=%s"):format(ns.share:SetWay(way)))
 end, quiet = true })
--- Forces one read of the open trainer's learned services,
--- to see on the Deck whether "used" rows appear at all.
-table.insert(troubleshooting, { "learned", "Read the open trainer's learned services once", function()
-	ns.ReadLearnedNow()
-end })
 table.insert(troubleshooting, { "choice", "Ask this character again whose recipes should show", function()
 	ns.options.levelPicked = false
 	ns.SourcesChanged()

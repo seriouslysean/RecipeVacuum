@@ -3406,16 +3406,12 @@ describe("simulation", function()
 			Flush()
 			assert(not hidden and Builds() == builds + 2, "a content change keeps the shown list up while it rebuilds")
 		end)
-		-- Fails if the player's close does not hold or the show command does not undo it: the panel comes back on the next page,
+		-- Fails if the player's close does not hold or the toggle does not undo it: the panel comes back on the next page,
 		-- its close button would hide it through HideUIPanel (taint, kit game.md D4), a closed panel still reads and lays out its
-		-- list, or the command leaves it closed, with the crafting page up or not.
-		it("a closed panel stays closed and builds nothing until the show command opens it", function()
+		-- list, or the toggle leaves it closed.
+		it("a closed panel stays closed and builds nothing until the toggle opens it", function()
 			local panel, page = pns.panel, ProfessionsFrame.CraftingPage
 			local box = page.RecipeList.SearchBox
-			strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end -- the kit's tests/stubs.lua
-			load("Settings.lua", pns)
-			pns.toolkit:RegisterCommands(pns.module, pns.commands)
-			local function Type(words) SlashCmdList["BOLTGRIP_" .. pns.module.command:upper()](words) end
 			init(301)
 			Flush()
 			assert(panel:IsShown() and pns.options.panelClosed == nil, "the panel starts open")
@@ -3428,25 +3424,15 @@ describe("simulation", function()
 			Flush()
 			pns.GetListedRecipes = listed
 			assert(not panel:IsShown() and Builds() == builds and reads == 0, "a closed panel stays closed and reads no list: " .. reads)
-			Type("show")
+			GameTooltip = { GetOwner = function() end } -- the press asks whose tooltip is up
+			panel.Toggle.scripts.OnClick(panel.Toggle)
+			GameTooltip = nil
 			Flush()
-			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the show command opens it and its list is built")
-			-- With no crafting page up, the command only clears the close: the panel shows with the next page.
-			panel.onCloseCallback(panel.CloseButton)
-			page:Hide()
-			page.scripts.OnHide(page)
-			Type("show")
-			Flush()
-			assert(not panel:IsShown() and pns.options.panelClosed == nil, "with no crafting page up the command clears the close and shows nothing")
-			page:Show()
-			page.scripts.OnShow(page)
+			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the toggle opens it and its list is built")
 			box.text = ""
-			init(301)
-			Flush()
-			assert(panel:IsShown(), "the next crafting page shows the panel")
 		end)
-		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X and the command
-		-- share (the X's close or a character's saved close included), or if a hovered tooltip keeps the old word after a press
+		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X
+		-- shares (the X's close or a character's saved close included), or if a hovered tooltip keeps the old word after a press
 		-- (CharacterFrameRightPaneToggleButtonMixin refreshes it).
 		it("the toggle closes and opens the panel, its tooltip following the saved choice", function()
 			local panel, toggle = pns.panel, pns.panel.Toggle
@@ -3579,7 +3565,9 @@ describe("simulation", function()
 				panel.onCloseCallback(panel.CloseButton)
 				pns.options.levelPicked = false
 				InCombatLockdown = function() return true end
-				pns.ShowPanel() -- the toggle's and the command's open
+				GameTooltip = { GetOwner = function() end } -- the press asks whose tooltip is up
+				panel.Toggle.scripts.OnClick(panel.Toggle)
+				GameTooltip = nil
 				Flush()
 				assert(#blocked == 0 and not panel.choice and not panel:IsShown(), "frames made under the window in combat: " .. table.concat(blocked, ", "))
 				InCombatLockdown = function() return false end
