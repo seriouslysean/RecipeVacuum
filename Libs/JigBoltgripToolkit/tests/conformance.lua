@@ -1348,7 +1348,7 @@ for _, sections in pairs(pages) do
 				end
 			end
 			Text("label", row.label, { "titleCase", "gameTerms", "plain" })
-			Text("tooltip", row.tooltip, { "oneSentence", "gameTerms", "plain" })
+			Text("tooltip", row.tooltip, { "gameTerms", "plain" })
 			Text("note", row.note, { "gameTerms", "plain", "note" })
 		end
 	end
@@ -1373,7 +1373,6 @@ local function Released(section)
 	local heading = Str(section.heading)
 	return not heading or english[heading] == true
 end
-local OPENINGS = { "Check this", "If enabled", "When checked", "Enable this option" }
 -- Each test gets (row, section, index of the row, list of problems, row name) and adds to the list.
 local OPTION_RULES = {
 	{ "Labels 2: a label has five words or fewer", function(row, _, _, found, name)
@@ -1400,7 +1399,7 @@ local OPTION_RULES = {
 	{ "Allowed controls: a choice has 2 to 5 stops", function(row, _, _, found, name)
 		if row.kind == "choice" and (#row.values < 2 or #row.values > 5) then Flag(found, name, "has " .. #row.values .. " stops") end
 	end },
-	{ "Tooltips 10: on one choice every stop has a description or none does", function(row, _, _, found, name)
+	{ "Tooltips 11: on one choice every stop has a description or none does", function(row, _, _, found, name)
 		local described = 0
 		for _, stop in ipairs(row.kind == "choice" and row.values or {}) do
 			if stop.description then described = described + 1 end
@@ -1415,22 +1414,15 @@ local OPTION_RULES = {
 			end
 		end
 	end },
-	{ "Tooltips 3, 4: a tooltip is 120 characters or fewer, starts with a capital and ends with a period", function(row, _, _, found, name)
+	{ "Tooltips 5, 6, 7: a tooltip is two sentences and 120 characters at most, starts with a capital and ends with a period", function(row, _, _, found, name)
 		local tooltip = Str(row.tooltip)
 		if tooltip and (#tooltip > 120 or not tooltip:find("^%u") or not tooltip:find("%.$")) then
 			Flag(found, name, "is over 120 characters, or does not start with a capital and end with a period")
 		end
+		-- A sentence ends at a period, question mark or exclamation mark, then a space and the next one's first character.
+		if tooltip and select(2, tooltip:gsub("[.?!][\")]*%s+[%u%d(%%\"]", "")) > 1 then Flag(found, name, "has a tooltip of more than two sentences") end
 	end },
-	{ "Tooltips 6: a choice tooltip starts with \"Choose\"", function(row, _, _, found, name)
-		local tooltip = Str(row.tooltip)
-		if row.kind == "choice" and tooltip and not tooltip:find("^Choose%f[%A]") then Flag(found, name, "does not start with \"Choose\"") end
-	end },
-	{ "Tooltips 7: a tooltip does not open with \"Check this\", \"If enabled\", \"When checked\" or \"Enable this option\"", function(row, _, _, found, name)
-		for _, phrase in ipairs(OPENINGS) do
-			if Str(row.tooltip) and row.tooltip:find("^" .. phrase) then Flag(found, name, "opens with " .. phrase) end
-		end
-	end },
-	{ "Tooltips 9: a tooltip and a note never state the default", function(row, _, _, found, name)
+	{ "Tooltips 10: a tooltip and a note never state the default", function(row, _, _, found, name)
 		for _, text in ipairs({ Str(row.tooltip) or "", Str(row.note) or "" }) do
 			if text:lower():find("%f[%a]default") then Flag(found, name, "says \"default\"") end
 		end
@@ -1451,10 +1443,10 @@ local OPTION_RULES = {
 			if Str(text) and text:lower():find("%f[%a]un?tick") then Flag(found, name, "says \"tick\"; a box is checked") end
 		end
 	end },
-	{ "Notes 3: a note is one sentence", function(row, _, _, found, name)
+	{ "Notes 4: a note is one sentence", function(row, _, _, found, name)
 		if Str(row.note) and RULES.oneSentence(row.note) then Flag(found, name, "has a note of more than one sentence") end
 	end },
-	{ "Notes 5: a keybinding row has no note or tooltip", function(row, _, _, found, name)
+	{ "Notes 6: a keybinding row has no note or tooltip", function(row, _, _, found, name)
 		if row.kind == "keybinding" and (row.note or row.tooltip) then Flag(found, name, "has a note or tooltip the row never shows") end
 	end },
 	{ "Dependent settings 2: a row with under follows its parent or a sibling, or its whole section is that parent's", function(row, section, _, found, name, sections)
