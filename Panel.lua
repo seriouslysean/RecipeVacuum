@@ -877,7 +877,7 @@ ns.toolkit:EventFrame(ns.module, {
 		ns.HidePinShields()
 		if panel then panel.Nav:CombatStarted() end
 		local refused = pins and pins:Lock()
-		if refused and not panel.saidUnderFire and ns.options.announceNewFinds then
+		if refused and not panel.saidUnderFire and ns.options.alertLevel ~= ns.ALERT.OFF then
 			panel.saidUnderFire = true
 			ns.toolkit:Say(ns.module, ns.voice.underFire)
 		end

@@ -35,19 +35,18 @@ function ns.InitSettings()
 		{ heading = L["Recipe Sources"], place = "sources", rows = { level, shareFinds } },
 		{ heading = L["Personal Finds"], place = "features", rows = {
 			{ kind = "checkbox", key = "selfFound", label = L["Track Personal Finds"], default = true,
-				tooltip = L["Remembers the trainers, vendors, quests and loot this character sees, for all your characters."] },
-			{ kind = "checkbox", key = "announceNewFinds", label = L["Show Chat Alerts"], default = true, under = "selfFound",
-				tooltip = L["Prints a message in chat for new recipes and map pins."] },
-			{ kind = "choice", key = "alertLevel", label = L["Alert Me About"], default = ns.ALERT.SOURCES, under = "announceNewFinds",
-				tooltip = L["Choose which recipes get a message in chat."],
+				tooltip = L["Remembers the trainers, vendors, quests and loot you see, for all your characters."] },
+			{ kind = "choice", key = "alertLevel", label = L["Chat Alerts"], default = ns.ALERT.SOURCES, under = "selfFound",
+				tooltip = L["Controls which recipes get a message in chat."],
 				values = {
-					{ value = ns.ALERT.SOURCES, label = L["Sources"], description = L["Recipes with a new source."] },
+					{ value = ns.ALERT.OFF, label = NONE, description = L["Never show a message in chat."] },
+					{ value = ns.ALERT.SOURCES, label = L["Sources"], description = L["Show recipes with a new source."] },
 					{ value = ns.ALERT.SIGHTINGS, label = L["Sightings"],
-						description = L["Also recipes seen in bags, banks, mail, trades and the auction house."] },
-					{ value = ns.ALERT.ALL, label = L["Everything"], description = L["Also recipes linked in chat."] },
+						description = L["Also show recipes seen in bags, banks, mail, trades and the auction house."] },
+					{ value = ns.ALERT.ALL, label = L["Everything"], description = L["Also show recipes linked in chat."] },
 				} },
 			{ kind = "checkbox", key = "openMap", label = L["Open Map With Pin"], default = true,
-				tooltip = L["Opens the map when Map Pin marks a place."], onChange = function() ns.RedrawDetail() end },
+				tooltip = L["Opens the World Map when Map Pin marks a place."], onChange = function() ns.RedrawDetail() end },
 		} },
 	})
 	toolkit:RegisterCommands(module, ns.commands)

@@ -289,7 +289,7 @@ end
 
 -- Style rules, as rules.md words them ("Plain text", "Options"): WoW-style plain language, simple
 -- sentences, no colons in settings text, and short notes.
-local SMALL_WORDS = { a = true, an = true, ["and"] = true, as = true, at = true, by = true, ["for"] = true,
+local SMALL_WORDS = { a = true, an = true, ["and"] = true, as = true, at = true, by = true, ["for"] = true, from = true,
 	["in"] = true, of = true, on = true, ["or"] = true, the = true, to = true }
 local NOT_GAME_WORDS = { "addon", "addons", "data", "database", "community", "server", "upload", "sync",
 	"author", "export", "record", "recorded", "records" }
@@ -359,8 +359,8 @@ end
 local COMMAND_TEXT = {
 	{ "description", { "description", "gameTerms", "plain" } },
 	{ "note", { "gameTerms", "plain", "note" } },
-	{ "label", { "gameTerms" } },
-	{ "button", { "gameTerms" } },
+	{ "label", { "titleCase", "gameTerms" } },
+	{ "button", { "titleCase", "gameTerms" } },
 	{ "usage", { "gameTerms" } },
 }
 local TROUBLESHOOTING_TEXT = { { "description", { "description" } } }
@@ -1017,12 +1017,13 @@ do
 			for name in source.bare:gmatch("%f[%w_]L%.([%a_][%w_]*)") do dotted[name] = true end
 		end
 	end
-	local unusedKeys, line = {}, 0
+	local unusedKeys, englishKeys, line = {}, {}, 0
 	for text in ((Read(localeDir .. "/enUS.lua") or "") .. "\n"):gmatch("(.-)\n") do
 		line = line + 1
 		local quoted, rest = text:match('^L%[(".-")%]%s*=%s*true(.*)$')
 		if quoted then
 			local key = Unescape(quoted:sub(2, -2))
+			englishKeys[key] = true
 			if not (indexedKeys[key] or dotted[key] or rest:find("%-%-%s*run time:%s*%S")) then
 				unusedKeys[#unusedKeys + 1] = ("%q (enUS.lua:%d)"):format(key, line)
 			end
@@ -1030,6 +1031,17 @@ do
 	end
 	check("every key in enUS.lua is used by the code", #unusedKeys == 0,
 		table.concat(unusedKeys, "; ") .. ": remove it, or mark a key built at run time with `-- run time: <where>`")
+	-- AceLocale errors on a key enUS.lua lacks, when the line first runs in game (Sparklescope 6000, Mac, 2026-12-11).
+	local missingKeys = {}
+	for _, source in ipairs(sources) do
+		if not source.locale then
+			for key in pairs(source.indexed) do
+				if not englishKeys[key] then missingKeys[#missingKeys + 1] = ("%q (%s)"):format(key, source.path) end
+			end
+		end
+	end
+	table.sort(missingKeys)
+	check("every L[\"text\"] in the code is a key in enUS.lua", #missingKeys == 0, table.concat(missingKeys, "; "))
 
 	-- 3. Every name in .luacheckrc's read_globals is an identifier in the addon's code, its tests or its tools.
 	local used, unusedGlobals = {}, {}
@@ -1142,6 +1154,10 @@ check("LICENSE is the GNU General Public License, version 3",
 local embedsAce = false
 for _, file in ipairs(libraries) do embedsAce = embedsAce or file:find("^Libs/Ace") ~= nil or file:find("^Libs/CallbackHandler") ~= nil end
 check("an embedded Ace3 library comes with Libs/Ace3-LICENSE.txt", not embedsAce or Read(addonDir .. "/Libs/Ace3-LICENSE.txt") ~= nil)
+-- The folder, the TOC file and every name built from them are the title without its spaces, so one name serves all.
+local title = tocText:match("## Title:%s*([^\r\n]*)") or ""
+check(("the TOC file is named for its Title without spaces (%s.toc)"):format((title:gsub("%s", ""))),
+	addonName == title:gsub("%s", ""), ("%s.toc has the Title %q"):format(addonName, title))
 local fields = {}
 for _, field in ipairs({ { "Title", "." }, { "Notes", "." }, { "Author", "." }, { "Category", "^Jig Boltgrip's Toolkit$" },
 	{ "Version", "^@project%-version@$" }, { "X-License", "^GPL%-3%.0$" } }) do
@@ -1332,7 +1348,7 @@ for _, sections in pairs(pages) do
 				end
 			end
 			Text("label", row.label, { "titleCase", "gameTerms", "plain" })
-			Text("tooltip", row.tooltip, { "oneSentence", "gameTerms", "plain" })
+			Text("tooltip", row.tooltip, { "gameTerms", "plain" })
 			Text("note", row.note, { "gameTerms", "plain", "note" })
 		end
 	end
@@ -1357,7 +1373,6 @@ local function Released(section)
 	local heading = Str(section.heading)
 	return not heading or english[heading] == true
 end
-local OPENINGS = { "Check this", "If enabled", "When checked", "Enable this option" }
 -- Each test gets (row, section, index of the row, list of problems, row name) and adds to the list.
 local OPTION_RULES = {
 	{ "Labels 2: a label has five words or fewer", function(row, _, _, found, name)
@@ -1384,7 +1399,7 @@ local OPTION_RULES = {
 	{ "Allowed controls: a choice has 2 to 5 stops", function(row, _, _, found, name)
 		if row.kind == "choice" and (#row.values < 2 or #row.values > 5) then Flag(found, name, "has " .. #row.values .. " stops") end
 	end },
-	{ "Tooltips 10: on one choice every stop has a description or none does", function(row, _, _, found, name)
+	{ "Tooltips 11: on one choice every stop has a description or none does", function(row, _, _, found, name)
 		local described = 0
 		for _, stop in ipairs(row.kind == "choice" and row.values or {}) do
 			if stop.description then described = described + 1 end
@@ -1399,22 +1414,15 @@ local OPTION_RULES = {
 			end
 		end
 	end },
-	{ "Tooltips 3, 4: a tooltip is 120 characters or fewer, starts with a capital and ends with a period", function(row, _, _, found, name)
+	{ "Tooltips 5, 6, 7: a tooltip is two sentences and 120 characters at most, starts with a capital and ends with a period", function(row, _, _, found, name)
 		local tooltip = Str(row.tooltip)
 		if tooltip and (#tooltip > 120 or not tooltip:find("^%u") or not tooltip:find("%.$")) then
 			Flag(found, name, "is over 120 characters, or does not start with a capital and end with a period")
 		end
+		-- A sentence ends at a period, question mark or exclamation mark, then a space and the next one's first character.
+		if tooltip and select(2, tooltip:gsub("[.?!][\")]*%s+[%u%d(%%\"]", "")) > 1 then Flag(found, name, "has a tooltip of more than two sentences") end
 	end },
-	{ "Tooltips 6: a choice tooltip starts with \"Choose\"", function(row, _, _, found, name)
-		local tooltip = Str(row.tooltip)
-		if row.kind == "choice" and tooltip and not tooltip:find("^Choose%f[%A]") then Flag(found, name, "does not start with \"Choose\"") end
-	end },
-	{ "Tooltips 7: a tooltip does not open with \"Check this\", \"If enabled\", \"When checked\" or \"Enable this option\"", function(row, _, _, found, name)
-		for _, phrase in ipairs(OPENINGS) do
-			if Str(row.tooltip) and row.tooltip:find("^" .. phrase) then Flag(found, name, "opens with " .. phrase) end
-		end
-	end },
-	{ "Tooltips 9: a tooltip and a note never state the default", function(row, _, _, found, name)
+	{ "Tooltips 10: a tooltip and a note never state the default", function(row, _, _, found, name)
 		for _, text in ipairs({ Str(row.tooltip) or "", Str(row.note) or "" }) do
 			if text:lower():find("%f[%a]default") then Flag(found, name, "says \"default\"") end
 		end
@@ -1435,20 +1443,38 @@ local OPTION_RULES = {
 			if Str(text) and text:lower():find("%f[%a]un?tick") then Flag(found, name, "says \"tick\"; a box is checked") end
 		end
 	end },
-	{ "Notes 3: a note is one sentence", function(row, _, _, found, name)
+	{ "Notes 4: a note is one sentence", function(row, _, _, found, name)
 		if Str(row.note) and RULES.oneSentence(row.note) then Flag(found, name, "has a note of more than one sentence") end
 	end },
-	{ "Notes 5: a keybinding row has no note or tooltip", function(row, _, _, found, name)
+	{ "Notes 6: a keybinding row has no note or tooltip", function(row, _, _, found, name)
 		if row.kind == "keybinding" and (row.note or row.tooltip) then Flag(found, name, "has a note or tooltip the row never shows") end
 	end },
-	{ "Dependent settings 2: a row with under follows its parent or a sibling in the same section", function(row, section, _, found, name)
+	{ "Dependent settings 2: a row with under follows its parent or a sibling, or its whole section is that parent's", function(row, section, _, found, name, sections)
 		if not row.under then return end
+		-- A pick-several section: every row is a child of one switch in a section above (docs/options.md, "Headings" 6).
+		local shared = true
+		for _, other in ipairs(section.rows) do
+			if other.key == row.under or other.under ~= row.under then shared = false end
+		end
+		if shared then
+			for _, above in ipairs(sections) do
+				if above == section then break end
+				for _, other in ipairs(above.rows) do
+					if other.key == row.under and other.kind == "checkbox" then return end
+				end
+			end
+			Flag(found, name, "has no parent switch in a section above")
+			return
+		end
 		local parent
 		for position, other in ipairs(section.rows) do
 			if other.key == row.under then parent = position end
 			if other == row then
 				if not parent then Flag(found, name, "has its parent in another section or below it") return end
-				for between = parent + 1, position - 1 do
+				-- A key binding sits straight after its switch, above that switch's children (docs/options.md, "Order and grouping" 4).
+				local first = parent + 1
+				while first < position and section.rows[first].kind == "keybinding" do first = first + 1 end
+				for between = first, position - 1 do
 					if section.rows[between].under ~= row.under then Flag(found, name, "is separated from its parent") return end
 				end
 			end
@@ -1464,7 +1490,7 @@ for _, rule in ipairs(OPTION_RULES) do
 		for _, section in ipairs(sections) do
 			for index, row in ipairs(Released(section) and section.rows or {}) do
 				local before = #found
-				rule[2](row, section, index, found, tostring(Str(row.label) or row.key or row.binding))
+				rule[2](row, section, index, found, tostring(Str(row.label) or row.key or row.binding), sections)
 				for at = before + 1, #found do found[at] = addon .. " " .. found[at] end
 			end
 		end

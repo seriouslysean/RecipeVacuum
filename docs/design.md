@@ -226,7 +226,7 @@ Build on a departure only once approved.
 
 ## Chat alerts
 
-- Switch every voiced line with Show Chat Alerts, and how much with Alert Me About: Sources, Sightings, Everything.
+- Switch every voiced line, and how much, with Chat Alerts: None, Sources, Sightings, Everything.
 - Hold counts to the next transition: a window closing, a new zone, a loading screen, a group change.
 - Credit a sighting to the latest open window, else the bags, and count only the character's professions.
 - Skip a recipe whose source was just recorded: a bought recipe landed in the bags right after (2026-11-28).

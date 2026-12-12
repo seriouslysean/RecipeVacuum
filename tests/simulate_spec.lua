@@ -152,13 +152,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 22", function()
+	it("schema is 23", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 22, "schema is 22")
+		assert(db.schema == 23, "schema is 23")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -1448,7 +1448,7 @@ describe("simulation", function()
 		-- Fails if a line says "from" a place, or "in" a creature or NPC.
 		it("a source line says from whom it came, or in which place when no giver may be shown", function()
 			local run, event = bootRun()
-			run.options.announceNewFinds = true
+			run.options.alertLevel = run.ALERT.SOURCES
 			local visit
 			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
 			GetMerchantNumItems, GetMerchantItemID = function() return 1 end, function() return 2141 end
@@ -1486,7 +1486,7 @@ describe("simulation", function()
 		local function DungeonRun(saved)
 			fakeLookups()
 			local run, event = bootRun(saved)
-			run.options.announceNewFinds, run.options.alertLevel = true, run.ALERT.SOURCES
+			run.options.alertLevel = run.ALERT.SOURCES
 			NUM_BAG_SLOTS, IsAnyBagOpen = 1, function() return false end
 			load("Heard.lua", run)
 			local heard, mark, t = frames[#frames], #messages, { event = event }
@@ -1584,14 +1584,14 @@ describe("simulation", function()
 				Lines(oneNamed), Lines(again)))
 			assert(Lines(ended) == "Analysis complete! 2 sources identified in Instance36!", "said " .. Lines(ended))
 		end)
-		-- Fails if the line is said with Show Chat Alerts off, kept to be said once they are on, said below the Sources level's
+		-- Fails if the line is said with Chat Alerts off, kept to be said once they are on, said below the Sources level's
 		-- reach, or kept through a reload.
-		it("a dungeon's line follows Show Chat Alerts and the alert level, and lives in memory only", function()
+		it("a dungeon's line follows Chat Alerts, and lives in memory only", function()
 			local cases = {
-				{ case = "alerts on, at Sources", alerts = true, level = "SOURCES", said = "Analysis complete! 1 source identified in Instance36!" },
-				{ case = "alerts on, at Everything", alerts = true, level = "ALL", said = "Analysis complete! 1 source identified in Instance36!" },
-				{ case = "alerts off at the transition", alerts = false, level = "SOURCES", said = "" },
-				{ case = "a reload before the transition", alerts = true, level = "SOURCES", reload = true, said = "" },
+				{ case = "at Sources", level = "SOURCES", said = "Analysis complete! 1 source identified in Instance36!" },
+				{ case = "at Everything", level = "ALL", said = "Analysis complete! 1 source identified in Instance36!" },
+				{ case = "Off at the transition", level = "OFF", said = "" },
+				{ case = "a reload before the transition", level = "SOURCES", reload = true, said = "" },
 			}
 			for index, row in ipairs(cases) do
 				local creature = 983 + index
@@ -1602,10 +1602,10 @@ describe("simulation", function()
 				t.event("PLAYER_ENTERING_WORLD")
 				advance(200)
 				if row.reload then run, t = DungeonRun(run.db) end
-				run.options.announceNewFinds, run.options.alertLevel = row.alerts, run.ALERT[row.level]
+				run.options.alertLevel = run.ALERT[row.level]
 				t.transition()
 				local said = t.said()
-				run.options.announceNewFinds = true
+				run.options.alertLevel = run.ALERT.SOURCES
 				t.transition()
 				local later = t.said()
 				assert(Lines(said) == row.said and #later == 0, ("%s: said %s, then %s"):format(row.case, Lines(said), Lines(later)))
@@ -2046,7 +2046,7 @@ describe("simulation", function()
 				said = {}
 				h.toolkit = setmetatable({ Say = function(_, _, line, total) said[#said + 1] = (total == 1 and line.reportOne or line.report):format(total) end },
 					{ __index = h.toolkit })
-				h.options.announceNewFinds, h.options.alertLevel = true, h.ALERT.ALL
+				h.options.alertLevel = h.ALERT.ALL
 				h.db.met.recipes[7000], h.db.met.recipes[7001], h.db.met.recipes[7002], h.db.met.recipes[7003] = nil, nil, nil, nil
 				bagsOpen = false
 				IsAnyBagOpen = function() return bagsOpen end
@@ -2202,7 +2202,7 @@ describe("simulation", function()
 			local function Teach(itemID, recipeID) h.scanned[itemID] = recipeID end
 			-- Sets the client's globals, so it runs on the real global table.
 			local Begin = real(function()
-				h.options.announceNewFinds = true
+				h.options.alertLevel = h.ALERT.SOURCES
 				GetProfessions = function() return 1 end
 				GetProfessionInfo = function() return "Tailoring", 0, 1, 75, 0, 0, 197 end
 				lineFor = {}
@@ -2315,15 +2315,15 @@ describe("simulation", function()
 				end
 				h.options.sourceLevel = level
 			end)
-			-- Fails if a line is said with Show Chat Alerts off, or its count is kept to be said once they are turned on.
+			-- Fails if a line is said with Chat Alerts off, or its count is kept to be said once they are turned on.
 			it("with chat alerts off nothing is said, and nothing is kept for later", function()
 				Begin()
-				h.options.announceNewFinds = false
+				h.options.alertLevel = h.ALERT.OFF
 				Teach(2320, 7320)
 				h.share:Merge({ { k = "vendor", i = 2320, n = 9320 } }, 1)
 				Transition()
 				assert(#said == 0, "nothing is said with alerts off")
-				h.options.announceNewFinds = true
+				h.options.alertLevel = h.ALERT.SOURCES
 				Transition()
 				assert(#said == 0, "the count was dropped at the transition, said " .. tostring(said[1]))
 			end)
@@ -5693,7 +5693,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 22 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 23 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
@@ -5766,7 +5766,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 22 },
+			{ "the schema is current", c.db.schema == 23 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

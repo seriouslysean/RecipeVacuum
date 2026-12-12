@@ -66,19 +66,18 @@ L["dev"] = true
 -- Options (Settings.lua)
 L["Recipe Sources"] = true
 L["Track Recipes From"] = true
-L["Alert Me About"] = true
-L["Choose which recipes get a message in chat."] = true
+L["Chat Alerts"] = true
+L["Controls which recipes get a message in chat."] = true
 L["Sources"] = true
 L["Sightings"] = true
 L["Everything"] = true
-L["Recipes with a new source."] = true
-L["Also recipes seen in bags, banks, mail, trades and the auction house."] = true
-L["Also recipes linked in chat."] = true
+L["Never show a message in chat."] = true
+L["Show recipes with a new source."] = true
+L["Also show recipes seen in bags, banks, mail, trades and the auction house."] = true
+L["Also show recipes linked in chat."] = true
 L["Open Map With Pin"] = true
-L["Opens the map when Map Pin marks a place."] = true
-L["Prints a message in chat for new recipes and map pins."] = true
+L["Opens the World Map when Map Pin marks a place."] = true
 L["Self Found"] = true
-L["Track recipes from"] = true
 L["You and your friends"] = true
 L["Your characters"] = true
 L["Recommended"] = true
@@ -87,8 +86,7 @@ L["Sends what you find to party, guild and friends who use Recipe Vacuum."] = tr
 L["Others can tell your characters are one player, and see where you found drops and fish."] = true
 L["Personal Finds"] = true
 L["Track Personal Finds"] = true
-L["Remembers the trainers, vendors, quests and loot this character sees, for all your characters."] = true
-L["Show Chat Alerts"] = true
+L["Remembers the trainers, vendors, quests and loot you see, for all your characters."] = true
 
 -- Commands (Settings.lua)
 L["Copy the recipe sources you found"] = true

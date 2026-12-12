@@ -73,7 +73,7 @@ The short form of the shared standards, as they apply here.
 - Patterns follow Blizzard's own code, which needs no citation; nothing names another addon as a source (toolkit decision 0086). Nothing custom without a real need.
 - Keep it simple and in one place (DRY). Data lives in tables, not in branches.
 - Fast: no per-row or per-rebuild work that can be cached. Non-recipe loot costs one item-class check.
-- Quiet: no chat output except the voiced lines in `docs/voice.md`, all turned off by Show Chat Alerts and limited by Alert Me About (`docs/design.md`, "Chat alerts").
+- Quiet: no chat output except the voiced lines in `docs/voice.md`, all turned off and limited by Chat Alerts (`docs/design.md`, "Chat alerts").
 - Never write into Blizzard's frames, lists, menus or panels, and open none of its windows except the world map through Map Pin: it taints Blizzard's gamepad navigation and secure code (docs/design.md, "Gamepad"). Reading Blizzard's state through post-hooks is fine.
 - Name every path, and every number used twice, copied from Blizzard or measured, at the top of the file; a one-off layout offset may stay inline.
 - Works in every client language: identify things by ID, never by matching English text. Names are for display only. Where the game gives no ID, say so in a comment and list it under known gaps.

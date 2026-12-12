@@ -19,7 +19,13 @@ addons=${JBT_DECK_ADDONS:-}
 	echo "Set JBT_DECK_HOST and JBT_DECK_ADDONS (docs/rules.md, \"Working build\")." >&2
 	exit 2
 }
-name=$(basename "$PWD")
+# The addon's name is its TOC's, not the folder's: a worktree's folder has another name.
+tocs=(*.toc)
+[[ ${#tocs[@]} -eq 1 && -f ${tocs[0]} ]] || {
+	echo "Run from a module's root, with one .toc in it." >&2
+	exit 2
+}
+name=${tocs[0]%.toc}
 scripts/check
 # The copy names its code by commit, so a log line traces to the code that ran: "a81c4ef@08", or "7bd31fa+@42" when it carries
 # uncommitted work. That work is kept as a snapshot commit (parent HEAD, the working tree's files) under refs/deck/, so the

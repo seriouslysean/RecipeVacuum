@@ -143,7 +143,7 @@ local news = { sources = 0, traced = 0, batches = 0 }
 function ns.SayShared()
 	local sources, traced, batches = news.sources, news.traced, news.batches
 	news.sources, news.traced, news.batches = 0, 0, 0
-	if sources == 0 or not ns.options.announceNewFinds then return end
+	if sources == 0 or ns.options.alertLevel == ns.ALERT.OFF then return end
 	ns.toolkit:Trace(ns.module, "share alert", "sources", sources, "traced", traced, "batches", batches)
 	local voice = ns.voice
 	if traced > 0 then
