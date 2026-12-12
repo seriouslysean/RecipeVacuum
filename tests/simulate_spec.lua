@@ -1487,11 +1487,15 @@ describe("simulation", function()
 			local cases = {
 				{ case = "both from friends", shared = { 2150, 2151 }, level = "FRIENDS" },
 				{ case = "one from friends", shared = { 2150 }, level = "FRIENDS", said = "Extraction complete! 1 source siphoned from Stephen Ryback!" },
+				{ case = "another item of the recipe from friends", shared = { 2152 }, level = "FRIENDS", teaches = { [2150] = 7050, [2151] = 7051, [2152] = 7050 },
+					said = "Extraction complete! 1 source siphoned from Stephen Ryback!" },
 				{ case = "friends' finds hidden", shared = { 2150, 2151 }, level = "SELF", said = "Extraction complete! 2 sources siphoned from Stephen Ryback!" },
 			}
 			for _, row in ipairs(cases) do
 				local run = bootRun()
 				run.options.alertLevel, run.options.sourceLevel = run.ALERT.SOURCES, run.LEVEL[row.level]
+				run.scanned = row.teaches
+				run.ResetRecipeItems()
 				for _, item in ipairs(row.shared) do run.db.shared.items[item] = { { kind = "vendor", npc = 951 } } end
 				local visit
 				for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
@@ -1505,6 +1509,19 @@ describe("simulation", function()
 				local said = #messages > earlier and Report(messages[#messages]) or nil
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
+		end)
+		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
+		it("a quest a friend recorded from the other faction's giver is still said", function()
+			local run, event = bootRun()
+			run.options.alertLevel, run.options.sourceLevel = run.ALERT.SOURCES, run.LEVEL.FRIENDS
+			run.db.npcs[736] = { faction = "Horde", positions = {} }
+			run.db.shared.items[2153] = { { kind = "quest", quest = 1210, npc = 736 } }
+			target.questnpc, target.questnpcname = "Creature-0-1-1-1-4784-DDDD", "Argent Guard Manados"
+			quest = { id = 1210, rewards = { 2153 }, choices = {} }
+			event("QUEST_DETAIL")
+			target.questnpc, target.questnpcname = nil, nil
+			local said = Report(messages[#messages])
+			assert(said == "Extraction complete! 1 source siphoned from Argent Guard Manados!", "said " .. tostring(said))
 		end)
 		-- The "Analysis complete!" line. Each run is its own boot with Heard.lua, whose transitions say it; a zone change
 		-- stands in for every transition, since the loading screen's own handler also reads the bags, which these do not fake.

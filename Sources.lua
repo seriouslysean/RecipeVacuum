@@ -252,52 +252,58 @@ local function DropPlaceOnly(list)
 	return list
 end
 
--- Whether a list holds the same drop said with or without its creature, which DropPlaceOnly lists once.
+-- One drop said with and without its creature, which DropPlaceOnly lists once.
+local function Twins(a, b)
+	return NamedDrop(a) and PlaceOnlyDrop(b) and SameDrop(b, a) or PlaceOnlyDrop(a) and NamedDrop(b) and SameDrop(a, b)
+end
+
 function ns.HoldsTwin(list, observation)
-	local named, placeOnly = NamedDrop(observation), PlaceOnlyDrop(observation)
-	if not (list and (named or placeOnly)) then return false end
-	for _, held in ipairs(list) do
-		if named and PlaceOnlyDrop(held) and SameDrop(held, observation)
-			or placeOnly and NamedDrop(held) and SameDrop(observation, held) then
-			return true
+	for _, held in ipairs(list or {}) do
+		if Twins(held, observation) then return true end
+	end
+	return false
+end
+
+-- Whether the list shows two sources as one.
+local function ListedAsOne(a, b)
+	return SameSource(a, b) or Twins(a, b)
+end
+
+-- Whether the given layers list a source other than added for its recipe, from any item that teaches it: any source,
+-- or with test only one that passes it.
+local function HasOther(bucket, id, added, test, ...)
+	local recipeID = id
+	if bucket == "items" then recipeID = ns.GetSeededRecipe(id) or ns.db.itemRecipe[id] end
+	local function Holds(list)
+		for _, other in ipairs(list or {}) do
+			if other ~= added and Listed(other) and (not test or test(other, added)) then return true end
+		end
+		return false
+	end
+	for index = 1, select("#", ...) do
+		local layer = select(index, ...)
+		if Holds(layer[bucket][id]) or recipeID and Holds(layer.recipes[recipeID]) then return true end
+		for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
+			if Holds(layer.items[itemID]) then return true end
 		end
 	end
 	return false
 end
 
--- Whether the list showed a source before the player's own record of it, added: a friend's find, or the same drop said
--- with or without its creature.
+-- Whether the list already showed the source of the player's own new record, added.
 function ns.WasListed(bucket, id, added)
-	local found, shared = ns.VisibleLayers()
-	local own, friends = found[bucket][id], shared and shared[bucket][id]
-	return ns.HoldsTwin(own, added) or friends ~= nil and (ns.FindSource(friends, added) ~= nil or ns.HoldsTwin(friends, added))
-end
-
-local function HasSource(layer, bucket, id, added)
-	for _, observation in ipairs(id and layer[bucket][id] or {}) do
-		if observation ~= added and Listed(observation) then return true end
-	end
-	return false
+	return HasOther(bucket, id, added, ListedAsOne, ns.VisibleLayers())
 end
 
 -- Whether a source just saved, once its giver and place are on it, traces a recipe or recipe item come across:
 -- it is listed, and no other source is listed from the given layers (docs/voice.md, rule 2). The one test for
 -- the player's own records and friends' finds.
 function ns.Traces(bucket, id, added, ...)
-	if not Listed(added) then return false end
-	local db = ns.db
-	local recipeID = id
-	if bucket == "items" then recipeID = ns.GetSeededRecipe(id) or db.itemRecipe[id] end
-	for index = 1, select("#", ...) do
-		local layer = select(index, ...)
-		if HasSource(layer, bucket, id, added) or (recipeID and HasSource(layer, "recipes", recipeID, added)) then return false end
-		-- Another item that teaches the same recipe already has a source.
-		for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
-			if HasSource(layer, "items", itemID, added) then return false end
-		end
-	end
-	if bucket == "recipes" then return db.met.recipes[id] ~= nil end
-	return db.met.items[id] ~= nil or (recipeID and db.met.recipes[recipeID] ~= nil) or false
+	if not Listed(added) or HasOther(bucket, id, added, nil, ...) then return false end
+	local met = ns.db.met
+	if bucket == "recipes" then return met.recipes[id] ~= nil end
+	local recipeID = ns.GetSeededRecipe(id) or ns.db.itemRecipe[id]
+	return met.items[id] ~= nil or (recipeID and met.recipes[recipeID] ~= nil) or false
 end
 
 function ns.GetSources(recipeInfo)
