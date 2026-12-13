@@ -585,6 +585,9 @@ end
 
 -- With no place to pin, the button stays disabled, so its tooltip still names the sources.
 function ns.PinsMixin:Fill(data, recipeInfo)
+	--@debug@
+	local part = debugprofilestop()
+	--@end-debug@
 	self.mapButton = self.mapButton or self:MakeMapButton()
 	self.mapMore = self.mapMore or self:MakeMapMore()
 	local button, more = self.mapButton, self.mapMore
@@ -597,7 +600,14 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	button.sources = data.sources
 	button.recipeInfo = recipeInfo
 	button.single = #data.places == 1 and data.places[1] or false
+	--@debug@
+	ns.Perf("map pin place", part)
+	part = debugprofilestop()
+	--@end-debug@
 	ns.PinShield(button, button:IsShown() and button.single and button.single.target or nil)
+	--@debug@
+	ns.Perf("map pin secure button", part)
+	--@end-debug@
 	more:SetShown(several)
 	more:SetEnabled(not self.combat)
 	more.sources = data.sources
@@ -606,6 +616,7 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	self:Update() -- the list floats: it never takes height from the details
 	--@debug@
 	-- Written only when it changes: each details draw calls it, most with the same controls.
+	part = debugprofilestop()
 	local function Changed(...)
 		local key = strjoin("|", tostringall(...))
 		if key == self.mapControlsLine then return end
@@ -619,6 +630,7 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 		"more_height", more:GetHeight(), "more_alpha", more:GetEffectiveAlpha(), "more_level", more:GetFrameLevel(),
 		"button_level", button:GetFrameLevel(), "more_atlas", more.Background:GetAtlas(),
 		"more_text_shown", more:GetFontString() and more:GetFontString():IsShown())
+	ns.Perf("map controls read", part) -- the working build's own reading, not a player's cost
 	--@end-debug@
 end
 

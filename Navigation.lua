@@ -555,6 +555,9 @@ function ns.NavigationMixin:Sync()
 		local refreshStart = debugprofilestop()
 		SmartNavigation:RefreshButtonGroups()
 		self.refreshMs = self.refreshMs + debugprofilestop() - refreshStart
+		--@debug@
+		ns.Perf("nav buttons read", refreshStart)
+		--@end-debug@
 	end
 	if not self.panel:IsShown() then
 		self:Clear()
