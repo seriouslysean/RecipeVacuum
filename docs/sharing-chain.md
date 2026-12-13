@@ -59,7 +59,12 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 - Never pass on an Unknown find.
 - Approve only that a source gives a recipe. Keep each price with the person who saw it.
 - Save each person's report apart, with what they saw, when, the game build, the addon version and an ID that never changes. The collection ID can change (`Libs/JigBoltgripToolkit/Share.lua`, `Share:Load`).
-- Send corrections on even when a find no longer has enough people.
+- Send a fix or a "not there" report the way a find travels, even when the find no longer has enough people.
+- Let a person's newer report replace their own older one everywhere.
+- Stop passing a find on after one newer "not there" report. Keep showing it.
+- Retire a find after two people's newer "not there" reports.
+- Keep a retired find's record, so an old copy cannot bring it back. Let two newer sightings do so.
+- Make a "not there" report only where the whole list was read. A trainer's filters and a missed drop prove nothing.
 - Ask for one new sighting after a patch that raises the Interface version before passing a find on again.
 - Keep the newer Interface version over the nearer label where two reports differ.
 - Save the label when a report arrives. The game lists only the friends online, and a saved find holds no name.
