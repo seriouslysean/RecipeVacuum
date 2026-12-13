@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.1.0-beta.7 (2026-12-12)
+
+### Changed
+
+- Choose chat alerts in one Chat Alerts option, with None to turn them off
+- Reword the option tooltips
+- Rewrite the description
+- Open the Professions window faster
+- Open and close the recipe panel's sections faster
+- Remove `/recipevacuum show`, which the recipe panel's button replaces
+
+### Fixed
+
+- Say nothing at a trainer or vendor when a friend's finds already list its recipes
+- Accept friends' finds of recipes only the other faction can learn
+- Keep a sync going when a player logs out partway through
+- Show the recipe panel button's border on hover
+- Match the recipe panel button's size and spacing to the link button
+
 ## v0.1.0-beta.6 (2026-12-09)
 
 ### Added
