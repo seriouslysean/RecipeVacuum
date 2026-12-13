@@ -1112,7 +1112,7 @@ describe("simulation", function()
 		assert(new.x == 0.605 and new.y == 0.038 and new.finderClass == 11 and new.finderRace == 4 and new.finderLevel == 60,
 			("arrived at %s, %s from %s, %s, %s"):format(tostring(new.x), tostring(new.y), tostring(new.finderClass),
 				tostring(new.finderRace), tostring(new.finderLevel)))
-		assert(old.x == 0.25 and old.y == 0.5 and old.finderClass == 8 and old.finderLevel == 20, "an older build's row lost its place or finder")
+		assert(old.x == 0.25 and old.y == 0.5 and old.finderClass == 8 and old.finderRace == 7 and old.finderLevel == 20, "an older build's row lost its place or finder")
 		for field, value in pairs({ h = 10002000, w = 20 }) do
 			assert(Rejected(taker, { k = "vendor", i = 1000, n = 6001, m = 1429, [field] = value }), "a bad " .. field .. " was taken")
 		end
