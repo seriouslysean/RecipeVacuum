@@ -106,6 +106,8 @@ local function Save(bucket, id, kind, npc, details)
 	-- A sighting under a newer game or addon version goes out again: it is the only word a peer gets that the source
 	-- still holds. By Interface, not build: builds move too often to send every find again for each.
 	local renewed = observation.interface ~= INTERFACE or observation.version ~= VERSION
+	-- Back after a whole read without it: stock that comes and goes. This sighting would hide that read.
+	if npc.lastRead and observation.seen and observation.seen < npc.lastRead then observation.missed = npc.lastRead end
 	-- Nothing is deleted on absence: a visit only refreshes seen time, build and versions.
 	observation.seen, observation.build, observation.interface, observation.version = npc.seen, BUILD, INTERFACE, VERSION
 	if changed or renewed then
@@ -748,6 +750,11 @@ local function RecordVendor()
 	local changed = false
 	local items = GetMerchantNumItems()
 	local whole = items > 0
+	-- By filter, as one can hide stock: the client resets it on each opening to a value no source gives.
+	local filter = GetMerchantFilter()
+	local known = ns.db.npcs[npc.npcID]
+	local last = known and known.reads and known.reads[filter]
+	npc.lastRead = last and last.seen
 	for index = 1, items do
 		local itemID = GetMerchantItemID(index)
 		if not itemID then whole = false end
@@ -771,10 +778,12 @@ local function RecordVendor()
 		end
 	end
 	if recipes > 0 then NoteVisit(npc) end
-	-- A recipe of this vendor last seen before this read was not listed. The filter is kept because it can hide stock, and
-	-- the client resets it on each opening to a value no source gives.
+	-- A recipe of this vendor last seen before this read was not listed.
 	local entry = whole and ns.db.npcs[npc.npcID]
-	if entry then entry.read = { seen = npc.seen, build = BUILD, version = VERSION, filter = GetMerchantFilter() } end
+	if entry then
+		entry.reads = entry.reads or {}
+		entry.reads[filter] = { seen = npc.seen, build = BUILD, version = VERSION }
+	end
 	return count, npc, items > 0, changed
 end
 

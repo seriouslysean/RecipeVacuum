@@ -57,8 +57,10 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Show what is unverified and never send it.
 - A reading here replaces it and clears the mark. A peer's newer position, or a peer's faction, replaces it and keeps the mark.
 - Save an NPC only when a source names it.
-- `read` on a vendor: `{ seen, build, version, filter }` of the last visit that read every row of its window. A recipe of that vendor last seen before it was not listed.
-- `filter` is the window's filter (`GetMerchantFilter`), which can hide stock. Take a recipe as out of stock only from a read whose filter hides none. Local, never sent.
+- `reads[filter]` on a vendor: `{ seen, build, version }` of the last visit that read every row of its window under that filter (`GetMerchantFilter`). A recipe of that vendor last seen before it was not listed.
+- A filter can hide stock. Take a recipe as out of stock only from a read whose filter hides none.
+- `missed` on an own vendor source: the time of the last such read without it, kept once it is seen again. It tells stock that comes and goes.
+- All local, never sent.
 - A name is this client's own reading, saved with the `locale` it was read in, and never crosses between players.
 - A name with no `locale` counts as read here.
 - `fight`: `"held"` for an encounter's name saved but not shown, `"shown"` once the creature's lookups end with no name.
@@ -167,7 +169,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A peer's save links that ID to what the account found, where and when ("Reports").
 - A drop or fishing find carries where the player stood and when.
 - Share My Finds off stops both.
-- Not sent: `reports`, a vendor's `read`, `interface`, `met`, ranks, trainer spells, learned reads, names.
+- Not sent: `reports`, a vendor's `reads`, `missed`, `interface`, `met`, ranks, trainer spells, learned reads, names.
 
 ## Schema
 

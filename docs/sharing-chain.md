@@ -87,7 +87,7 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 Proposed, not decided.
 
 - Changed. The same source is seen again with another value. Take the newer game version's value. A price one tenth lower can be a discount.
-- Sometimes there. The game gives a vendor item's stock as a number or as unlimited, and nothing about the next visit. Save the last sighting and the last full read without it. Seen again after a miss means it comes and goes.
+- Sometimes there. The game gives a vendor item's stock as a number or as unlimited, and nothing about the next visit. A recipe seen again after a whole read without it comes and goes, and keeps when it was last missing (`missed`).
 - Missing from a vendor. Nobody has seen it since the last big patch, and someone has read the whole list without it since then. Stop passing it on and keep showing it.
 - NPC gone. The game has no call that says an NPC still exists. Show the game version it was last seen in, stop passing it on, and never remove it.
 - Recipe gone. Ask the client for the item and the recipe. Drop the find when it has neither.

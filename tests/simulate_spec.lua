@@ -1584,7 +1584,8 @@ describe("simulation", function()
 			end
 		end)
 		-- Fails if a visit that finds nothing new stays unsent after an update, or goes out again on every visit; or if a vendor
-		-- counts as read from an empty or half-loaded window, not at all once its recipe is gone, or without its filter.
+		-- counts as read from an empty or half-loaded window, not at all once its recipe is gone, or under
+		-- another filter's read; or if a recipe back after a whole read without it keeps no word of that.
 		it("a vendor's revisit goes out once per version, and only a whole read is noted", function()
 			local run = bootRun()
 			local visit
@@ -1608,16 +1609,23 @@ describe("simulation", function()
 			local updated = Visit()
 			source.interface = 16000
 			local patched = Visit()
-			local read = vendor.read.seen
+			local read = vendor.reads[1].seen
 			shown = nil; Visit()
 			shown, items = { price = 100, numAvailable = -1 }, {}; Visit()
-			local partial = vendor.read.seen
+			local partial = vendor.reads[1].seen
 			items, GetMerchantFilter = { 5 }, function() return 2 end; Visit()
+			local other, absent = vendor.reads[2].seen, source.seen < at
+			items = { 2160 }; GetMerchantFilter = realFilter; Visit()
+			local steady = source.missed
+			items = { 5 }; Visit()
+			local missed = at
+			items = { 2160 }; Visit()
 			GetServerTime, GetMerchantFilter = realTime, realFilter
 			assert(again == first and updated == first + 1 and patched == first + 2,
 				("revisions %d, %d, %d, %d"):format(first, again, updated, patched))
 			assert(partial == read, "a window not read whole was noted")
-			assert(vendor.read.seen == at and vendor.read.filter == 2 and source.seen < at, "a whole read without the recipe was not noted")
+			assert(other > read and absent and vendor.reads[1].seen == at, "a whole read without the recipe was not noted by its filter")
+			assert(steady == nil and source.missed == missed, "missed is " .. tostring(source.missed))
 		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
