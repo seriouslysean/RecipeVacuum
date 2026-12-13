@@ -2738,27 +2738,31 @@ describe("simulation", function()
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
 		end)
-		-- Fails if the page's first Init in combat makes a frame under the window, if the panel is not made once combat ends, or
-		-- if Blizzard does not read the window's buttons again for the toggle made with a closed panel (nothing else asks then).
-		it("a first page in combat makes nothing under the window, and the panel and its toggle once combat ends", function()
+		-- Fails if the page's first Init in combat makes a frame under the window, or makes no panel and toggle until combat ends
+		-- (Deck, 2026-12-12: both looked gone); or if Blizzard does not read the window's buttons again, once combat ends, for the
+		-- toggle of a closed panel (nothing else asks then).
+		it("a first page in combat makes the panel and its toggle, with nothing made under the window", function()
 			wipe(blocked)
 			local nav = { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
 			local refreshed = 0
 			SmartNavigation = { RefreshButtonGroups = function() refreshed = refreshed + 1 end }
 			SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
 			pns.options.panelClosed = true
-			InCombatLockdown = function() return true end
+			local root = UIParent
+			UIParent, InCombatLockdown = Fake(), function() return true end
 			local ok, err = pcall(function()
 				init()
 				Flush()
-				assert(#blocked == 0 and not pns.panel, "frames made under the window in combat: " .. table.concat(blocked, ", "))
+				assert(#blocked == 0, "frames made under the window in combat: " .. table.concat(blocked, ", "))
+				assert(pns.panel and pns.panel:GetParent() == ProfessionsFrame and pns.panel.Toggle:GetParent() == ProfessionsFrame, "the panel and its toggle are the window's")
+				assert(pns.panel.Toggle:IsShown() and not pns.panel:IsShown(), "the toggle of a closed panel shows in combat")
+				assert(refreshed == 0, "the window's buttons are not read in combat")
 				InCombatLockdown = function() return false end
 				CombatEnds()
-				assert(pns.panel and pns.panel.Toggle:IsShown() and not pns.panel:IsShown(), "the panel, closed, and its toggle are made once combat ends")
 				pns.panel.Nav:Sync()
 				assert(refreshed == 1, "Blizzard reads the window's buttons again for the toggle alone, not for the closed panel's frames: " .. refreshed)
 			end)
-			InCombatLockdown = function() return false end
+			UIParent, InCombatLockdown = root, function() return false end
 			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
 			pns.options.panelClosed = nil -- the next page shows it
 			assert(ok, err)
