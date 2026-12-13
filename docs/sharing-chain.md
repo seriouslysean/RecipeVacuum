@@ -76,6 +76,16 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 - Not settled: whether the label changes how many people it takes, and where Trusted sits against one Friend.
 - Build passing on switched off, and set the number from real counts.
 
+## Changed, sometimes there, or gone
+
+Proposed, not decided.
+
+- Changed. The same source is seen again with another value. Take the newer game version's value. A price one tenth lower can be a discount.
+- Sometimes there. The game gives a vendor item's stock as a number or as unlimited, and nothing about the next visit. Save the last sighting and the last full read without it. Seen again after a miss means it comes and goes.
+- Gone from a vendor. Nobody has seen it since the last big patch, and two people have read the whole list without it since then.
+- NPC gone. The game has no call that says an NPC still exists. Show the game version it was last seen in, stop passing it on, and never remove it.
+- Recipe gone. Ask the client for the item and the recipe. Drop the find when it has neither.
+
 ## Limits
 
 - A find only one person ever sees is never Trusted, and stops at the people they told. Most drops are like this.
