@@ -112,7 +112,11 @@ describe("simulation", function()
 		CreateFrame = function() local f = { events = {} }
 		  function f:RegisterEvent(e) self.events[e] = true end
 		  function f:UnregisterEvent(e) self.events[e] = nil end
-		  function f:SetScript(_, fn) self.script = fn end
+		  function f:SetScript(name, fn) if name == "OnUpdate" then self.onUpdate = fn else self.script = fn end end
+		  -- A shown frame's OnUpdate runs on the next frame, and each one after until it hides (the kit's delayed work).
+		  local function Step() if f.shown then f.onUpdate(); if f.shown then RunNextFrame(Step) end end end
+		  function f:Show() if not self.shown then self.shown = true; if self.onUpdate then RunNextFrame(Step) end end end
+		  function f:Hide() self.shown = false end
 		  function f:HookScript() end -- the kit's working-build event log hooks every frame
 		  frames[#frames + 1] = f; return f end
 		GetNumLootItems = function() return #loot end
@@ -1920,6 +1924,19 @@ describe("simulation", function()
 		end
 		assert(#m.db.shared.items[1000] == 64 and m.db.npcs[65] == nil, "the recipe has " .. #m.db.shared.items[1000] .. " shared sources")
 	end)
+	-- Fails if a find of a recipe only the other faction's races can learn is refused (Deck, 2026-12-12: the share test stopped on
+	-- 1229504), or if a spell that is no recipe is taken.
+	it("a trainer row needs a recipe, with no line for the other faction's", function()
+		local client = C_TradeSkillUI
+		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return nil end, GetProfessionInfoBySkillLineID = client.GetProfessionInfoBySkillLineID,
+			GetRecipeSchematic = function(id) return { reagentSlotSchematics = id == 1229504 and { {}, {} } or {} } end }
+		local ok, err = pcall(function()
+			assert(not Rejected(b, { k = "trainer", r = 1229504, n = 11048 }), "the other faction's recipe is taken")
+			assert(Rejected(b, { k = "trainer", r = 133, n = 11048 }), "a spell with no reagents is refused")
+		end)
+		C_TradeSkillUI = client
+		assert(ok, err)
+	end)
 	it("reject drop with two sources", function() assert(Rejected(b, { k = "drop", i = 1, n = 1, o = 2 }), "reject drop with two sources") end)
 	it("reject quest without quest id", function() assert(Rejected(b, { k = "quest", i = 1 }), "reject quest without quest id") end)
 	it("reject vendor carrying a quest", function() assert(Rejected(b, { k = "vendor", i = 1, n = 1, q = 5 }), "reject vendor carrying a quest") end)
@@ -2715,7 +2732,7 @@ describe("simulation", function()
 			-- A tester build is a working build's code under a TOC stamp (Troubleshooting.lua sets ns.tester); the game's navigation lets a spec count
 			-- what the panel registers with it.
 			pns.tester = true
-			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2 }, 0
+			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }, 0
 			SmartNavigation_RegisterOutgoingDirNavCallback = function() outgoingRegistered = outgoingRegistered + 1 end
 			LoadPanelFiles(pns)
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
@@ -2738,11 +2755,35 @@ describe("simulation", function()
 				InCombatLockdown = function() return false end
 				CombatEnds()
 				assert(pns.panel and pns.panel.Toggle:IsShown() and not pns.panel:IsShown(), "the panel, closed, and its toggle are made once combat ends")
-				assert(refreshed == 1, "Blizzard reads the window's buttons again for the toggle: " .. refreshed)
+				pns.panel.Nav:Sync()
+				assert(refreshed == 1, "Blizzard reads the window's buttons again for the toggle alone, not for the closed panel's frames: " .. refreshed)
 			end)
 			InCombatLockdown = function() return false end
 			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
 			pns.options.panelClosed = nil -- the next page shows it
+			assert(ok, err)
+		end)
+		-- Fails if Blizzard reads the window's buttons again for each batch of frames the first open makes: five reads of 4 to 11 ms each.
+		it("the first open has Blizzard read the window's buttons once for the panel's frames", function()
+			local nav = { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
+			local refreshed, whole = 0, false
+			local getTime, at = GetTime, 0
+			GetTime = function() at = at + 1 return at end -- a read waits for a later frame than the last one
+			SmartNavigation = { RefreshButtonGroups = function()
+				refreshed = refreshed + 1
+				local panel = pns.panel
+				whole = panel.List and panel.List.warmed and panel.Details and not panel.Details.making
+			end }
+			SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+			local ok, err = pcall(function()
+				init()
+				local forToggle = refreshed
+				Flush()
+				assert(refreshed - forToggle == 1, "reads for the panel's frames: " .. refreshed - forToggle)
+				assert(whole, "the last read came before every frame was made")
+			end)
+			GetTime = getTime
+			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
 			assert(ok, err)
 		end)
 		-- Fails if each Init of the crafting page, several in one frame as the window opens, rebuilds the list: the window froze for 6 s.
@@ -4831,6 +4872,32 @@ describe("simulation", function()
 				Scroll(0)
 				Scroll(1)
 				assert(not (cursor:IsShown() and rawget(cursor, "recipe") and cursor.recipe.recipeID == recipeID), "and goes back once the cursor leaves it")
+			end)
+			-- Fails if opening or closing a band hands the cursor to another frame: the window then binds its whole button footer
+			-- again, 4.1 to 4.4 ms of a 14 to 15 ms frame (Deck, 71346).
+			it("a band opened or closed under the cursor keeps the cursor on its frame", function()
+				Scroll(0)
+				local list, heading = pns.panel.List, nil
+				for _, frame in pairs(list.frames) do
+					if not frame.isRow and (not heading or frame.index < heading.index) then heading = frame end
+				end
+				local realNav, selected, band, index = SmartNavigation, 0, heading.band, heading.index
+				SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = heading, SetTargetButtonForFrame = function(self, _, button)
+					if button then self.currentButton, selected = button, selected + 1 end
+				end }
+				local ok, err = pcall(function()
+					for _, state in ipairs({ "closed", "opened" }) do
+						heading.scripts.OnClick(heading)
+						Flush()
+						assert(selected == 0 and SmartNavigation.currentButton == heading, state .. ": the cursor was moved " .. selected .. " times")
+						assert(heading:IsShown() and list.frames[index] == heading and heading.band == band, state .. ": its frame does not show the band")
+						assert(not list.orphan and not list.wantCursor, state .. ": the list still waits to place the cursor")
+					end
+				end)
+				SmartNavigation = realNav
+				list.toggled = {}
+				Reread()
+				assert(ok, err)
 			end)
 			-- Fails if a row's sources are added once at the hover: the game builds an item's tooltip again when its data
 			-- arrives and drops them, so an uncached item showed none (Mac, build 71139).

@@ -29,6 +29,25 @@ end
 work.shares = {} -- what NewShare made (Share.lua), by addon name; empty in a module that does not share
 work.records = {} -- module records made by NewModule, by addon name, before settings load
 
+-- The game charges work to the addon whose code path began it, so a timer started while another addon's code runs is
+-- charged to that addon. An OnUpdate is charged to the addon that made its frame, whoever shows it, so a module's delayed
+-- work runs from one made here, as the addon loads (docs/decisions/0119).
+local RunAsOwn
+do
+	local runner = CreateFrame("Frame")
+	local waiting = {}
+	runner:Hide()
+	runner:SetScript("OnUpdate", function()
+		-- Only what was waiting when the frame began. An error leaves the rest, which the next frame runs.
+		for _ = 1, #waiting do table.remove(waiting, 1)() end
+		if #waiting == 0 then runner:Hide() end
+	end)
+	function RunAsOwn(fn)
+		waiting[#waiting + 1] = fn
+		runner:Show()
+	end
+end
+
 local ALIGN = "|TInterface\\Common\\spacer:0|t " -- Blizzard's inline spacer, so a sub-heading's rows sit one step in
 local NAME_LINE_MIX = 0.25 -- share of the line color in a device's name, so the names sit together
 
@@ -498,8 +517,9 @@ local function DeviceLine()
 		"pad_device", pad and C_GamePad.GetActiveDeviceID() or nil)
 end
 
--- Memory as Blizzard's AddOns list reads it (AddonList.lua: UpdateAddOnMemoryUsage, then GetAddOnMemoryUsage), once
--- MEMORY_SETTLE_SECONDS after login and once at logout, so a session's growth shows.
+-- Memory as Blizzard's AddOns list reads it (AddonList.lua: UpdateAddOnMemoryUsage, then GetAddOnMemoryUsage), at logout,
+-- and in a working build once MEMORY_SETTLE_SECONDS after login too, so a session's growth shows. The reading walks every
+-- addon in one frame, so a tester build takes none in play (docs/decisions/0118).
 local MEMORY_SETTLE_SECONDS = 10
 local memoryAtLogin = {}
 
@@ -508,9 +528,16 @@ local function OwnMemory(addon)
 end
 
 local function SampleMemoryAtLogin(module)
-	if not UpdateAddOnMemoryUsage then return end
-	core:UpdateMemory()
-	memoryAtLogin[module.addon] = OwnMemory(module.addon)
+	if UpdateAddOnMemoryUsage and not module.tester then
+		local started = debugprofilestop()
+		-- Only the module that made the walk times it: the others' calls in that frame cost nothing.
+		if core:UpdateMemory() then
+			local ms = debugprofilestop() - started
+			work:TimeMs(module, "memory reading", ms)
+			work:FrameWork(module, "memory reading", ms)
+		end
+		memoryAtLogin[module.addon] = OwnMemory(module.addon)
+	end
 	-- The game's profiler runs on through a reload, so this reading less the session header's is the login's work.
 	local cpu = ProfilerLine(module.addon)
 	if cpu then core:Log(module, cpu) end
@@ -520,7 +547,7 @@ local function MemoryLine(addon)
 	local now, start = OwnMemory(addon), memoryAtLogin[addon]
 	if not now then return nil end
 	return core.LogLine("memory", "own_kb", math.floor(now + 0.5), "login_kb", start and math.floor(start + 0.5),
-		"login_after_s", MEMORY_SETTLE_SECONDS, "growth_kb", start and math.floor(now - start + 0.5),
+		"login_after_s", start and MEMORY_SETTLE_SECONDS, "growth_kb", start and math.floor(now - start + 0.5),
 		"all_lua_mb", collectgarbage("count") / 1024)
 end
 
@@ -859,19 +886,27 @@ end
 -- delay seconds. A burst of events then costs one run. With maxWait set, each call restarts the wait, so fn runs once
 -- the calls have stopped for delay seconds, and never later than maxWait seconds after the first call of the burst. While
 -- the module logs, each run is timed under name. It returns the function to call and a second one that ends the burst
--- waiting, with no run, so a later call starts a new burst with a new deadline.
+-- waiting, with no run, so a later call starts a new burst with a new deadline. The run can come one frame after its
+-- time, and a call in that frame joins it.
 function work:Coalesce(module, fn, delay, name, maxWait)
-	local pending, first, epoch = nil, nil, 0
+	local pending, first, due, epoch = nil, nil, false, 0
 	local function Run(mine)
 		if mine ~= epoch then return end
-		pending = nil
+		pending, due = nil, false
 		if not work:IsLogging(module) then return fn() end
 		local started = debugprofilestop()
 		fn()
 		work:Time(module, name or "coalesced", started)
 		work:FrameWork(module, "coalesced:" .. (name or "unnamed"), debugprofilestop() - started)
 	end
+	-- A timer is charged to whoever set off the burst, so it only hands the run to this addon's own frame.
+	local function Due(mine)
+		if mine ~= epoch then return end
+		due = true
+		RunAsOwn(function() Run(mine) end)
+	end
 	local function Call()
+		if due then return end
 		if maxWait then
 			local now = GetTime()
 			if pending then
@@ -881,17 +916,17 @@ function work:Coalesce(module, fn, delay, name, maxWait)
 				first = now
 			end
 			local mine = epoch
-			pending = C_Timer.NewTimer(math.min(delay or 0, first + maxWait - now), function() Run(mine) end)
+			pending = C_Timer.NewTimer(math.min(delay or 0, first + maxWait - now), function() Due(mine) end)
 		elseif not pending then
 			pending = true
 			local mine = epoch
-			C_Timer.After(delay or 0, function() Run(mine) end)
+			C_Timer.After(delay or 0, function() Due(mine) end)
 		end
 	end
 	local function Cancel()
 		epoch = epoch + 1
 		if type(pending) == "table" then pending:Cancel() end
-		pending = nil
+		pending, due = nil, false
 	end
 	return Call, Cancel
 end

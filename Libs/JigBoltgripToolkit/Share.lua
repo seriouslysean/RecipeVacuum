@@ -259,6 +259,13 @@ local function SurnameSeparator()
 	local separators = Constants and Constants.CharacterNameSeparatorConsts
 	return separators and separators.CHARACTERNAME_SURNAME_SEPARATOR or " "
 end
+-- This player's name as a whisper is addressed: both parts. The game finds nobody by the first part alone. A name the game
+-- gives whole is used as it is.
+local function OwnName()
+	local name, second = (UnitNameUnmodified or UnitName)("player")
+	if issecretvalue(name) or issecretvalue(second) or not name then return nil end
+	return second and second ~= "" and name .. SurnameSeparator() .. second or name
+end
 local function IsOwnSender(sender)
 	if issecretvalue(sender) then return false end
 	local name, second = OwnParts()
@@ -1152,6 +1159,7 @@ function Share:OnData(message, channel, sender)
 	local started = debugprofilestop()
 	self:HandleData(message, channel, sender)
 	work:Time(self.module, "share data", started)
+	work:FrameWork(self.module, "share data", debugprofilestop() - started)
 end
 
 function Share:HandleData(message, channel, sender)
@@ -1838,9 +1846,22 @@ function Share:Connect(value)
 end
 
 -- One-account check: every reply is built by the real code, checked against the limits, decoded, handed to
--- merge(rows) (the module's, onto a scratch copy of its data) and whispered back over a test prefix.
--- summary() adds the module's own line. Not covered: choosing who to share with, and the probe exchange.
+-- merge(rows) (the module's, onto a scratch copy of its data). merge returns whether anything changed, how many rows it
+-- refused and, if it knows, why. A sample of the replies is then whispered back over a test prefix: ChatThrottleLib sends
+-- about 800 bytes a second, so all of a large collection would take minutes. summary() adds the module's own line.
+-- Not covered: choosing who to share with, and the probe exchange.
 local TEST_TIMEOUT = 60
+local TEST_SAMPLE = 10
+
+-- Up to TEST_SAMPLE of the replies, spread from the first to the last.
+local function Sample(messages)
+	if #messages <= TEST_SAMPLE then return messages end
+	local sample = {}
+	for index = 1, TEST_SAMPLE do
+		sample[index] = messages[1 + math.floor((index - 1) * (#messages - 1) / (TEST_SAMPLE - 1))]
+	end
+	return sample
+end
 
 function Share:SelfTest(report, merge, summary)
 	local exchange = self.exchange
@@ -1861,9 +1882,11 @@ function Share:SelfTest(report, merge, summary)
 		end
 		local ok, rows = pcall(Decode, encoded)
 		if not (ok and rows) then return report("FAIL: the reply after revision " .. after .. " does not decode") end
-		local merged, changed, skipped = pcall(merge, rows)
-		if not merged or changed == nil or skipped > 0 then
-			return report("FAIL: the receiver's validation rejects the reply after revision " .. after)
+		local merged, changed, skipped, why = pcall(merge, rows)
+		if not merged or changed == nil or (skipped or 0) > 0 then
+			-- An error in the module's merge comes back as the second value.
+			if not merged then why = tostring(changed) end
+			return report(("FAIL: the receiver refuses some or all of the reply after revision %d%s"):format(after, why and ": " .. tostring(why) or ""))
 		end
 		messages[#messages + 1], rowsSent, largest = message, rowsSent + #rows, math.max(largest, #message)
 		after = through
@@ -1874,6 +1897,9 @@ function Share:SelfTest(report, merge, summary)
 	report(("Generation %s, %s; %d earlier generations kept"):format(GENERATION,
 		exchange.exposed and "heard by peers" or "not yet heard", #(exchange.ledger or {})))
 	if #messages == 0 then return report("Nothing to send: nothing recorded yet") end
+	local me = OwnName()
+	if not me then return report("FAIL: the game did not give this player's name") end
+	local sample = Sample(messages)
 	if not self.comm then
 		self.comm = {}
 		LibStub("AceComm-3.0"):Embed(self.comm)
@@ -1888,26 +1914,24 @@ function Share:SelfTest(report, merge, summary)
 	end
 	timeout = C_Timer.NewTimer(TEST_TIMEOUT, function()
 		Finish()
-		report(("FAIL: %d of %d replies came back within %d s (the game may not deliver a whisper to yourself)"):format(
-			received, #messages, TEST_TIMEOUT))
+		report(("FAIL: %d of %d replies came back within %d s"):format(received, #sample, TEST_TIMEOUT))
 	end)
 	comm:RegisterComm(self.testPrefix, function(_, message, channel)
 		received = received + 1
-		if channel ~= "WHISPER" or message ~= messages[received] then
+		if channel ~= "WHISPER" or message ~= sample[received] then
 			Finish()
 			return report("FAIL: reply " .. received .. " arrived changed")
 		end
-		if received == #messages then
+		if received == #sample then
 			Finish()
 			report(("Through the game and back: %d of %d replies arrived unchanged in %.1f s"):format(
-				received, #messages, GetTime() - started))
+				received, #sample, GetTime() - started))
 		end
 	end)
-	local me = UnitName("player")
-	for _, message in ipairs(messages) do
+	for _, message in ipairs(sample) do
 		comm:SendCommMessage(self.testPrefix, message, "WHISPER", me, "BULK")
 	end
-	report(("Whispering %d replies to %s; the result follows"):format(#messages, me))
+	report(("Whispering %d of %d replies to yourself; the result follows"):format(#sample, #messages))
 end
 
 -- SelfTest with the module's own checks and no merge: the decoded rows are counted and dropped, so neither the module's
@@ -1925,12 +1949,18 @@ function Share:TestCommand()
 	end
 	-- Not Share:Merge, which would count and log the rows as a peer's.
 	self:SelfTest(report, function(rows)
-		local good = 0
-		for _, row in ipairs(rows) do
-			if self.spec.kinds[row.k] and self.spec.validate(row) then good = good + 1 end
+		local good, why = 0, nil
+		for index, row in ipairs(rows) do
+			local ok, reason = false, "unknown_kind"
+			if self.spec.kinds[row.k] then ok, reason = self.spec.validate(row) end
+			if ok then
+				good = good + 1
+			else
+				why = why or ("row %d, kind %s, %s"):format(index, tostring(row.k), tostring(reason or "failed_checks"))
+			end
 		end
 		passed = passed + good
-		return good > 0, #rows - good
+		return good > 0, #rows - good, why
 	end, function()
 		return ("%d of this player's %d finds pass the receiver's checks%s"):format(passed, own, passed == own and "" or " (MISMATCH)")
 	end)

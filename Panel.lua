@@ -416,6 +416,7 @@ function ns.PanelMixin:Update()
 	-- Runs while the panel is hidden too: a find, a learned recipe or a search can bring it back.
 	if not (self.wanted and self.profession) or Closed() then return end
 	local choosing = ns.ChoiceWaits()
+	self.choosing = choosing
 	self:ShowChoice(choosing)
 	-- Learned recipes are read only while Already Known is ticked.
 	local withLearned = ns.ListFilter("learned")
@@ -520,7 +521,13 @@ function ns.PanelMixin:Update()
 		self.built = self.profession.professionID
 		self.heldBack = false
 	end
+	--@debug@
+	stage = debugprofilestop()
+	--@end-debug@
 	area:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
+	--@debug@
+	ns.Perf("panel update rebuild", stage)
+	--@end-debug@
 end
 
 -- Another window beside Professions takes the center slot, or one before it (the world map)
@@ -613,6 +620,7 @@ function ns.PanelMixin:MakeToggle()
 	toggle.navKind = "toggle"
 	-- The window's buttons may have been read before this frame was made; with the panel closed nothing else asks again.
 	self.Nav:NoteFramesAdded()
+	self.Nav.toggleAdded = true
 	self.Nav:Sync()
 end
 
@@ -660,7 +668,7 @@ function ns.PanelMixin:Init()
 	self.selected = false -- kept until another is tapped, the profession changes or it leaves the list
 	self.profession = false
 	self.built = false -- the profession whose list was last built
-	self.choice = false
+	self.choice, self.choosing = false, false
 	self.cursorLost, self.nothingFound, self.saidUnderFire = false, false, false
 	self.wanted = false -- a character's own crafting page is open
 	-- No list read yet for the page that is up: opening never shows it half-made.

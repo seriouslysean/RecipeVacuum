@@ -343,7 +343,14 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	self:SetSelected(selected and selected.recipeID == recipeInfo.recipeID)
 	-- A rank row is no craft: no lock, count or arrow (docs/design.md, "Ranks").
 	local isRank = recipeInfo.isRank
+	--@debug@
+	local part = debugprofilestop()
+	--@end-debug@
 	ReadLock(recipeInfo)
+	--@debug@
+	ns.Perf("row lock", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local name = recipeInfo.name
 	if self.shownName ~= name then
 		self.Label:SetText(name)
@@ -380,6 +387,10 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 			self.SkillUps.Text:Hide()
 		end
 	end
+	--@debug@
+	ns.Perf("row text and arrow", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local markCount = ns.GetMarks(recipeInfo, self.markNames)
 	self.markCount = markCount
 	local marksWidth = 0
@@ -395,6 +406,10 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		end
 		if markName then marksWidth = marksWidth + ns.MarkWidth(markName) + (slot > 1 and ROW_PAD or 0) end
 	end
+	--@debug@
+	ns.Perf("row marks", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local widths = list.textWidths
 	local countWidth = 0
 	if count > 0 then
@@ -416,6 +431,9 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.shownWidth = width
 		self.Label:SetWidth(width)
 	end
+	--@debug@
+	ns.Perf("row widths", part)
+	--@end-debug@
 end
 
 function ns.HeadingMixin:ShowBand(item, profession)
@@ -448,7 +466,9 @@ function ns.ListMixin:Init(parent)
 	self.order = {}
 	self.rows, self.headings = false, false
 	self.orphan, self.wantCursor = false, false -- the cursor's frame through a rebuild, and the item it returns to
+	self.sameList = false -- the last rebuild kept the profession
 	self.settingUp, self.finished, self.warming, self.warmed = false, false, false, false
+	self.budgetAt, self.budgetStart = false, 0
 	self.rowsWanted, self.headingsWanted = 0, 0
 	self.recipeCount, self.bandCount = 0, 0
 	self.placedKey = false
@@ -667,19 +687,47 @@ function ns.ListMixin:Adopt(frame)
 	end
 end
 
+-- Selecting a button has the window bind its whole button footer again, 4 ms (Deck, 71346; Blizzard_ProfessionsFrame.lua,
+-- UpdateSmartNavFocus), so the heading under the cursor keeps its frame while it stays the same band of the same list.
+function ns.ListMixin:KeepCursorFrame(index, item)
+	local frame = self.orphan
+	if not (frame and self.sameList) or item.recipe or frame.isRow or index ~= self.wantCursor or frame.band ~= item.band then return end
+	self.orphan, self.wantCursor = false, false
+	self.panel.Nav.lastFocused = index -- as selecting it would note
+	return frame
+end
+
 function ns.ListMixin:Place(index)
 	local item = self.items[index]
 	local isRow = item.recipe ~= nil
-	local frame = self:Take(isRow and self.rows or self.headings)
+	--@debug@
+	local part = debugprofilestop()
+	--@end-debug@
+	local frame = self:KeepCursorFrame(index, item) or self:Take(isRow and self.rows or self.headings)
 	self:Adopt(frame)
+	--@debug@
+	ns.Perf("place take", part)
+	part = debugprofilestop()
+	--@end-debug@
 	frame.index = index
 	local child = self.child
 	frame:SetPoint("TOPLEFT", child, "TOPLEFT", isRow and ROW_INDENT or 0, -item.top)
 	frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
 	frame:SetHeight(item.bottom - item.top)
+	--@debug@
+	ns.Perf("place anchor", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local host = self.panel
 	if isRow then frame:ShowRecipe(item.recipe, host.selected, host.profession) else frame:ShowBand(item, host.profession) end
+	--@debug@
+	ns.Perf(isRow and "place row" or "place heading", part)
+	part = debugprofilestop()
+	--@end-debug@
 	frame:Show()
+	--@debug@
+	ns.Perf("place show", part)
+	--@end-debug@
 	self.frames[index] = frame
 end
 
@@ -733,7 +781,10 @@ function ns.ListMixin:Fill(frameStart)
 	if not (self.rows and host:IsShown()) then return end
 	local frames, items, nav = self.frames, self.items, host.Nav
 	local started = debugprofilestop()
-	local budgetStart = frameStart or started
+	-- One budget a frame: a queued fill can run in the frame of an update's own.
+	local now = GetTime()
+	if self.budgetAt ~= now then self.budgetAt, self.budgetStart = now, frameStart or started end
+	local budgetStart = self.budgetStart
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local viewLow, viewHigh, low, high, offset = self:Range()
 	local released, placed = 0, 0
@@ -777,15 +828,27 @@ function ns.ListMixin:Fill(frameStart)
 		changed = true
 	end
 	if self.wantCursor and frames[want] then
+		--@debug@
+		local part = debugprofilestop()
+		--@end-debug@
 		local moved = ns.Retarget(frames[want])
+		--@debug@
+		ns.Perf("list retarget", part)
+		--@end-debug@
 		if moved then self.wantCursor = false end
 		ns.toolkit:Trace(ns.module, "cursor kept", "index", want, "moved", moved)
 	end
 	if self.orphan and not self.wantCursor and self.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then self:DropOrphan() end
 	local placeMs = debugprofilestop() - started
+	--@debug@
+	ns.PerfMs("list fill place", placeMs)
+	--@end-debug@
 	local syncStart = debugprofilestop()
 	if changed then nav:Sync() end
 	local syncMs = debugprofilestop() - syncStart
+	--@debug@
+	ns.PerfMs("list fill sync", syncMs)
+	--@end-debug@
 	local ms = debugprofilestop() - started
 	self.ms = self.ms + ms
 	self.passes = self.passes + 1
@@ -799,7 +862,6 @@ function ns.ListMixin:Fill(frameStart)
 	self.madeInFill = self.madeInFill + self.made - madeBefore
 	if placed + released > 0 then
 		self.moves = self.moves + 1
-		local now = GetTime()
 		if now - self.tracedAt >= 0.25 then
 			self.tracedAt = now
 			ns.toolkit:Trace(ns.module, "window moved", "offset", offset, "first", low, "last", high, "of", #items, "placed", placed,
@@ -842,6 +904,9 @@ function ns.ListMixin:WarmStep()
 		end
 	end
 	for _, entry in ipairs(held) do entry[1]:Release(entry[2]) end
+	--@debug@
+	ns.Perf("list warm", started)
+	--@end-debug@
 	local more = false
 	for _, kind in ipairs({ { rows, rowsWanted }, { headings, headingsWanted } }) do
 		if kind[1]:GetNumActive() + self:IdleCount(kind[1]) < kind[2] then more = true end
@@ -851,7 +916,7 @@ function ns.ListMixin:WarmStep()
 		RunNextFrame(self.RunWarmStep)
 	else
 		self.warming, self.warmed = false, true
-		self.panel.Nav:Sync() -- the adopted frames are not in Blizzard's button list until it looks again
+		RunNextFrame(self.panel.Nav.RunSync) -- the adopted frames are not in Blizzard's button list until it looks again
 	end
 end
 
@@ -902,7 +967,14 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self.recipeCount, self.bandCount = rowCount, headingCount
 	self.ms, self.passes, self.finished, self.madeInFill = 0, 0, false, 0
 	self.settingUp = true
+	self.sameList = sameProfession
+	--@debug@
+	local part = debugprofilestop()
+	--@end-debug@
 	self:Reset()
+	--@debug@
+	ns.Perf("list reset", part)
+	--@end-debug@
 	scroll.worstStepMs, scroll.mostStepItems = 0, 0
 	self.child:SetHeight(math.max(height, 1))
 	self.empty:Hide()

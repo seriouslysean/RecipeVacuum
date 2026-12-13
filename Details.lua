@@ -585,8 +585,15 @@ end
 
 -- With no place to pin, the button stays disabled, so its tooltip still names the sources.
 function ns.PinsMixin:Fill(data, recipeInfo)
+	--@debug@
+	local part = debugprofilestop()
+	--@end-debug@
 	self.mapButton = self.mapButton or self:MakeMapButton()
 	self.mapMore = self.mapMore or self:MakeMapMore()
+	--@debug@
+	ns.Perf("map pin make", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local button, more = self.mapButton, self.mapMore
 	self:Adopt(button)
 	self:Adopt(more)
@@ -597,15 +604,29 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	button.sources = data.sources
 	button.recipeInfo = recipeInfo
 	button.single = #data.places == 1 and data.places[1] or false
+	--@debug@
+	ns.Perf("map pin place", part)
+	part = debugprofilestop()
+	--@end-debug@
 	ns.PinShield(button, button:IsShown() and button.single and button.single.target or nil)
+	--@debug@
+	ns.Perf("map pin secure button", part)
+	--@end-debug@
 	more:SetShown(several)
 	more:SetEnabled(not self.combat)
 	more.sources = data.sources
 	more.places = data.places
 
+	--@debug@
+	part = debugprofilestop()
+	--@end-debug@
 	self:Update() -- the list floats: it never takes height from the details
 	--@debug@
+	ns.Perf("map pin update", part)
+	--@end-debug@
+	--@debug@
 	-- Written only when it changes: each details draw calls it, most with the same controls.
+	part = debugprofilestop()
 	local function Changed(...)
 		local key = strjoin("|", tostringall(...))
 		if key == self.mapControlsLine then return end
@@ -619,6 +640,7 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 		"more_height", more:GetHeight(), "more_alpha", more:GetEffectiveAlpha(), "more_level", more:GetFrameLevel(),
 		"button_level", button:GetFrameLevel(), "more_atlas", more.Background:GetAtlas(),
 		"more_text_shown", more:GetFontString() and more:GetFontString():IsShown())
+	ns.Perf("map controls read", part) -- the working build's own reading, not a player's cost
 	--@end-debug@
 end
 
@@ -655,8 +677,14 @@ function ns.DetailsMixin:Init(parent)
 	-- (docs/design.md, "Frame pool").
 	self.Resume = ns.toolkit:Coalesce(ns.module, function()
 		if InCombatLockdown() then return end
-		if self:MakeAhead() then self.Resume() end
+		self.making = self:MakeAhead()
+		if self.making then
+			self.Resume()
+		elseif self.panel:IsShown() then
+			self.panel.Nav:Sync() -- a closed panel's frames wait for it to open
+		end
 	end, nil, "details ahead")
+	self.making = true -- until MakeAhead has made them all; Nav:Sync waits for it
 
 	self.Background = self:CreateTexture(nil, "BACKGROUND")
 	self.Background:SetAllPoints()
@@ -768,11 +796,22 @@ function ns.DetailsMixin:MakeReagentRow()
 	return button
 end
 
+function ns.DetailsMixin:AdoptReagent(button)
+	if button:GetParent() == self.child then return end
+	button:SetParent(self.child)
+	self.panel.Nav:NoteFramesAdded()
+end
+
+-- Moved in as they are made: one first moved in by a click cost that click a read of the window's buttons
+-- (11 ms, Deck, 71346).
 function ns.DetailsMixin:MakeAhead()
 	local pins, frame = self.Pins
 	if #self.reagentRows < DETAIL_ROWS_AHEAD then
 		frame = self:MakeReagentRow()
 		self.reagentRows[#self.reagentRows + 1] = frame
+		frame:Hide()
+		self:AdoptReagent(frame)
+		return true
 	elseif not pins.mapButton then
 		frame = pins:MakeMapButton()
 		pins.mapButton = frame
@@ -783,6 +822,7 @@ function ns.DetailsMixin:MakeAhead()
 		return false
 	end
 	frame:Hide()
+	pins:Adopt(frame)
 	return true
 end
 
@@ -934,10 +974,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	local y = REAGENTS_VIEW_TOP - DETAIL_SCROLL_TOP -- within the scroll child
 	for index, entry in ipairs(data.reagents) do
 		local button = Pooled(reagentRows, index, self.MakeReagentRow, self)
-		if button:GetParent() ~= self.child then
-			button:SetParent(self.child)
-			self.panel.Nav:NoteFramesAdded()
-		end
+		self:AdoptReagent(button)
 		button.itemID = entry.itemID
 		button:SetPoint("TOPLEFT", self.child, "TOPLEFT", REAGENT_LEFT, -y)
 		button.Icon:SetTexture(C_Item.GetItemIconByID(entry.itemID))
