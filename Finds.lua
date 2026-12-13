@@ -30,7 +30,7 @@ local MAX_SKILLS_LENGTH = 96
 local function WireRow(observation, context)
 	local db = ns.db
 	local named = observation.object and db.objects[observation.object] or db.npcs[observation.npc] or {}
-	local mapID, position = ns.NewestPosition(named.positions)
+	local mapID, position = ns.NewestPosition(named.positions, true)
 	if observation.fishing then
 		mapID, position = observation.fishing, { x = observation.x, y = observation.y }
 	elseif observation.kind == "drop" then
@@ -39,7 +39,7 @@ local function WireRow(observation, context)
 	end
 	return {
 		k = observation.kind, r = context.ref == "recipe" and context.id or nil, i = context.ref == "item" and context.id or nil,
-		n = observation.npc, nf = not observation.object and named.faction or nil,
+		n = observation.npc, nf = not (observation.object or named.peerFaction) and named.faction or nil,
 		o = observation.object,
 		ci = observation.container, fi = observation.fishing, z = observation.zone, q = observation.quest,
 		m = mapID or observation.map, x = position and position.x, y = position and position.y,
@@ -178,8 +178,7 @@ local function MergeFinds(rows)
 		else
 			if row.n then
 				ns.NoteNPC(db.npcs, row.n, nil, not row.o and row.m, row.x, row.y, row.s, true)
-				-- A peer only fills in a faction we have not seen ourselves.
-				if not db.npcs[row.n].faction then ns.NoteNPCFaction(row.n, row.nf) end
+				ns.NoteNPCFaction(row.n, row.nf, true)
 			end
 			if row.o then ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) end
 			local added = false

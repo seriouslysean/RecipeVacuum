@@ -156,13 +156,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 23", function()
+	it("schema is 24", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 23, "schema is 23")
+		assert(db.schema == 24, "schema is 24")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -1095,6 +1095,25 @@ describe("simulation", function()
 	it("NPC faction saved and shared", function()
 		assert(db.npcs[4784].faction == "Alliance" and b.db.npcs[4784].faction == "Alliance", "NPC faction saved and shared")
 		badFaction = CopyTable(rows[1]); badFaction.nf = "Pirates"
+	end)
+
+	-- Fails if what a peer said of an NPC's place or faction goes out again as this account's own find, or the account's own
+	-- reading, even an older one, does not take over.
+	it("a find of our own never sends a peer's position or faction", function()
+		local c = boot(nil)
+		local row = { k = "vendor", i = 1000, n = 6001, nf = "Horde", m = 1429, x = 0.25, y = 0.5, s = GetServerTime() - 10 }
+		assert(c.share:Merge({ row }, 1), "the peer's row was not taken")
+		local kept = c.db.npcs[6001].positions[1429]
+		assert(kept.x == 0.25 and c.db.npcs[6001].faction == "Horde", "the peer's place and faction are not kept to show")
+		local own = { kind = "vendor", npc = 6001, seen = row.s - 10 }
+		c.db.found.items[1000] = { own }
+		c.MarkFind(own, "item", 1000)
+		local sent = c.share:Since(0, math.huge)[1]
+		assert(sent.n == 6001 and sent.m == nil and sent.x == nil and sent.y == nil and sent.nf == nil, "a peer's word was sent as ours")
+		c.NoteNPC(c.db.npcs, 6001, nil, 1429, 0.75, 0.5, own.seen)
+		c.NoteNPCFaction(6001, "Horde")
+		sent = c.share:Since(0, math.huge)[1]
+		assert(sent.m == 1429 and sent.x == 0.75 and sent.nf == "Horde", "our own reading was not sent")
 	end)
 
 	-- A name is the client's own reading: a peer's is never shown, in any language, and the source shows as an
@@ -5777,7 +5796,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 23 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 24 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
@@ -5850,7 +5869,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 23 },
+			{ "the schema is current", c.db.schema == 24 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

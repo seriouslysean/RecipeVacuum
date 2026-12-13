@@ -43,6 +43,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ### NPCs and objects
 
 - Store each once: `npcs[npcID]` and `objects[objectID]` hold `name` and `positions[mapID] = { x, y, seen }`, and an NPC also its `faction`.
+- `peer` on a position and `peerFaction` on an NPC mark what another player gave. Never send either. A reading here replaces it and clears the mark.
 - Save an NPC only when a source names it.
 - A name is this client's own reading, saved with the `locale` it was read in, and never crosses between players.
 - A name with no `locale` counts as read here.
@@ -180,3 +181,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 21 | Rank records whose spell the seed names moved to its line and band, merged with the record there; book and quest credits at cap 0 dropped |
 | 22 | `by` on finds and `metBy` removed, and the map on a peer's trainer and vendor rows; a character's `fromBefore` is removed as its own table comes up to 22 |
 | 23 | `announceNewFinds` folded into `alertLevel`: alerts turned off become `ns.ALERT.OFF`, in `newCharacter` and in each character's table as it comes up to 23 |
+| 24 | Positions a peer gave marked `peer`, told by their time |

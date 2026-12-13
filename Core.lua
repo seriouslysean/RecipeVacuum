@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 23
+local SCHEMA = 24
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -98,8 +98,8 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	if mapID and x and y then
 		mapID, x, y = ns.ZonePosition(mapID, x, y) -- a peer's or an older build's continent position
 		local position = npc.positions[mapID]
-		if not position or (not fromPeer and (seen or 0) >= (position.seen or 0)) then
-			npc.positions[mapID] = { x = x, y = y, seen = seen }
+		if not position or (not fromPeer and (position.peer or (seen or 0) >= (position.seen or 0))) then
+			npc.positions[mapID] = { x = x, y = y, seen = seen, peer = fromPeer }
 		end
 	end
 end
@@ -130,9 +130,12 @@ function ns.ShowFightName(npc)
 	if ns.NameStanding(npc) == "held" then npc.fight = FIGHT_SHOWN end
 end
 
-function ns.NoteNPCFaction(npcID, faction)
+-- A peer only fills in a faction this client has not seen.
+function ns.NoteNPCFaction(npcID, faction, fromPeer)
 	local npc = ns.db.npcs[npcID]
-	if npc and faction and npc.faction ~= faction then
+	if not (npc and faction) or (fromPeer and npc.faction) then return end
+	npc.peerFaction = fromPeer
+	if npc.faction ~= faction then
 		npc.faction = faction
 		if ns.RanksChanged then ns.RanksChanged() end -- a rank row leaves the other faction's NPCs out when built
 	end
@@ -438,6 +441,40 @@ local function FoldAlerts(options)
 end
 migrations[23] = function(db)
 	if db.newCharacter then FoldAlerts(db.newCharacter) end
+end
+
+-- Schema 24 marks the positions a peer gave, so they are not sent as this account's own. An old one is told by its time:
+-- one of a peer's reports of that source, and none of the account's finds there.
+migrations[24] = function(db)
+	local function Times(layer)
+		local times = { npc = {}, object = {} }
+		for _, bucket in pairs(layer or {}) do
+			for _, observations in pairs(bucket) do
+				for _, observation in pairs(observations) do
+					for field, sources in pairs(times) do
+						local id = observation[field]
+						if id then
+							sources[id] = sources[id] or {}
+							if observation.seen then sources[id][observation.seen] = true end
+							for _, seen in pairs(observation.at or {}) do sources[id][seen] = true end
+						end
+					end
+				end
+			end
+		end
+		return times
+	end
+	local own, peers = Times(db.found), Times(db.shared)
+	for field, entries in pairs({ npc = db.npcs or {}, object = db.objects or {} }) do
+		for id, entry in pairs(entries) do
+			for _, position in pairs(entry.positions or {}) do
+				local seen = position.seen
+				if seen and peers[field][id] and peers[field][id][seen] and not (own[field][id] and own[field][id][seen]) then
+					position.peer = true
+				end
+			end
+		end
+	end
 end
 
 -- Each character's own table comes up to the schema on that character's login.
