@@ -783,9 +783,15 @@ function ns.ListMixin:Fill(frameStart)
 	end
 	if self.orphan and not self.wantCursor and self.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then self:DropOrphan() end
 	local placeMs = debugprofilestop() - started
+	--@debug@
+	ns.PerfMs("list fill place", placeMs)
+	--@end-debug@
 	local syncStart = debugprofilestop()
 	if changed then nav:Sync() end
 	local syncMs = debugprofilestop() - syncStart
+	--@debug@
+	ns.PerfMs("list fill sync", syncMs)
+	--@end-debug@
 	local ms = debugprofilestop() - started
 	self.ms = self.ms + ms
 	self.passes = self.passes + 1
@@ -842,6 +848,9 @@ function ns.ListMixin:WarmStep()
 		end
 	end
 	for _, entry in ipairs(held) do entry[1]:Release(entry[2]) end
+	--@debug@
+	ns.Perf("list warm", started)
+	--@end-debug@
 	local more = false
 	for _, kind in ipairs({ { rows, rowsWanted }, { headings, headingsWanted } }) do
 		if kind[1]:GetNumActive() + self:IdleCount(kind[1]) < kind[2] then more = true end

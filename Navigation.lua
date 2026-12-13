@@ -564,8 +564,14 @@ function ns.NavigationMixin:Sync()
 		self:StickFor(self.zone)
 		return
 	end
+	--@debug@
+	local ignoreStarted = debugprofilestop()
+	--@end-debug@
 	self:ApplyIgnore()
 	self:StickFor(self.zone) -- catches up after combat
+	--@debug@
+	ns.Perf("nav ignore", ignoreStarted)
+	--@end-debug@
 	--@debug@
 	local navStarted = debugprofilestop()
 	--@end-debug@

@@ -520,7 +520,13 @@ function ns.PanelMixin:Update()
 		self.built = self.profession.professionID
 		self.heldBack = false
 	end
+	--@debug@
+	stage = debugprofilestop()
+	--@end-debug@
 	area:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
+	--@debug@
+	ns.Perf("panel update rebuild", stage)
+	--@end-debug@
 end
 
 -- Another window beside Professions takes the center slot, or one before it (the world map)

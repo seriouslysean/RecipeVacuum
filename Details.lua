@@ -590,6 +590,10 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	--@end-debug@
 	self.mapButton = self.mapButton or self:MakeMapButton()
 	self.mapMore = self.mapMore or self:MakeMapMore()
+	--@debug@
+	ns.Perf("map pin make", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local button, more = self.mapButton, self.mapMore
 	self:Adopt(button)
 	self:Adopt(more)
@@ -613,7 +617,13 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	more.sources = data.sources
 	more.places = data.places
 
+	--@debug@
+	part = debugprofilestop()
+	--@end-debug@
 	self:Update() -- the list floats: it never takes height from the details
+	--@debug@
+	ns.Perf("map pin update", part)
+	--@end-debug@
 	--@debug@
 	-- Written only when it changes: each details draw calls it, most with the same controls.
 	part = debugprofilestop()

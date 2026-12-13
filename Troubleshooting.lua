@@ -8,12 +8,39 @@ local UseScan -- defined below
 local toolkit = ns.toolkit
 local LV = toolkit.LogValue -- a logfmt value
 
+-- Each timed step as a "step" line of its own, since the log's stamp is whole seconds: start_ms on one clock for the
+-- session, and frame_ms, the same for every step of one frame. Steps nest, so an outer step holds the inner ones' time.
+-- Written on the next frame, so no step is charged for the writing.
+local STEP_MS, STEPS_AN_OPENING, STEPS_A_SESSION = 0.5, 100, 600
+local clockStart, firstFrame = debugprofilestop(), GetTime()
+local steps, openingSteps, sessionSteps = {}, 0, 0
+
+local function ByStart(left, right) return left.start < right.start end
+
+local function WriteSteps()
+	local held = steps
+	steps = {}
+	table.sort(held, ByStart)
+	for _, step in ipairs(held) do
+		toolkit:Trace(ns.module, "step", "name", step.name, "start_ms", step.start, "ms", step.ms, "frame_ms", step.frame, "capped", step.capped)
+	end
+end
+
+local function NoteStep(name, ms)
+	if ns.module.tester or ms < STEP_MS or openingSteps >= STEPS_AN_OPENING or sessionSteps >= STEPS_A_SESSION then return end
+	openingSteps, sessionSteps = openingSteps + 1, sessionSteps + 1
+	if #steps == 0 then RunNextFrame(WriteSteps) end
+	steps[#steps + 1] = { name = name, ms = ms, start = debugprofilestop() - ms - clockStart, frame = (GetTime() - firstFrame) * 1000,
+		capped = (openingSteps == STEPS_AN_OPENING or sessionSteps == STEPS_A_SESSION) or nil }
+end
+
 function ns.PerfMs(name, ms)
+	NoteStep(name, ms)
 	toolkit:TimeMs(ns.module, name, ms)
 end
 
 function ns.Perf(name, started)
-	toolkit:Time(ns.module, name, started)
+	ns.PerfMs(name, debugprofilestop() - started)
 end
 
 local function PerfLines()
@@ -24,7 +51,7 @@ end
 local openStarted, openMs
 toolkit:EventFrame(ns.module, {
 	TRADE_SKILL_SHOW = function()
-		openStarted, openMs = debugprofilestop(), nil
+		openStarted, openMs, openingSteps = debugprofilestop(), nil, 0
 	end,
 	TRADE_SKILL_CLOSE = function()
 		openStarted = nil
