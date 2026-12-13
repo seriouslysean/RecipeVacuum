@@ -6,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 137
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 139
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -367,13 +367,14 @@ function lib:PadMove(nav, isDown, direction)
 end
 
 -- The game's memory figures are read after one walk of every addon, which costs a frame: however many modules ask, it
--- runs at most once in a frame.
+-- runs at most once in a frame. Returns true when this call made the walk.
 function lib:UpdateMemory()
 	if not UpdateAddOnMemoryUsage then return end
 	local now = GetTime()
 	if self.memoryUpdatedAt == now then return end
 	self.memoryUpdatedAt = now
 	UpdateAddOnMemoryUsage()
+	return true
 end
 
 function lib:IsLogging(module)

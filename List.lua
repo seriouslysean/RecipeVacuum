@@ -343,7 +343,14 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	self:SetSelected(selected and selected.recipeID == recipeInfo.recipeID)
 	-- A rank row is no craft: no lock, count or arrow (docs/design.md, "Ranks").
 	local isRank = recipeInfo.isRank
+	--@debug@
+	local part = debugprofilestop()
+	--@end-debug@
 	ReadLock(recipeInfo)
+	--@debug@
+	ns.Perf("row lock", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local name = recipeInfo.name
 	if self.shownName ~= name then
 		self.Label:SetText(name)
@@ -380,6 +387,10 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 			self.SkillUps.Text:Hide()
 		end
 	end
+	--@debug@
+	ns.Perf("row text and arrow", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local markCount = ns.GetMarks(recipeInfo, self.markNames)
 	self.markCount = markCount
 	local marksWidth = 0
@@ -395,6 +406,10 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		end
 		if markName then marksWidth = marksWidth + ns.MarkWidth(markName) + (slot > 1 and ROW_PAD or 0) end
 	end
+	--@debug@
+	ns.Perf("row marks", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local widths = list.textWidths
 	local countWidth = 0
 	if count > 0 then
@@ -416,6 +431,9 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.shownWidth = width
 		self.Label:SetWidth(width)
 	end
+	--@debug@
+	ns.Perf("row widths", part)
+	--@end-debug@
 end
 
 function ns.HeadingMixin:ShowBand(item, profession)

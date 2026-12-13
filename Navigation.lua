@@ -25,6 +25,7 @@ function ns.NavigationMixin:Init(parent)
 	self.hints = {} -- [list or details] = the right-stick hint on that scroll bar's thumb
 	self.created = false -- frames were adopted since Blizzard's button list was read
 	self.refreshedAt, self.refreshMs = false, 0
+	self.toggleAdded = false
 	self.at = false -- the stop the cursor is on, as it last entered one of ours
 	self.arrowFrom = false -- the list stop the cursor left for the arrow: { frame, recipe, band }; a pooled frame may show another row
 	self.RunSync = function() self:Sync() end
@@ -136,10 +137,13 @@ function ns.NavigationMixin:NoteFramesAdded()
 	self.created = true
 end
 
--- Whether the panel is still making the frames it makes ahead. Each ends with a Sync of its own.
-function ns.NavigationMixin:Making()
+-- Whether Blizzard's button list is read now for the frames added. One read takes 4 to 11 ms (Deck, 71346), so the
+-- panel's own frames wait until it shows and has made all it makes ahead, each ending with a Sync. The toggle waits for nothing.
+function ns.NavigationMixin:ReadDue()
+	if not self.created then return false end
 	local panel = self.panel
-	return panel:IsShown() and not panel.choosing and (panel.Details.making or not panel.List.warmed)
+	if not panel:IsShown() then return self.toggleAdded end
+	return panel.choosing or not panel.Details.making and panel.List.warmed
 end
 
 -- The cursor is drawn at a wide row's left edge, as Blizzard's category list rows do.
@@ -551,14 +555,13 @@ function ns.NavigationMixin:Sync()
 	-- Blizzard keeps a window's buttons until asked to look again, and only newly made frames are
 	-- missing. At most once a frame: it walks the whole window's frames. The panel's toggle is
 	-- made while the panel may be closed, so this runs before the closed panel's return.
-	-- One read takes 4 to 11 ms (Deck, 71346), so it waits until the first open's frames are all made.
-	if self.created and not self:Making() and SmartNavigation and SmartNavigation.RefreshButtonGroups then
+	if self:ReadDue() and SmartNavigation and SmartNavigation.RefreshButtonGroups then
 		local now = GetTime()
 		if self.refreshedAt == now then
 			RunNextFrame(self.RunSync)
 			return
 		end
-		self.refreshedAt, self.created = now, false
+		self.refreshedAt, self.created, self.toggleAdded = now, false, false
 		local refreshStart = debugprofilestop()
 		SmartNavigation:RefreshButtonGroups()
 		self.refreshMs = self.refreshMs + debugprofilestop() - refreshStart

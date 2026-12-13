@@ -620,6 +620,7 @@ function ns.PanelMixin:MakeToggle()
 	toggle.navKind = "toggle"
 	-- The window's buttons may have been read before this frame was made; with the panel closed nothing else asks again.
 	self.Nav:NoteFramesAdded()
+	self.Nav.toggleAdded = true
 	self.Nav:Sync()
 end
 

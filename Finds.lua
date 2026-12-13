@@ -83,11 +83,19 @@ end
 -- Number fields, each with its own refusal: a reason is a fixed snake_case code, never built from the row (kit docs/sharing.md).
 local NUMBER_FIELDS = { b = "bad_field_b", sk = "bad_field_sk", c = "bad_field_c", p = "bad_field_p", sp = "bad_field_sp" }
 
+-- The client gives no line for a recipe only the other faction's races can learn, but still its reagents, and none for a
+-- spell that makes nothing (Deck, 71346: 1229504 and 133).
+local function IsRecipe(recipeID)
+	if C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID) then return true end
+	local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
+	return schematic ~= nil and schematic.reagentSlotSchematics ~= nil and #schematic.reagentSlotSchematics > 0
+end
+
 local function ValidRow(row)
 	if not SourceField(row) then return false, "no_valid_source" end
 	-- An ID that is not a recipe item would wait in pendingItems for good.
 	if row.i and not ns.IsRecipeItem(row.i) then return false, "item_not_recipe_item" end
-	if row.r and not C_TradeSkillUI.GetTradeSkillLineForRecipe(row.r) then return false, "recipe_unknown" end
+	if row.r and not IsRecipe(row.r) then return false, "recipe_unknown" end
 	-- Each kind carries only its own identity: a quest ID on quests, a drop's origin on drops.
 	-- Absent means nil: false is a value a peer can send, and it would be saved as the source.
 	if row.k ~= "quest" and row.q ~= nil then return false, "carries_quest_id" end

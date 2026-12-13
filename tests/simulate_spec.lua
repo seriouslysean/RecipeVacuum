@@ -112,7 +112,11 @@ describe("simulation", function()
 		CreateFrame = function() local f = { events = {} }
 		  function f:RegisterEvent(e) self.events[e] = true end
 		  function f:UnregisterEvent(e) self.events[e] = nil end
-		  function f:SetScript(_, fn) self.script = fn end
+		  function f:SetScript(name, fn) if name == "OnUpdate" then self.onUpdate = fn else self.script = fn end end
+		  -- A shown frame's OnUpdate runs on the next frame, and each one after until it hides (the kit's delayed work).
+		  local function Step() if f.shown then f.onUpdate(); if f.shown then RunNextFrame(Step) end end end
+		  function f:Show() if not self.shown then self.shown = true; if self.onUpdate then RunNextFrame(Step) end end end
+		  function f:Hide() self.shown = false end
 		  function f:HookScript() end -- the kit's working-build event log hooks every frame
 		  frames[#frames + 1] = f; return f end
 		GetNumLootItems = function() return #loot end
@@ -1920,6 +1924,19 @@ describe("simulation", function()
 		end
 		assert(#m.db.shared.items[1000] == 64 and m.db.npcs[65] == nil, "the recipe has " .. #m.db.shared.items[1000] .. " shared sources")
 	end)
+	-- Fails if a find of a recipe only the other faction's races can learn is refused (Deck, 2026-12-12: the share test stopped on
+	-- 1229504), or if a spell that is no recipe is taken.
+	it("a trainer row needs a recipe, with no line for the other faction's", function()
+		local client = C_TradeSkillUI
+		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return nil end, GetProfessionInfoBySkillLineID = client.GetProfessionInfoBySkillLineID,
+			GetRecipeSchematic = function(id) return { reagentSlotSchematics = id == 1229504 and { {}, {} } or {} } end }
+		local ok, err = pcall(function()
+			assert(not Rejected(b, { k = "trainer", r = 1229504, n = 11048 }), "the other faction's recipe is taken")
+			assert(Rejected(b, { k = "trainer", r = 133, n = 11048 }), "a spell with no reagents is refused")
+		end)
+		C_TradeSkillUI = client
+		assert(ok, err)
+	end)
 	it("reject drop with two sources", function() assert(Rejected(b, { k = "drop", i = 1, n = 1, o = 2 }), "reject drop with two sources") end)
 	it("reject quest without quest id", function() assert(Rejected(b, { k = "quest", i = 1 }), "reject quest without quest id") end)
 	it("reject vendor carrying a quest", function() assert(Rejected(b, { k = "vendor", i = 1, n = 1, q = 5 }), "reject vendor carrying a quest") end)
@@ -2738,7 +2755,8 @@ describe("simulation", function()
 				InCombatLockdown = function() return false end
 				CombatEnds()
 				assert(pns.panel and pns.panel.Toggle:IsShown() and not pns.panel:IsShown(), "the panel, closed, and its toggle are made once combat ends")
-				assert(refreshed == 1, "Blizzard reads the window's buttons again for the toggle: " .. refreshed)
+				pns.panel.Nav:Sync()
+				assert(refreshed == 1, "Blizzard reads the window's buttons again for the toggle alone, not for the closed panel's frames: " .. refreshed)
 			end)
 			InCombatLockdown = function() return false end
 			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
