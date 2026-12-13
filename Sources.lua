@@ -149,10 +149,11 @@ local function DropPlaceName(kind, id)
 	return mapInfo and mapInfo.name or UNKNOWN
 end
 
-function ns.NewestPosition(positions)
+-- ownOnly leaves out the unverified ones: a peer gave them, or may have.
+function ns.NewestPosition(positions, ownOnly)
 	local newestMap, newest
 	for mapID, position in pairs(positions or {}) do
-		if not newest or (position.seen or 0) > (newest.seen or 0) then
+		if not (ownOnly and position.unverified) and (not newest or (position.seen or 0) > (newest.seen or 0)) then
 			newestMap, newest = mapID, position
 		end
 	end
@@ -478,12 +479,15 @@ local function RepairPositions(positions)
 	local moves = {} -- a new key added during pairs() is undefined in Lua, so the moves wait for the walk to end
 	for mapID, position in pairs(positions or {}) do
 		local zoneID, x, y = ns.ZonePosition(mapID, position.x, position.y)
-		if zoneID ~= mapID then moves[#moves + 1] = { mapID, zoneID, { x = x, y = y, seen = position.seen } } end
+		if zoneID ~= mapID then moves[#moves + 1] = { mapID, zoneID, { x = x, y = y, seen = position.seen, unverified = position.unverified } } end
 	end
 	for _, move in ipairs(moves) do
 		local from, to, position = move[1], move[2], move[3]
 		positions[from] = nil
-		if (position.seen or 0) >= ((positions[to] or {}).seen or 0) then positions[to] = position end
+		local held = positions[to]
+		local newer = not held or (position.seen or 0) >= (held.seen or 0)
+		if held and position.unverified ~= held.unverified then newer = not position.unverified end
+		if newer then positions[to] = position end
 	end
 	return #moves
 end
