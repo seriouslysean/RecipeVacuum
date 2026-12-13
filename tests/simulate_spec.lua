@@ -2715,7 +2715,7 @@ describe("simulation", function()
 			-- A tester build is a working build's code under a TOC stamp (Troubleshooting.lua sets ns.tester); the game's navigation lets a spec count
 			-- what the panel registers with it.
 			pns.tester = true
-			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2 }, 0
+			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }, 0
 			SmartNavigation_RegisterOutgoingDirNavCallback = function() outgoingRegistered = outgoingRegistered + 1 end
 			LoadPanelFiles(pns)
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
@@ -2743,6 +2743,29 @@ describe("simulation", function()
 			InCombatLockdown = function() return false end
 			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
 			pns.options.panelClosed = nil -- the next page shows it
+			assert(ok, err)
+		end)
+		-- Fails if Blizzard reads the window's buttons again for each batch of frames the first open makes: five reads of 4 to 11 ms each.
+		it("the first open has Blizzard read the window's buttons once for the panel's frames", function()
+			local nav = { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
+			local refreshed, whole = 0, false
+			local getTime, at = GetTime, 0
+			GetTime = function() at = at + 1 return at end -- a read waits for a later frame than the last one
+			SmartNavigation = { RefreshButtonGroups = function()
+				refreshed = refreshed + 1
+				local panel = pns.panel
+				whole = panel.List and panel.List.warmed and panel.Details and not panel.Details.making
+			end }
+			SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+			local ok, err = pcall(function()
+				init()
+				local forToggle = refreshed
+				Flush()
+				assert(refreshed - forToggle == 1, "reads for the panel's frames: " .. refreshed - forToggle)
+				assert(whole, "the last read came before every frame was made")
+			end)
+			GetTime = getTime
+			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
 			assert(ok, err)
 		end)
 		-- Fails if each Init of the crafting page, several in one frame as the window opens, rebuilds the list: the window froze for 6 s.

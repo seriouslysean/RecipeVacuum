@@ -677,8 +677,14 @@ function ns.DetailsMixin:Init(parent)
 	-- (docs/design.md, "Frame pool").
 	self.Resume = ns.toolkit:Coalesce(ns.module, function()
 		if InCombatLockdown() then return end
-		if self:MakeAhead() then self.Resume() end
+		self.making = self:MakeAhead()
+		if self.making then
+			self.Resume()
+		elseif self.panel:IsShown() then
+			self.panel.Nav:Sync() -- a closed panel's frames wait for it to open
+		end
 	end, nil, "details ahead")
+	self.making = true -- until MakeAhead has made them all; Nav:Sync waits for it
 
 	self.Background = self:CreateTexture(nil, "BACKGROUND")
 	self.Background:SetAllPoints()
@@ -790,11 +796,22 @@ function ns.DetailsMixin:MakeReagentRow()
 	return button
 end
 
+function ns.DetailsMixin:AdoptReagent(button)
+	if button:GetParent() == self.child then return end
+	button:SetParent(self.child)
+	self.panel.Nav:NoteFramesAdded()
+end
+
+-- Moved in as they are made: one first moved in by a click cost that click a read of the window's buttons
+-- (11 ms, Deck, 71346).
 function ns.DetailsMixin:MakeAhead()
 	local pins, frame = self.Pins
 	if #self.reagentRows < DETAIL_ROWS_AHEAD then
 		frame = self:MakeReagentRow()
 		self.reagentRows[#self.reagentRows + 1] = frame
+		frame:Hide()
+		self:AdoptReagent(frame)
+		return true
 	elseif not pins.mapButton then
 		frame = pins:MakeMapButton()
 		pins.mapButton = frame
@@ -805,6 +822,7 @@ function ns.DetailsMixin:MakeAhead()
 		return false
 	end
 	frame:Hide()
+	pins:Adopt(frame)
 	return true
 end
 
@@ -956,10 +974,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	local y = REAGENTS_VIEW_TOP - DETAIL_SCROLL_TOP -- within the scroll child
 	for index, entry in ipairs(data.reagents) do
 		local button = Pooled(reagentRows, index, self.MakeReagentRow, self)
-		if button:GetParent() ~= self.child then
-			button:SetParent(self.child)
-			self.panel.Nav:NoteFramesAdded()
-		end
+		self:AdoptReagent(button)
 		button.itemID = entry.itemID
 		button:SetPoint("TOPLEFT", self.child, "TOPLEFT", REAGENT_LEFT, -y)
 		button.Icon:SetTexture(C_Item.GetItemIconByID(entry.itemID))

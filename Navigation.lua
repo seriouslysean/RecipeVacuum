@@ -136,6 +136,12 @@ function ns.NavigationMixin:NoteFramesAdded()
 	self.created = true
 end
 
+-- Whether the panel is still making the frames it makes ahead. Each ends with a Sync of its own.
+function ns.NavigationMixin:Making()
+	local panel = self.panel
+	return panel:IsShown() and not panel.choosing and (panel.Details.making or not panel.List.warmed)
+end
+
 -- The cursor is drawn at a wide row's left edge, as Blizzard's category list rows do.
 -- The children given here are never focusable, so a row is one stop.
 function ns.NavigationMixin:Prepare(frame, ...)
@@ -545,7 +551,8 @@ function ns.NavigationMixin:Sync()
 	-- Blizzard keeps a window's buttons until asked to look again, and only newly made frames are
 	-- missing. At most once a frame: it walks the whole window's frames. The panel's toggle is
 	-- made while the panel may be closed, so this runs before the closed panel's return.
-	if self.created and SmartNavigation and SmartNavigation.RefreshButtonGroups then
+	-- One read takes 4 to 11 ms (Deck, 71346), so it waits until the first open's frames are all made.
+	if self.created and not self:Making() and SmartNavigation and SmartNavigation.RefreshButtonGroups then
 		local now = GetTime()
 		if self.refreshedAt == now then
 			RunNextFrame(self.RunSync)

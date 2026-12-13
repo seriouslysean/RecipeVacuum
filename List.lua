@@ -860,7 +860,7 @@ function ns.ListMixin:WarmStep()
 		RunNextFrame(self.RunWarmStep)
 	else
 		self.warming, self.warmed = false, true
-		self.panel.Nav:Sync() -- the adopted frames are not in Blizzard's button list until it looks again
+		RunNextFrame(self.panel.Nav.RunSync) -- the adopted frames are not in Blizzard's button list until it looks again
 	end
 end
 
