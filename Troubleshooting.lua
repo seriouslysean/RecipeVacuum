@@ -66,6 +66,19 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	end)
 end)
 
+-- What the client answers for a recipe only the other faction's races can learn (SkillLineAbility race masks, 71346):
+-- 1229504 is the Horde's, 1263425 the Alliance's. The share's row check refuses a recipe with no line (Finds.lua, ValidRow).
+toolkit:EventFrame(ns.module, {
+	PLAYER_ENTERING_WORLD = function(initialLogin, reloading)
+		if not (initialLogin or reloading) then return end
+		for _, recipeID in ipairs({ 1229504, 1263425 }) do
+			local line, _, parent = C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID)
+			toolkit:Trace(ns.module, "race recipe", "id", recipeID, "faction", (UnitFactionGroup("player")), "line", line, "parent", parent,
+				"spell_exists", C_Spell.DoesSpellExist(recipeID), "schematic", C_TradeSkillUI.GetRecipeSchematic(recipeID, false) ~= nil)
+		end
+	end,
+})
+
 -- The log lines live in this addon's saved data (devLog, devLogRun, devLogKind, watch).
 -- A troubleshooting answer goes in as text; facts go through toolkit:Trace with their own keys.
 local function Append(text)
