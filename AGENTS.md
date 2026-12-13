@@ -118,6 +118,7 @@ Reference material lives in `docs/`; code comments stay short and point there.
 | [README.md](README.md) | What a player does with it: the project page |
 | [docs/design.md](docs/design.md) | This addon's rules and choices, each with its test or measurement; known gaps; what is not seen in game |
 | [docs/data.md](docs/data.md) | Saved data and the sharing wire |
+| [docs/sharing-chain.md](docs/sharing-chain.md) | How finds are to travel between players and be labelled; not built |
 | [docs/voice.md](docs/voice.md) | The chat voice: rules, sources, delivery |
 | [docs/dev.md](docs/dev.md) | Setup, checks, the working build, tools, seeding, release |
 | [docs/media/](docs/media/) | The page images: two initial images, mouse and gamepad, the first choice, then what the addon does (toolkit standards, "Repository") |
