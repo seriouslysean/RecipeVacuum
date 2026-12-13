@@ -467,6 +467,7 @@ function ns.ListMixin:Init(parent)
 	self.rows, self.headings = false, false
 	self.orphan, self.wantCursor = false, false -- the cursor's frame through a rebuild, and the item it returns to
 	self.settingUp, self.finished, self.warming, self.warmed = false, false, false, false
+	self.budgetAt, self.budgetStart = false, 0
 	self.rowsWanted, self.headingsWanted = 0, 0
 	self.recipeCount, self.bandCount = 0, 0
 	self.placedKey = false
@@ -688,16 +689,34 @@ end
 function ns.ListMixin:Place(index)
 	local item = self.items[index]
 	local isRow = item.recipe ~= nil
+	--@debug@
+	local part = debugprofilestop()
+	--@end-debug@
 	local frame = self:Take(isRow and self.rows or self.headings)
 	self:Adopt(frame)
+	--@debug@
+	ns.Perf("place take", part)
+	part = debugprofilestop()
+	--@end-debug@
 	frame.index = index
 	local child = self.child
 	frame:SetPoint("TOPLEFT", child, "TOPLEFT", isRow and ROW_INDENT or 0, -item.top)
 	frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
 	frame:SetHeight(item.bottom - item.top)
+	--@debug@
+	ns.Perf("place anchor", part)
+	part = debugprofilestop()
+	--@end-debug@
 	local host = self.panel
 	if isRow then frame:ShowRecipe(item.recipe, host.selected, host.profession) else frame:ShowBand(item, host.profession) end
+	--@debug@
+	ns.Perf(isRow and "place row" or "place heading", part)
+	part = debugprofilestop()
+	--@end-debug@
 	frame:Show()
+	--@debug@
+	ns.Perf("place show", part)
+	--@end-debug@
 	self.frames[index] = frame
 end
 
@@ -751,7 +770,10 @@ function ns.ListMixin:Fill(frameStart)
 	if not (self.rows and host:IsShown()) then return end
 	local frames, items, nav = self.frames, self.items, host.Nav
 	local started = debugprofilestop()
-	local budgetStart = frameStart or started
+	-- One budget a frame: a queued fill can run in the frame of an update's own.
+	local now = GetTime()
+	if self.budgetAt ~= now then self.budgetAt, self.budgetStart = now, frameStart or started end
+	local budgetStart = self.budgetStart
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local viewLow, viewHigh, low, high, offset = self:Range()
 	local released, placed = 0, 0
@@ -795,7 +817,13 @@ function ns.ListMixin:Fill(frameStart)
 		changed = true
 	end
 	if self.wantCursor and frames[want] then
+		--@debug@
+		local part = debugprofilestop()
+		--@end-debug@
 		local moved = ns.Retarget(frames[want])
+		--@debug@
+		ns.Perf("list retarget", part)
+		--@end-debug@
 		if moved then self.wantCursor = false end
 		ns.toolkit:Trace(ns.module, "cursor kept", "index", want, "moved", moved)
 	end
@@ -823,7 +851,6 @@ function ns.ListMixin:Fill(frameStart)
 	self.madeInFill = self.madeInFill + self.made - madeBefore
 	if placed + released > 0 then
 		self.moves = self.moves + 1
-		local now = GetTime()
 		if now - self.tracedAt >= 0.25 then
 			self.tracedAt = now
 			ns.toolkit:Trace(ns.module, "window moved", "offset", offset, "first", low, "last", high, "of", #items, "placed", placed,
@@ -929,7 +956,13 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self.recipeCount, self.bandCount = rowCount, headingCount
 	self.ms, self.passes, self.finished, self.madeInFill = 0, 0, false, 0
 	self.settingUp = true
+	--@debug@
+	local part = debugprofilestop()
+	--@end-debug@
 	self:Reset()
+	--@debug@
+	ns.Perf("list reset", part)
+	--@end-debug@
 	scroll.worstStepMs, scroll.mostStepItems = 0, 0
 	self.child:SetHeight(math.max(height, 1))
 	self.empty:Hide()
