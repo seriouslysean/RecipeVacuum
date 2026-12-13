@@ -4873,6 +4873,32 @@ describe("simulation", function()
 				Scroll(1)
 				assert(not (cursor:IsShown() and rawget(cursor, "recipe") and cursor.recipe.recipeID == recipeID), "and goes back once the cursor leaves it")
 			end)
+			-- Fails if opening or closing a band hands the cursor to another frame: the window then binds its whole button footer
+			-- again, 4.1 to 4.4 ms of a 14 to 15 ms frame (Deck, 71346).
+			it("a band opened or closed under the cursor keeps the cursor on its frame", function()
+				Scroll(0)
+				local list, heading = pns.panel.List, nil
+				for _, frame in pairs(list.frames) do
+					if not frame.isRow and (not heading or frame.index < heading.index) then heading = frame end
+				end
+				local realNav, selected, band, index = SmartNavigation, 0, heading.band, heading.index
+				SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = heading, SetTargetButtonForFrame = function(self, _, button)
+					if button then self.currentButton, selected = button, selected + 1 end
+				end }
+				local ok, err = pcall(function()
+					for _, state in ipairs({ "closed", "opened" }) do
+						heading.scripts.OnClick(heading)
+						Flush()
+						assert(selected == 0 and SmartNavigation.currentButton == heading, state .. ": the cursor was moved " .. selected .. " times")
+						assert(heading:IsShown() and list.frames[index] == heading and heading.band == band, state .. ": its frame does not show the band")
+						assert(not list.orphan and not list.wantCursor, state .. ": the list still waits to place the cursor")
+					end
+				end)
+				SmartNavigation = realNav
+				list.toggled = {}
+				Reread()
+				assert(ok, err)
+			end)
 			-- Fails if a row's sources are added once at the hover: the game builds an item's tooltip again when its data
 			-- arrives and drops them, so an uncached item showed none (Mac, build 71139).
 			it("a row's tooltip gets its sources on every build of the tooltip", function()

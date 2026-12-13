@@ -466,6 +466,7 @@ function ns.ListMixin:Init(parent)
 	self.order = {}
 	self.rows, self.headings = false, false
 	self.orphan, self.wantCursor = false, false -- the cursor's frame through a rebuild, and the item it returns to
+	self.sameList = false -- the last rebuild kept the profession
 	self.settingUp, self.finished, self.warming, self.warmed = false, false, false, false
 	self.budgetAt, self.budgetStart = false, 0
 	self.rowsWanted, self.headingsWanted = 0, 0
@@ -686,13 +687,23 @@ function ns.ListMixin:Adopt(frame)
 	end
 end
 
+-- Selecting a button has the window bind its whole button footer again, 4 ms (Deck, 71346; Blizzard_ProfessionsFrame.lua,
+-- UpdateSmartNavFocus), so the heading under the cursor keeps its frame while it stays the same band of the same list.
+function ns.ListMixin:KeepCursorFrame(index, item)
+	local frame = self.orphan
+	if not (frame and self.sameList) or item.recipe or frame.isRow or index ~= self.wantCursor or frame.band ~= item.band then return end
+	self.orphan, self.wantCursor = false, false
+	self.panel.Nav.lastFocused = index -- as selecting it would note
+	return frame
+end
+
 function ns.ListMixin:Place(index)
 	local item = self.items[index]
 	local isRow = item.recipe ~= nil
 	--@debug@
 	local part = debugprofilestop()
 	--@end-debug@
-	local frame = self:Take(isRow and self.rows or self.headings)
+	local frame = self:KeepCursorFrame(index, item) or self:Take(isRow and self.rows or self.headings)
 	self:Adopt(frame)
 	--@debug@
 	ns.Perf("place take", part)
@@ -956,6 +967,7 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self.recipeCount, self.bandCount = rowCount, headingCount
 	self.ms, self.passes, self.finished, self.madeInFill = 0, 0, false, 0
 	self.settingUp = true
+	self.sameList = sameProfession
 	--@debug@
 	local part = debugprofilestop()
 	--@end-debug@
