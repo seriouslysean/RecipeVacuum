@@ -64,7 +64,10 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 - Stop passing a find on after one newer "not there" report. Keep showing it.
 - Retire a find after two people's newer "not there" reports.
 - Keep a retired find's record, so an old copy cannot bring it back. Let two newer sightings do so.
-- Make a "not there" report only where the whole list was read. A trainer's filters and a missed drop prove nothing.
+- Make a "not there" report only at a vendor whose window was open and whose whole list was read.
+- Never take a vendor who is not standing there as gone. The Gizelton Caravan's robots in Desolace (NPCs 12245 and 12246) come and go.
+- Count a "not there" report only when nobody has seen the recipe there since the last big patch. Stock can change from visit to visit, and a sighting wins over a miss in the same game version.
+- Take nothing from a trainer's filters or a missed drop.
 - Ask for one new sighting after a patch that raises the Interface version before passing a find on again.
 - Keep the newer Interface version over the nearer label where two reports differ.
 - Save the label when a report arrives. The game lists only the friends online, and a saved find holds no name.
