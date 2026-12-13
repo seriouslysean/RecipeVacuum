@@ -94,7 +94,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Finder
 
 - A find records who found it first as what they were, never who: class and race IDs, level, and each profession's skill line and rank (the kit's `CharacterFacts`).
-- Saved as `finderClass`, `finderRace`, `finderLevel` and `finderSkills` (`164:210,185:75`), and sent as `wc`, `wr`, `wl` and `wp`.
+- Saved as `finderClass`, `finderRace`, `finderLevel` and `finderSkills` (`164:210,185:75`), and the first three are sent as one number, `w`. The professions are not sent: they took most of each message and nothing reads them.
 - Set when the source is first recorded, and merged whole: a newer peer sighting replaces all four.
 
 ## Ranks
@@ -150,13 +150,14 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | `k`, `r`, `i` | kind, recipe, item |
 | `n`, `o`, `ci`, `fi`, `z`, `q` | source: npc, object, container, fishing zone, roll zone, quest |
 | `nf` | NPC faction |
-| `m`, `x`, `y` | place |
+| `m`, `h` | place: the map, and `x` and `y` in thousandths as one number, `x * 10000 + y` |
 | `a` | drops only: subzone area ID |
 | `di` | drops only: instance ID (the source itself when the row has no other) |
 | `cn` | drops only: times seen |
 | `f`, `s`, `b`, `v` | faction, seen, build, addon version |
 | `sk`, `c`, `p`, `l`, `sp`, `ch`, `fn`, `gi` | details |
-| `wc`, `wr`, `wl`, `wp` | finder ("Finder") |
+| `w` | finder ("Finder"): `class * 1000000 + race * 1000 + level` |
+| `x`, `y`, `wc`, `wr`, `wl`, `wp` | place and finder as builds to 0.1.0-beta.7 send them: read, never sent |
 
 ### Limits and privacy
 

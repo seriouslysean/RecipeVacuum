@@ -1098,6 +1098,26 @@ describe("simulation", function()
 		badFaction = CopyTable(rows[1]); badFaction.nf = "Pirates"
 	end)
 
+	-- Fails if a place or finder sent as one number arrives as another, an older build's plain fields are no longer read, or
+	-- a number that holds no place or finder is taken.
+	it("a place and a finder cross whole, from this build and from older ones", function()
+		local sender, taker = boot(nil), boot(nil)
+		local own = { kind = "drop", npc = 77, map = 1429, x = 0.605, y = 0.038, seen = 500, build = 71346, finderClass = 11,
+			finderRace = 4, finderLevel = 60, finderSkills = "185:75" }
+		sender.db.found.items[1000] = { own }
+		sender.MarkFind(own, "item", 1000)
+		taker.share:Merge(sender.share:Since(0, math.huge), 1)
+		taker.share:Merge({ { k = "drop", i = 1001, n = 78, m = 1429, x = 0.25, y = 0.5, s = 500, wc = 8, wr = 7, wl = 20 } }, 1)
+		local new, old = taker.db.shared.items[1000][1], taker.db.shared.items[1001][1]
+		assert(new.x == 0.605 and new.y == 0.038 and new.finderClass == 11 and new.finderRace == 4 and new.finderLevel == 60,
+			("arrived at %s, %s from %s, %s, %s"):format(tostring(new.x), tostring(new.y), tostring(new.finderClass),
+				tostring(new.finderRace), tostring(new.finderLevel)))
+		assert(old.x == 0.25 and old.y == 0.5 and old.finderClass == 8 and old.finderLevel == 20, "an older build's row lost its place or finder")
+		for field, value in pairs({ h = 10002000, w = 20 }) do
+			assert(Rejected(taker, { k = "vendor", i = 1000, n = 6001, m = 1429, [field] = value }), "a bad " .. field .. " was taken")
+		end
+	end)
+
 	-- Fails if two players' reports of one source are mixed, an older or later unfriended report takes a newer one's place,
 	-- or a report goes out or redraws the list.
 	it("each player's report of a source is kept apart", function()
@@ -1136,11 +1156,11 @@ describe("simulation", function()
 		c.db.found.items[1000] = { own }
 		c.MarkFind(own, "item", 1000)
 		local sent = c.share:Since(0, math.huge)[1]
-		assert(sent.n == 6001 and sent.m == nil and sent.x == nil and sent.y == nil and sent.nf == nil, "a peer's word was sent as ours")
+		assert(sent.n == 6001 and sent.m == nil and sent.h == nil and sent.nf == nil, "a peer's word was sent as ours")
 		c.NoteNPC(c.db.npcs, 6001, nil, 1429, 0.75, 0.5, own.seen)
 		c.NoteNPCFaction(6001, "Horde")
 		sent = c.share:Since(0, math.huge)[1]
-		assert(sent.m == 1429 and sent.x == 0.75 and sent.nf == "Horde", "our own reading was not sent")
+		assert(sent.m == 1429 and sent.h == 7500500 and sent.nf == "Horde", "our own reading was not sent")
 		newer.s = GetServerTime()
 		c.share:Merge({ newer }, 1)
 		assert(c.db.npcs[6001].positions[1429].x == 0.75, "a peer's place replaced our own reading")
@@ -1776,7 +1796,7 @@ describe("simulation", function()
 			local sent = d.share:Since(0, math.huge)
 			local wired
 			for _, row in ipairs(sent) do if row.i == 2000 and row.n == 900 and row.a == 41 then wired = row end end
-			assert(wired and wired.cn == 2 and wired.x == 0.5 and wired.m == 1429, "a shared drop carries its subzone, its own spot and its count")
+			assert(wired and wired.cn == 2 and math.floor(wired.h / 10000) == 500 and wired.m == 1429, "a shared drop carries its subzone, its own spot and its count")
 		end)
 		-- Fails if one's own copy of a drop with no spot hides a friend's copy that has one: Show on Map gets nothing.
 		it("the same drop seen twice shows the copy with a spot", function()
