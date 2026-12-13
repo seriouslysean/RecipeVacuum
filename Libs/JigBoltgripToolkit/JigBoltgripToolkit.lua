@@ -6,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 139
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 140
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -356,10 +356,13 @@ function lib:PadMove(nav, isDown, direction)
 		for name, value in pairs(SMART_NAV_INPUT_DIRECTION) do self.padDirections[value] = name end
 	end
 	local button = nav.currentButton
-	local data = button and button.GetElementData and button:GetElementData()
+	-- The trade window has buttons the game forbids to addons: any other method on one raises an error.
+	local forbidden = button and button:IsForbidden()
+	local data = button and not forbidden and button.GetElementData and button:GetElementData()
 	local recipe = type(data) == "table" and data.recipeInfo and data.recipeInfo.recipeID
 	local secure, by = issecurevariable(nav, "currentButton")
-	local facts = { "dir", self.padDirections[direction] or "?", "to", button and button.GetDebugName and button:GetDebugName() or "nothing" }
+	local target = forbidden and "forbidden" or button and button.GetDebugName and button:GetDebugName() or "nothing"
+	local facts = { "dir", self.padDirections[direction] or "?", "to", target }
 	if recipe then facts[#facts + 1], facts[#facts + 2] = "recipe", recipe end
 	if not secure then facts[#facts + 1], facts[#facts + 2] = "cursor", "tainted" end
 	if not secure and by ~= nil then facts[#facts + 1], facts[#facts + 2] = "tainted_by", by end
