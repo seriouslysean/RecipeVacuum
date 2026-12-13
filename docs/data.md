@@ -57,8 +57,8 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Show what is unverified and never send it.
 - A reading here replaces it and clears the mark. A peer's newer position, or a peer's faction, replaces it and keeps the mark.
 - Save an NPC only when a source names it.
-- `read` on a vendor: `{ seen, build, version }` of the last visit that read its whole stock. A recipe of that vendor last seen before it was not in stock.
-- Read whole means an unfiltered window with every row loaded. Local, never sent.
+- `read` on a vendor: `{ seen, build, version, filter }` of the last visit that read every row of its window. A recipe of that vendor last seen before it was not listed.
+- `filter` is the window's filter (`GetMerchantFilter`), which can hide stock. Take a recipe as out of stock only from a read whose filter hides none. Local, never sent.
 - A name is this client's own reading, saved with the `locale` it was read in, and never crosses between players.
 - A name with no `locale` counts as read here.
 - `fight`: `"held"` for an encounter's name saved but not shown, `"shown"` once the creature's lookups end with no name.

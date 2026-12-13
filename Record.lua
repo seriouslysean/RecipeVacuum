@@ -747,8 +747,7 @@ local function RecordVendor()
 	local count, recipes = 0, 0
 	local changed = false
 	local items = GetMerchantNumItems()
-	-- A filtered window lists only some of the stock.
-	local whole = items > 0 and GetMerchantFilter() == LE_LOOT_FILTER_ALL
+	local whole = items > 0
 	for index = 1, items do
 		local itemID = GetMerchantItemID(index)
 		if not itemID then whole = false end
@@ -772,9 +771,10 @@ local function RecordVendor()
 		end
 	end
 	if recipes > 0 then NoteVisit(npc) end
-	-- A recipe of this vendor last seen before this read was not in its stock.
+	-- A recipe of this vendor last seen before this read was not listed. The filter is kept because it can hide stock, and
+	-- the client resets it on each opening to a value no source gives.
 	local entry = whole and ns.db.npcs[npc.npcID]
-	if entry then entry.read = { seen = npc.seen, build = BUILD, version = VERSION } end
+	if entry then entry.read = { seen = npc.seen, build = BUILD, version = VERSION, filter = GetMerchantFilter() } end
 	return count, npc, items > 0, changed
 end
 

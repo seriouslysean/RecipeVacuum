@@ -43,7 +43,7 @@ describe("simulation", function()
 		EventUtil = { ContinueOnAddOnLoaded = function(name, fn) loaded[#loaded + 1] = { name, fn } end }
 		C_AddOns = { GetAddOnMetadata = function() return "Recipe Vacuum" end }
 		GetServerTime = function() return now end
-		LE_LOOT_FILTER_ALL, GetMerchantFilter = 1, function() return 1 end
+		GetMerchantFilter = function() return 1 end
 		GetBuildInfo = function() return "1.60.1", "71037", "", 16001 end
 		C_Map = { GetMapInfo = function(id) return id and id > 0 and id ~= UNKNOWN_MAP and { name = "Map" .. id } or nil end,
 		  GetBestMapForUnit = function() return 1429 end,
@@ -1564,7 +1564,7 @@ describe("simulation", function()
 			end
 		end)
 		-- Fails if a visit that finds nothing new stays unsent after an update, or goes out again on every visit; or if a vendor
-		-- counts as read whole from a filtered, empty or half-loaded window, or not at all once its recipe is gone.
+		-- counts as read from an empty or half-loaded window, not at all once its recipe is gone, or without its filter.
 		it("a vendor's revisit goes out once per version, and only a whole read is noted", function()
 			local run = bootRun()
 			local visit
@@ -1589,16 +1589,15 @@ describe("simulation", function()
 			source.interface = 16000
 			local patched = Visit()
 			local read = vendor.read.seen
-			GetMerchantFilter = function() return 2 end; Visit()
-			GetMerchantFilter, shown = realFilter, nil; Visit()
+			shown = nil; Visit()
 			shown, items = { price = 100, numAvailable = -1 }, {}; Visit()
 			local partial = vendor.read.seen
-			items = { 5 }; Visit()
-			GetServerTime = realTime
+			items, GetMerchantFilter = { 5 }, function() return 2 end; Visit()
+			GetServerTime, GetMerchantFilter = realTime, realFilter
 			assert(again == first and updated == first + 1 and patched == first + 2,
 				("revisions %d, %d, %d, %d"):format(first, again, updated, patched))
 			assert(partial == read, "a window not read whole was noted")
-			assert(vendor.read.seen == at and source.seen < at, "a whole read without the recipe was not noted")
+			assert(vendor.read.seen == at and vendor.read.filter == 2 and source.seen < at, "a whole read without the recipe was not noted")
 		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
