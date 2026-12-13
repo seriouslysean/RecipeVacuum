@@ -9,6 +9,7 @@ Not built. v0.1.0-beta.7 sends only a player's own finds, and passes on nothing.
 - Pass a find on once it is Trusted.
 - Never turn another player's find into mine.
 - Keep false data from being passed on.
+- Let a player see when a find came from someone they do not know.
 
 ## The labels
 
