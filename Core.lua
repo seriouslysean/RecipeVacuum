@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 23
+local SCHEMA = 24
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 
@@ -98,8 +98,10 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	if mapID and x and y then
 		mapID, x, y = ns.ZonePosition(mapID, x, y) -- a peer's or an older build's continent position
 		local position = npc.positions[mapID]
-		if not position or (not fromPeer and (seen or 0) >= (position.seen or 0)) then
-			npc.positions[mapID] = { x = x, y = y, seen = seen }
+		local age = position and (seen or 0) - (position.seen or 0)
+		-- A peer's replaces only an older unverified one; this client's own replaces any unverified one.
+		if not position or (fromPeer and position.unverified and age > 0) or (not fromPeer and (position.unverified or age >= 0)) then
+			npc.positions[mapID] = { x = x, y = y, seen = seen, unverified = fromPeer }
 		end
 	end
 end
@@ -130,9 +132,12 @@ function ns.ShowFightName(npc)
 	if ns.NameStanding(npc) == "held" then npc.fight = FIGHT_SHOWN end
 end
 
-function ns.NoteNPCFaction(npcID, faction)
+-- A peer only fills in a faction this client has not read itself.
+function ns.NoteNPCFaction(npcID, faction, fromPeer)
 	local npc = ns.db.npcs[npcID]
-	if npc and faction and npc.faction ~= faction then
+	if not (npc and faction) or (fromPeer and npc.faction and not npc.factionUnverified) then return end
+	npc.factionUnverified = fromPeer
+	if npc.faction ~= faction then
 		npc.faction = faction
 		if ns.RanksChanged then ns.RanksChanged() end -- a rank row leaves the other faction's NPCs out when built
 	end
@@ -438,6 +443,37 @@ local function FoldAlerts(options)
 end
 migrations[23] = function(db)
 	if db.newCharacter then FoldAlerts(db.newCharacter) end
+end
+
+-- Schema 24 marks as unverified what may be a peer's: a position without the time of one of the account's finds there,
+-- and the faction of an NPC a peer's row names.
+migrations[24] = function(db)
+	local own, named = { npc = {}, object = {} }, {}
+	local function Each(layer, visit)
+		for _, bucket in pairs(layer or {}) do
+			for _, observations in pairs(bucket) do
+				for _, observation in pairs(observations) do visit(observation) end
+			end
+		end
+	end
+	Each(db.found, function(observation)
+		for field, times in pairs(own) do
+			local id = observation[field]
+			if id and observation.seen then
+				times[id] = times[id] or {}
+				times[id][observation.seen] = true
+			end
+		end
+	end)
+	Each(db.shared, function(observation) if observation.npc then named[observation.npc] = true end end)
+	for field, entries in pairs({ npc = db.npcs or {}, object = db.objects or {} }) do
+		for id, entry in pairs(entries) do
+			for _, position in pairs(entry.positions or {}) do
+				if not (own[field][id] and own[field][id][position.seen or 0]) then position.unverified = true end
+			end
+			if field == "npc" and entry.faction and named[id] then entry.factionUnverified = true end
+		end
+	end
 end
 
 -- Each character's own table comes up to the schema on that character's login.
