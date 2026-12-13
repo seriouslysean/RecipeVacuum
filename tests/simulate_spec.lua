@@ -2381,17 +2381,17 @@ describe("simulation", function()
 			-- it, or if it comes twice in a session.
 			it("a find from a newer release says the upgrade line once, whatever Chat Alerts says", function()
 				Begin()
-				h.options.alertLevel, h.VERSION = h.ALERT.OFF, "v0.1.0-beta.9"
+				h.options.alertLevel, h.VERSION = h.ALERT.OFF, "v0.1.0-beta.10"
 				local function Hear(version)
 					h.share:Merge({ { k = "vendor", i = 2349, n = 9349, v = version } }, 1)
 					Transition()
 					return #said
 				end
-				for _, version in ipairs({ "v0.1.0-beta.8", "v0.1.0-beta.9", "3552ced@27", "v0.0.9" }) do
+				for _, version in ipairs({ "v0.1.0-beta.9", "v0.1.0-beta.10", "3552ced@27", "v0.0.11" }) do
 					assert(Hear(version) == 0, version .. " set it off")
 				end
-				assert(Hear("v0.1.0-beta.10") == 1 and said[1] == "Newer model detected! Upgrade available!", "said " .. tostring(said[1]))
-				assert(Hear("v0.1.0") == 1, "it was said twice")
+				assert(Hear("v0.1.0") == 1 and said[1] == "Newer model detected! Upgrade available!", "said " .. tostring(said[1]))
+				assert(Hear("v0.1.1") == 1, "it was said twice")
 			end)
 			-- Fails if a merge says its line at once, if two batches say two lines, or if the count or the tail is wrong.
 			it("two batches from two peers say nothing at merge and one line at the next transition", function()

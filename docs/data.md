@@ -89,7 +89,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A character's number keys `unsourcedKnown` and `learnedReads`; finds and sightings keep no character.
 - The number is the kit's `Character`, kept in `RecipeVacuumCharDB.character`, and the account keeps only the count (`characters`).
 - `RecipeVacuum.lua`, the file a player sends, holds no character GUID, and a spec fails if one is saved.
-- The number is never sent or exported: a shared row and an export carry only `WireRow`'s fields (`Finds.lua`).
+- The number is never sent or exported: a shared row carries only `WireRow`'s fields (`Finds.lua`), and an export the same with place and finder unpacked.
 
 ## Finder
 
