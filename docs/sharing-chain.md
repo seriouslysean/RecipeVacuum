@@ -63,8 +63,8 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 - Send a fix or a "not there" report the way a find travels, even when the find no longer has enough people.
 - Let a person's newer report replace their own older one everywhere.
 - Stop passing a find on after one newer "not there" report. Keep showing it.
-- Retire a find after two people's newer "not there" reports.
-- Keep a retired find's record, so an old copy cannot bring it back. Let two newer sightings do so.
+- Never hide or remove a find because people missed it. Show when it was last seen.
+- Keep the "not there" report, so an old copy cannot undo it. Pass the find on again after a newer sighting.
 - Make a "not there" report only at a vendor whose window was open and whose whole list was read.
 - Never take a vendor who is not standing there as gone. The Gizelton Caravan's robots in Desolace (NPCs 12245 and 12246) come and go.
 - Count a "not there" report only when nobody has seen the recipe there since the last big patch. Stock can change from visit to visit, and a sighting wins over a miss in the same game version.
@@ -72,9 +72,12 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 - Ask for one new sighting after a patch that raises the Interface version before passing a find on again.
 - Keep the newer Interface version over the nearer label where two reports differ.
 - Save the label when a report arrives. The game lists only the friends online, and a saved find holds no name.
-- Keep at most five people's reports for a find.
+- Keep every person's report for now. Set a limit once saves show a need, and drop rejected and oldest reports first.
 - Send who saw it, when, the game version and the addon version with a passed-on find. Leave out class, race, level and skills.
-- Not settled: whether the label changes how many people it takes, and where Trusted sits against one Friend.
+- Show one Friend's report as Friend. It is not Trusted, and not mine.
+- Keep the starting label on a Trusted find, so a Stranger's find still shows as one.
+- Send a find again when a visit sees it in a newer game or addon version. Today an unchanged revisit is not sent.
+- Save the witness apart from the sender once passing on starts. Until then they are the same person.
 - Build passing on switched off, and set the number from real counts.
 
 ## Changed, sometimes there, or gone
@@ -83,7 +86,7 @@ Proposed, not decided.
 
 - Changed. The same source is seen again with another value. Take the newer game version's value. A price one tenth lower can be a discount.
 - Sometimes there. The game gives a vendor item's stock as a number or as unlimited, and nothing about the next visit. Save the last sighting and the last full read without it. Seen again after a miss means it comes and goes.
-- Gone from a vendor. Nobody has seen it since the last big patch, and two people have read the whole list without it since then.
+- Missing from a vendor. Nobody has seen it since the last big patch, and someone has read the whole list without it since then. Stop passing it on and keep showing it.
 - NPC gone. The game has no call that says an NPC still exists. Show the game version it was last seen in, stop passing it on, and never remove it.
 - Recipe gone. Ask the client for the item and the recipe. Drop the find when it has neither.
 
