@@ -259,7 +259,6 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A group roll's source cannot be read: every group meets it, and it matters if an API gives it.
 - Boss loot cannot be read, since the dungeon journal does not load (71091): every player meets it, and it matters if the journal loads.
 - A quest given by an object is named by its title in chat: players who take one meet it, and it matters once the working build's `quest giver` line shows a GameObject type.
-- A save from schema 23 or earlier can still send a peer's faction, or a peer's position whose first time is gone, as its own: a player upgraded from v0.1.0-beta.7 or earlier meets it until a reading there replaces it, and it matters once a wrong place is seen to spread. At most 5 of 187 positions in one save cannot be told apart.
 - A shared object has no name until the player finds it: every player meets it, and it matters if an API names objects by ID.
 - A linked recipe item the seed lacks is recorded but not counted: any player can meet it, and it matters on a report.
 - A save with an old `sources` table and no schema number loads as schema 1; one with no schema number and no `sources` loads as current, so the steps it missed do not run. No shape names the schema such a save stopped at, and guessing one below 16 would run schema 16 again and empty `unsourcedKnown` and `learnedReads`, so every trainer is read again. Every save the addon writes carries its number: only a hand-edited or damaged save meets it, and it matters once a report shows one.

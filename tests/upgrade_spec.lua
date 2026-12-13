@@ -155,19 +155,20 @@ describe("upgrade of an old save", function()
 		assert(Same(ns.db.shared, Shared(false)), "a peer's trainer or vendor row kept its map, or another shared row changed")
 	end)
 
-	-- Fails if migration 24 leaves a peer's saved position to be sent as the account's own, or marks one of the account's own.
-	it("a schema 23 position with only a peer's time is marked as a peer's", function()
+	-- Fails if migration 24 leaves a place or faction that may be a peer's to be sent as the account's own, or marks one that
+	-- is the account's own.
+	it("a schema 23 place or faction that may be a peer's is unverified", function()
 		RecipeVacuumDB = { schema = 23,
 			found = { recipes = {}, items = { [5000] = { { kind = "vendor", npc = 201, seen = 200 }, { kind = "vendor", npc = 202, seen = 200 } } } },
-			shared = { recipes = {}, items = { [5000] = { { kind = "vendor", npc = 201, seen = 90, at = { npc = 50 } },
-				{ kind = "vendor", npc = 202, seen = 200 } } } },
-			npcs = { [201] = { positions = { [1429] = { x = 0.5, y = 0.5, seen = 50 }, [1453] = { x = 0.5, y = 0.5, seen = 200 } } },
-				[202] = { positions = { [1429] = { x = 0.5, y = 0.5, seen = 200 } } } } }
+			shared = { recipes = {}, items = { [5000] = { { kind = "vendor", npc = 201, seen = 90 } } } },
+			npcs = { [201] = { faction = "Horde", positions = { [1429] = { x = 0.5, y = 0.5, seen = 50 }, [1453] = { x = 0.5, y = 0.5, seen = 200 } } },
+				[202] = { faction = "Horde", positions = { [1429] = { x = 0.5, y = 0.5, seen = 200 } } } } }
 		RecipeVacuumCharDB = nil
 		wipe(loaded)
 		local npcs = Login(loaded).db.npcs
-		assert(npcs[201].positions[1429].peer, "the peer's position is not marked")
-		assert(not npcs[201].positions[1453].peer and not npcs[202].positions[1429].peer, "the account's own position is marked")
+		assert(npcs[201].positions[1429].unverified and npcs[201].factionUnverified, "what may be a peer's is not marked")
+		assert(not (npcs[201].positions[1453].unverified or npcs[202].positions[1429].unverified or npcs[202].factionUnverified),
+			"the account's own is marked")
 	end)
 
 	-- Fails if migration 21 stops moving a rank record from a child line at cap 0 to the line and band the seed names for its

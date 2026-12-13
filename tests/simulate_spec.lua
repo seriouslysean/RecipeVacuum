@@ -1105,6 +1105,11 @@ describe("simulation", function()
 		assert(c.share:Merge({ row }, 1), "the peer's row was not taken")
 		local kept = c.db.npcs[6001].positions[1429]
 		assert(kept.x == 0.25 and c.db.npcs[6001].faction == "Horde", "the peer's place and faction are not kept to show")
+		local newer = CopyTable(row)
+		newer.x, newer.s = 0.35, row.s + 5
+		c.share:Merge({ newer }, 1)
+		c.share:Merge({ row }, 1)
+		assert(c.db.npcs[6001].positions[1429].x == 0.35, "a peer's newer place did not replace an unverified one")
 		local own = { kind = "vendor", npc = 6001, seen = row.s - 10 }
 		c.db.found.items[1000] = { own }
 		c.MarkFind(own, "item", 1000)
@@ -1114,6 +1119,9 @@ describe("simulation", function()
 		c.NoteNPCFaction(6001, "Horde")
 		sent = c.share:Since(0, math.huge)[1]
 		assert(sent.m == 1429 and sent.x == 0.75 and sent.nf == "Horde", "our own reading was not sent")
+		newer.s = GetServerTime()
+		c.share:Merge({ newer }, 1)
+		assert(c.db.npcs[6001].positions[1429].x == 0.75, "a peer's place replaced our own reading")
 	end)
 
 	-- A name is the client's own reading: a peer's is never shown, in any language, and the source shows as an

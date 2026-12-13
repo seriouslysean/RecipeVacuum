@@ -39,7 +39,7 @@ local function WireRow(observation, context)
 	end
 	return {
 		k = observation.kind, r = context.ref == "recipe" and context.id or nil, i = context.ref == "item" and context.id or nil,
-		n = observation.npc, nf = not (observation.object or named.peerFaction) and named.faction or nil,
+		n = observation.npc, nf = not (observation.object or named.factionUnverified) and named.faction or nil,
 		o = observation.object,
 		ci = observation.container, fi = observation.fishing, z = observation.zone, q = observation.quest,
 		m = mapID or observation.map, x = position and position.x, y = position and position.y,
