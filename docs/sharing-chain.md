@@ -1,6 +1,9 @@
 # The sharing chain
 
-Not built. v0.1.0-beta.7 sends only a player's own finds, and passes on nothing.
+Only a player's own finds are sent, and nothing is passed on.
+
+- Built: each player's report is saved apart with its addon version, an unchanged find is sent again after an update, and a vendor's last whole read is noted ([data.md](data.md), "Reports"). Nothing on screen changes.
+- Not built: the labels on screen, Trusted, passing on, and fixes that travel.
 
 ## The goal
 
@@ -30,7 +33,11 @@ Nearest first. The label is where a find starts. Trusted is where it climbs to.
 - Take every client as honest. No one falsifies addon data.
 - Send my own finds always, while Share My Finds is on.
 - Let every new person who saw it move a find up, from any label.
+- Make a find Trusted once two different people saw it, whatever their labels. Start at two, and settle the number from real counts.
 - Pass on another player's find only once it is Trusted.
+- Show one Friend's report as Friend. It is not Trusted, and not mine.
+- Keep the starting label on a Trusted find, so a Stranger's find still shows as one.
+- Never hide or remove a find because people missed it. Show when it was last seen.
 - Keep Trusted below Me. Only my own visit makes a find mine.
 - Let the nearer label win where two reports differ.
 - Send the addon version that recorded a find with the find. Let a release reject a bad version.
@@ -50,7 +57,6 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 
 ## Proposed, not decided
 
-- Count any two people, whatever their labels, as enough for Trusted.
 - Count the people who saw it, never the people who passed it on.
 - Count one person once, by whatever route their report came. A repeat replaces their last report.
 - Count my own visit as one of them, and pass on the other people's reports too.
@@ -63,7 +69,6 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 - Send a fix or a "not there" report the way a find travels, even when the find no longer has enough people.
 - Let a person's newer report replace their own older one everywhere.
 - Stop passing a find on after one newer "not there" report. Keep showing it.
-- Never hide or remove a find because people missed it. Show when it was last seen.
 - Keep the "not there" report, so an old copy cannot undo it. Pass the find on again after a newer sighting.
 - Make a "not there" report only at a vendor whose window was open and whose whole list was read.
 - Never take a vendor who is not standing there as gone. The Gizelton Caravan's robots in Desolace (NPCs 12245 and 12246) come and go.
@@ -74,11 +79,8 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 - Save the label when a report arrives. The game lists only the friends online, and a saved find holds no name.
 - Keep every person's report for now. Set a limit once saves show a need, and drop rejected and oldest reports first.
 - Send who saw it, when, the game version and the addon version with a passed-on find. Leave out class, race, level and skills.
-- Show one Friend's report as Friend. It is not Trusted, and not mine.
-- Keep the starting label on a Trusted find, so a Stranger's find still shows as one.
-- Send a find again when a visit sees it in a newer game or addon version. Today an unchanged revisit is not sent.
 - Save the witness apart from the sender once passing on starts. Until then they are the same person.
-- Build passing on switched off, and set the number from real counts.
+- Build passing on switched off.
 
 ## Changed, sometimes there, or gone
 

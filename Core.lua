@@ -5,9 +5,12 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 24
+local SCHEMA = 25
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
+ns.INTERFACE = (select(4, GetBuildInfo()))
+-- The tag alone: a working build's stamp goes on past it.
+ns.VERSION = (C_AddOns.GetAddOnMetadata(addonName, "Version") or ""):match("^%S+")
 
 -- How far the player listens for sources; each level includes the ones before it.
 ns.LEVEL = toolkit.SOURCE_LEVEL
@@ -475,6 +478,9 @@ migrations[24] = function(db)
 		end
 	end
 end
+
+-- Schema 25 asks every peer from the start again, so finds already held get their reports.
+migrations[25] = migrations[19]
 
 -- Each character's own table comes up to the schema on that character's login.
 local characterMigrations = {

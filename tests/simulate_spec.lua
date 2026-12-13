@@ -43,6 +43,7 @@ describe("simulation", function()
 		EventUtil = { ContinueOnAddOnLoaded = function(name, fn) loaded[#loaded + 1] = { name, fn } end }
 		C_AddOns = { GetAddOnMetadata = function() return "Recipe Vacuum" end }
 		GetServerTime = function() return now end
+		LE_LOOT_FILTER_ALL, GetMerchantFilter = 1, function() return 1 end
 		GetBuildInfo = function() return "1.60.1", "71037", "", 16001 end
 		C_Map = { GetMapInfo = function(id) return id and id > 0 and id ~= UNKNOWN_MAP and { name = "Map" .. id } or nil end,
 		  GetBestMapForUnit = function() return 1429 end,
@@ -156,13 +157,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 24", function()
+	it("schema is 25", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 24, "schema is 24")
+		assert(db.schema == 25, "schema is 25")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -1097,6 +1098,27 @@ describe("simulation", function()
 		badFaction = CopyTable(rows[1]); badFaction.nf = "Pirates"
 	end)
 
+	-- Fails if two players' reports of one source are mixed, an older or later unfriended report takes a newer one's place,
+	-- or a report goes out or redraws the list.
+	it("each player's report of a source is kept apart", function()
+		local c = boot(nil)
+		local function Hear(id, friend, seen, price, version)
+			local row = { k = "vendor", i = 1000, n = 6001, s = seen, b = 71346, p = price, v = version }
+			return (c.share:Merge({ row }, 1, nil, { id = id, friend = friend, at = now }))
+		end
+		Hear("A", true, 500, 100, "v1")
+		Hear("B", false, 400, 90, "v2")
+		assert(Hear("A", false, 450, 80, "v0") == false, "an older report changed the list")
+		local source = c.db.shared.items[1000][1]
+		local one, other = source.reports.A, source.reports.B
+		assert(one.friend and one.seen == 500 and one.price == 100 and one.version == "v1" and one.build == 71346, "A's report is not as A last gave it")
+		assert(not other.friend and other.price == 90 and other.version == "v2" and source.price == 100, "B's report is mixed with A's")
+		Hear("B", false, 600, 100)
+		assert(source.reports.B.seen == 600 and source.reports.B.version == nil, "B's newer report did not replace B's older one")
+		assert(#c.share:Since(0, math.huge) == 0, "a received find was sent on")
+		assert(Rejected(c, { k = "vendor", i = 1000, n = 6001, v = ("9"):rep(40) }), "an overlong version was taken")
+	end)
+
 	-- Fails if what a peer said of an NPC's place or faction goes out again as this account's own find, or the account's own
 	-- reading, even an older one, does not take over.
 	it("a find of our own never sends a peer's position or faction", function()
@@ -1540,6 +1562,43 @@ describe("simulation", function()
 				local said = #messages > earlier and Report(messages[#messages]) or nil
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
+		end)
+		-- Fails if a visit that finds nothing new stays unsent after an update, or goes out again on every visit; or if a vendor
+		-- counts as read whole from a filtered, empty or half-loaded window, or not at all once its recipe is gone.
+		it("a vendor's revisit goes out once per version, and only a whole read is noted", function()
+			local run = bootRun()
+			local visit
+			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+			local items, shown = { 2160 }, { price = 100, numAvailable = -1 }
+			GetMerchantNumItems, GetMerchantItemID = function() return #items end, function(index) return items[index] end
+			C_MerchantFrame = { GetItemInfo = function() return shown end }
+			local realTime, realFilter, at = GetServerTime, GetMerchantFilter, now
+			GetServerTime = function() return at end
+			local function Visit()
+				at = at + 10
+				target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
+				visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+				target.npc, target.npcname = nil, nil
+				return run.db.exchange.revision
+			end
+			local first = Visit()
+			local source, vendor = run.db.found.items[2160][1], run.db.npcs[951]
+			local again = Visit()
+			source.version = "older"
+			local updated = Visit()
+			source.interface = 16000
+			local patched = Visit()
+			local read = vendor.read.seen
+			GetMerchantFilter = function() return 2 end; Visit()
+			GetMerchantFilter, shown = realFilter, nil; Visit()
+			shown, items = { price = 100, numAvailable = -1 }, {}; Visit()
+			local partial = vendor.read.seen
+			items = { 5 }; Visit()
+			GetServerTime = realTime
+			assert(again == first and updated == first + 1 and patched == first + 2,
+				("revisions %d, %d, %d, %d"):format(first, again, updated, patched))
+			assert(partial == read, "a window not read whole was noted")
+			assert(vendor.read.seen == at and source.seen < at, "a whole read without the recipe was not noted")
 		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
@@ -5804,14 +5863,14 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 24 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 25 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
-	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
-	-- refused, so they are only asked for again from zero.
-	it("an upgrade from schema 18 asks every peer again from the start", function()
+	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
+	-- from zero.
+	it("an upgrade from schema 24 asks every peer again from the start", function()
 		local savedDB = a.db
-		savedDB.schema, savedDB.exchange.received = 18, { peerA = 12, peerB = 3 }
+		savedDB.schema, savedDB.exchange.received = 24, { peerA = 12, peerB = 3 }
 		local id, revision = savedDB.exchange.id, savedDB.exchange.revision
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
@@ -5877,7 +5936,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 24 },
+			{ "the schema is current", c.db.schema == 25 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

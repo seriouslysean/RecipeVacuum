@@ -158,6 +158,7 @@ C_AddOns = { GetAddOnMetadata = function(addon, field) return field == "Title" a
 	IsAddOnLoaded = function() return false end } -- no other addon is installed beside the one checked
 C_Map = { GetBestMapForUnit = function() return nil end, GetMapInfo = function() return nil end,
 	GetPlayerMapPosition = function() return nil end }
+EventRegistry = { RegisterCallback = function() end }
 EventUtil = { ContinueOnAddOnLoaded = function(name, callback)
 	client.loaded = client.loaded or {}
 	table.insert(client.loaded, { name = name, callback = callback })

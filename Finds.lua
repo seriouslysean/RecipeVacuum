@@ -26,6 +26,7 @@ end
 -- send NPC and object names, which are checked and then left unused.
 local MAX_NAME_LENGTH = 64 -- caps what a peer can send
 local MAX_SKILLS_LENGTH = 96
+local MAX_VERSION_LENGTH = 32
 
 local function WireRow(observation, context)
 	local db = ns.db
@@ -43,7 +44,7 @@ local function WireRow(observation, context)
 		o = observation.object,
 		ci = observation.container, fi = observation.fishing, z = observation.zone, q = observation.quest,
 		m = mapID or observation.map, x = position and position.x, y = position and position.y,
-		f = observation.faction, s = observation.seen, b = observation.build,
+		f = observation.faction, s = observation.seen, b = observation.build, v = observation.version,
 		sk = observation.skill, c = observation.cost, p = observation.price, l = observation.limited,
 		sp = observation.spellID, ch = observation.choice, fn = observation.finisher, gi = observation.giverItem,
 		a = observation.area, di = observation.instance, cn = observation.count,
@@ -113,6 +114,7 @@ local function ValidRow(row)
 	if row.f ~= nil and not FACTIONS[row.f] then return false, "bad_faction" end
 	if row.nf ~= nil and not NPC_FACTIONS[row.nf] then return false, "bad_npc_faction" end
 	if row.s ~= nil and not wire.Time(row.s) then return false, "seen_not_past" end
+	if not wire.Optional(wire.Name, row.v, MAX_VERSION_LENGTH) then return false, "bad_version" end
 	for field, reason in pairs(NUMBER_FIELDS) do
 		if not wire.Optional(wire.Number, row[field]) then return false, reason end
 	end
@@ -161,8 +163,23 @@ function ns.SayShared()
 	end
 end
 
--- Returns whether anything changed.
-local function MergeFinds(rows)
+-- Keeps what each player reported apart, by collection ID, so one report can be dropped without the rest. Price and cost
+-- are the fields that differ between players, by a reputation's discount.
+local function NoteReport(observation, row, reporter)
+	local reports = observation.reports or {}
+	observation.reports = reports
+	local held = reports[reporter.id]
+	-- One account's characters need not all be on the friends list.
+	local friend = reporter.friend or held and held.friend or nil
+	if held and held.seen > (row.s or 0) then
+		held.friend = friend
+		return
+	end
+	reports[reporter.id] = { friend = friend, seen = row.s or 0, build = row.b, version = row.v, price = row.p, cost = row.c }
+end
+
+-- Returns whether anything changed on the list: a report alone does not.
+local function MergeFinds(rows, reporter)
 	local db, changed, capped = ns.db, false, 0
 	local sources, traced = 0, 0
 	for _, row in ipairs(rows) do
@@ -245,6 +262,7 @@ local function MergeFinds(rows)
 					at.finder = seen
 				end
 			end
+			if reporter then NoteReport(observation, row, reporter) end
 			if seen > (observation.seen or 0) then
 				observation.seen, observation.build = seen, row.b or observation.build
 			end

@@ -24,7 +24,7 @@ function ns.GetPlayerLocation()
 end
 local GetPlayerLocation = ns.GetPlayerLocation
 
-local BUILD = ns.BUILD
+local BUILD, INTERFACE, VERSION = ns.BUILD, ns.INTERFACE, ns.VERSION
 local Readable, GUID = ns.toolkit.Readable, ns.toolkit.GUID
 -- A hidden value is nil here: a bare test of one is a Lua error on this client.
 local function Visible(value)
@@ -103,9 +103,12 @@ local function Save(bucket, id, kind, npc, details)
 	-- Asked once the giver is on it: a quest's is a detail.
 	local news = isNew and not ns.WasListed(bucket, id, observation)
 	if news and ns.Traces(bucket, id, observation, ns.VisibleLayers()) then located[kind] = (located[kind] or 0) + 1 end
-	-- Nothing is deleted on absence: a visit only refreshes seen time and build.
-	observation.seen, observation.build = npc.seen, BUILD
-	if changed then
+	-- A sighting under a newer game or addon version goes out again: it is the only word a peer gets that the source
+	-- still holds. By Interface, not build: builds move too often to send every find again for each.
+	local renewed = observation.interface ~= INTERFACE or observation.version ~= VERSION
+	-- Nothing is deleted on absence: a visit only refreshes seen time, build and versions.
+	observation.seen, observation.build, observation.interface, observation.version = npc.seen, BUILD, INTERFACE, VERSION
+	if changed or renewed then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
 	end
 	return news, changed
@@ -744,12 +747,16 @@ local function RecordVendor()
 	local count, recipes = 0, 0
 	local changed = false
 	local items = GetMerchantNumItems()
+	-- A filtered window lists only some of the stock.
+	local whole = items > 0 and GetMerchantFilter() == LE_LOOT_FILTER_ALL
 	for index = 1, items do
 		local itemID = GetMerchantItemID(index)
+		if not itemID then whole = false end
 		if IsRecipeItem(itemID) then
 			local info = C_MerchantFrame.GetItemInfo(index)
 			if not info then
 				missingItems[itemID] = true
+				whole = false
 			end
 			if info then
 				NotePendingItem(itemID)
@@ -765,6 +772,9 @@ local function RecordVendor()
 		end
 	end
 	if recipes > 0 then NoteVisit(npc) end
+	-- A recipe of this vendor last seen before this read was not in its stock.
+	local entry = whole and ns.db.npcs[npc.npcID]
+	if entry then entry.read = { seen = npc.seen, build = BUILD, version = VERSION } end
 	return count, npc, items > 0, changed
 end
 

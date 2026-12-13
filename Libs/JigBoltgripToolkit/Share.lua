@@ -456,7 +456,7 @@ end
 
 -- Checks a received batch and hands the valid rows of known kinds to the module. Returns whether anything
 -- changed and how many rows were dropped as invalid; nil for a batch that is not a list of rows (nothing written).
-function Share:Merge(rows, maxRows, passive)
+function Share:Merge(rows, maxRows, passive, reporter)
 	local spec = self.spec
 	if type(rows) ~= "table" then
 		Rejected(self, passive, "not_a_list")
@@ -493,7 +493,7 @@ function Share:Merge(rows, maxRows, passive)
 		return nil
 	end
 	if unknown > 0 then Trace(self, "rows skipped", "count", unknown, "reason", "unknown_kind") end
-	local changed = spec.merge(known) and true or false
+	local changed = spec.merge(known, reporter) and true or false
 	Trace(self, "merged", "rows", #known, "of", #rows, "rejected", skipped, "changed", changed and true or false)
 	return changed, skipped
 end
@@ -1273,7 +1273,9 @@ function Share:ReadBatch(sender, way, channel, id, after, rest, passive)
 	elseif count > through - after then
 		Rejected(self, passive, "more_rows_than_revisions", nil, "rows", count, "revisions", through - after)
 	else
-		changed, skipped = self:Merge(rows, nil, passive)
+		-- Friend or not is read now: the friends list names only characters who are online.
+		changed, skipped = self:Merge(rows, nil, passive,
+			{ id = id, friend = self.friends[sender] == true, at = GetServerTime() })
 	end
 	Trace(self, "received", "bytes", #encoded, "name", sender, "collection", id, "from", after, "to", through,
 		"result", step and "unreadable" or changed == nil and "rejected" or changed and "merged" or "nothing_new",
