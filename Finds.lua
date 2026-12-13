@@ -181,7 +181,34 @@ local MAX_SHARED_SOURCES = 64
 -- transition, said as one line at the next (Heard.lua, SayHeard); kept only until then, as its counts are.
 local news = { sources = 0, traced = 0, batches = 0 }
 
+-- "v0.1.0-beta.8" as numbers that compare in order, a full release after its betas; nil for a working build's stamp.
+local function ReleaseNumbers(version)
+	local major, minor, patch, rest = (version or ""):match("^v?(%d+)%.(%d+)%.(%d+)(.*)$")
+	local beta = rest == "" and math.huge or rest and tonumber(rest:match("^%-beta%.(%d+)$"))
+	if not beta then return nil end
+	return { tonumber(major), tonumber(minor), tonumber(patch), beta }
+end
+
+local function IsNewerRelease(version)
+	local theirs, ours = ReleaseNumbers(version), ReleaseNumbers(ns.VERSION)
+	if not (theirs and ours) then return false end
+	for index, number in ipairs(theirs) do
+		if number ~= ours[index] then return number > ours[index] end
+	end
+	return false
+end
+
+local checkedVersion -- the last one compared: a batch mostly holds one
+local newerRelease, newerSaid = false, false
+
+local function SayNewerRelease()
+	if not newerRelease or newerSaid then return end
+	newerSaid = true
+	ns.toolkit:Say(ns.module, ns.voice.newerRelease)
+end
+
 function ns.SayShared()
+	SayNewerRelease()
 	local sources, traced, batches = news.sources, news.traced, news.batches
 	news.sources, news.traced, news.batches = 0, 0, 0
 	if sources == 0 or ns.options.alertLevel == ns.ALERT.OFF then return end
@@ -215,6 +242,10 @@ local function MergeFinds(rows, reporter)
 	local sources, traced = 0, 0
 	for _, row in ipairs(rows) do
 		Unpack(row)
+		if row.v and row.v ~= checkedVersion then
+			checkedVersion = row.v
+			newerRelease = newerRelease or IsNewerRelease(row.v)
+		end
 		local wireField = SourceField(row)
 		local field, value = IDENTITY[wireField], row[wireField]
 		local which, id = row.r and "recipes" or "items", row.r or row.i

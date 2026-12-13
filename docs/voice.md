@@ -18,6 +18,7 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 - "Hostiles detected! Refusing to triangulate under fire!": once a session, combat greyed out Map Pin (any level).
 - "Malfunction detected! Saved entries unreadable! Backed up and starting over!", after the noise "sputters and grinds": once, at the login that finds a saved file that is not a table and backs it up (always; Show Chat Alerts does not turn it off).
 - "Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!", after the noise "clicks rapidly": at each login while the saved file is from a newer version (always; Show Chat Alerts does not turn it off).
+- "Newer model detected! Upgrade available!", after the noise "clicks rapidly": once a session, at the next transition after a shared find recorded by a newer release (always; Chat Alerts does not turn it off). Only released versions compare, so a working build neither says it nor sets it off.
 - Add "N entries traced!" when recipes only seen before got their first source.
 
 ## Counting

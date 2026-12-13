@@ -50,6 +50,7 @@ L["Coordinates locked! %s triangulated! %s deployed!"] = true
 L["Hostiles detected! Refusing to triangulate under fire!"] = true
 L["sputters and grinds"] = true
 L["clicks rapidly"] = true
+L["Newer model detected! Upgrade available!"] = true
 L["Malfunction detected! Saved entries unreadable! Backed up and starting over!"] = true
 L["Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!"] = true
 

@@ -70,6 +70,8 @@ ns.voice = {
 	savedRepaired = { noise = L["sputters and grinds"], report = L["Malfunction detected! Saved entries unreadable! Backed up and starting over!"] },
 	-- A save from a newer version, left as it is; said by the kit at each login while it is there.
 	savedNewer = { noise = L["clicks rapidly"], report = L["Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!"] },
+	-- Once a session, when a shared find was recorded by a newer release; Chat Alerts does not turn it off.
+	newerRelease = { noise = L["clicks rapidly"], report = L["Newer model detected! Upgrade available!"] },
 	-- Once a session, when combat starts on a recipe whose Map Pin greys out.
 	underFire = { noise = NOISE, report = L["Hostiles detected! Refusing to triangulate under fire!"] },
 }
