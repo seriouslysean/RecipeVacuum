@@ -1,12 +1,12 @@
 -- What exists once per game session: the module registry and the toolkit's settings page, /boltgrip, the copy window,
 -- log storage and views, the fault listeners and the corner label. LibStub keeps the newest copy.
 
--- A module's own code is Work.lua, loaded into the module's namespace. It calls only the calls declared here
--- (tests/public-api.txt) and never reaches into this file's tables.
+-- A module's own code is Work.lua, and Share.lua in one that shares, loaded into the module's namespace. They call only
+-- the calls declared here (tests/public-api.txt) and never reach into this file's tables.
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
--- writes category and layout (RegisterModule). A field it reads is part of the contract between the two files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 130
+-- writes category and layout (RegisterModule). A field it reads is part of the contract between the files.
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 137
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -526,7 +526,7 @@ local function KitCommand(name, word)
 end
 
 -- Working builds get buttons, since a gamepad has no keyboard; no reload row, the game menu has one. A module's own
--- development commands go on its own page.
+-- development commands are typed in chat (decision 0115).
 local function AddKitWorkingRows()
 	local _, layout = GetCategory()
 	layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L["Working Build"],

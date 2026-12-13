@@ -156,8 +156,7 @@ end
 -- Returns whether anything changed.
 local function MergeFinds(rows)
 	local db, changed, capped = ns.db, false, 0
-	-- The share's self test merges onto a scratch copy with no own layer: no news.
-	local sources, traced, counts = 0, 0, db.found ~= nil
+	local sources, traced = 0, 0
 	for _, row in ipairs(rows) do
 		local wireField = SourceField(row)
 		local field, value = IDENTITY[wireField], row[wireField]
@@ -177,7 +176,7 @@ local function MergeFinds(rows)
 			if row.o then ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) end
 			local added = false
 			if not observation then
-				added = counts
+				added = true
 				observation = { kind = row.k, [field] = value, map = row.k == "drop" and row.m or nil }
 				table.insert(bucket[id], observation)
 				changed = true

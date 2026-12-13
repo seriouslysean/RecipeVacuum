@@ -20,7 +20,7 @@ describe("upgrade of an old save", function()
 	-- One load of the addon's files a migration reads, in TOC order, then its saved variables.
 	local function Login(waiting)
 		local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end }
-		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua" }) do
+		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua" }) do
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 		end
 		for _, fn in ipairs(waiting) do fn() end

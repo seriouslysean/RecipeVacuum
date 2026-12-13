@@ -8,11 +8,19 @@
 # shellcheck source=tests/check-steps.sh
 source Libs/JigBoltgripToolkit/tests/check-steps.sh
 
-# The module's own Lua and the kit's two files; other embedded libraries are checked by their authors.
+# The module's own Lua and the kit's files; other embedded libraries are checked by their authors.
 ours() {
 	git ls-files '*.lua' | grep -v '^Libs/' || true
 	echo Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua
 	echo Libs/JigBoltgripToolkit/Work.lua
+	echo Libs/JigBoltgripToolkit/Share.lua
+}
+
+# The classes the module's own code names, each a run of its page and commands as that class. The class given to NewModule
+# is the addon's color. The plain run is a warrior.
+classes() {
+	git ls-files '*.lua' | grep -v '^Libs/\|^tests/' | tr '\n' '\0' | xargs -0 sed -e 's/--.*//' -e '/NewModule(/d' |
+		grep -oE '"(DRUID|HUNTER|MAGE|PALADIN|PRIEST|ROGUE|SHAMAN|WARLOCK)"' | tr -d '"' | sort -u
 }
 
 syntax() { ours | tr '\n' '\0' | xargs -0 "$luac" -p; }
@@ -57,7 +65,10 @@ step "shell (ShellCheck, shfmt)" shell
 step "XML well-formed" xml
 step "file modes" modes
 step "luacheck" luacheck . -q
-step "conformance" "$lua" Libs/JigBoltgripToolkit/tests/conformance.lua .
+step "conformance" env -u JBT_CLASS "$lua" Libs/JigBoltgripToolkit/tests/conformance.lua .
+for class in $(classes); do
+	step "conformance as a $class" env JBT_CLASS="$class" "$lua" Libs/JigBoltgripToolkit/tests/conformance.lua .
+done
 step "release build compiles" release_build
 step "specs" specs
 step "specs, release build" release_specs

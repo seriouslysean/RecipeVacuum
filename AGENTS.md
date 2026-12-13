@@ -100,14 +100,14 @@ The short form of the shared standards, as they apply here.
 | `Navigation.lua` | The gamepad's way through the panel, one object made with it (`panel.Nav`): the jumps between list and details, what the cursor may enter, the right stick's scroll frame, the focus glow and hints; and the mixin for every frame of ours the cursor can stop on |
 | `List.lua` | The list on its frame (`panel.List`): the window of frames kept only near the view, the row and heading mixins, the filter arrow's boxes (`ns.LIST_FILTERS`, saved by `ns.SetListFilter`), the recipes' filters and layout in rank bands, each band's rank row first, the scroll frame the details share, and `ns.layout`, the measures the files lay out from |
 | `Details.lua` | The chosen recipe's or rank's details on their frame (`panel.Details`): the made item, reagents, background and the sources; and Map Pin's buttons and list of places (`details.Pins`), on the dropped list the filter arrow shares (`ns.OpenDropList`) |
-| `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar and its filter arrow (`panel.Filters`), the first choice and the empty list's reason, rebuilds only when its content changes; closes by its X; its toggle right of the window's link button shows and hides it, and `/recipevacuum show` (`ns.ShowPanel`) brings it back, kept per character; holds the hooks and events that run before the panel exists |
+| `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar and its filter arrow (`panel.Filters`), the first choice and the empty list's reason, rebuilds only when its content changes; closes by its X; its toggle right of the window's link button shows and hides it, kept per character; holds the hooks and events that run before the panel exists |
 | `Settings.lua` | Options page and player commands |
 | `LayoutViews.lua` | Debug block only: records each named view of the layout once per session in the working build |
 | `Art/Icon.tga` | The module's logo, the TOC's `IconTexture` for the AddOns list and the addon menu; the panel's portrait is the stock `INV_Gizmo_01` (`PORTRAIT_ICON` in `Panel.lua`) |
 | `Locales/enUS.lua` | Player text, keyed by its English words (AceLocale) |
 | `tools/layout-diff.lua` | Prints Blizzard's profession window against our panel from the working build's layout records (repository only) |
 | `Troubleshooting.lua` | Development commands and their log, in debug blocks; a tagged build keeps them as a tester build |
-| `Libs/JigBoltgripToolkit` | The toolkit's core (shared page, `/boltgrip`, copy window, log views) and `Work.lua`, which loads into this addon's namespace as `ns.toolkit` (commands, help, voice, options rows, the log's lines and the sharing transport) |
+| `Libs/JigBoltgripToolkit` | The toolkit's core (shared page, `/boltgrip`, copy window, log views) and `Work.lua`, which loads into this addon's namespace as `ns.toolkit` (commands, help, voice, options rows and the log's lines), and `Share.lua`, the sharing transport |
 
 ## Docs
 

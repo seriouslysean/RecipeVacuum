@@ -141,7 +141,7 @@ describe("simulation", function()
 		  RecipeVacuumDB, RecipeVacuumCharDB = nil, nil; loaded = {}; frames = {}
 		  if saved then dofile(saved) end
 		  local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
+		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 		  ns.SourcesChanged = function() end
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		  if not ns.options.levelPicked then ns.options.sourceLevel, ns.options.levelPicked = ns.LEVEL.FRIENDS, true end -- the player chose Friends
@@ -1368,7 +1368,7 @@ describe("simulation", function()
 			if saved then
 				RecipeVacuumDB, loaded, frames = saved, {}, {}
 				ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-				for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
+				for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 				ns.SourcesChanged = function() end
 				for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 			else
@@ -1843,7 +1843,7 @@ describe("simulation", function()
 		local nsd = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end,
 			SourcesChanged = function() end, seed = { build = 71037, taught = { [7777] = 888, [7778] = 888 } } }
 		RecipeVacuumDB = seedSave
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, nsd) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, nsd) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		d = nsd
 		assert(d.GetSeededRecipe(7777) == 888, "seed links an item with no item data loaded")
@@ -2266,19 +2266,6 @@ describe("simulation", function()
 					for id = 2310, 2315 do h.db.shared.items[id] = nil end
 				end
 				h.options.sourceLevel = level
-			end)
-			-- Fails if the share's self test, which merges onto a scratch copy with no own layer, says a line.
-			it("the sharing self test says nothing", function()
-				Begin()
-				Teach(2325, 7325)
-				h.ResetRecipeItems()
-				local own = h.db
-				h.db = { npcs = {}, objects = {}, shared = h.NewLayer(), itemRecipe = {}, pendingItems = {} }
-				local ok, err = pcall(h.share.Merge, h.share, { { k = "vendor", i = 2325, n = 9325 } })
-				h.db = own
-				assert(ok, err)
-				Transition()
-				assert(#said == 0, "the self test said " .. tostring(said[1]))
 			end)
 			-- Fails if a player who was not there hears two sources for one listed drop: a friend's creature and another's
 			-- roll arriving by sharing, in either order, in one batch or two; or if a roll in another area is not counted.
@@ -3406,16 +3393,12 @@ describe("simulation", function()
 			Flush()
 			assert(not hidden and Builds() == builds + 2, "a content change keeps the shown list up while it rebuilds")
 		end)
-		-- Fails if the player's close does not hold or the show command does not undo it: the panel comes back on the next page,
+		-- Fails if the player's close does not hold or the toggle does not undo it: the panel comes back on the next page,
 		-- its close button would hide it through HideUIPanel (taint, kit game.md D4), a closed panel still reads and lays out its
-		-- list, or the command leaves it closed, with the crafting page up or not.
-		it("a closed panel stays closed and builds nothing until the show command opens it", function()
+		-- list, or the toggle leaves it closed.
+		it("a closed panel stays closed and builds nothing until the toggle opens it", function()
 			local panel, page = pns.panel, ProfessionsFrame.CraftingPage
 			local box = page.RecipeList.SearchBox
-			strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end -- the kit's tests/stubs.lua
-			load("Settings.lua", pns)
-			pns.toolkit:RegisterCommands(pns.module, pns.commands)
-			local function Type(words) SlashCmdList["BOLTGRIP_" .. pns.module.command:upper()](words) end
 			init(301)
 			Flush()
 			assert(panel:IsShown() and pns.options.panelClosed == nil, "the panel starts open")
@@ -3428,25 +3411,15 @@ describe("simulation", function()
 			Flush()
 			pns.GetListedRecipes = listed
 			assert(not panel:IsShown() and Builds() == builds and reads == 0, "a closed panel stays closed and reads no list: " .. reads)
-			Type("show")
+			GameTooltip = { GetOwner = function() end } -- the press asks whose tooltip is up
+			panel.Toggle.scripts.OnClick(panel.Toggle)
+			GameTooltip = nil
 			Flush()
-			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the show command opens it and its list is built")
-			-- With no crafting page up, the command only clears the close: the panel shows with the next page.
-			panel.onCloseCallback(panel.CloseButton)
-			page:Hide()
-			page.scripts.OnHide(page)
-			Type("show")
-			Flush()
-			assert(not panel:IsShown() and pns.options.panelClosed == nil, "with no crafting page up the command clears the close and shows nothing")
-			page:Show()
-			page.scripts.OnShow(page)
+			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the toggle opens it and its list is built")
 			box.text = ""
-			init(301)
-			Flush()
-			assert(panel:IsShown(), "the next crafting page shows the panel")
 		end)
-		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X and the command
-		-- share (the X's close or a character's saved close included), or if a hovered tooltip keeps the old word after a press
+		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X
+		-- shares (the X's close or a character's saved close included), or if a hovered tooltip keeps the old word after a press
 		-- (CharacterFrameRightPaneToggleButtonMixin refreshes it).
 		it("the toggle closes and opens the panel, its tooltip following the saved choice", function()
 			local panel, toggle = pns.panel, pns.panel.Toggle
@@ -3579,7 +3552,9 @@ describe("simulation", function()
 				panel.onCloseCallback(panel.CloseButton)
 				pns.options.levelPicked = false
 				InCombatLockdown = function() return true end
-				pns.ShowPanel() -- the toggle's and the command's open
+				GameTooltip = { GetOwner = function() end } -- the press asks whose tooltip is up
+				panel.Toggle.scripts.OnClick(panel.Toggle)
+				GameTooltip = nil
 				Flush()
 				assert(#blocked == 0 and not panel.choice and not panel:IsShown(), "frames made under the window in combat: " .. table.concat(blocked, ", "))
 				InCombatLockdown = function() return false end
@@ -5691,7 +5666,7 @@ describe("simulation", function()
 		local savedDB = a.db
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		assert(c.db.schema == 23 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
@@ -5704,7 +5679,7 @@ describe("simulation", function()
 		local id, revision = savedDB.exchange.id, savedDB.exchange.revision
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		assert(next(c.db.exchange.received) == nil, "a peer's cursor survived the upgrade")
 		assert(c.db.exchange.id == id and c.db.exchange.revision == revision, "the player's own collection and revision changed")
@@ -5723,7 +5698,7 @@ describe("simulation", function()
 		savedDB.objects[9912] = { name = "Chest Sent By A Peer", positions = {} }
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		local npcs, objects = c.db.npcs, c.db.objects
 		assert(npcs[9901].name == "Seen Here" and npcs[9904].name == "Read Here Since" and objects[9911].name == "Chest Seen Here",
@@ -5752,7 +5727,7 @@ describe("simulation", function()
 		}
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		local ranks, wrong = c.db.ranks, {}
 		local mining = ranks[186] and ranks[186][75]
@@ -5782,7 +5757,7 @@ describe("simulation", function()
 		}
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		local ok = true
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok = pcall(entry[2]) end end
 		local ranks = savedDB.ranks
@@ -5828,7 +5803,7 @@ describe("simulation", function()
 	it("a character save that is not a table loads", function()
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		local ok, problem = true, nil
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok, problem = pcall(entry[2]) end end
 		assert(ok and type(c.options) == "table", tostring(problem))

@@ -725,7 +725,7 @@ local troubleshooting = {}
 -- Development commands, each removed once its question is answered; perf backs the performance claims.
 -- Item probe: saves an item's tooltip lines with every plain field, to learn what the game says about
 -- items the addon cannot place yet (profession rank books first).
-table.insert(troubleshooting, { "item", label = "Item Tooltip Data", button = "Save", "Save an item's tooltip data to the log", function(text)
+table.insert(troubleshooting, { "item", "Save an item's tooltip data to the log", function(text)
 	local itemID = tonumber(text)
 	if not itemID then
 		return ns.toolkit:Debug("item probe needs=item_id example=\"/recipevacuum item 16083\"")
@@ -774,7 +774,7 @@ local MOCK_QUEST_RANK = { quest = 6607, npc = 12919, name = "Nat Pagle", map = 1
 local MOCK_TRAINER = -1 -- an NPC ID no creature has
 -- The mock's NPCs and book sources, read through the two lookups it wraps; never saved.
 local mockNPCs, mockItems
-table.insert(troubleshooting, { "mockranks", label = "Test Rank Sources", button = "Add", "Add test rank sources for this session", function()
+table.insert(troubleshooting, { "mockranks", "Add test rank sources for this session", function()
 	local now = GetServerTime()
 	if not mockNPCs then
 		mockNPCs, mockItems = {}, {}
@@ -825,13 +825,13 @@ end, quiet = true })
 
 -- Drops the facts cache, so the next unlearned-recipe build runs cold.
 -- Compare that build's "unlearned recipes" timing with one after a plain reload.
-table.insert(troubleshooting, { "nofacts", label = "Recipe Facts Cache", button = "Drop", "Drop the recipe facts cache for a timing test", function()
+table.insert(troubleshooting, { "nofacts", "Drop the recipe facts cache for a timing test", function()
 	ns.db.recipeFacts = nil
 	ns.ClearRecipeLocks()
 	ns.SourcesChanged()
 	ns.toolkit:Debug("facts cache dropped=true next=reload")
 end, quiet = true })
-table.insert(troubleshooting, { "perf", label = "Window Timings", button = "Show", "Show how long the window and its lookups took", function()
+table.insert(troubleshooting, { "perf", "Show how long the window and its lookups took", function()
 	local function Ms(value)
 		return value and ("%.1f ms"):format(value) or voice.noSample
 	end
@@ -848,50 +848,6 @@ table.insert(troubleshooting, { "perf", label = "Window Timings", button = "Show
 		Say(voice.perfNoScan)
 	end
 end })
--- Area capture: do several area IDs come back at one spot, and which is
--- the subzone; do unexplored areas return anything; what does a dungeon
--- report. One entry per zone or subzone change, to the saved file only.
-local AREA_LOG_LIMIT = 400
-local lastArea
-
-local function CaptureArea(event)
-	local mapID = C_Map.GetBestMapForUnit("player")
-	local position = mapID and C_Map.GetPlayerMapPosition(mapID, "player")
-	local areas = position and C_MapExplorationInfo.GetExploredAreaIDsAtPosition(mapID, position) or {}
-	local named = {}
-	for _, areaID in ipairs(areas) do
-		named[#named + 1] = ("%d %s"):format(areaID, C_Map.GetAreaInfo(areaID) or "?")
-	end
-	local inInstance, instanceType = IsInInstance()
-	local instance = ""
-	if inInstance then
-		local name, _, _, _, _, _, _, instanceID = GetInstanceInfo()
-		instance = (" | instance %s %s %s"):format(instanceType, tostring(instanceID), name)
-	end
-	local entry = ("map %s %s | areas [%s] | zone %s | subzone %s | minimap %s%s"):format(tostring(mapID),
-		position and ("%.3f,%.3f"):format(position:GetXY()) or "no position", table.concat(named, "; "),
-		GetZoneText(), GetSubZoneText(), GetMinimapZoneText(), instance)
-	if entry:gsub("^map %S+ %S+ ", "") == lastArea then
-		return -- same place as the last entry, only moved
-	end
-	lastArea = entry:gsub("^map %S+ %S+ ", "")
-	local log = ns.db.devAreas or {}
-	ns.db.devAreas = log
-	log[#log + 1] = date("%H:%M:%S ") .. event .. " | " .. entry
-	if #log > AREA_LOG_LIMIT then
-		table.remove(log, 1)
-	end
-end
-
-local areaHandlers = {}
-for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }) do
-	areaHandlers[event] = function()
-		if ns.db and not ns.tester then
-			CaptureArea(event)
-		end
-	end
-end
-toolkit:EventFrame(ns.module, areaHandlers)
 -- Layout measuring: Blizzard's profession window and our panel, each element relative to its pane's
 -- own top-left in the pane's own scale, read only (tools/layout-diff.lua prints the differences).
 
@@ -1305,7 +1261,7 @@ local function RecordLayout(view)
 	return record
 end
 
-table.insert(troubleshooting, { "layout", label = "Window Layout", button = "Record", "Record Blizzard's profession window and our panel layout", function()
+table.insert(troubleshooting, { "layout", "Record Blizzard's profession window and our panel layout", function()
 	local record, reason = RecordLayout()
 	if not record then return ns.toolkit:Debug("layout not_recorded reason=" .. LV(reason)) end
 	if record.overview then
@@ -1364,68 +1320,17 @@ if not ns.tester then
 		hooksecurefunc(hook[1], hook[2], check)
 	end
 end
--- Sharing self-test for one account: the toolkit's share builds, checks and whispers every reply;
--- the merge goes into a scratch copy of the data and the line counts what arrived.
-local function CountFinds(layer)
-	local count = 0
-	for _, bucket in pairs({ layer.recipes, layer.items }) do
-		for _, observations in pairs(bucket) do
-			count = count + #observations
-		end
-	end
-	return count
-end
-
-table.insert(troubleshooting, { "sharetest", label = "Sharing", button = "Test", "Test sharing without a second player", function()
-	ns.db.devShareTest = { date("%Y-%m-%d %H:%M:%S") }
-	local real = ns.db
-	local scratch = { npcs = {}, objects = {}, shared = ns.NewLayer(), itemRecipe = {}, pendingItems = {} }
-	ns.share:SelfTest(function(line)
-		table.insert(real.devShareTest, line)
-		ns.toolkit:Debug(line)
-	end, function(rows)
-		ns.db = scratch
-		local ok, changed, skipped = pcall(ns.share.Merge, ns.share, rows)
-		ns.db = real
-		if not ok then error(changed) end
-		return changed, skipped
-	end, function()
-		local own, arrived = CountFinds(real.found), CountFinds(scratch.shared)
-		return ("%d of this character's %d finds arrive%s"):format(arrived, own, arrived == own and "" or " (MISMATCH)")
-	end)
-end, quiet = true })
--- The way this account sends shared finds, to compare group delivery with whisper in play (kit docs/sharing.md,
--- "Group delivery"). The button has no text to give, so with none the way switches to the other.
-local SHARE_WAYS = { group = "whisper", whisper = "group" }
-table.insert(troubleshooting, { "way", label = "Sharing Way", button = "Show", "Show the way this account sends shared finds", function()
-	ns.toolkit:Debug(("share way=%s"):format(ns.share:Way()))
-end, quiet = true })
-table.insert(troubleshooting, { "setway", label = "Sharing Way", button = "Switch", usage = "[group | whisper]",
-	"Send shared finds by group or whisper, or switch the way", function(text)
-	local way = (text or ""):match("^%s*(%S*)"):lower()
-	if way == "" then way = SHARE_WAYS[ns.share:Way()] end
-	if not SHARE_WAYS[way] then
-		return ns.toolkit:Debug("share way needs=group_or_whisper example=\"/recipevacuum setway group\"")
-	end
-	ns.toolkit:Debug(("share way=%s"):format(ns.share:SetWay(way)))
-end, quiet = true })
--- Forces one read of the open trainer's learned services,
--- to see on the Deck whether "used" rows appear at all.
-table.insert(troubleshooting, { "learned", label = "Learned Services", button = "Read", "Read the open trainer's learned services once", function()
-	ns.ReadLearnedNow()
-end })
-table.insert(troubleshooting, { "choice", label = "First Choice", button = "Show", "Ask this character again whose recipes should show", function()
+table.insert(troubleshooting, { "choice", "Ask this character again whose recipes should show", function()
 	ns.options.levelPicked = false
 	ns.SourcesChanged()
 end, quiet = true })
-table.insert(troubleshooting, { "scan", label = "Recipe Items", button = "Find", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
+table.insert(troubleshooting, { "scan", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
 
 ns.commands = ns.commands or {}
 for _, command in ipairs(troubleshooting) do
 	local action, description, run = command[1], command[2], command[3]
 	-- Quiet commands print to chat only, so the profession window stays in view.
 	table.insert(ns.commands, { action = action, usage = command.usage, description = description, troubleshooting = true,
-		label = command.label, button = command.button,
 		run = command.quiet and run or toolkit:LoggedCommand(ns.module, action, run, ProfessionLine) })
 end
 

@@ -824,11 +824,6 @@ local function UpdateVisibility()
 	if panel then panel:UpdateVisibility() end
 end
 
--- The show command. With no crafting page up, or before the window's first page, the panel shows with the next page.
-function ns.ShowPanel()
-	if panel then panel:SetOpen(true) else ns.options.panelClosed = nil end
-end
-
 -- Read-only post-hook. It runs once per rebuild of the page, and several times when the window opens,
 -- so it only asks for one rebuild of ours.
 local function OnInit(_, info)
