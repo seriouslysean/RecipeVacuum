@@ -693,6 +693,9 @@ function QueueLearned(npc, hadRecipes, line, unproven)
 	RunNextFrame(function() LearnedStep(npc, hadRecipes, line, unproven) end)
 end
 
+--@debug@
+local trainerShownAt -- until the visit's first list is read
+--@end-debug@
 local listUpdated = false -- an empty list after the window's own update is its answer, not a list still to come
 
 -- False when the window has no services yet; the caller asks again on the next update.
@@ -700,6 +703,9 @@ local function RecordTrainer()
 	if not ns.options.selfFound then
 		return true
 	end
+	--@debug@
+	local started = debugprofilestop()
+	--@end-debug@
 	local professionTrainer = IsTradeskillTrainer()
 	local npc = CurrentNPC()
 	if not npc then
@@ -712,6 +718,12 @@ local function RecordTrainer()
 		return true
 	end
 	local services = GetNumTrainerServices()
+	--@debug@
+	if services > 0 and trainerShownAt then
+		ns.toolkit:Trace(ns.module, "trainer list", "npc", npc.npcID, "services", services, "wait_ms", (GetTime() - trainerShownAt) * 1000)
+		trainerShownAt = nil
+	end
+	--@end-debug@
 	if services == 0 then
 		-- Still empty after the window's own update: the character knows all this trainer
 		-- teaches and hides learned services, so the learned read is the whole visit.
@@ -732,6 +744,9 @@ local function RecordTrainer()
 		-- their count is unknown without changing the filter.
 		ns.toolkit:Trace(ns.module, "trainer filters", "off", hidden)
 	end
+	--@debug@
+	ns.Perf("trainer scan start", started)
+	--@end-debug@
 	TrainerStep(job)
 	return true
 end
@@ -852,6 +867,9 @@ local function OnVisitEvent(event, itemID)
 	if event == "TRAINER_SHOW" or event == "MERCHANT_SHOW" then
 		FinishVisit()
 		if event == "TRAINER_SHOW" then visitSerial, listUpdated = visitSerial + 1, false end
+		--@debug@
+		trainerShownAt = event == "TRAINER_SHOW" and GetTime() or nil
+		--@end-debug@
 		record = event == "TRAINER_SHOW" and RecordTrainer or RecordVendor
 		if not ns.options.selfFound or Scan() then
 			return
