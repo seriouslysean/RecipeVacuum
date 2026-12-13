@@ -66,15 +66,19 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	end)
 end)
 
--- What the client answers for a recipe only the other faction's races can learn (SkillLineAbility race masks, 71346):
--- 1229504 is the Horde's, 1263425 the Alliance's. The share's row check refuses a recipe with no line (Finds.lua, ValidRow).
+-- What the client answers for a recipe only the other faction's races can learn (1229504 is the Horde's, 1263425 the
+-- Alliance's, by SkillLineAbility's race masks, 71346) and for spells that are no recipe (133, and 3908, a rank):
+-- the share's row check needs an answer that tells them apart whatever the character (Finds.lua, ValidRow).
 toolkit:EventFrame(ns.module, {
 	PLAYER_ENTERING_WORLD = function(initialLogin, reloading)
 		if not (initialLogin or reloading) then return end
-		for _, recipeID in ipairs({ 1229504, 1263425 }) do
-			local line, _, parent = C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID)
-			toolkit:Trace(ns.module, "race recipe", "id", recipeID, "faction", (UnitFactionGroup("player")), "line", line, "parent", parent,
-				"spell_exists", C_Spell.DoesSpellExist(recipeID), "schematic", C_TradeSkillUI.GetRecipeSchematic(recipeID, false) ~= nil)
+		for _, recipeID in ipairs({ 1229504, 1263425, 133, 3908 }) do
+			local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false) or {}
+			local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
+			toolkit:Trace(ns.module, "race recipe", "id", recipeID, "faction", (UnitFactionGroup("player")),
+				"line", (C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID)), "schematic_id", schematic.recipeID, "type", schematic.recipeType,
+				"item", schematic.outputItemID, "slots", schematic.reagentSlotSchematics and #schematic.reagentSlotSchematics,
+				"info", info ~= nil, "category", info and info.categoryID)
 		end
 	end,
 })
