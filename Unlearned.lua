@@ -35,6 +35,7 @@ end
 local skillSnapshot
 
 local function ForgetSummaries(reason)
+	if not (next(cache) or next(jobs) or next(partial)) then return end
 	wipe(cache)
 	wipe(jobs) -- a running read sees its job gone and stops
 	wipe(partial)

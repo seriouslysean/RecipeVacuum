@@ -41,8 +41,8 @@ end
 
 local OTHER_FACTION = { Alliance = "Horde", Horde = "Alliance" }
 
--- An NPC of the other faction: this character cannot buy
--- from or train with them, so they are no source for it.
+-- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
+-- Their vendor alone is shown when nothing else is (OtherFactionVendors).
 function ns.IsOtherFactionNPC(observation)
 	local npc = ns.GetNPC(observation.npc)
 	return npc and npc.faction ~= nil and npc.faction == OTHER_FACTION[UnitFactionGroup("player")]
@@ -307,6 +307,17 @@ function ns.Traces(bucket, id, added, ...)
 	return met.items[id] ~= nil or (recipeID and met.recipes[recipeID] ~= nil) or false
 end
 
+-- The other faction's vendors of a recipe with no source of the player's own: a copy that can be traded still reaches
+-- them through another player. An item the seed does not name as tradable is left out.
+local function OtherFactionVendors(list, layer, itemIDs)
+	if not layer then return end
+	for _, itemID in ipairs(itemIDs or {}) do
+		for _, observation in ipairs(ns.seed.tradable[itemID] and layer.items[itemID] or {}) do
+			if observation.kind == "vendor" and ns.IsOtherFactionNPC(observation) then AppendOnce(list, observation) end
+		end
+	end
+end
+
 function ns.GetSources(recipeInfo)
 	if not ns.db then
 		return nil
@@ -318,6 +329,10 @@ function ns.GetSources(recipeInfo)
 	AppendLayer(list, found, recipeInfo.recipeID, itemIDs)
 	AppendLayer(list, shared, recipeInfo.recipeID, itemIDs)
 	DropPlaceOnly(list)
+	if #list == 0 then
+		OtherFactionVendors(list, found, itemIDs)
+		OtherFactionVendors(list, shared, itemIDs)
+	end
 	return #list > 0 and list or nil
 end
 
@@ -692,6 +707,16 @@ local function MarkText(mark, text)
 	return art .. " " .. text
 end
 
+-- The crests Blizzard's quest tooltips put before a faction's line (Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557).
+local FACTION_CRESTS = { Alliance = "questlog-questtypeicon-alliance", Horde = "questlog-questtypeicon-horde" }
+
+-- A source's name as shown to the player, after its crest when its NPC is the other faction's.
+function ns.SourceLabel(observation)
+	local name = ns.SourceInfo(observation) or UNKNOWN
+	if not ns.IsOtherFactionNPC(observation) then return name end
+	return CreateAtlasMarkup(FACTION_CRESTS[ns.GetNPC(observation.npc).faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT) .. " " .. name
+end
+
 local function AddDetailLines(tooltip, observation)
 	if observation.skill and observation.skill > 0 then
 		local profession = Professions.GetProfessionInfo().professionName
@@ -793,14 +818,14 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 			if kind == "drop" and listed > DROP_LINES then
 				break
 			end
-			local name = ns.SourceInfo(observation)
+			local name = ns.SourceLabel(observation)
 			local mapID, x, y = ns.SourcePosition(observation)
 			local mapInfo = mapID and C_Map.GetMapInfo(mapID)
 			local where = ns.PlaceName(observation, mapInfo)
 			if detailed and mapInfo and x then
 				where = ("%s %.1f, %.1f"):format(where, x * COORDINATE_SCALE, y * COORDINATE_SCALE)
 			end
-			GameTooltip_AddColoredDoubleLine(tooltip, name or UNKNOWN, where, HIGHLIGHT_FONT_COLOR, GRAY_FONT_COLOR,
+			GameTooltip_AddColoredDoubleLine(tooltip, name, where, HIGHLIGHT_FONT_COLOR, GRAY_FONT_COLOR,
 				false, MARK_TEXT_INDENT)
 			local questNPC = observation.quest and ns.QuestNPC(observation)
 			local questNPCName = questNPC and ns.NPCName(questNPC)

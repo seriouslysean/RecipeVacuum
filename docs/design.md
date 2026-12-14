@@ -240,6 +240,15 @@ Build on a departure only once approved.
 - Offer no Solo Self Found, and keep no mark of which character found or came across a recipe: a character saved on it loads on Self Found.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
+### The other faction's vendors
+
+- Count an NPC of the other faction as no source in the list, the chat counts and the ranks.
+- Show their vendor when the recipe has no other source and its item can be traded, as a copy can still come from another player.
+- Leave out an item bound when picked up, bound to a quest or an account, or not in the seed.
+- Put the faction's crest before the vendor's name in every tooltip, as Blizzard's quest tooltips do (`Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557`).
+- Set no pin for it, and say nothing in chat.
+- Drop it once the player has a source of their own.
+
 ### Drops
 
 - Label one creature "Drop", 2 or more in one place "Zone Drop", 3 or more zones "World Drop": the thresholds are our own.
@@ -338,6 +347,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Tooltips and windows
 
 - Hover a recipe with another tooltip addon on: do its sources show, once?
+- Hover a recipe only the other faction sells: does the crest sit level with the vendor's name, and is Map Pin greyed?
 - Open the guild bank, to see whether a `guild bank read` line follows when its items arrive.
 - Open and close the auction house, bank, trade, mail and bags: does each give a `window opened` and a `window closed` line?
 

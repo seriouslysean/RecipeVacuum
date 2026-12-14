@@ -142,7 +142,7 @@ function ns.NoteNPCFaction(npcID, faction, fromPeer)
 	npc.factionUnverified = fromPeer
 	if npc.faction ~= faction then
 		npc.faction = faction
-		if ns.RanksChanged then ns.RanksChanged() end -- a rank row leaves the other faction's NPCs out when built
+		if ns.SourcesChanged then ns.SourcesChanged() end -- the faction decides which sources are shown
 	end
 end
 

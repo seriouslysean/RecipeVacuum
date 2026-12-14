@@ -509,8 +509,48 @@ local function UseKeptScan()
 	end
 end
 
+-- Whether the seed's recipe of each item recorded is the one the game's tooltip names, once a session: each difference
+-- and the counts are logged, and nothing is changed.
+local COMPARE_DELAY = 30 -- seconds after the start, past the login's own work
+local COMPARE_INTERVAL = 0.2 -- one item's tooltip each time
+local COMPARE_PASSES = 3 -- an item whose data is still loading is asked again on the next pass
+local function CompareTaught()
+	local waiting, seen = {}, {}
+	for _, layer in ipairs({ ns.db.found, ns.db.shared }) do
+		for itemID in pairs(layer.items) do
+			if not seen[itemID] then seen[itemID], waiting[#waiting + 1] = true, itemID end
+		end
+	end
+	local total, same, differ, unseeded, pass, index, later = #waiting, 0, 0, 0, 1, 0, {}
+	toolkit:Trace(ns.module, "taught compare start", "items", total)
+	local ticker
+	ticker = C_Timer.NewTicker(COMPARE_INTERVAL, function()
+		if InCombatLockdown() then return end
+		index = index + 1
+		local itemID = waiting[index]
+		if itemID then
+			local game, seeded = ns.GetTaughtRecipe(itemID), ns.seed.taught[itemID]
+			if game == nil then
+				later[#later + 1] = itemID
+			elseif game == (seeded or false) then
+				same = same + 1
+			else
+				if seeded then differ = differ + 1 else unseeded = unseeded + 1 end
+				toolkit:Trace(ns.module, "taught differs", "id", itemID, "seed", seeded or "none", "game", game or "none")
+			end
+		elseif #later > 0 and pass < COMPARE_PASSES then
+			waiting, later, index, pass = later, {}, 0, pass + 1
+		else
+			ticker:Cancel()
+			toolkit:Trace(ns.module, "taught compared", "items", total, "same", same, "differ", differ, "not_in_seed", unseeded,
+				"no_answer", #later)
+		end
+	end)
+end
+
 function ns.StartWorkingLog()
 	UseKeptScan()
+	C_Timer.After(COMPARE_DELAY, CompareTaught)
 	toolkit:StartLog(ns.module, ns.db, WatchHandlers())
 end
 

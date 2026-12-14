@@ -38,11 +38,11 @@ function ns.SourceRows(recipeInfo)
 	local scopeShown = false
 	for _, observation in ipairs(entries) do
 		if IsPinnable(observation, scope) or observation.container then
-			local name = ns.SourceInfo(observation)
+			local name = ns.SourceLabel(observation)
 			local target = IsPinnable(observation, scope) and ns.SourceTarget(observation) or nil
 			local mapID = ns.SourcePosition(observation)
 			rows[#rows + 1] = {
-				label = ("%s, %s"):format(name or UNKNOWN, ns.sourceTypes[observation.kind].label),
+				label = ("%s, %s"):format(name, ns.sourceTypes[observation.kind].label),
 				target = target,
 				place = ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)),
 			}

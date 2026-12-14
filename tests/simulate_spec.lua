@@ -147,7 +147,8 @@ describe("simulation", function()
 		  if saved then dofile(saved) end
 		  local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
-		  ns.SourcesChanged = function() end
+		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
+		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		  if not ns.options.levelPicked then ns.options.sourceLevel, ns.options.levelPicked = ns.LEVEL.FRIENDS, true end -- the player chose Friends
 		  return ns
@@ -1951,6 +1952,40 @@ describe("simulation", function()
 		local sources = b.GetSources({ recipeID = 98 })
 		assert(#sources == 1 and sources[1].npc == 5174, "only this faction's vendor")
 	end)
+	-- Fails if a recipe only the other faction sells stays hidden while a copy can be traded, or shows when none can; if
+	-- that vendor stays beside a source of the player's own; if it shows without its faction's crest or can be pinned; or
+	-- if the player's own source, found later, no longer counts as the recipe's first.
+	it("the other faction's vendor shows only for a tradable recipe with no other source, crested and never pinned", function()
+		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
+		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
+		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
+		C_Map.CanSetUserWaypointOnMap = function() return true end
+		load("RecipePanel.lua", b)
+		b.seed = { taught = {}, tradable = { [TRADED] = 1 } }
+		b.db.npcs[RIVAL].positions = { [1429] = { x = 0.5, y = 0.5, seen = now } }
+		local function Vendor(npcID) return { kind = "vendor", npc = npcID, seen = now } end
+		for _, case in ipairs({
+			{ name = "a tradable item", item = TRADED, sold = { Vendor(RIVAL) }, shown = RIVAL },
+			{ name = "a bound item", item = BOUND, sold = { Vendor(RIVAL) } },
+			{ name = "a trainer", item = TRADED, sold = { { kind = "trainer", npc = RIVAL, seen = now } } },
+			{ name = "an own vendor beside it", item = TRADED, sold = { Vendor(RIVAL), Vendor(OWN) }, shown = OWN },
+		}) do
+			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = { case.item }, case.sold
+			local sources = b.GetSources({ recipeID = RECIPE }) or {}
+			assert(#sources == (case.shown and 1 or 0) and (not case.shown or sources[1].npc == case.shown), case.name)
+			if case.shown == RIVAL then
+				local row = b.SourceRows({ recipeID = RECIPE })[1]
+				assert(row.label:find("<questlog-questtypeicon-horde>", 1, true) and row.place == "Map1429", "row " .. row.label)
+				assert(row.target == nil, "the other faction's vendor can be pinned")
+				b.db.met.items[TRADED] = 1
+				assert(b.Traces("items", TRADED, Vendor(OWN), b.VisibleLayers()), "the first own source no longer counts")
+				b.db.met.items[TRADED] = nil
+			end
+			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
+		end
+		b.db.npcs[RIVAL].positions = {}
+		b.seed, CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap = saved.seed, saved.markup, saved.pin
+	end)
 	-- A received recipe item links to the recipe its tooltip data names once loaded. Fails if a link is made early, from anything but that ID, or for an item that teaches nothing.
 	local RED_LINEN_BAG = 501
 	local cached = {}
@@ -2879,6 +2914,7 @@ describe("simulation", function()
 			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }, 0
 			SmartNavigation_RegisterOutgoingDirNavCallback = function() outgoingRegistered = outgoingRegistered + 1 end
 			LoadPanelFiles(pns)
+			pns.SourcesChanged = pns.ownSourcesChanged
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
 		end)
@@ -5587,8 +5623,19 @@ describe("simulation", function()
 					assert(not row.SkillUps:IsShown() and not row.Count:IsShown(), case.name .. ": a rank row shows an arrow or a count")
 				end
 				Records(Sources({ [TRAINER] = 1 }))
+				local function Listed()
+					for _, recipe in ipairs(pns.GetListedRecipes(pns.panel.profession)) do if recipe.recipeID == KEYS[2] then return recipe.sourceTypes ~= nil end end
+					return false
+				end
+				local known = pns.db.found.recipes[KEYS[2]]
+				pns.db.found.recipes[KEYS[2]] = { { kind = "trainer", npc = TRAINER } }
+				pns.SourcesChanged()
+				Flush()
+				assert(Listed(), "a recipe of this trainer shows no source")
 				pns.NoteNPCFaction(TRAINER, "Horde")
 				Flush()
+				assert(not Listed(), "a trainer found to be the other faction's is still the recipe's source")
+				pns.db.found.recipes[KEYS[2]] = known
 				assert(Marks(RankRow(2)) == "unknown", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
 				pns.db.npcs[TRAINER].faction = nil
 				Records(nil)
