@@ -31,7 +31,7 @@ function ns.InitSettings()
 		{ heading = L["Personal Finds"], place = "features", rows = {
 			{ kind = "checkbox", key = "selfFound", label = L["Track Personal Finds"], default = true,
 				tooltip = L["Remembers the trainers, vendors, quests and loot you see, for all your characters."] },
-			{ kind = "choice", key = "alertLevel", label = L["Chat Alerts"], default = ns.ALERT.SOURCES, under = "selfFound",
+			{ kind = "choice", key = "alertLevel", label = L["Chat Alerts"], default = ns.ALERT.SOURCES,
 				tooltip = L["Controls which recipes get a message in chat."],
 				values = {
 					{ value = ns.ALERT.OFF, label = NONE, description = L["Never show a message in chat."] },

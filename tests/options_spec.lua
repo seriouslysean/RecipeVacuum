@@ -171,6 +171,20 @@ describe("options per character", function()
 		assert(second.share:Offer("O"):find(" 0%-0 A+ 0$"), "so a peer is offered no collection, no generation and no revision")
 	end)
 
+	-- Fails if Chat Alerts, which friends' finds use too, is greyed while Track Personal Finds is off.
+	it("Chat Alerts does not wait on Track Personal Finds", function()
+		local ns = login(nil, nil)
+		local alerts
+		local page = setmetatable({ RegisterModule = function() return {} end, RegisterCommands = function() end, FinishModule = function() end,
+			BuildOptions = function(_, _, _, sections)
+				for _, section in ipairs(sections) do for _, row in ipairs(section.rows) do if row.key == "alertLevel" then alerts = row end end end
+			end }, { __index = ns.toolkit })
+		ns.toolkit, ns.InitSettings = page, nil
+		assert(loadfile(repo .. "/Settings.lua"))("RecipeVacuum", ns)
+		ns.InitSettings()
+		assert(alerts and alerts.under == nil, "Chat Alerts sits under " .. tostring(alerts and alerts.under))
+	end)
+
 	-- Fails if the start value an older schema set aside for new characters can switch the account's answer back.
 	it("a new character cannot switch Share My Finds for the account", function()
 		local account = { schema = 17, found = { recipes = {}, items = {} }, shareFinds = true,

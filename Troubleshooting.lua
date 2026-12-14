@@ -343,28 +343,18 @@ local handlers = {
 		local recipes = 0
 		for slot = 1, GetNumLootItems() do
 			local link = GetLootSlotLink(slot)
-			if link and Readable(link) and IsRecipeItem(link) then
-				recipes = recipes + 1
-			end
-		end
-		local targetKind = toolkit.GUID(UnitGUID("target")) or "none"
-		if recipes > 0 or NewShape("window", IsFishingLoot(), targetKind, InstanceID(), C_Map.GetBestMapForUnit("player") ~= nil) then
-			toolkit:Trace(ns.module, "loot", "args", DescribeAll(...), "cast_target", Describe(castTarget), "fishing", IsFishingLoot(),
-				"target", Describe(UnitGUID("target")), Where())
-		end
-		for slot = 1, GetNumLootItems() do
-			local link = GetLootSlotLink(slot)
 			local recipe = link and Readable(link) and IsRecipeItem(link)
+			if recipe then recipes = recipes + 1 end
 			local source = GetLootSourceInfo(slot)
 			local sourceKind = toolkit.GUID(source) or (source == nil and "none" or Readable(source) and "other" or "secret")
 			-- Containers opened from bags report an Item GUID with no item ID in it.
 			local container = type(source) == "string" and Readable(source)
 				and source:find("^Item%-") and C_Item.GetItemIDByGUID and C_Item.GetItemIDByGUID(source)
 			-- A recipe's slot is always logged whole; any other slot only when its shape is new this session.
-			if recipe then
+			if recipe and not ns.tester then
 				toolkit:Trace(ns.module, "loot slot", "n", slot, "type", Describe(GetLootSlotType(slot)),
 					"link", Describe(link), "sources", DescribeAll(GetLootSourceInfo(slot)), "container_item", container or nil)
-			elseif NewShape("slot", Describe(GetLootSlotType(slot)), LinkKind(link), SourceKinds(GetLootSourceInfo(slot)), InstanceID()) then
+			elseif not recipe and NewShape("slot", Describe(GetLootSlotType(slot)), LinkKind(link), SourceKinds(GetLootSourceInfo(slot)), InstanceID()) then
 				toolkit:Trace(ns.module, "loot shape", "type", Describe(GetLootSlotType(slot)), "link", LinkKind(link),
 					"source_kinds", SourceKinds(GetLootSourceInfo(slot)), "sources", Types(GetLootSourceInfo(slot)),
 					"info", Types(GetLootSlotInfo(slot)), "container", container ~= nil and container ~= false, "instance", (InstanceID()))
@@ -389,6 +379,12 @@ local handlers = {
 				local tooltip = C_TooltipInfo.GetHyperlink("unit:" .. source)
 				toolkit:Trace(ns.module, "loot name", "source", source, "name", (Describe(tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines[1].leftText)))
 			end
+		end
+		-- A tester build keeps neither this line nor a slot's, so it does not write them.
+		local targetKind = toolkit.GUID(UnitGUID("target")) or "none"
+		if not ns.tester and (recipes > 0 or NewShape("window", IsFishingLoot(), targetKind, InstanceID(), C_Map.GetBestMapForUnit("player") ~= nil)) then
+			toolkit:Trace(ns.module, "loot", "args", DescribeAll(...), "cast_target", Describe(castTarget), "fishing", IsFishingLoot(),
+				"target", Describe(UnitGUID("target")), Where())
 		end
 		WatchFound(recipes)
 	end,

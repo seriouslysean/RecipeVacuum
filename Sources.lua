@@ -44,8 +44,10 @@ local OTHER_FACTION = { Alliance = "Horde", Horde = "Alliance" }
 -- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
 -- Their vendor alone is shown when nothing else is (OtherFactionVendors).
 function ns.IsOtherFactionNPC(observation)
-	local npc = ns.GetNPC(observation.npc)
-	return npc and npc.faction ~= nil and npc.faction == OTHER_FACTION[UnitFactionGroup("player")]
+	local npc, faction = ns.GetNPC(observation.npc), UnitFactionGroup("player")
+	-- A character of this faction dealt with them, which a peer's word of the NPC's faction does not undo.
+	if npc and npc.factionUnverified and observation.faction == faction then return false end
+	return npc and npc.faction ~= nil and npc.faction == OTHER_FACTION[faction]
 end
 
 local function GetObject(objectID)
@@ -265,9 +267,14 @@ function ns.HoldsTwin(list, observation)
 	return false
 end
 
--- Whether the list shows two sources as one.
+-- Two rolls on one map, one of them with no area read: each is kept as it was seen, and the second is no news.
+local function SameRoll(a, b)
+	return a.kind == "drop" and b.kind == "drop" and a.zone ~= nil and a.zone == b.zone and (a.area == nil or b.area == nil)
+end
+
+-- Whether the list already says one of two sources with the other.
 local function ListedAsOne(a, b)
-	return SameSource(a, b) or Twins(a, b)
+	return SameSource(a, b) or Twins(a, b) or SameRoll(a, b)
 end
 
 -- Whether the given layers list a source other than added for its recipe, from any item that teaches it: any source,
@@ -710,11 +717,11 @@ end
 -- The crests Blizzard's quest tooltips put before a faction's line (Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557).
 local FACTION_CRESTS = { Alliance = "questlog-questtypeicon-alliance", Horde = "questlog-questtypeicon-horde" }
 
--- A source's name as shown to the player, after its crest when its NPC is the other faction's.
+-- A source's name as shown to the player, after its crest when its NPC is the other faction's; then the name alone.
 function ns.SourceLabel(observation)
 	local name = ns.SourceInfo(observation) or UNKNOWN
-	if not ns.IsOtherFactionNPC(observation) then return name end
-	return CreateAtlasMarkup(FACTION_CRESTS[ns.GetNPC(observation.npc).faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT) .. " " .. name
+	if not ns.IsOtherFactionNPC(observation) then return name, name end
+	return CreateAtlasMarkup(FACTION_CRESTS[ns.GetNPC(observation.npc).faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT) .. " " .. name, name
 end
 
 local function AddDetailLines(tooltip, observation)

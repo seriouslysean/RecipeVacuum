@@ -100,8 +100,8 @@ local function CreditRise(skillLine, before)
 		sources.items[book.item] = GetServerTime()
 	elseif quest.giver then
 		local giver = quest.giver
-		ns.NoteNPC(ns.db.npcs, giver[1], giver[2], giver[3], giver[4], giver[5], GetServerTime())
-		ns.NoteNPCFaction(giver[1], giver.faction)
+		ns.NoteVisit({ npcID = giver[1], name = giver[2], mapID = giver[3], x = giver[4], y = giver[5], seen = GetServerTime(),
+			npcFaction = giver.faction })
 		sources.quests[quest.quest] = giver[1]
 	end
 	ns.RanksChanged()

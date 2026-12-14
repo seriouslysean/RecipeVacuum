@@ -219,6 +219,7 @@ Build on a departure only once approved.
 
 - Read `LOOT_READY` and `LOOT_OPENED`, each window once: `LOOT_OPENED` alone missed auto loot.
 - Name an object by the opening cast's target within 6 s: no call names an object by ID.
+- Keep a roll with no area as it was read, and one with its area beside it: a friend may hold the first already.
 - Keep a group roll by zone, or by instance inside, and treat a roll of an item looted in the last 120 s as that loot.
 - Treat another player's loot line as a sighting: it names no source.
 - Name an unnamed dungeon creature by ID once outside, else by a won encounter whose loot event names the item within 5 s.

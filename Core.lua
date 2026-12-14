@@ -87,6 +87,8 @@ function ns.NameShown(entry)
 	return standing == "own" or standing == "fallback"
 end
 
+-- Returns whether its place is news: for a peer's, one that moves what is shown; for our own, the first read here on that
+-- map, which no friend was sent. A later own reading a step away is not.
 function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	local npc = npcs[npcID]
 	if not npc then
@@ -105,8 +107,12 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 		-- A peer's replaces only an older unverified one; this client's own replaces any unverified one.
 		if not position or (fromPeer and position.unverified and age > 0) or (not fromPeer and (position.unverified or age >= 0)) then
 			npc.positions[mapID] = { x = x, y = y, seen = seen, unverified = fromPeer }
+			if not position then return true end
+			if fromPeer then return position.x ~= x or position.y ~= y end
+			return position.unverified == true
 		end
 	end
+	return false
 end
 
 -- A fight's name stands in for a dungeon creature the client would not name: `fight` marks the entry's name as one,
@@ -135,15 +141,23 @@ function ns.ShowFightName(npc)
 	if ns.NameStanding(npc) == "held" then npc.fight = FIGHT_SHOWN end
 end
 
--- A peer only fills in a faction this client has not read itself.
-function ns.NoteNPCFaction(npcID, faction, fromPeer)
+-- A peer only fills in a faction this client has not read itself. Between peers the newest sighting wins, and at equal
+-- times the higher value, so every player settles on the same one. Returns whether it is news: another faction, or the
+-- first read here, which no friend was sent.
+function ns.NoteNPCFaction(npcID, faction, fromPeer, seen)
 	local npc = ns.db.npcs[npcID]
-	if not (npc and faction) or (fromPeer and npc.faction and not npc.factionUnverified) then return end
-	npc.factionUnverified = fromPeer
-	if npc.faction ~= faction then
-		npc.faction = faction
-		if ns.SourcesChanged then ns.SourcesChanged() end -- the faction decides which sources are shown
+	if not (npc and faction) then return false end
+	local held, unverified = npc.faction, npc.factionUnverified
+	if fromPeer and held then
+		local learned = npc.factionSeen or 0
+		seen = seen or 0
+		if not unverified or seen < learned or (seen == learned and faction <= held) then return false end
 	end
+	npc.faction, npc.factionUnverified, npc.factionSeen = faction, fromPeer, fromPeer and seen or nil
+	if held == faction then return not fromPeer and unverified == true end
+	-- The faction decides which sources are shown; a merge asks once, at its end.
+	if not fromPeer and ns.SourcesChanged then ns.SourcesChanged() end
+	return true
 end
 
 -- One migration per schema number; never remove one.

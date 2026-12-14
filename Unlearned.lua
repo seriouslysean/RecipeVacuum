@@ -308,6 +308,14 @@ local function StagePairs(job)
 	return out
 end
 
+-- The page closed or turns to another profession, maybe another player's: what is left to read is not this character's.
+-- What is read already is kept, and the page asks again when it shows.
+function ns.CancelReads(reason)
+	if not next(jobs) then return end
+	wipe(jobs)
+	ns.toolkit:Trace(ns.module, "recipe read cancelled", "reason", reason)
+end
+
 -- True once finished. A job cleared meanwhile stops without a result.
 local function Slice(professionID, job)
 	if jobs[professionID] ~= job then return true end

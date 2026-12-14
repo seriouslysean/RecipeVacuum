@@ -310,28 +310,30 @@ end
 
 -- A recipe item seen in the bags or on any item tooltip is met at Self Found, but says nothing of
 -- where it came from. An item whose data is still loading is read again on the next sighting.
-local itemsDone = {} -- [itemID] = true once read this session, a recipe or not
+local RECIPE, OTHER = "recipe", "other"
+local itemsDone = {} -- [itemID] = RECIPE or OTHER once read this session
 local itemAttempts = {} -- [itemID] = reads that got no answer; some recipe items never answer
 
+-- Returns whether the item is a recipe.
 local function NoteSeenItem(itemID, loadAnswered, silent)
 	if itemsDone[itemID] then
-		return
+		return itemsDone[itemID] == RECIPE
 	end
 	if not ns.IsRecipeItem(itemID) then
-		itemsDone[itemID] = true
-		return
+		itemsDone[itemID] = OTHER
+		return false
 	end
 	local recipeID = ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID]
 	-- A load answer still gets through; a fresh sighting past the cap does not ask the client again.
 	if recipeID == nil then
 		if (itemAttempts[itemID] or 0) >= ns.MAX_ITEM_ATTEMPTS and not loadAnswered then
-			return
+			return true
 		end
 		recipeID = ns.GetTaughtRecipe(itemID)
 	end
 	local window = silent and LATE or deferred[itemID] or Target()
 	if recipeID ~= nil then
-		itemsDone[itemID] = true
+		itemsDone[itemID] = RECIPE
 		deferred[itemID] = nil
 		if recipeID then
 			Note("recipes", recipeID, window)
@@ -345,6 +347,7 @@ local function NoteSeenItem(itemID, loadAnswered, silent)
 			deferred[itemID] = window -- read again when its data loads, for the window that saw it
 		end
 	end
+	return true
 end
 
 -- Bag reads are allowed in combat.
@@ -376,8 +379,7 @@ local function ReadBank()
 			local itemID = C_Container.GetContainerItemID(bag, slot)
 			if itemID then
 				items = items + 1
-				if ns.IsRecipeItem(itemID) then recipes = recipes + 1 end
-				NoteSeenItem(itemID)
+				if NoteSeenItem(itemID) then recipes = recipes + 1 end
 			end
 		end
 	end
@@ -395,11 +397,28 @@ local function ReadGuildBank()
 		local itemID = link and Readable(link) and C_Item.GetItemInfoInstant(link)
 		if itemID then
 			items = items + 1
-			if ns.IsRecipeItem(itemID) then recipes = recipes + 1 end
-			NoteSeenItem(itemID)
+			if NoteSeenItem(itemID) then recipes = recipes + 1 end
 		end
 	end
 	ns.toolkit:Trace(ns.module, "guild bank read", "tab", tab, "items", items, "recipe_items", recipes)
+end
+
+-- Moving a stack or opening a tab sends several changes: one read answers them all, and a window that closes first is read
+-- at the close.
+local BANK_READS = { bank = ReadBank, guildbank = ReadGuildBank }
+local changedBanks = {} -- [window] = true while its changes wait for the read
+local function ReadChangedBank(window)
+	if not changedBanks[window] then return end
+	changedBanks[window] = nil
+	BANK_READS[window]()
+end
+local QueueBankRead = ns.toolkit:Coalesce(ns.module, function()
+	for window in pairs(BANK_READS) do ReadChangedBank(window) end
+end, nil, "bank read")
+local function BankChanged(window)
+	if not openWindows[window] then return end
+	changedBanks[window] = true
+	QueueBankRead()
 end
 
 local function ReadBrowseResults(results)
@@ -420,16 +439,16 @@ end)
 local handlers = {
 	ITEM_DATA_LOAD_RESULT = function(itemID, loaded)
 		local window = deferred[itemID]
-		-- An item the scan gave up on (no window open, nothing deferred) can still answer its last request.
-		local gaveUp = not window and (itemAttempts[itemID] or 0) >= ns.MAX_ITEM_ATTEMPTS and not itemsDone[itemID]
+		-- An item first met with no window open, as the bags at login, has nothing deferred: it joins the list without a line.
+		local unasked = not window and itemAttempts[itemID] ~= nil and not itemsDone[itemID]
 		if loaded and late[itemID] and not window then
 			-- How long past its window's line the item answered: the measure for DEFERRED_WAIT.
 			ns.toolkit:Trace(ns.module, "item late", "id", itemID, "after_s", GetTime() - late[itemID])
 			late[itemID] = nil
 			NoteSeenItem(itemID, true, true)
-		elseif loaded and (window or gaveUp) then
-			if gaveUp then ns.toolkit:Trace(ns.module, "item late", "id", itemID, "reread", "true") end
-			NoteSeenItem(itemID, true)
+		elseif loaded and (window or unasked) then
+			if unasked then ns.toolkit:Trace(ns.module, "item late", "id", itemID, "reread", "true") end
+			NoteSeenItem(itemID, true, unasked)
 		elseif window then
 			deferred[itemID] = nil -- never answers
 		end
@@ -459,12 +478,8 @@ local handlers = {
 	end,
 	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() ReadBrowseResults(C_AuctionHouse.GetBrowseResults()) end,
 	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = ReadBrowseResults,
-	PLAYERBANKSLOTS_CHANGED = function()
-		if openWindows.bank then ReadBank() end
-	end,
-	GUILDBANKBAGSLOTS_CHANGED = function()
-		if openWindows.guildbank then ReadGuildBank() end
-	end,
+	PLAYERBANKSLOTS_CHANGED = function() BankChanged("bank") end,
+	GUILDBANKBAGSLOTS_CHANGED = function() BankChanged("guildbank") end,
 	BAG_CLOSED = QueueBagSync,
 	TRADE_SKILL_SHOW = ShownProfessionOpened,
 	TRADE_SKILL_DATA_SOURCE_CHANGED = ShownProfessionOpened,
@@ -489,6 +504,7 @@ for event, window in pairs(WINDOW_OPENED) do
 end
 for event, window in pairs(WINDOW_CLOSED) do
 	handlers[event] = function()
+		ReadChangedBank(window)
 		CloseWindow(window)
 		QueueBagSync() -- closing the window may have closed the bags with it
 	end

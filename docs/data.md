@@ -55,7 +55,10 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Store each once: `npcs[npcID]` and `objects[objectID]` hold `name` and `positions[mapID] = { x, y, seen }`, and an NPC also its `faction`.
 - `unverified` on a position and `factionUnverified` on an NPC mark what another player gave, or may have in an old save.
 - Show what is unverified and never send it.
-- A reading here replaces it and clears the mark. A peer's newer position, or a peer's faction, replaces it and keeps the mark.
+- A reading here replaces it and clears the mark. A peer's newer position or faction replaces it and keeps the mark.
+- `factionSeen` on an NPC: the time of the peer's sighting its faction came with. At equal times the higher value wins.
+- Never hide a find this faction's own character made because of a peer's faction for its NPC.
+- Send a find again when its NPC's place or faction is first read here. A later reading a step away sends nothing.
 - Save an NPC only when a source names it.
 - `reads[filter]` on a vendor: `{ seen, build, version }` of the last visit that read every row of its window under that filter (`GetMerchantFilter`). A recipe of that vendor last seen before it was not listed.
 - A filter can hide stock. Take a recipe as out of stock only from a read whose filter hides none.

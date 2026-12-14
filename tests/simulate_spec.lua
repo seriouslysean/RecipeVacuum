@@ -623,6 +623,19 @@ describe("simulation", function()
 			services = kept
 			assert(toggles == 1, ("three learned services are one pass (%d)"):format(toggles))
 		end)
+		-- Fails if a trainer closed before its scan ends leaves the recipes read with no name or place for who teaches them.
+		it("a trainer closed part way through its scan is kept with the recipes read", function()
+			local kept, run, queued = services, RunNextFrame, {}
+			services = { { name = "Recipe Part", type = "available", category = "Recipes", spell = 9190 } }
+			RunNextFrame = function(fn) queued[#queued + 1] = fn end
+			target.npc, target.npcname = "Creature-0-1-0-1-1260-ZZZZ", "Part Way"
+			show("TRAINER_SHOW"); settle()
+			show("TRAINER_CLOSED")
+			services, RunNextFrame, target.npcname = kept, run, nil
+			assert(a.db.found.recipes[9190], "the recipe was not read")
+			local trainer = a.db.npcs[1260]
+			assert(trainer and trainer.name == "Part Way" and next(trainer.positions), "the trainer was not kept")
+		end)
 		-- Fails if a trainer closed while its scan finishes says its new sources at the next trainer or merchant, not at the close.
 		it("a trainer closed on any frame of its scan's end says its new source at the close, once", function()
 			local kept, run, wrong = services, RunNextFrame, {}
@@ -709,21 +722,27 @@ describe("simulation", function()
 		assert(saved and #saved == 1 and saved[1].instance == 36 and saved[1].zone == nil,
 			"saved in " .. tostring(saved and saved[1].instance) .. ", zone " .. tostring(saved and saved[1].zone))
 	end)
-	-- Fails if a second roll that gives a zone-only roll its area changes the saved row but neither shares it nor redraws.
-	it("a roll that gives an earlier roll its area is a change that is shared and drawn", function()
-		local redraws, changed = 0, a.SourcesChanged
-		a.SourcesChanged = function() redraws = redraws + 1 end
+	-- Fails if a roll with its area read changes an earlier one that had none, so a friend who holds the earlier one counts
+	-- one sighting more than the player; or if the second is announced as a new source.
+	it("a roll with its area leaves an earlier roll without one as a friend holds it", function()
+		local friend = boot(nil)
+		local function Send()
+			local rows = {}
+			for _, row in ipairs(a.share:Since(0, math.huge)) do if row.i == 3320 then rows[#rows + 1] = row end end
+			friend.share:Merge(rows, #rows)
+		end
 		place.area = nil
 		rollLinks[11] = "item:3320"
 		fire("START_LOOT_ROLL", 11)
+		Send()
 		place.area = 41
-		local revision, drawn = db.exchange.revision, redraws
+		local heard = #messages
 		fire("START_LOOT_ROLL", 11)
 		place.area = 40
-		a.SourcesChanged = changed
-		local saved = db.found.items[3320]
-		assert(#saved == 1 and saved[1].area == 41, "the roll takes its area")
-		assert(db.exchange.revision > revision and redraws > drawn, ("revision %d to %d, redraws %d"):format(revision, db.exchange.revision, redraws - drawn))
+		Send()
+		local mine, theirs = a.DropScope(db.found.items[3320]).times, friend.DropScope(friend.db.shared.items[3320]).times
+		assert(mine == 2 and theirs == 2, ("the player counts %d, the friend %d"):format(mine, theirs))
+		assert(#messages == heard, "the second roll was announced: " .. tostring(messages[#messages]))
 	end)
 	it("a roll with no map outside a dungeon records nothing", function()
 		rollLinks[4] = "item:3200"
@@ -1643,6 +1662,60 @@ describe("simulation", function()
 			assert(other > read and absent and vendor.reads[1].seen == at, "a whole read without the recipe was not noted by its filter")
 			assert(steady == nil and source.missed == missed, "missed is " .. tostring(source.missed))
 		end)
+		-- Fails if a friend who holds a vendor's find never gets the place or faction the player reads on a later visit; if the
+		-- friend's list is not drawn again for it; or if a visit that moves the player a step sends the find again.
+		it("a vendor's place read on a later visit reaches a friend who holds the find", function()
+			local friend = boot(nil)
+			local run = bootRun()
+			local visit
+			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+			GetMerchantNumItems, GetMerchantItemID = function() return 1 end, function() return 2161 end
+			C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
+			local realTime, realPlace, at, spot = GetServerTime, C_Map.GetPlayerMapPosition, now, nil
+			GetServerTime = function() return at end
+			C_Map.GetPlayerMapPosition = function() return spot and { GetXY = function() return spot, 0.25 end } end
+			local sent = 0
+			local function Visit(x, faction)
+				at, spot = at + 10, x
+				local realFaction = UnitFactionGroup
+				UnitFactionGroup = function(unit) if unit == "npc" then return faction end return "Alliance" end
+				target.npc, target.npcname = "Creature-0-1-0-1-952-V", "Stephen Ryback"
+				visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+				target.npc, target.npcname = nil, nil
+				UnitFactionGroup = realFaction
+				local out = run.share:Since(sent, math.huge)
+				sent = run.db.exchange.revision
+				return #out, #out > 0 and friend.share:Merge(out, 1) or false
+			end
+			local ok, err = pcall(function()
+				Visit(nil, nil)
+				assert(next(friend.db.npcs[952].positions) == nil, "the first visit gave a place")
+				local sentRows, drawn = Visit(0.5, nil)
+				assert(sentRows == 1 and drawn and friend.db.npcs[952].positions[1429].x == 0.5, "the place did not reach the friend")
+				sentRows, drawn = Visit(0.5, "Alliance")
+				assert(sentRows == 1 and drawn and friend.db.npcs[952].faction == "Alliance", "the faction did not reach the friend")
+				assert(Visit(0.501, "Alliance") == 0, "a step to the side sent the find again")
+			end)
+			GetServerTime, C_Map.GetPlayerMapPosition = realTime, realPlace
+			assert(ok, err)
+		end)
+		-- Fails if friends' words on an NPC's faction settle by the order they arrive, or hide a vendor the player's own side
+		-- has bought from.
+		it("friends' factions for an NPC settle by the newest sighting, and never hide the player's own source", function()
+			local function Row(faction, at) return { k = "vendor", i = 2162, n = 953, nf = faction, s = at } end
+			for _, case in ipairs({
+				{ name = "newest last", rows = { Row("Alliance", now - 20), Row("Horde", now - 10) } },
+				{ name = "newest first", rows = { Row("Horde", now - 10), Row("Alliance", now - 20) } },
+				{ name = "the same second", rows = { Row("Horde", now - 10), Row("Alliance", now - 10) } },
+			}) do
+				local run = boot(nil)
+				for _, row in ipairs(case.rows) do run.share:Merge({ row }, 1) end
+				assert(run.db.npcs[953].faction == "Horde", case.name .. ": " .. tostring(run.db.npcs[953].faction))
+				assert(#run.GetItemSources(2162) == 0, case.name .. ": the other faction's vendor is a source")
+				run.db.found.items[2162] = { { kind = "vendor", npc = 953, faction = "Alliance", seen = now } }
+				assert(#run.GetItemSources(2162) == 1, case.name .. ": the player's own source is hidden")
+			end
+		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
 			local run, event = bootRun()
@@ -2378,6 +2451,41 @@ describe("simulation", function()
 				frames[#frames].script(frames[#frames], "ITEM_DATA_LOAD_RESULT", 2200, true)
 				assert(h.db.met.recipes[7200] ~= nil, "the late answer counts")
 			end)
+			-- Fails if a bag item met at login, with no window open, is lost when its first request answers.
+			it("a bag item that answers its first request at login is read", function()
+				said = {}
+				local container = C_Container
+				C_Container = { GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end, GetContainerItemID = function() return 2201 end }
+				frames[#frames].script(frames[#frames], "BAG_UPDATE_DELAYED")
+				C_Container = container
+				h.scanned[2201] = 7201
+				frames[#frames].script(frames[#frames], "ITEM_DATA_LOAD_RESULT", 2201, true)
+				assert(h.db.met.recipes[7201] ~= nil and #said == 0, "the first answer was lost, or said: " .. tostring(said[1]))
+			end)
+			-- Fails if each change of a burst reads the whole bank again, or a bank closed before the read loses what came last.
+			it("a burst of bank changes is one read, and a bank closed first is read at the close", function()
+				local container, bank, run, queued = C_Container, C_Bank, RunNextFrame, {}
+				local reads, held = 0, 2202
+				C_Bank = { FetchPurchasedBankTabData = function(kind) if kind == 0 then reads = reads + 1 return { { ID = 6 } } end end }
+				Enum.BankType = { Character = 0, Account = 1 }
+				C_Container = { GetContainerNumSlots = function() return 1 end, GetContainerItemID = function() return held end }
+				h.scanned[2202], h.scanned[2203] = 7202, 7203
+				local ok, err = pcall(function()
+					Event("BANKFRAME_OPENED")
+					RunNextFrame = function(fn) queued[#queued + 1] = fn end
+					reads = 0
+					for _ = 1, 5 do Event("PLAYERBANKSLOTS_CHANGED") end
+					for _, fn in ipairs(queued) do fn() end
+					assert(reads == 1, "five changes cost " .. reads .. " reads")
+					held = 2203
+					Event("PLAYERBANKSLOTS_CHANGED")
+					Event("BANKFRAME_CLOSED")
+					assert(h.db.met.recipes[7203] ~= nil, "the last change before the close was lost")
+				end)
+				C_Container, C_Bank, RunNextFrame, Enum.BankType = container, bank, run, nil
+				for _, fn in ipairs(queued) do fn() end -- what the close left for the next frame
+				assert(ok, err)
+			end)
 			it("closing the bags says the line when only the bags saw the recipe", function()
 				said = {}
 				h.scanned[2106] = 7006
@@ -2900,7 +3008,7 @@ describe("simulation", function()
 			pns.GetRecipeFaction = function() return false end -- read from tooltip data
 			pns.GetRecipeLock = function() return false end
 			pns.NoteKnown, pns.NoteUnsourced = function() return false end, function() return false end -- Record.lua
-			pns.SourceRows, pns.SortTargets = function() return {} end, function() end -- nor RecipePanel.lua
+			pns.SourceRows, pns.SortPlaces = function() return {} end, function() end -- nor RecipePanel.lua
 			pns.PinShield, pns.HidePinShields, pns.RestorePinShields = function() end, function() end, function() end
 			pns.PinNavFrame = function(control) return control end
 			pns.db.found.recipes[101] = { { kind = "trainer", count = 1, skill = 30 } }
@@ -3129,6 +3237,15 @@ describe("simulation", function()
 			spot.x, spot.y = 0.75, 0.125
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			local pinned = details.Pins.mapButton.single
+			-- Fails if the details keep the skill a friend's report has since corrected.
+			local recipe, text = pns.panel.selected, nil
+			local skill = recipe.requiredSkill
+			local setText = details.Sub.SetText
+			details.Sub.SetText = function(_, shown) text = shown end
+			recipe.requiredSkill = 61
+			details:Fill(recipe, pns.panel.profession)
+			recipe.requiredSkill, details.Sub.SetText = skill, setText
+			assert(text and text:find("61", 1, true), "the details say " .. tostring(text))
 			pns.SourceRows = sourceRows
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			assert(pinned and pinned.target.x == 0.75 and pinned.target.y == 0.125,
@@ -3886,7 +4003,7 @@ describe("simulation", function()
 					GetItemIconByID = function() return 1 end, GetItemQualityByID = function() return 1 end }
 				Professions = { InLocalCraftingMode = function() return true end, GetFirstRecipe = function(r) return r end,
 					SetupOutputIconCommon = function() end, GetProfessionBackgroundAtlas = function() end }
-				pns.SourceRows, pns.SortTargets = function() return {} end, function() end
+				pns.SourceRows, pns.SortPlaces = function() return {} end, function() end
 				C_TradeSkillUI.GetRecipeSchematic = function() return schematic end
 				local standIn = CreateFrame
 				local function Measured(frame)
@@ -4876,6 +4993,27 @@ describe("simulation", function()
 				end)
 				pns.GetRecipeLock = kept
 				Relist(20)
+				assert(ok, err)
+			end)
+			-- Fails if a read goes on once its page turns to another profession, where the client answers for another player.
+			it("a read stops when the profession changes under it, and runs again after", function()
+				local run, queued = RunNextFrame, {}
+				local kept, reads = pns.GetRecipeLock, 0
+				local ok, err = pcall(function()
+					pns.ClearUnlearnedCache()
+					local realClock, tick = debugprofilestop, 0
+					debugprofilestop = function() tick = tick + 10 return tick end -- every slice ends at its first yield
+					RunNextFrame = function(fn) queued[#queued + 1] = fn end
+					local first = pns.GetUnlearnedRecipes(pns.panel.profession)
+					pns.CancelReads("test")
+					pns.GetRecipeLock = function(id) reads = reads + 1 return kept(id) end
+					for _ = 1, 50 do if #queued == 0 then break end table.remove(queued, 1)() end
+					debugprofilestop, RunNextFrame = realClock, run
+					assert(first == nil and reads == 0, "the read went on: " .. reads .. " locks read")
+					Relist(20)
+					assert(Listed() == ALL, "the list after the reread: " .. Listed())
+				end)
+				pns.GetRecipeLock, RunNextFrame = kept, run
 				assert(ok, err)
 			end)
 			-- Fails if a learned recipe whose skill-up answer is still loading holds back the list Already Known adds it to, or keeps
