@@ -388,6 +388,7 @@ function ns.PinsMixin:ShowTooltip(control)
 		GameTooltip:AddDoubleLine(source.label, source.place or "", HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
 			NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
 	end
+	if control.sources.note then GameTooltip_AddColoredLine(GameTooltip, control.sources.note, GRAY_FONT_COLOR, true) end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
@@ -831,7 +832,9 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	-- A rank row makes nothing and needs no reagents.
 	local schematic = not recipeInfo.isRank and C_TradeSkillUI.GetRecipeSchematic(recipeInfo.recipeID, false) or nil
 	local data = { schematic = schematic, reagents = {}, plain = {}, places = {}, sources = {} }
-	for _, row in ipairs(ns.SourceRows(recipeInfo)) do
+	local rows, note = ns.SourceRows(recipeInfo)
+	data.sources.note = note
+	for _, row in ipairs(rows) do
 		table.insert(row.target and data.places or data.plain, row)
 	end
 	ns.SortPlaces(data.places)

@@ -248,6 +248,8 @@ Build on a departure only once approved.
 - Show their vendor when the recipe has no other source and its item can be traded, as a copy can still come from another player.
 - Leave out an item bound when picked up, bound to a quest or an account, or not in the seed.
 - Put the faction's crest before the vendor's name in every tooltip, as Blizzard's quest tooltips do (`Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557`).
+- Say under it that a copy may be obtained through the Blackwater Auction House, in the list's and Map Pin's tooltips. The name is the `AuctionHouse` table's (1.60.1.71427), where Blizzard's translations are too. No API gives it.
+- Leave that line out for a self-found character (`C_PlayerInfo.IsSelfFoundActive`): the game keeps them out of auction houses.
 - Set no pin for it, and announce no find of it. A friend's counts in "Signal received!" with the rest.
 - Drop it once the player has a source of their own.
 

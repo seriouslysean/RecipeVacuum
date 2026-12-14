@@ -2059,13 +2059,23 @@ describe("simulation", function()
 	end)
 	-- Fails if a recipe only the other faction sells stays hidden while a copy can be traded, or shows when none can; if
 	-- that vendor stays beside a source of the player's own; if it shows without its faction's crest or can be pinned; or
-	-- if the player's own source, found later, no longer counts as the recipe's first.
+	-- if the player's own source, found later, no longer counts as the recipe's first. Also fails if the auction house's line
+	-- is missing under that vendor, or shows for any other recipe or a self-found character.
 	it("the other faction's vendor shows only for a tradable recipe with no other source, crested and never pinned", function()
 		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
 		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
+		local NOTE, selfFound, noted = "May be obtained through the Blackwater Auction House.", false, 0
+		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine" },
+			info = C_PlayerInfo, texture = C_Texture }
+		for _, name in ipairs(client.tip) do
+			client[name] = G[name] or false
+			G[name] = function(_, text) if text == NOTE then noted = noted + 1 end end
+		end
+		C_PlayerInfo = { IsSelfFoundActive = function() return selfFound end }
+		C_Texture = { GetAtlasInfo = function() return { width = 14, height = 14 } end }
 		b.seed = { taught = {}, tradable = { [TRADED] = 1 } }
 		b.db.npcs[RIVAL].positions = { [1429] = { x = 0.5, y = 0.5, seen = now } }
 		local function Vendor(npcID) return { kind = "vendor", npc = npcID, seen = now } end
@@ -2082,12 +2092,23 @@ describe("simulation", function()
 				local row = b.SourceRows({ recipeID = RECIPE })[1]
 				assert(row.label:find("<questlog-questtypeicon-horde>", 1, true) and row.place == "Map1429", "row " .. row.label)
 				assert(row.target == nil, "the other faction's vendor can be pinned")
+				selfFound = true
+				b.AddSourceLines({}, { recipeID = RECIPE }, true)
+				assert(noted == 0 and select(2, b.SourceRows({ recipeID = RECIPE })) == nil, "a self-found character is sent to the auction house")
+				selfFound = false
 				b.db.met.items[TRADED] = 1
 				assert(b.Traces("items", TRADED, Vendor(OWN), b.VisibleLayers()), "the first own source no longer counts")
 				b.db.met.items[TRADED] = nil
 			end
+			noted = 0
+			if case.shown then b.AddSourceLines({}, { recipeID = RECIPE }, true) end
+			local _, note = b.SourceRows({ recipeID = RECIPE })
+			local want = case.shown == RIVAL
+			assert(noted == (want and 1 or 0) and note == (want and NOTE or nil), case.name .. ": the auction house's line")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
+		for _, name in ipairs(client.tip) do G[name] = client[name] or nil end
+		C_PlayerInfo, C_Texture = client.info, client.texture
 		b.db.npcs[RIVAL].positions = {}
 		b.seed, CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap = saved.seed, saved.markup, saved.pin
 	end)
@@ -5318,6 +5339,27 @@ describe("simulation", function()
 				list.toggled = {}
 				Reread()
 				assert(ok, err)
+			end)
+			-- Fails if Map Pin's tooltip leaves out the line its recipe's sources carry, or keeps it for the next recipe.
+			it("Map Pin's tooltip says the line under the recipe's sources", function()
+				local realTip, realOwn, realLine, said = GameTooltip, pns.OwnTooltip, GameTooltip_AddColoredLine, {}
+				GameTooltip = setmetatable({}, { __index = function() return function() end end })
+				pns.OwnTooltip = function() end
+				GameTooltip_AddColoredLine = function(_, text) said[#said + 1] = text end
+				local sourceRows, details, shown = pns.SourceRows, pns.panel.Details, {}
+				local ok, err = pcall(function()
+					for index, note in ipairs({ "A note", false }) do
+						pns.SourceRows = function() return { { label = "Vendor " .. index } }, note or nil end
+						details:Fill(pns.panel.selected, pns.panel.profession)
+						said = {}
+						details.Pins:ShowTooltip(details.Pins.mapButton)
+						shown[index] = table.concat(said, "|")
+					end
+				end)
+				GameTooltip, pns.OwnTooltip, GameTooltip_AddColoredLine, pns.SourceRows = realTip, realOwn, realLine, sourceRows
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				assert(ok, err)
+				assert(shown[1] == "A note" and shown[2] == "", "said " .. tostring(shown[1]) .. ", then " .. tostring(shown[2]))
 			end)
 			-- Fails if a row's sources are added once at the hover: the game builds an item's tooltip again when its data
 			-- arrives and drops them, so an uncached item showed none (Mac, build 71139).

@@ -62,6 +62,7 @@ L["No recipes discovered yet"] = true
 L["Visit a trainer or vendor to discover recipes."] = true
 L["Recipes you have found and can still learn in this profession."] = true
 L["Press to mark this place on your map."] = true
+L["May be obtained through the Blackwater Auction House."] = true
 L["dev"] = true
 
 -- Options (Settings.lua)

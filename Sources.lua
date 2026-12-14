@@ -342,6 +342,13 @@ local function OtherFactionVendors(list, layer, itemIDs)
 	end
 end
 
+-- Where a copy of a recipe only the other faction's vendors sell can turn up; nil for any other recipe, and for a
+-- self-found character, whom the game keeps out of every auction house.
+function ns.AuctionNote(entries)
+	if not (entries and entries[1] and ns.IsOtherFactionNPC(entries[1])) or C_PlayerInfo.IsSelfFoundActive() then return nil end
+	return L["May be obtained through the Blackwater Auction House."]
+end
+
 function ns.GetSources(recipeInfo)
 	if not ns.db then
 		return nil
@@ -892,6 +899,8 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	for _, kind in ipairs(ns.sourceOrder) do
 		AddKindLines(tooltip, entries, kind, detailed, true)
 	end
+	local note = ns.AuctionNote(entries)
+	if note then GameTooltip_AddColoredLine(tooltip, note, GRAY_FONT_COLOR, true, MARK_TEXT_INDENT) end
 end
 
 -- Faction comes from the recipe's tooltip, a specialization from the made item's.
