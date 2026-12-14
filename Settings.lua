@@ -22,6 +22,16 @@ function ns.LevelRows()
 		end })
 end
 
+-- What a log's `state` line says: the choices that decide what is recorded, listed and announced.
+function ns.module.state()
+	local options, hidden = ns.options, {}
+	for _, filter in ipairs(ns.LIST_FILTERS or {}) do
+		if not ns.ListFilter(filter.key) then hidden[#hidden + 1] = filter.key end
+	end
+	return "level", options.sourceLevel, "alerts", options.alertLevel, "personal", options.selfFound, "open_map", options.openMap,
+		"filters_off", #hidden > 0 and table.concat(hidden, ",") or "none"
+end
+
 function ns.InitSettings()
 	local toolkit = ns.toolkit
 	local module = toolkit:RegisterModule(addonName)

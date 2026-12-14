@@ -98,6 +98,11 @@ local IsRecipeItem = ns.IsRecipeItem
 
 local Describe, Readable = toolkit.Describe, toolkit.Readable
 
+-- Whether the client gives a creature's or fight's name, never the name: the log takes a name for a player's.
+local function TextState(text)
+	return text == nil and "none" or not Readable(text) and "secret" or text == "" and "empty" or "readable"
+end
+
 local function DescribeAll(...)
 	local parts = {}
 	for index = 1, select("#", ...) do
@@ -377,7 +382,8 @@ local handlers = {
 			if creature and not corpsesNamed[creature] then
 				corpsesNamed[creature] = true -- once a session for each kind of creature
 				local tooltip = C_TooltipInfo.GetHyperlink("unit:" .. source)
-				toolkit:Trace(ns.module, "loot name", "source", source, "name", (Describe(tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines[1].leftText)))
+				local text = tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines[1].leftText
+				toolkit:Trace(ns.module, "loot name", "id", creature, "name_state", (TextState(text)))
 			end
 		end
 		-- A tester build keeps neither this line nor a slot's, so it does not write them.
@@ -400,16 +406,11 @@ handlers.START_LOOT_ROLL = function(rollID, rollTime, lootHandle)
 end
 -- Whether a boss's loot names the boss for everyone in the group. Nothing about the players is logged.
 handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, groupSize, success, units)
-	toolkit:Trace(ns.module, "boss end", "encounter", Describe(encounterID), "name", Describe(encounterName), "difficulty", Describe(difficultyID),
+	toolkit:Trace(ns.module, "boss end", "encounter", Describe(encounterID), "name_state", TextState(encounterName), "difficulty", Describe(difficultyID),
 		"group", Describe(groupSize), "success", Describe(success), "units", type(units) == "table" and #units or nil, Where())
-	for index, unit in ipairs(type(units) == "table" and units or {}) do
-		for key, value in pairs(unit) do
-			toolkit:Trace(ns.module, "boss unit", "n", index, "key", Describe(key), "value", (Describe(value)))
-		end
-	end
 end
 handlers.BOSS_KILL = function(encounterID, encounterName)
-	toolkit:Trace(ns.module, "boss kill", "encounter", Describe(encounterID), "name", Describe(encounterName), Where())
+	toolkit:Trace(ns.module, "boss kill", "encounter", Describe(encounterID), "name_state", TextState(encounterName), Where())
 end
 -- looter: whether the event's looter reads as the player, which the pairing in Record.lua depends on; never the name.
 handlers.ENCOUNTER_LOOT_RECEIVED = function(encounterID, itemID, _, _, looter)
@@ -477,7 +478,7 @@ ns.tester = toolkit.IsTester(ns.module)
 ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true, CHAT_MSG_LOOT = true, UNIT_DIED = true, CHAT_MSG_OPENING = true, UNIT_SPELLCAST_SUCCEEDED = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
-for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "creature name", "dungeon names", "dungeon line", "name lookups", "object name", "group loot", "loot rules", "opening seen", "loot name", "boss end", "boss unit", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
+for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "creature name", "dungeon names", "dungeon line", "name lookups", "object name", "group loot", "loot rules", "opening seen", "loot name", "boss end", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
 	"level choice", "level chosen", "cursor moved", "item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped", "share alert" }) do
 	ns.module.testerKeep[event] = true
 end

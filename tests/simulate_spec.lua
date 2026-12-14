@@ -2566,6 +2566,8 @@ describe("simulation", function()
 			-- Fails if a merge says its line at once, if two batches say two lines, or if the count or the tail is wrong.
 			it("two batches from two peers say nothing at merge and one line at the next transition", function()
 				Begin()
+				local level = h.options.sourceLevel
+				h.options.sourceLevel = h.LEVEL.FRIENDS
 				Teach(2300, 7300); Teach(2301, 7301); Teach(2302, 7302)
 				h.ResetRecipeItems()
 				h.db.met.recipes[7301] = h.LEVEL.SELF -- come across, with no source: the merge traces it
@@ -2576,7 +2578,25 @@ describe("simulation", function()
 				assert(#said == 1 and said[1] == "Signal received! 3 sources siphoned from friends! 1 entry traced!",
 					"one line for both batches, said " .. tostring(said[1]) .. " x" .. #said)
 				Transition()
+				h.options.sourceLevel = level
 				assert(#said == 1, "the bucket is empty once said")
+			end)
+			-- Fails if friends' finds a player chose not to see are announced, or are dropped instead of kept for later.
+			it("friends' finds at Self Found are kept without a line", function()
+				Begin()
+				local level = h.options.sourceLevel
+				h.options.sourceLevel = h.LEVEL.SELF
+				Teach(2303, 7303)
+				h.ResetRecipeItems()
+				h.share:Merge({ { k = "vendor", i = 2303, n = 9303 } }, 1)
+				Transition()
+				local quiet, hidden = #said == 0, #h.GetItemSources(2303) == 0
+				h.options.sourceLevel = h.LEVEL.FRIENDS
+				Transition()
+				local shown = #h.GetItemSources(2303) == 1
+				h.options.sourceLevel = level
+				assert(quiet and #said == 0, "said " .. tostring(said[1]))
+				assert(hidden and shown, "hidden at Self Found " .. tostring(hidden) .. ", shown at Friends " .. tostring(shown))
 			end)
 			-- Fails if the count leaves out a source new to the shared layer (one for a recipe of a profession the character
 			-- lacks, or one the player found too: 311 rows merged said "1 source", 2026-12), or counts a row that adds none to it:

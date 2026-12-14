@@ -264,10 +264,9 @@ migrations[8] = function(db)
 	db.shareWithFriends = nil
 end
 
--- Schema 9 splits sending from the level; a player at Self Found keeps not sending.
-migrations[9] = function(db)
-	db.shareFinds = db.sourceLevel ~= ns.LEVEL.SELF
-end
+-- Schema 9 split sending from the level and wrote the answer down. No player had given one, so none is written: finds are
+-- sent unless a player turned sending off.
+migrations[9] = function() end
 
 -- Old trainer rank records may name a rank already known. They cannot be told apart,
 -- so all go and the next visits record them again.

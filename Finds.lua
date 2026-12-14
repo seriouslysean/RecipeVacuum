@@ -211,7 +211,8 @@ function ns.SayShared()
 	SayNewerRelease()
 	local sources, traced, batches = news.sources, news.traced, news.batches
 	news.sources, news.traced, news.batches = 0, 0, 0
-	if sources == 0 or ns.options.alertLevel == ns.ALERT.OFF then return end
+	-- Friends' finds the list does not show are kept without a word.
+	if sources == 0 or ns.options.alertLevel == ns.ALERT.OFF or not ns.toolkit.TakesFriends(ns.options) then return end
 	ns.toolkit:Trace(ns.module, "share alert", "sources", sources, "traced", traced, "batches", batches)
 	local voice = ns.voice
 	if traced > 0 then

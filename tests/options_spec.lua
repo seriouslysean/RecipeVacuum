@@ -171,6 +171,12 @@ describe("options per character", function()
 		assert(second.share:Offer("O"):find(" 0%-0 A+ 0$"), "so a peer is offered no collection, no generation and no revision")
 	end)
 
+	-- Fails if an old save at Self Found, whose player was never asked about sending, loads with it off.
+	it("a save from before Share My Finds still sends", function()
+		local ns = login({ schema = 7, shareWithFriends = false }, nil)
+		assert(ns.options.sourceLevel == ns.LEVEL.SELF and ns.toolkit:SharesFinds(ns.module) == true, "the old level turned sending off")
+	end)
+
 	-- Fails if Chat Alerts, which friends' finds use too, is greyed while Track Personal Finds is off.
 	it("Chat Alerts does not wait on Track Personal Finds", function()
 		local ns = login(nil, nil)

@@ -187,7 +187,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 6 | Recipe item links made again from the tooltip's ID |
 | 7 | Full Color Source Icons option removed |
 | 8 | Two source modes become three levels (`sourceLevel`) |
-| 9 | Sending becomes its own option (`shareFinds`), off at Self Found |
+| 9 | Sending split from the level; nothing is written now |
 | 10 | Trainer rank records dropped, to be recorded with the skill-step check |
 | 11 | Options of the old recipe-list rows and `levelTipSeen` removed |
 | 12 | `panelStep` removed |
