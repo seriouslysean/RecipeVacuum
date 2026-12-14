@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.1.0-beta.8 (2026-12-14)
+
+### Added
+
+- Announce in chat when another player has a newer Recipe Vacuum than yours
+
+### Changed
+
+- Optimize sending finds to friends
+- Shorten the stutter at trainers for professions you haven't learned
+
+### Fixed
+
+- Share only the NPC locations and factions you've seen yourself
+
 ## v0.1.0-beta.7 (2026-12-12)
 
 ### Changed
