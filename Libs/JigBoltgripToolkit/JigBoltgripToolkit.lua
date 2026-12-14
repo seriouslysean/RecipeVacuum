@@ -6,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 142
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 143
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -309,23 +309,29 @@ end
 local BURST_SECONDS = 10
 lib.blockBursts = lib.blockBursts or {} -- by the addon the game blamed and the module its stack names
 
+-- A new burst, for the caller to report and give its module; nil inside one, whose count goes on. Each call is filed by
+-- its own stack, so another module's fault under the same blame gets its own report.
+local function NewBurst(name, stack, addon, again, ...)
+	local _, tag = BlameFromStack(ReadableStack(stack), addon)
+	local key = name .. tag
+	local burst, now = lib.blockBursts[key], GetTime()
+	if not burst or now - burst.at >= BURST_SECONDS then
+		burst = { at = now, count = 1, nextLine = 2 }
+		lib.blockBursts[key] = burst
+		return burst
+	end
+	burst.at, burst.count = now, burst.count + 1
+	if burst.module and burst.count == burst.nextLine then
+		burst.nextLine = burst.nextLine * 2
+		lib:Log(burst.module, Scrub(lib.LogLine(again, "count", burst.count, ...)))
+	end
+end
+
 -- Methods, so a newer copy's handler replaces an older copy's on the one listener.
 function lib:OnBlocked(event, addon, action)
-	-- Each block is filed by its own stack, so another module's fault under the same blame gets its own report.
-	local stack, now = ReadableStack(debugstack(3, 12, 0)), GetTime()
-	local _, tag = BlameFromStack(stack, addon)
-	local key = tostring(addon) .. tag
-	local burst = self.blockBursts[key]
-	if burst and now - burst.at < BURST_SECONDS then
-		burst.at, burst.count = now, burst.count + 1
-		if burst.module and burst.count == burst.nextLine then
-			burst.nextLine = burst.nextLine * 2
-			self:Log(burst.module, Scrub(lib.LogLine("blocked again", "count", burst.count, "addon", addon, "call", action)))
-		end
-		return
-	end
-	burst = { at = now, count = 1, nextLine = 2 }
-	self.blockBursts[key] = burst
+	local stack = debugstack(3, 12, 0)
+	local burst = NewBurst(tostring(addon), stack, addon, "blocked again", "addon", addon, "call", action)
+	if not burst then return end
 	local line = lib.LogLine("blocked", "event", event, "addon", addon, "call", action)
 	local fields = lib.fullBuild and self:ScanTaint() or {}
 	local extra = { lib.LogLine("tainted fields", "count", #fields, "capped", #fields >= TAINT_MAX) }
@@ -336,10 +342,15 @@ end
 -- A field an addon wrote does no harm until a fight blocks what reads it, so a full build also looks while nothing is
 -- wrong: as the options close and as the input device changes. Only at the gamepad's bindings, whose every entry was
 -- tainted in the fault this is for: a walk of every root took about 200 ms on the Deck and found the fields any addon's
--- own rows and frames have (decision 0122). Never in a fight. The line says what the scan cost.
+-- own rows and frames have (decision 0122). Never in a fight: one asked for there runs as the fight ends. The line says
+-- what the scan cost.
 local SCAN_PATHS = 5 -- for each addon
 function lib:WatchTaint(why)
-	if not lib.fullBuild or InCombatLockdown() then return end
+	if not lib.fullBuild then return end
+	if InCombatLockdown() then
+		self.scanAfterFight = why
+		return
+	end
 	local started, rows = debugprofilestop(), {}
 	local bindings = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
 	-- From depth 2, where the walk from GamepadSharedUtility reaches it.
@@ -379,13 +390,84 @@ function lib:OnDeviceChanged()
 	end)
 end
 
-function lib:OnInterfaceBlocked(text, stack)
-	LogBlamed(lib.LogLine("interface blocked", "text", text), stack)
+-- A refusal came before both faults seen on the Deck, so the bindings are looked at after each burst of them. heard is the
+-- refusal itself; without it the call is the chat line, which says nothing new once refusals are heard.
+function lib:OnInterfaceBlocked(text, stack, heard)
+	if lib.refusalsHooked and not heard then return end
+	-- A blocked call's own event ends in the same function (Blizzard_Game, EventRouting.lua), and OnBlocked has it.
+	if lib.Readable(stack) and stack:find("Blizzard_Game/", 1, true) then return end
+	local burst = NewBurst("interface", stack, nil, "interface blocked again")
+	if not burst then return end
+	burst.module = LogBlamed(lib.LogLine("interface blocked", "text", text), stack)
+	C_Timer.After(0, function() lib:WatchTaint("interface_blocked") end)
 end
 
 function lib:OnLuaError(message, stack)
 	LogBlamed(lib.LogLine("lua error", "message", message), stack or tostring(message))
 end
+
+-- Why a window at an NPC is slow to fill: for a few seconds after one opens, a full build reads each frame's length and
+-- what the game's profiler charges to addons, so a wait on the game or its server reads apart from addon work. The frame
+-- runs only for those seconds (decision 0125).
+local WINDOW_SECONDS, LONG_FRAME_MS, LONG_FRAME_LINES, LONG_FRAME_ADDONS = 3, 50, 5, 3
+
+local function EndWindowWatch()
+	local watch = lib.windowWatch
+	if not watch then return end
+	lib.windowWatch = nil
+	lib.windowFrame:Hide()
+	if watch.frames == 0 then return end -- two events opened the one window
+	lib:LogAll("window frames", "window", watch.window, "seconds", watch.seconds, "frames", watch.frames, "long", watch.long,
+		"worst_ms", watch.worst, "addons_ms", watch.addons)
+end
+
+local function OnWindowFrame(_, elapsed)
+	local watch, metric = lib.windowWatch, Enum.AddOnProfilerMetric.LastTime
+	if not watch then return end
+	-- A frame's length is known on the next one, so a call in the frame that opened the window gives the one before it.
+	if watch.opened == GetTime() then return end
+	local ms, addons = elapsed * 1000, C_AddOnProfiler.GetOverallMetric(metric)
+	watch.frames, watch.seconds = watch.frames + 1, watch.seconds + elapsed
+	watch.worst, watch.addons = math.max(watch.worst, ms), watch.addons + addons
+	if ms >= LONG_FRAME_MS then
+		watch.long = watch.long + 1
+		if watch.long <= LONG_FRAME_LINES then
+			local top = {}
+			for index, row in ipairs(C_AddOnProfiler.GetTopKAddOnsForMetric(metric, LONG_FRAME_ADDONS)) do
+				top[index] = ("%s:%.1f"):format(row.addOnName, row.metricValue)
+			end
+			lib:LogAll("long frame", "window", watch.window, "after_s", watch.seconds, "frame_ms", ms,
+				"game_ms", C_AddOnProfiler.GetApplicationMetric(metric), "addons_ms", addons, "top", table.concat(top, ","))
+		end
+	end
+	if watch.seconds >= WINDOW_SECONDS then EndWindowWatch() end
+end
+
+local function WatchWindow(kind)
+	if not (C_AddOnProfiler and C_AddOnProfiler.IsEnabled()) then return end
+	EndWindowWatch()
+	local window = kind
+	for name, value in pairs(Enum.PlayerInteractionType) do
+		if value == kind then window = name end
+	end
+	lib.windowWatch = { window = window, opened = GetTime(), frames = 0, seconds = 0, long = 0, worst = 0, addons = 0 }
+	lib.windowFrame = lib.windowFrame or CreateFrame("Frame")
+	lib.windowFrame:SetScript("OnUpdate", OnWindowFrame)
+	lib.windowFrame:Show()
+end
+
+-- The listener's events in a full build, beside the blocks every working build hears.
+local FULL_EVENTS = {
+	GAME_PAD_ACTIVE_CHANGED = function() lib:OnDeviceChanged() end,
+	PLAYER_INTERACTION_MANAGER_FRAME_SHOW = WatchWindow,
+	-- Blizzard opens the trainer from its own event on this client (Blizzard_Game/Camelot/EventRouting.lua).
+	TRAINER_SHOW = function() WatchWindow(Enum.PlayerInteractionType.Trainer) end,
+	PLAYER_REGEN_ENABLED = function()
+		local why = lib.scanAfterFight
+		lib.scanAfterFight = nil
+		if why then lib:WatchTaint(why) end
+	end,
+}
 
 local function EnableWorkingBuild(tester)
 	-- A tester build changes none of the player's settings and watches no d-pad.
@@ -400,10 +482,12 @@ local function EnableWorkingBuild(tester)
 		lib.blockedListener:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 		lib.blockedListener:RegisterEvent("CVAR_UPDATE")
 	end
-	-- Outside `first`: an older copy's listener does not have this event.
-	if not tester then lib.blockedListener:RegisterEvent("GAME_PAD_ACTIVE_CHANGED") end
+	-- Outside `first`: an older copy's listener does not have these.
+	if not tester then
+		for event in pairs(FULL_EVENTS) do lib.blockedListener:RegisterEvent(event) end
+	end
 	lib.blockedListener:SetScript("OnEvent", function(_, event, addon, action)
-		if event == "GAME_PAD_ACTIVE_CHANGED" then return lib:OnDeviceChanged() end
+		if FULL_EVENTS[event] then return FULL_EVENTS[event](addon) end
 		if event == "CVAR_UPDATE" then
 			if lib.fullBuild and WORKING_CVARS[addon] then ApplyWorkingCVars() end -- another addon reverted one
 			return
@@ -429,6 +513,13 @@ local function EnableWorkingBuild(tester)
 					lib:OnLuaError(message, stack and not issecretvalue(stack) and stack or nil)
 				end
 			end)
+		end)
+	end
+	-- Blizzard prints that line once a session (ChatFrameUtilOverrides.lua), so a full build hears the refusal itself.
+	if not tester and not lib.refusalsHooked and DisplayInterfaceActionBlockedMessage then
+		lib.refusalsHooked = true
+		hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
+			lib:OnInterfaceBlocked(INTERFACE_ACTION_BLOCKED, debugstack(3, 12, 0), true)
 		end)
 	end
 	if not tester and not lib.optionsWatched then
