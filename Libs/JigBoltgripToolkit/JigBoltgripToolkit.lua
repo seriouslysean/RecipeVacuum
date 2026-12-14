@@ -6,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 143
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 144
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -411,10 +411,29 @@ end
 -- runs only for those seconds (decision 0125).
 local WINDOW_SECONDS, LONG_FRAME_MS, LONG_FRAME_LINES, LONG_FRAME_ADDONS = 3, 50, 5, 3
 
+local function TopAddOns()
+	local top = {}
+	for index, row in ipairs(C_AddOnProfiler.GetTopKAddOnsForMetric(Enum.AddOnProfilerMetric.LastTime, LONG_FRAME_ADDONS)) do
+		top[index] = ("%s:%.1f"):format(row.addOnName, row.metricValue)
+	end
+	return table.concat(top, ",")
+end
+
+-- The addons' time read with a frame's length was not that frame's (docs/game.md), so a long frame's line waits one frame
+-- and gives the readings on both sides.
+local function WriteLongFrame(watch, after, topAfter)
+	local long = watch.held
+	if not long then return end
+	watch.held = nil
+	lib:LogAll("long frame", "window", watch.window, "after_s", long.after, "frame_ms", long.ms, "game_ms", long.game,
+		"addons_before_ms", long.before, "addons_ms", long.addons, "addons_after_ms", after, "top", long.top, "top_after", topAfter)
+end
+
 local function EndWindowWatch()
 	local watch = lib.windowWatch
 	if not watch then return end
 	lib.windowWatch = nil
+	WriteLongFrame(watch)
 	lib.windowFrame:Hide()
 	if watch.frames == 0 then return end -- two events opened the one window
 	lib:LogAll("window frames", "window", watch.window, "seconds", watch.seconds, "frames", watch.frames, "long", watch.long,
@@ -429,17 +448,15 @@ local function OnWindowFrame(_, elapsed)
 	local ms, addons = elapsed * 1000, C_AddOnProfiler.GetOverallMetric(metric)
 	watch.frames, watch.seconds = watch.frames + 1, watch.seconds + elapsed
 	watch.worst, watch.addons = math.max(watch.worst, ms), watch.addons + addons
+	if watch.held then WriteLongFrame(watch, addons, TopAddOns()) end
 	if ms >= LONG_FRAME_MS then
 		watch.long = watch.long + 1
 		if watch.long <= LONG_FRAME_LINES then
-			local top = {}
-			for index, row in ipairs(C_AddOnProfiler.GetTopKAddOnsForMetric(metric, LONG_FRAME_ADDONS)) do
-				top[index] = ("%s:%.1f"):format(row.addOnName, row.metricValue)
-			end
-			lib:LogAll("long frame", "window", watch.window, "after_s", watch.seconds, "frame_ms", ms,
-				"game_ms", C_AddOnProfiler.GetApplicationMetric(metric), "addons_ms", addons, "top", table.concat(top, ","))
+			watch.held = { after = watch.seconds, ms = ms, game = C_AddOnProfiler.GetApplicationMetric(metric), before = watch.last,
+				addons = addons, top = TopAddOns() }
 		end
 	end
+	watch.last = addons
 	if watch.seconds >= WINDOW_SECONDS then EndWindowWatch() end
 end
 
