@@ -25,7 +25,7 @@ describe("options per character", function()
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 		end
 		-- The options page itself needs the client's Settings; the source rows, which set the level a load ends on, do not.
-		ns.InitSettings = ns.LevelRows
+		ns.InitSettings = ns.LevelRow
 		for _, fn in ipairs(loaded) do fn() end
 		return ns
 	end
@@ -54,7 +54,7 @@ describe("options per character", function()
 
 	-- The options an account saved before schema 15; the player had picked Public and turned alerts off.
 	local function oldAccount()
-		return { schema = 14, sourceLevel = 3, shareFinds = false, selfFound = true, announceNewFinds = false,
+		return { schema = 14, sourceLevel = 3, selfFound = true, announceNewFinds = false,
 			met = { recipes = { [101] = 3 }, items = {} } }
 	end
 
@@ -62,7 +62,6 @@ describe("options per character", function()
 		local account = oldAccount()
 		local ns = login(account, nil)
 		assert(ns.options.sourceLevel == 2, "Public is not offered: it loads as Friends")
-		assert(ns.toolkit:SharesFinds(ns.module) == false and account.shareFinds == false, "the account's sharing choice holds, for the account")
 		assert(ns.options.alertLevel == ns.ALERT.OFF, "the account's alerts turned off are copied as None")
 		assert(account.sourceLevel == nil, "the account no longer holds the option")
 		assert(account.met.recipes[101] == 3, "a recipe met at Public stays saved")
@@ -72,7 +71,6 @@ describe("options per character", function()
 	it("a new install waits on Self Found until its player chooses, and a player with options is not asked", function()
 		local fresh = login(nil, nil)
 		assert(fresh.options.levelPicked == false and fresh.options.sourceLevel == 1, "a new install waits on Self Found")
-		assert(fresh.toolkit:SharesFinds(fresh.module) == true, "its own finds are sent from the start")
 		local kept = login(RecipeVacuumDB, { schema = 15, sourceLevel = 2 })
 		assert(kept.options.levelPicked == true and kept.options.sourceLevel == 2, "a character with options is not asked")
 		assert(login(oldAccount(), nil).options.levelPicked == true, "an account with options to start from is not asked")
@@ -161,22 +159,6 @@ describe("options per character", function()
 		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
 
-	-- Fails if a character with Share My Finds on could send what a character with it off found (kit decision 0103).
-	it("Share My Finds off on one character is off on the next", function()
-		local account = { schema = 17, found = { recipes = {}, items = {} } }
-		local first = login(account, { schema = 17, sourceLevel = 2, shareFinds = false })
-		assert(first.toolkit:SharesFinds(first.module) == false, "off on the character that chose it")
-		local second = login(account, { schema = 17, sourceLevel = 2, shareFinds = true })
-		assert(second.toolkit:SharesFinds(second.module) == false and account.shareFinds == false, "and off on another, whatever that one held")
-		assert(second.share:Offer("O"):find(" 0%-0 A+ 0$"), "so a peer is offered no collection, no generation and no revision")
-	end)
-
-	-- Fails if an old save at Self Found, whose player was never asked about sending, loads with it off.
-	it("a save from before Share My Finds still sends", function()
-		local ns = login({ schema = 7, shareWithFriends = false }, nil)
-		assert(ns.options.sourceLevel == ns.LEVEL.SELF and ns.toolkit:SharesFinds(ns.module) == true, "the old level turned sending off")
-	end)
-
 	-- Fails if Chat Alerts, which friends' finds use too, is greyed while Track Personal Finds is off.
 	it("Chat Alerts does not wait on Track Personal Finds", function()
 		local ns = login(nil, nil)
@@ -189,19 +171,6 @@ describe("options per character", function()
 		assert(loadfile(repo .. "/Settings.lua"))("RecipeVacuum", ns)
 		ns.InitSettings()
 		assert(alerts and alerts.under == nil, "Chat Alerts sits under " .. tostring(alerts and alerts.under))
-	end)
-
-	-- Fails if the start value an older schema set aside for new characters can switch the account's answer back.
-	it("a new character cannot switch Share My Finds for the account", function()
-		local account = { schema = 17, found = { recipes = {}, items = {} }, shareFinds = true,
-			newCharacter = { sourceLevel = 2, shareFinds = false } }
-		local new = login(account, nil)
-		assert(account.newCharacter.shareFinds == nil and account.shareFinds == false, "the old start value is taken back once, off winning")
-		account.shareFinds = true -- the options' answer, given after
-		local later = login(account, nil)
-		assert(later.toolkit:SharesFinds(later.module) and not later.share:Offer("O"):find(" 0%-0 A+ 0$"),
-			"and a character made later leaves the account's answer alone: its finds are offered")
-		assert(new ~= nil)
 	end)
 
 	it("a second character keeps its own option after the first changes it", function()

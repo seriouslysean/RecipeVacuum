@@ -626,6 +626,7 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	--@end-debug@
 	--@debug@
 	-- Written only when it changes: each details draw calls it, most with the same controls.
+	if not ns.toolkit:Keeps(ns.module, "map controls") then return end
 	part = debugprofilestop()
 	local function Changed(...)
 		local key = strjoin("|", tostringall(...))

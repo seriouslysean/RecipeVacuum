@@ -1225,6 +1225,19 @@ check("the embedded tests folder holds only the toolkit's shared files", #strays
 
 -- 3. Load the addon on the kit's stand-ins and read what it hands the kit.
 local client = dofile(kitDir .. "/tests/stubs.lua")
+-- JBT_BUILD=beta or release: the addon as a player gets it. The packager leaves the debug blocks in and stamps the TOC
+-- (module-release.yml), so what is shown there is whatever the stamp does not switch off.
+local BUILD = os.getenv("JBT_BUILD")
+assert(BUILD == nil or BUILD == "beta" or BUILD == "release", "JBT_BUILD is beta or release")
+if BUILD then
+	local version = BUILD == "beta" and "1.0.0-beta.1" or "1.0.0"
+	local real = C_AddOns.GetAddOnMetadata
+	C_AddOns.GetAddOnMetadata = function(addon, field)
+		if field == "X-Toolkit-Build" then return "tester" end
+		if field == "Version" then return version end
+		return real(addon, field)
+	end
+end
 for _, name in ipairs(savedNames) do
 	client.unset[name] = true
 end
@@ -1381,11 +1394,28 @@ end
 local function Str(value) return type(value) == "string" and value or nil end
 local function Words(text) return select(2, text:gsub("%S+", "")) end
 local function Flag(list, row, why) list[#list + 1] = ("%q %s"):format(row, why) end
--- A section whose heading is not in the locale file is a working-build test page (its text is written in place inside
--- --@debug@ blocks, which releases drop), so the release rules skip it.
-local function Released(section)
+-- A section whose heading is neither in the locale file nor one of Blizzard's strings is a working-build test page, whose text
+-- is written in place: the rules skip it in a working build, and a player's build must not have one.
+-- One of Blizzard's counts only when the addon's code names its global: "Debug" is the value of one too.
+local blizzardStrings, code = {}, {}
+for _, file in ipairs(files) do code[#code + 1] = Read(addonDir .. "/" .. file) or "" end
+code = table.concat(code, "\n")
+for name, value in pairs(dofile(kitDir .. "/tests/globalstrings.lua")) do
+	if code:find(name, 1, true) and code:find("heading = " .. name .. "%f[^%w_]") then blizzardStrings[value] = true end
+end
+local function Named(section)
 	local heading = Str(section.heading)
-	return not heading or english[heading] == true
+	return not heading or english[heading] == true or blizzardStrings[heading] == true
+end
+local function Released(section) return BUILD ~= nil or Named(section) end
+if BUILD then
+	local found = {}
+	for addon, sections in pairs(pages) do
+		for _, section in ipairs(sections) do
+			if not Named(section) then found[#found + 1] = ("%s %q"):format(addon, section.heading) end
+		end
+	end
+	check("a player's build has no working-build section (gate it on toolkit.IsTester)", #found == 0, table.concat(found, "; "))
 end
 -- Each test gets (row, section, index of the row, list of problems, row name) and adds to the list.
 local OPTION_RULES = {

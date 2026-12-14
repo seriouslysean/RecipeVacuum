@@ -101,7 +101,6 @@ describe("simulation", function()
 		geterrorhandler = geterrorhandler or function() return error end
 		dofile(repo .. "/Libs/AceLocale-3.0/AceLocale-3.0.lua")
 		assert(loadfile(repo .. "/Locales/enUS.lua"))("RecipeVacuum", {})
-		dofile(repo .. "/Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua")
 		C_Timer = { NewTimer = function() return { Cancel = function() end } end, After = function(_, fn) fn() end }
 		GetTime = function() return clock end
 		UNKNOWN, UNKNOWNOBJECT = "Unknown", "Unknown"
@@ -120,6 +119,7 @@ describe("simulation", function()
 		  function f:Hide() self.shown = false end
 		  function f:HookScript() end -- the kit's working-build event log hooks every frame
 		  frames[#frames + 1] = f; return f end
+		dofile(repo .. "/Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua")
 		GetNumLootItems = function() return #loot end
 		GetLootSlotType = function(i) return loot[i].type end
 		GetLootSlotLink = function(i) return loot[i].link end

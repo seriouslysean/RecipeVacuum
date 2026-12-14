@@ -31,7 +31,7 @@ Nearest first. The label is where a find starts. Trusted is where it climbs to.
 ## The rules
 
 - Take every client as honest. No one falsifies addon data.
-- Send my own finds always, while Share My Finds is on.
+- Send my own finds always.
 - Let every new person who saw it move a find up, from any label.
 - Make a find Trusted once two different people saw it, whatever their labels. Start at two, and settle the number from real counts.
 - Pass on another player's find only once it is Trusted.

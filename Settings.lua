@@ -9,13 +9,12 @@ table.insert(ns.commands, 1, { action = "export", label = L["Copy Recipe Sources
 	ns.ExportFinds()
 end })
 
--- The kit's two source rows. Public is not among them while no
+-- The kit's source row. Public is not a choice while no
 -- data ships, so the kit loads a saved Public as Friends.
-function ns.LevelRows()
+function ns.LevelRow()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
 		self = L["Tracks only recipes you see for yourself."], friends = true,
-		shareTooltip = L["Sends what you find to party, guild and friends who use Recipe Vacuum."],
-		shareNote = L["Others can tell your characters are one player, and see where you found drops and fish."],
+		shareNote = L["Party, guild and friends see your finds, their locations and that your characters are one player."],
 		onChange = function()
 			ns.ChoiceMade()
 			ns.SourcesChanged()
@@ -35,9 +34,8 @@ end
 function ns.InitSettings()
 	local toolkit = ns.toolkit
 	local module = toolkit:RegisterModule(addonName)
-	local level, shareFinds = ns.LevelRows()
 	toolkit:BuildOptions(module, ns.options, {
-		{ heading = L["Recipe Sources"], place = "sources", rows = { level, shareFinds } },
+		{ heading = L["Recipe Sources"], place = "sources", rows = { ns.LevelRow() } },
 		{ heading = L["Personal Finds"], place = "features", rows = {
 			{ kind = "checkbox", key = "selfFound", label = L["Track Personal Finds"], default = true,
 				tooltip = L["Remembers the trainers, vendors, quests and loot you see, for all your characters."] },

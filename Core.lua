@@ -264,8 +264,7 @@ migrations[8] = function(db)
 	db.shareWithFriends = nil
 end
 
--- Schema 9 split sending from the level and wrote the answer down. No player had given one, so none is written: finds are
--- sent unless a player turned sending off.
+-- Schemas 9 and 18 change nothing.
 migrations[9] = function() end
 
 -- Old trainer rank records may name a rank already known. They cannot be told apart,
@@ -342,15 +341,7 @@ migrations[17] = function(db)
 	end
 end
 
--- Schema 18: Share My Finds is the account's. The start value schema 15 set aside for new characters
--- is taken back, off winning, so a new character can never switch the account's answer.
-migrations[18] = function(db)
-	local start = db.newCharacter
-	if start and start.shareFinds ~= nil then
-		if start.shareFinds == false then db.shareFinds = false end
-		start.shareFinds = nil
-	end
-end
+migrations[18] = migrations[9]
 
 -- Schema 19: a build before it refused a drop placed by its dungeon alone and moved past it,
 -- so every peer is asked again from the start. Rows already held merge to nothing.

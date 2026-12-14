@@ -373,6 +373,5 @@ ns.share = ns.toolkit:NewShare(ns.module, {
 	wire = WireRow,
 	validate = ValidRow,
 	merge = MergeFinds,
-	options = function() return ns.options end, -- sent while Share My Finds is on, taken in at Friends and above
 	changed = function() ns.SourcesChanged() end,
 })
