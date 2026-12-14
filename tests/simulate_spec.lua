@@ -517,6 +517,7 @@ describe("simulation", function()
 	-- 3d. Trainers (Record.lua): one available recipe service; a hidden "used" row appears only while the filter shows learned services.
 	describe("trainers", function()
 		local visitFrame, toggles, timers, services, usedOn = nil, 0, {}, nil, false
+		local trainerLine, heldLine, caps
 		local function show(event, ...) visitFrame.script(visitFrame, event, ...) end
 		local function settle() while #timers > 0 do table.remove(timers, 1)() end end
 		local function visit(npcID, rescan)
@@ -548,6 +549,20 @@ describe("simulation", function()
 			Enum.TooltipDataType.Spell = Enum.TooltipDataType.Spell or 1
 			C_TooltipInfo.GetTrainerService = function(i) return { type = Enum.TooltipDataType.Spell, id = services[i] and services[i].spell } end
 			target.player = "Player-1-00000001"
+			trainerLine = a.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(9001))
+			heldLine, caps = trainerLine, a.GetProfessionCaps
+			a.GetProfessionCaps = function() return { [heldLine] = 75 } end
+		end)
+		teardown(function() a.GetProfessionCaps = caps end)
+		-- Fails if a character without the trainer's profession flips the window's filter for rows that cannot exist, or if that
+		-- visit marks the trainer done for a character who has the profession.
+		it("a trainer of a profession the character lacks reads no learned services until one who has it visits", function()
+			toggles, heldLine = 0, trainerLine + 1
+			visit(1247)
+			local lacking = toggles
+			heldLine = trainerLine
+			visit(1247)
+			assert(lacking == 0 and toggles == 1, ("none without the profession, one with it (%d, %d)"):format(lacking, toggles))
 		end)
 		-- Fails if a complete read that finds no learned rows is not kept as done, so every visit toggles the filter (the Deck: 3 passes, 2 visits).
 		it("a read that finds no learned rows is done: a later visit reads nothing", function()

@@ -678,6 +678,11 @@ end
 
 function QueueLearned(npc, hadRecipes, line, unproven)
 	if learnedQueued then return end
+	-- No learned row can exist without the profession. Not kept as done, so a character who has it still reads.
+	if line and not ns.GetProfessionCaps()[line] then
+		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "no_profession", "line", line)
+		return
+	end
 	local read = ns.db.learnedReads[npc.npcID]
 	if not read and learned[npc.npcID] and learned[npc.npcID].done then return end -- this session's reads ran out on gaps
 	if read then

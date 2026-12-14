@@ -209,6 +209,7 @@ Build on a departure only once approved.
 
 - Never hold a filter change across frames: `TRAINER_UPDATE` rebuilds the list, and it flickered (Deck, 2026-11-27).
 - Read learned services once a visit, in one-frame passes, "used" on and off in the same frame.
+- Skip that read when the character lacks the trainer's profession: it can find nothing, and cost 28 to 36 ms (Deck, 3552ced). Leave the trainer unread for a character who has it.
 - Size a pass by tooltip time (`LEARNED_PASS_MS`): by whole-pass time, 18 services took 18 passes, now two (Deck, 0697d24).
 - Accept a pass over the 5 ms bar: its two filter calls take 19 to 24 ms (Deck, 2026-11-29).
 - Read again on an empty list: otherwise no learned recipe got its trainer (Deck, 2026-11-29).
