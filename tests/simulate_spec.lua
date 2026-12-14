@@ -884,7 +884,7 @@ describe("simulation", function()
 		-- The profession's read of the client, which reads learned recipes 1 and 3 for a pick.
 		local function ProfessionRead()
 			local client = G.C_TradeSkillUI
-			G.C_TradeSkillUI = setmetatable({ IsTradeSkillReady = function() return true end, GetAllRecipeIDs = function() return { 1, 3 } end,
+			G.C_TradeSkillUI = setmetatable({ IsTradeSkillReady = function() return true end, IsDataSourceChanging = function() return false end, GetAllRecipeIDs = function() return { 1, 3 } end,
 				GetRecipeInfo = function(id) return { recipeID = id, name = "Recipe " .. id, categoryID = 1, learned = true } end,
 				IsRecipeInSkillLine = function() return true end, GetCategoryInfo = function() return { categoryID = 1, name = "Category" } end },
 				{ __index = client })
@@ -1674,7 +1674,8 @@ describe("simulation", function()
 			local realTime, realPlace, at, spot = GetServerTime, C_Map.GetPlayerMapPosition, now, nil
 			GetServerTime = function() return at end
 			C_Map.GetPlayerMapPosition = function() return spot and { GetXY = function() return spot, 0.25 end } end
-			local sent = 0
+			local sent, redraws = 0, 0
+			run.SourcesChanged = function() redraws = redraws + 1 end
 			local function Visit(x, faction)
 				at, spot = at + 10, x
 				local realFaction = UnitFactionGroup
@@ -1690,7 +1691,9 @@ describe("simulation", function()
 			local ok, err = pcall(function()
 				Visit(nil, nil)
 				assert(next(friend.db.npcs[952].positions) == nil, "the first visit gave a place")
+				local drawnBefore = redraws
 				local sentRows, drawn = Visit(0.5, nil)
+				assert(redraws == drawnBefore + 1, "the player's own list was drawn " .. redraws - drawnBefore .. " times for the place")
 				assert(sentRows == 1 and drawn and friend.db.npcs[952].positions[1429].x == 0.5, "the place did not reach the friend")
 				sentRows, drawn = Visit(0.5, "Alliance")
 				assert(sentRows == 1 and drawn and friend.db.npcs[952].faction == "Alliance", "the faction did not reach the friend")
@@ -1707,6 +1710,7 @@ describe("simulation", function()
 				{ name = "newest last", rows = { Row("Alliance", now - 20), Row("Horde", now - 10) } },
 				{ name = "newest first", rows = { Row("Horde", now - 10), Row("Alliance", now - 20) } },
 				{ name = "the same second", rows = { Row("Horde", now - 10), Row("Alliance", now - 10) } },
+				{ name = "the same second, the other order", rows = { Row("Alliance", now - 10), Row("Horde", now - 10) } },
 			}) do
 				local run = boot(nil)
 				for _, row in ipairs(case.rows) do run.share:Merge({ row }, 1) end
@@ -2985,7 +2989,7 @@ describe("simulation", function()
 			clientDifficulty, clientCapped = {}, {} -- what the client answers per recipe, set by the skill-up test
 			inLine = { [106] = 999 } -- every other recipe is in the open skill line
 			learnedIDs = {} -- recipes the character knows, set by the discovery bar's test
-			C_TradeSkillUI = { IsTradeSkillReady = function() return true end,
+			C_TradeSkillUI = { IsTradeSkillReady = function() return true end, IsDataSourceChanging = function() return false end,
 			  GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end,
 			  GetAllRecipeIDs = function()
 				  local ids = { 101, 102, 103, 104, 105, 106, 107 }
@@ -3237,6 +3241,15 @@ describe("simulation", function()
 			spot.x, spot.y = 0.75, 0.125
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			local pinned = details.Pins.mapButton.single
+			-- Fails if a place named more closely since, at the same spot, keeps its old text.
+			for _, spotShown in ipairs({ { label = "Vendor", mapID = 1429, x = 0.1, y = 0.1 }, false }) do
+				local said = "Elwynn Forest"
+				pns.SourceRows = function() return { { label = "Vendor", place = said, target = spotShown or nil } } end
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				said = "Goldshire, Elwynn Forest"
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				assert(details.Pins.mapButton.sources[1].place == said, "the place says " .. tostring(details.Pins.mapButton.sources[1].place))
+			end
 			-- Fails if the details keep the skill a friend's report has since corrected.
 			local recipe, text = pns.panel.selected, nil
 			local skill = recipe.requiredSkill
@@ -4995,26 +5008,41 @@ describe("simulation", function()
 				Relist(20)
 				assert(ok, err)
 			end)
-			-- Fails if a read goes on once its page turns to another profession, where the client answers for another player.
-			it("a read stops when the profession changes under it, and runs again after", function()
-				local run, queued = RunNextFrame, {}
-				local kept, reads = pns.GetRecipeLock, 0
-				local ok, err = pcall(function()
-					pns.ClearUnlearnedCache()
-					local realClock, tick = debugprofilestop, 0
-					debugprofilestop = function() tick = tick + 10 return tick end -- every slice ends at its first yield
-					RunNextFrame = function(fn) queued[#queued + 1] = fn end
-					local first = pns.GetUnlearnedRecipes(pns.panel.profession)
-					pns.CancelReads("test")
-					pns.GetRecipeLock = function(id) reads = reads + 1 return kept(id) end
-					for _ = 1, 50 do if #queued == 0 then break end table.remove(queued, 1)() end
-					debugprofilestop, RunNextFrame = realClock, run
-					assert(first == nil and reads == 0, "the read went on: " .. reads .. " locks read")
+			-- Fails if a read goes on, or starts again, while the page turns to another profession, where the client answers for
+			-- another player, or once the page closes; or if the list does not come back after.
+			it("a read stops when the profession changes under it or its page closes, and runs again after", function()
+				local page = ProfessionsFrame.CraftingPage
+				local run, clockNow, kept, changing = RunNextFrame, debugprofilestop, pns.GetRecipeLock, C_TradeSkillUI.IsDataSourceChanging
+				local wrong = {}
+				for _, case in ipairs({
+					{ name = "the profession changes", stop = function()
+						C_TradeSkillUI.IsDataSourceChanging = function() return true end
+						for _, frame in ipairs(made) do
+							local scripts = rawget(frame, "scripts")
+							if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "TRADE_SKILL_DATA_SOURCE_CHANGING") end
+						end
+					end },
+					{ name = "the page closes", stop = function() page.scripts.OnHide(page) end },
+				}) do
+					local queued, reads, tick = {}, 0, 0
+					local ok, err = pcall(function()
+						pns.ClearUnlearnedCache()
+						debugprofilestop = function() tick = tick + 10 return tick end -- every slice ends at its first yield
+						RunNextFrame = function(fn) queued[#queued + 1] = fn end
+						local first = pns.GetUnlearnedRecipes(pns.panel.profession)
+						case.stop()
+						pns.GetRecipeLock = function(id) reads = reads + 1 return kept(id) end
+						if C_TradeSkillUI.IsDataSourceChanging() then pns.GetUnlearnedRecipes(pns.panel.profession) end -- a redraw asks meanwhile
+						for _ = 1, 200 do if #queued == 0 then break end table.remove(queued, 1)() end
+						assert(first == nil and reads == 0, "the read went on: " .. reads .. " locks read")
+					end)
+					pns.GetRecipeLock, RunNextFrame, debugprofilestop, C_TradeSkillUI.IsDataSourceChanging = kept, run, clockNow, changing
+					for _, fn in ipairs(queued) do fn() end
 					Relist(20)
-					assert(Listed() == ALL, "the list after the reread: " .. Listed())
-				end)
-				pns.GetRecipeLock, RunNextFrame = kept, run
-				assert(ok, err)
+					if not ok then wrong[#wrong + 1] = case.name .. ": " .. tostring(err) end
+					if Listed() ~= ALL then wrong[#wrong + 1] = case.name .. ": the list after is " .. Listed() end
+				end
+				assert(#wrong == 0, table.concat(wrong, "; "))
 			end)
 			-- Fails if a learned recipe whose skill-up answer is still loading holds back the list Already Known adds it to, or keeps
 			-- its read from the cache, so each request reads the profession again.

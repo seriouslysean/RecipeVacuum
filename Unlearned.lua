@@ -367,7 +367,7 @@ end
 -- reads the summaries again with the learned rows, as a new source does; unticking it reads nothing.
 function ns.GetUnlearnedRecipes(professionInfo, withLearned)
 	local professionID = professionInfo.professionID
-	if not C_TradeSkillUI.IsTradeSkillReady() then
+	if C_TradeSkillUI.IsDataSourceChanging() or not C_TradeSkillUI.IsTradeSkillReady() then
 		return nil
 	end
 	local summary = cache[professionID]
