@@ -178,9 +178,10 @@ end
 
 -- Tables on paths blocked on the Deck and on the action bar's protected paths. taintLog names only globals read, so a
 -- blocked action also lists each field here an addon wrote (issecurevariable), naming the writer; bounded, working
--- builds only (game.md). The gamepad tables come first, so the cap never crowds them out.
-local TAINT_ROOTS = { "GamepadSharedUtility", "GamepadMainActionBarFrame", "GamepadMode", "SmartNavigation", "CVarCallbackRegistry",
-	"OverrideActionBar", "MainActionBar", "ActionBarButtonEventsFrame", "ActionBarActionEventsFrame", "HelpTip" }
+-- builds only (game.md). The gamepad's bindings come first, so the cap never
+-- crowds them out, and SmartNavigation last: it reaches every button the d-pad has been on, other addons' included.
+local TAINT_ROOTS = { "GamepadSharedUtility", "GamepadMainActionBarFrame", "GamepadMode", "CVarCallbackRegistry",
+	"OverrideActionBar", "MainActionBar", "ActionBarButtonEventsFrame", "ActionBarActionEventsFrame", "HelpTip", "SmartNavigation" }
 -- Depth 4 reaches a frame kept as a key of a pool's set (HelpTip.framePool.activeObjects).
 local TAINT_DEPTH, TAINT_MAX = 4, 40
 
@@ -333,12 +334,17 @@ function lib:OnBlocked(event, addon, action)
 end
 
 -- A field an addon wrote does no harm until a fight blocks what reads it, so a full build also looks while nothing is
--- wrong: as the options close and as the input device changes. Never in a fight: one scan took 203 to 238 ms in a
--- dungeon on the Deck (decision 0122).
+-- wrong: as the options close and as the input device changes. Only at the gamepad's bindings, whose every entry was
+-- tainted in the fault this is for: a walk of every root took about 200 ms on the Deck and found the fields any addon's
+-- own rows and frames have (decision 0122). Never in a fight. The line says what the scan cost.
 local SCAN_PATHS = 5 -- for each addon
 function lib:WatchTaint(why)
 	if not lib.fullBuild or InCombatLockdown() then return end
-	local rows = TaintRows()
+	local started, rows = debugprofilestop(), {}
+	local bindings = GamepadSharedUtility and GamepadSharedUtility.InputBindingManager
+	-- From depth 2, where the walk from GamepadSharedUtility reaches it.
+	TaintedFields("GamepadSharedUtility.InputBindingManager", bindings, 2, {}, rows)
+	local ms = debugprofilestop() - started
 	local counts, order = {}, {}
 	for _, row in ipairs(rows) do
 		local addon = tostring(row.addon)
@@ -347,7 +353,8 @@ function lib:WatchTaint(why)
 	end
 	local by = {}
 	for index, addon in ipairs(order) do by[index] = addon .. ":" .. counts[addon] end
-	self:LogAll("taint scan", "why", why, "paths", #rows, "capped", #rows >= TAINT_MAX, "by", table.concat(by, ","))
+	self:LogAll("taint scan", "why", why, "paths", #rows, "capped", #rows >= TAINT_MAX, "ms", ("%.1f"):format(ms),
+		"by", table.concat(by, ","))
 	for _, addon in ipairs(order) do
 		local written = 0
 		for _, row in ipairs(rows) do
