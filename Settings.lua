@@ -14,7 +14,7 @@ end })
 function ns.LevelRow()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
 		self = L["Tracks only recipes you see for yourself."], friends = true,
-		shareNote = L["Party, guild and friends see your finds, their locations and that your characters are one player."],
+		shareNote = L["Your finds and their locations are shared with party, guild and friends."],
 		onChange = function()
 			ns.ChoiceMade()
 			ns.SourcesChanged()

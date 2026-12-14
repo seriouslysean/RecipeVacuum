@@ -615,13 +615,19 @@ describe("simulation", function()
 		-- Fails if each learned service costs its own pass: a pass flips the window's filter twice, the read's real cost.
 		it("learned services are read in as few passes as their tooltips' time allows", function()
 			toggles = 0
-			local kept = services
-			services = { { name = "Recipe L", type = "used", category = "Recipes", spell = 9001, hidden = true },
-				{ name = "Recipe M", type = "used", category = "Recipes", spell = 9001, hidden = true },
-				{ name = "Recipe N", type = "used", category = "Recipes", spell = 9001, hidden = true } }
-			visit(1246, true)
-			services = kept
-			assert(toggles == 1, ("three learned services are one pass (%d)"):format(toggles))
+			local kept, clockNow, read = services, debugprofilestop, C_TooltipInfo.GetTrainerService
+			-- The longest read measured: 18 services, 10 ms of tooltips (Deck, 2026-12-12).
+			local ms = 0
+			services = {}
+			for index = 1, 18 do
+				services[index] = { name = "Recipe L" .. index, type = "used", category = "Recipes", spell = 9300 + index, hidden = true }
+			end
+			debugprofilestop = function() return ms end
+			C_TooltipInfo.GetTrainerService = function(index) ms = ms + 10 / 18 return read(index) end
+			local ok, err = pcall(visit, 1246, true)
+			services, debugprofilestop, C_TooltipInfo.GetTrainerService = kept, clockNow, read
+			assert(ok, err)
+			assert(toggles == 1 and a.db.found.recipes[9318], ("18 learned services took %d passes"):format(toggles))
 		end)
 		-- Fails if a trainer closed before its scan ends leaves the recipes read with no name or place for who teaches them.
 		it("a trainer closed part way through its scan is kept with the recipes read", function()

@@ -394,7 +394,8 @@ end
 -- Learned ("used") services: atomic one-frame passes, each with "used" on only
 -- inside its own frame. A pass reads tooltips for as long as LEARNED_PASS_MS allows,
 -- and always at least one, so it never starves (docs/design.md, "Trainers").
-local LEARNED_PASS_MS = 4 -- the filter calls around it are a fixed cost that cannot be split
+-- Each further pass costs two more filter calls, more than the tooltips it puts off (docs/design.md, "Trainers").
+local LEARNED_PASS_MS = 20
 local FRAME_BAR_MS = 5 -- the kit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
 local LEARNED_MAX_PASSES = 300 -- no trainer lists this many services
 local learned = {} -- [npcID] = { attempts, done, visit }, this session only

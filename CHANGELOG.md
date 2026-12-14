@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.1.0-beta.9 (2026-12-14)
+
+### Added
+
+- Show the other faction's vendor for a tradable recipe with no other source
+
+### Changed
+
+- Simplify sharing to one setting
+- Shorten the stutter at trainers who teach many recipes you've learned
+
+### Fixed
+
+- Keep a trainer's finds when you close the window early
+- Record recipes in your bags that load slowly
+- Show the recipe list after switching professions quickly
+- Announce a recipe roll once
+- Keep Chat Alerts available with Track Personal Finds off
+
 ## v0.1.0-beta.8 (2026-12-14)
 
 ### Added
