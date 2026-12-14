@@ -1330,7 +1330,12 @@ if not ns.tester then
 	-- the window's frames was refused. A tester's log has the kit's own "interface
 	-- blocked" line for the same message, so a tester build hooks nothing here.
 	if DisplayInterfaceActionBlockedMessage then
+		local lastBlocked = -math.huge
 		hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
+			-- One refused move repeats the message up to 385 times in three seconds (Deck, 71346): a line for each burst.
+			local quiet = GetTime() - lastBlocked
+			lastBlocked = GetTime()
+			if quiet < 1 then return end
 			local cursor, panel = SmartNavigation and SmartNavigation.currentButton, ns.panel
 			ns.toolkit:Trace(ns.module, "action blocked", "index", cursor and cursor.index or 0, "recipe", cursor and cursor.recipe and cursor.recipe.recipeID or 0,
 				"frames", panel and panel.List.made or 0, "first", panel and panel.List.low or 1, "last", panel and panel.List.high or 0)

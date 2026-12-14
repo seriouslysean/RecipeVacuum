@@ -26,6 +26,34 @@ end
 -- send NPC and object names, which are checked and then left unused.
 local MAX_NAME_LENGTH = 64 -- caps what a peer can send
 local MAX_SKILLS_LENGTH = 96
+local MAX_VERSION_LENGTH = 32
+
+-- A place and a finder go out as one whole number each: CBOR spends 9 bytes on a fraction, and a fraction hardly compresses.
+-- Places are saved in thousandths (Record.lua, Round), so nothing is lost.
+local THOUSANDTHS, PLACE_STEP = 1000, 10000
+local CLASS_STEP, RACE_STEP = 1000000, 1000
+
+local function PackPlace(position)
+	if not (position and position.x and position.y) then return nil end
+	local x, y = math.floor(position.x * THOUSANDTHS + 0.5), math.floor(position.y * THOUSANDTHS + 0.5)
+	return x + y > 0 and x * PLACE_STEP + y or nil
+end
+
+local function PackFinder(observation)
+	if not observation.finderClass then return nil end
+	return observation.finderClass * CLASS_STEP + (observation.finderRace or 0) * RACE_STEP + (observation.finderLevel or 0)
+end
+
+-- Fills the plain fields from the packed ones. Builds to 0.1.0-beta.7 send the plain ones themselves.
+local function Unpack(row)
+	if row.h then
+		row.x, row.y = math.floor(row.h / PLACE_STEP) / THOUSANDTHS, row.h % PLACE_STEP / THOUSANDTHS
+	end
+	if row.w then
+		local race, level = math.floor(row.w / RACE_STEP) % RACE_STEP, row.w % RACE_STEP
+		row.wc, row.wr, row.wl = math.floor(row.w / CLASS_STEP), race > 0 and race or nil, level > 0 and level or nil
+	end
+end
 
 local function WireRow(observation, context)
 	local db = ns.db
@@ -42,12 +70,12 @@ local function WireRow(observation, context)
 		n = observation.npc, nf = not (observation.object or named.factionUnverified) and named.faction or nil,
 		o = observation.object,
 		ci = observation.container, fi = observation.fishing, z = observation.zone, q = observation.quest,
-		m = mapID or observation.map, x = position and position.x, y = position and position.y,
-		f = observation.faction, s = observation.seen, b = observation.build,
+		m = mapID or observation.map, h = PackPlace(position),
+		f = observation.faction, s = observation.seen, b = observation.build, v = observation.version,
 		sk = observation.skill, c = observation.cost, p = observation.price, l = observation.limited,
 		sp = observation.spellID, ch = observation.choice, fn = observation.finisher, gi = observation.giverItem,
 		a = observation.area, di = observation.instance, cn = observation.count,
-		wc = observation.finderClass, wr = observation.finderRace, wl = observation.finderLevel, wp = observation.finderSkills,
+		w = PackFinder(observation),
 	}
 end
 
@@ -110,14 +138,19 @@ local function ValidRow(row)
 	if row.fi ~= nil and not (PositiveID(row.fi) and C_Map.GetMapInfo(row.fi)) then return false, "unknown_fishing_zone" end
 	if row.z ~= nil and not (PositiveID(row.z) and C_Map.GetMapInfo(row.z)) then return false, "unknown_roll_zone" end
 	if not (wire.Optional(wire.Coordinate, row.x) and wire.Optional(wire.Coordinate, row.y)) then return false, "coordinate_out_of_range" end
+	if row.h ~= nil and not (PositiveID(row.h) and row.h <= THOUSANDTHS * PLACE_STEP + THOUSANDTHS and row.h % PLACE_STEP <= THOUSANDTHS) then
+		return false, "bad_place"
+	end
 	if row.f ~= nil and not FACTIONS[row.f] then return false, "bad_faction" end
 	if row.nf ~= nil and not NPC_FACTIONS[row.nf] then return false, "bad_npc_faction" end
 	if row.s ~= nil and not wire.Time(row.s) then return false, "seen_not_past" end
+	if not wire.Optional(wire.Name, row.v, MAX_VERSION_LENGTH) then return false, "bad_version" end
 	for field, reason in pairs(NUMBER_FIELDS) do
 		if not wire.Optional(wire.Number, row[field]) then return false, reason end
 	end
 	if row.sp ~= nil and not PositiveID(row.sp) then return false, "bad_spell" end
 	if not (wire.Optional(wire.Flag, row.l) and wire.Optional(wire.Flag, row.ch)) then return false, "bad_flag" end
+	if row.w ~= nil and not (PositiveID(row.w) and row.w >= CLASS_STEP) then return false, "bad_finder" end
 	if not (OptionalID(row.wc) and OptionalID(row.wr) and OptionalID(row.wl)) then return false, "bad_finder" end
 	-- Skill line and rank pairs, "164:210,185:75": digits
 	-- only, and at most as long as a character's professions.
@@ -148,7 +181,34 @@ local MAX_SHARED_SOURCES = 64
 -- transition, said as one line at the next (Heard.lua, SayHeard); kept only until then, as its counts are.
 local news = { sources = 0, traced = 0, batches = 0 }
 
+-- "v0.1.0-beta.8" as numbers that compare in order, a full release after its betas; nil for a working build's stamp.
+local function ReleaseNumbers(version)
+	local major, minor, patch, rest = (version or ""):match("^v?(%d+)%.(%d+)%.(%d+)(.*)$")
+	local beta = rest == "" and math.huge or rest and tonumber(rest:match("^%-beta%.(%d+)$"))
+	if not beta then return nil end
+	return { tonumber(major), tonumber(minor), tonumber(patch), beta }
+end
+
+local function IsNewerRelease(version)
+	local theirs, ours = ReleaseNumbers(version), ReleaseNumbers(ns.VERSION)
+	if not (theirs and ours) then return false end
+	for index, number in ipairs(theirs) do
+		if number ~= ours[index] then return number > ours[index] end
+	end
+	return false
+end
+
+local checkedVersion -- the last one compared: a batch mostly holds one
+local newerRelease, newerSaid = false, false
+
+local function SayNewerRelease()
+	if not newerRelease or newerSaid then return end
+	newerSaid = true
+	ns.toolkit:Say(ns.module, ns.voice.newerRelease)
+end
+
 function ns.SayShared()
+	SayNewerRelease()
 	local sources, traced, batches = news.sources, news.traced, news.batches
 	news.sources, news.traced, news.batches = 0, 0, 0
 	if sources == 0 or ns.options.alertLevel == ns.ALERT.OFF then return end
@@ -161,11 +221,31 @@ function ns.SayShared()
 	end
 end
 
--- Returns whether anything changed.
-local function MergeFinds(rows)
+-- Keeps what each player reported apart, by collection ID, so one report can be dropped without the rest. Price and cost
+-- are the fields that differ between players, by a reputation's discount.
+local function NoteReport(observation, row, reporter)
+	local reports = observation.reports or {}
+	observation.reports = reports
+	local held = reports[reporter.id]
+	-- One account's characters need not all be on the friends list.
+	local friend = reporter.friend or held and held.friend or nil
+	if held and held.seen > (row.s or 0) then
+		held.friend = friend
+		return
+	end
+	reports[reporter.id] = { friend = friend, seen = row.s or 0, build = row.b, version = row.v, price = row.p, cost = row.c }
+end
+
+-- Returns whether anything changed on the list: a report alone does not.
+local function MergeFinds(rows, reporter)
 	local db, changed, capped = ns.db, false, 0
 	local sources, traced = 0, 0
 	for _, row in ipairs(rows) do
+		Unpack(row)
+		if row.v and row.v ~= checkedVersion then
+			checkedVersion = row.v
+			newerRelease = newerRelease or IsNewerRelease(row.v)
+		end
 		local wireField = SourceField(row)
 		local field, value = IDENTITY[wireField], row[wireField]
 		local which, id = row.r and "recipes" or "items", row.r or row.i
@@ -245,6 +325,7 @@ local function MergeFinds(rows)
 					at.finder = seen
 				end
 			end
+			if reporter then NoteReport(observation, row, reporter) end
 			if seen > (observation.seen or 0) then
 				observation.seen, observation.build = seen, row.b or observation.build
 			end
@@ -272,6 +353,10 @@ local EXPORT_FORMAT = "RecipeVacuum" -- readers match on this name
 
 function ns.ExportFinds()
 	local rows = ns.share:Since(0, math.huge)
+	for _, row in ipairs(rows) do
+		Unpack(row)
+		row.h, row.w = nil, nil
+	end
 	local json = C_EncodingUtil.SerializeJSON({
 		format = EXPORT_FORMAT, version = EXPORT_FORMAT_VERSION, exportBuild = ns.BUILD, locale = GetLocale(),
 		observations = rows,

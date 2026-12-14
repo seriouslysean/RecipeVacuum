@@ -43,6 +43,7 @@ describe("simulation", function()
 		EventUtil = { ContinueOnAddOnLoaded = function(name, fn) loaded[#loaded + 1] = { name, fn } end }
 		C_AddOns = { GetAddOnMetadata = function() return "Recipe Vacuum" end }
 		GetServerTime = function() return now end
+		GetMerchantFilter = function() return 1 end
 		GetBuildInfo = function() return "1.60.1", "71037", "", 16001 end
 		C_Map = { GetMapInfo = function(id) return id and id > 0 and id ~= UNKNOWN_MAP and { name = "Map" .. id } or nil end,
 		  GetBestMapForUnit = function() return 1429 end,
@@ -156,13 +157,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 24", function()
+	it("schema is 25", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 24, "schema is 24")
+		assert(db.schema == 25, "schema is 25")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -516,6 +517,7 @@ describe("simulation", function()
 	-- 3d. Trainers (Record.lua): one available recipe service; a hidden "used" row appears only while the filter shows learned services.
 	describe("trainers", function()
 		local visitFrame, toggles, timers, services, usedOn = nil, 0, {}, nil, false
+		local trainerLine, heldLine, caps
 		local function show(event, ...) visitFrame.script(visitFrame, event, ...) end
 		local function settle() while #timers > 0 do table.remove(timers, 1)() end end
 		local function visit(npcID, rescan)
@@ -547,6 +549,20 @@ describe("simulation", function()
 			Enum.TooltipDataType.Spell = Enum.TooltipDataType.Spell or 1
 			C_TooltipInfo.GetTrainerService = function(i) return { type = Enum.TooltipDataType.Spell, id = services[i] and services[i].spell } end
 			target.player = "Player-1-00000001"
+			trainerLine = a.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(9001))
+			heldLine, caps = trainerLine, a.GetProfessionCaps
+			a.GetProfessionCaps = function() return { [heldLine] = 75 } end
+		end)
+		teardown(function() a.GetProfessionCaps = caps end)
+		-- Fails if a character without the trainer's profession flips the window's filter for rows that cannot exist, or if that
+		-- visit marks the trainer done for a character who has the profession.
+		it("a trainer of a profession the character lacks reads no learned services until one who has it visits", function()
+			toggles, heldLine = 0, trainerLine + 1
+			visit(1247)
+			local lacking = toggles
+			heldLine = trainerLine
+			visit(1247)
+			assert(lacking == 0 and toggles == 1, ("none without the profession, one with it (%d, %d)"):format(lacking, toggles))
 		end)
 		-- Fails if a complete read that finds no learned rows is not kept as done, so every visit toggles the filter (the Deck: 3 passes, 2 visits).
 		it("a read that finds no learned rows is done: a later visit reads nothing", function()
@@ -1097,6 +1113,47 @@ describe("simulation", function()
 		badFaction = CopyTable(rows[1]); badFaction.nf = "Pirates"
 	end)
 
+	-- Fails if a place or finder sent as one number arrives as another, an older build's plain fields are no longer read, or
+	-- a number that holds no place or finder is taken.
+	it("a place and a finder cross whole, from this build and from older ones", function()
+		local sender, taker = boot(nil), boot(nil)
+		local own = { kind = "drop", npc = 77, map = 1429, x = 0.605, y = 0.038, seen = 500, build = 71346, finderClass = 11,
+			finderRace = 4, finderLevel = 60, finderSkills = "185:75" }
+		sender.db.found.items[1000] = { own }
+		sender.MarkFind(own, "item", 1000)
+		taker.share:Merge(sender.share:Since(0, math.huge), 1)
+		taker.share:Merge({ { k = "drop", i = 1001, n = 78, m = 1429, x = 0.25, y = 0.5, s = 500, wc = 8, wr = 7, wl = 20 } }, 1)
+		local new, old = taker.db.shared.items[1000][1], taker.db.shared.items[1001][1]
+		assert(new.x == 0.605 and new.y == 0.038 and new.finderClass == 11 and new.finderRace == 4 and new.finderLevel == 60,
+			("arrived at %s, %s from %s, %s, %s"):format(tostring(new.x), tostring(new.y), tostring(new.finderClass),
+				tostring(new.finderRace), tostring(new.finderLevel)))
+		assert(old.x == 0.25 and old.y == 0.5 and old.finderClass == 8 and old.finderRace == 7 and old.finderLevel == 20, "an older build's row lost its place or finder")
+		for field, value in pairs({ h = 10002000, w = 20 }) do
+			assert(Rejected(taker, { k = "vendor", i = 1000, n = 6001, m = 1429, [field] = value }), "a bad " .. field .. " was taken")
+		end
+	end)
+
+	-- Fails if two players' reports of one source are mixed, an older or later unfriended report takes a newer one's place,
+	-- or a report goes out or redraws the list.
+	it("each player's report of a source is kept apart", function()
+		local c = boot(nil)
+		local function Hear(id, friend, seen, price, version)
+			local row = { k = "vendor", i = 1000, n = 6001, s = seen, b = 71346, p = price, v = version }
+			return (c.share:Merge({ row }, 1, nil, { id = id, friend = friend, at = now }))
+		end
+		Hear("A", true, 500, 100, "v1")
+		Hear("B", false, 400, 90, "v2")
+		assert(Hear("A", false, 450, 80, "v0") == false, "an older report changed the list")
+		local source = c.db.shared.items[1000][1]
+		local one, other = source.reports.A, source.reports.B
+		assert(one.friend and one.seen == 500 and one.price == 100 and one.version == "v1" and one.build == 71346, "A's report is not as A last gave it")
+		assert(not other.friend and other.price == 90 and other.version == "v2" and source.price == 100, "B's report is mixed with A's")
+		Hear("B", false, 600, 100)
+		assert(source.reports.B.seen == 600 and source.reports.B.version == nil, "B's newer report did not replace B's older one")
+		assert(#c.share:Since(0, math.huge) == 0, "a received find was sent on")
+		assert(Rejected(c, { k = "vendor", i = 1000, n = 6001, v = ("9"):rep(40) }), "an overlong version was taken")
+	end)
+
 	-- Fails if what a peer said of an NPC's place or faction goes out again as this account's own find, or the account's own
 	-- reading, even an older one, does not take over.
 	it("a find of our own never sends a peer's position or faction", function()
@@ -1114,11 +1171,11 @@ describe("simulation", function()
 		c.db.found.items[1000] = { own }
 		c.MarkFind(own, "item", 1000)
 		local sent = c.share:Since(0, math.huge)[1]
-		assert(sent.n == 6001 and sent.m == nil and sent.x == nil and sent.y == nil and sent.nf == nil, "a peer's word was sent as ours")
+		assert(sent.n == 6001 and sent.m == nil and sent.h == nil and sent.nf == nil, "a peer's word was sent as ours")
 		c.NoteNPC(c.db.npcs, 6001, nil, 1429, 0.75, 0.5, own.seen)
 		c.NoteNPCFaction(6001, "Horde")
 		sent = c.share:Since(0, math.huge)[1]
-		assert(sent.m == 1429 and sent.x == 0.75 and sent.nf == "Horde", "our own reading was not sent")
+		assert(sent.m == 1429 and sent.h == 7500500 and sent.nf == "Horde", "our own reading was not sent")
 		newer.s = GetServerTime()
 		c.share:Merge({ newer }, 1)
 		assert(c.db.npcs[6001].positions[1429].x == 0.75, "a peer's place replaced our own reading")
@@ -1541,6 +1598,50 @@ describe("simulation", function()
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
 		end)
+		-- Fails if a visit that finds nothing new stays unsent after an update, or goes out again on every visit; or if a vendor
+		-- counts as read from an empty or half-loaded window, not at all once its recipe is gone, or under
+		-- another filter's read; or if a recipe back after a whole read without it keeps no word of that.
+		it("a vendor's revisit goes out once per version, and only a whole read is noted", function()
+			local run = bootRun()
+			local visit
+			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+			local items, shown = { 2160 }, { price = 100, numAvailable = -1 }
+			GetMerchantNumItems, GetMerchantItemID = function() return #items end, function(index) return items[index] end
+			C_MerchantFrame = { GetItemInfo = function() return shown end }
+			local realTime, realFilter, at = GetServerTime, GetMerchantFilter, now
+			GetServerTime = function() return at end
+			local function Visit()
+				at = at + 10
+				target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
+				visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+				target.npc, target.npcname = nil, nil
+				return run.db.exchange.revision
+			end
+			local first = Visit()
+			local source, vendor = run.db.found.items[2160][1], run.db.npcs[951]
+			local again = Visit()
+			source.version = "older"
+			local updated = Visit()
+			source.interface = 16000
+			local patched = Visit()
+			local read = vendor.reads[1].seen
+			shown = nil; Visit()
+			shown, items = { price = 100, numAvailable = -1 }, {}; Visit()
+			local partial = vendor.reads[1].seen
+			items, GetMerchantFilter = { 5 }, function() return 2 end; Visit()
+			local other, absent = vendor.reads[2].seen, source.seen < at
+			items = { 2160 }; GetMerchantFilter = realFilter; Visit()
+			local steady = source.missed
+			items = { 5 }; Visit()
+			local missed = at
+			items = { 2160 }; Visit()
+			GetServerTime, GetMerchantFilter = realTime, realFilter
+			assert(again == first and updated == first + 1 and patched == first + 2,
+				("revisions %d, %d, %d, %d"):format(first, again, updated, patched))
+			assert(partial == read, "a window not read whole was noted")
+			assert(other > read and absent and vendor.reads[1].seen == at, "a whole read without the recipe was not noted by its filter")
+			assert(steady == nil and source.missed == missed, "missed is " .. tostring(source.missed))
+		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
 			local run, event = bootRun()
@@ -1718,7 +1819,7 @@ describe("simulation", function()
 			local sent = d.share:Since(0, math.huge)
 			local wired
 			for _, row in ipairs(sent) do if row.i == 2000 and row.n == 900 and row.a == 41 then wired = row end end
-			assert(wired and wired.cn == 2 and wired.x == 0.5 and wired.m == 1429, "a shared drop carries its subzone, its own spot and its count")
+			assert(wired and wired.cn == 2 and math.floor(wired.h / 10000) == 500 and wired.m == 1429, "a shared drop carries its subzone, its own spot and its count")
 		end)
 		-- Fails if one's own copy of a drop with no spot hides a friend's copy that has one: Show on Map gets nothing.
 		it("the same drop seen twice shows the copy with a spot", function()
@@ -2298,6 +2399,22 @@ describe("simulation", function()
 				h.toolkit = setmetatable({ Say = function(_, _, line, first, ...)
 					said[#said + 1] = (first == 1 and line.reportOne or line.report):format(first, ...)
 				end }, { __index = h.toolkit })
+			end)
+			-- Fails if an older release, the same one or a working build sets off the upgrade line, if Chat Alerts at None hides
+			-- it, or if it comes twice in a session.
+			it("a find from a newer release says the upgrade line once, whatever Chat Alerts says", function()
+				Begin()
+				h.options.alertLevel, h.VERSION = h.ALERT.OFF, "v0.1.0-beta.10"
+				local function Hear(version)
+					h.share:Merge({ { k = "vendor", i = 2349, n = 9349, v = version } }, 1)
+					Transition()
+					return #said
+				end
+				for _, version in ipairs({ "v0.1.0-beta.9", "v0.1.0-beta.10", "3552ced@27", "v0.0.11" }) do
+					assert(Hear(version) == 0, version .. " set it off")
+				end
+				assert(Hear("v0.1.0") == 1 and said[1] == "Newer model detected! Upgrade available!", "said " .. tostring(said[1]))
+				assert(Hear("v0.1.1") == 1, "it was said twice")
 			end)
 			-- Fails if a merge says its line at once, if two batches say two lines, or if the count or the tail is wrong.
 			it("two batches from two peers say nothing at merge and one line at the next transition", function()
@@ -5804,14 +5921,14 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 24 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 25 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
-	-- Fails if a build that reads a new kind of row keeps the old cursors: an older build moved past rows it
-	-- refused, so they are only asked for again from zero.
-	it("an upgrade from schema 18 asks every peer again from the start", function()
+	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
+	-- from zero.
+	it("an upgrade from schema 24 asks every peer again from the start", function()
 		local savedDB = a.db
-		savedDB.schema, savedDB.exchange.received = 18, { peerA = 12, peerB = 3 }
+		savedDB.schema, savedDB.exchange.received = 24, { peerA = 12, peerB = 3 }
 		local id, revision = savedDB.exchange.id, savedDB.exchange.revision
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
@@ -5877,7 +5994,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 24 },
+			{ "the schema is current", c.db.schema == 25 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

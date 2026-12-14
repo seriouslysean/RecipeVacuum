@@ -721,7 +721,7 @@ work.frameWork = {}
 local function FrameState(module)
 	local state = work.frameWork[module.addon]
 	if not state then
-		state = { total = 0, parts = {}, lines = 0, since = GetTime(), seen = 0 }
+		state = { frame = { total = 0, topMs = 0, parts = {} }, lines = 0, since = GetTime(), seen = 0 }
 		work.frameWork[module.addon] = state
 	end
 	return state
@@ -731,34 +731,40 @@ function work:FrameWork(module, name, ms)
 	if not core:IsLogging(module) or module.tester then return end
 	local state = FrameState(module)
 	local now = GetTime()
-	if state.at ~= now then
-		state.at, state.total, state.topMs = now, 0, 0
-		for part in pairs(state.parts) do state.parts[part] = nil end
+	local frame = state.frame
+	if frame.at ~= now then
+		-- A frame whose line is still to be written keeps its sums; any other is used again, so a quiet frame makes no table.
+		if frame.reported then
+			frame = { parts = {} }
+			state.frame = frame
+		else
+			for part in pairs(frame.parts) do frame.parts[part] = nil end
+		end
+		frame.at, frame.total, frame.topMs = now, 0, 0
 	end
-	local before = state.total
-	state.total = before + ms
-	local partMs = (state.parts[name] or 0) + ms
-	state.parts[name] = partMs
-	if partMs > state.topMs then state.top, state.topMs = name, partMs end
+	local before, parts = frame.total, frame.parts
+	frame.total = before + ms
+	local partMs = (parts[name] or 0) + ms
+	parts[name] = partMs
+	if partMs > frame.topMs then frame.top, frame.topMs = name, partMs end
 	-- The largest frame since the peak watch last looked, so a rise it finds reads beside what the kit timed.
-	if state.total > state.seen then state.seen, state.seenPart = state.total, state.top end
-	if before >= SLOW_FRAME_MS or state.total < SLOW_FRAME_MS then return end
+	if frame.total > state.seen then state.seen, state.seenPart = frame.total, frame.top end
+	if before >= SLOW_FRAME_MS or frame.total < SLOW_FRAME_MS then return end
 	-- Login's frames are reported apart from play, so they are marked and do not use up the lines.
 	local login = now - state.since < LOGIN_SECONDS
 	if not login then
 		if state.lines >= SLOW_FRAME_LINES then return end
 		state.lines = state.lines + 1
 	end
-	local total, parts, stamp = state.total, state.parts, date("%H:%M:%S")
+	frame.reported = true
+	local stamp = date("%H:%M:%S")
 	RunNextFrame(function()
-		-- The frame's whole sum, unless a later frame has begun to fill the table: then what was known at the crossing.
 		local names = {}
 		for part in pairs(parts) do names[#names + 1] = part end
 		table.sort(names, function(left, right) return parts[left] > parts[right] end)
 		local ran = {}
 		for index = 1, math.min(#names, SLOW_FRAME_PARTS) do ran[index] = ("%s:%.1f"):format(names[index], parts[names[index]]) end
-		local frameMs = state.at == now and state.total or total
-		work:Trace(module, "slow frame", "at", stamp, "work_ms", frameMs, "tier", Tier(frameMs), "ran", table.concat(ran, ","),
+		work:Trace(module, "slow frame", "at", stamp, "work_ms", frame.total, "tier", Tier(frame.total), "ran", table.concat(ran, ","),
 			"login", login or nil, "capped", (not login and state.lines >= SLOW_FRAME_LINES) or nil)
 	end)
 end

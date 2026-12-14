@@ -36,9 +36,19 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - `faction`: the faction of the character who saw it.
 - `seen`: server time.
 - `rev`: the account's revision counter, in Found only.
+- `interface` and `version`: the game's Interface number and the addon's version at the last sighting, in Found only. A find saved before schema 25 has neither until it is seen again.
+- Send a find again when a sighting changes it, or is the first under a newer Interface or addon version.
 - A later sighting updates details and never deletes.
 - A shared observation keeps the time each field was learned (`at`, by field name), so reports merge alike in any order.
 - A tie keeps the value that sorts higher. `at` is never sent.
+
+### Reports
+
+- `reports[collection ID]` on a shared observation keeps what each player reported apart: `{ friend, seen, build, version, price, cost }`.
+- A player's newer report replaces their older one. An older one is dropped.
+- `friend` is whether the sender was on the friends list as a report arrived. Keep it once true.
+- A shared find with no `reports` was received before schema 25, and who reported it is unknown.
+- Nothing on screen reads them. Never send, export or log them, and leave them out of data built from saves.
 
 ### NPCs and objects
 
@@ -47,6 +57,10 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Show what is unverified and never send it.
 - A reading here replaces it and clears the mark. A peer's newer position, or a peer's faction, replaces it and keeps the mark.
 - Save an NPC only when a source names it.
+- `reads[filter]` on a vendor: `{ seen, build, version }` of the last visit that read every row of its window under that filter (`GetMerchantFilter`). A recipe of that vendor last seen before it was not listed.
+- A filter can hide stock. Take a recipe as out of stock only from a read whose filter hides none.
+- `missed` on an own vendor source: the time of the last such read without it, kept once it is seen again. It tells stock that comes and goes.
+- All local, never sent.
 - A name is this client's own reading, saved with the `locale` it was read in, and never crosses between players.
 - A name with no `locale` counts as read here.
 - `fight`: `"held"` for an encounter's name saved but not shown, `"shown"` once the creature's lookups end with no name.
@@ -77,12 +91,12 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A character's number keys `unsourcedKnown` and `learnedReads`; finds and sightings keep no character.
 - The number is the kit's `Character`, kept in `RecipeVacuumCharDB.character`, and the account keeps only the count (`characters`).
 - `RecipeVacuum.lua`, the file a player sends, holds no character GUID, and a spec fails if one is saved.
-- The number is never sent or exported: a shared row and an export carry only `WireRow`'s fields (`Finds.lua`).
+- The number is never sent or exported: a shared row carries only `WireRow`'s fields (`Finds.lua`), and an export the same with place and finder unpacked.
 
 ## Finder
 
 - A find records who found it first as what they were, never who: class and race IDs, level, and each profession's skill line and rank (the kit's `CharacterFacts`).
-- Saved as `finderClass`, `finderRace`, `finderLevel` and `finderSkills` (`164:210,185:75`), and sent as `wc`, `wr`, `wl` and `wp`.
+- Saved as `finderClass`, `finderRace`, `finderLevel` and `finderSkills` (`164:210,185:75`), and the first three are sent as one number, `w`. The professions are not sent: they took most of each message and nothing reads them.
 - Set when the source is first recorded, and merged whole: a newer peer sighting replaces all four.
 
 ## Ranks
@@ -138,22 +152,24 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | `k`, `r`, `i` | kind, recipe, item |
 | `n`, `o`, `ci`, `fi`, `z`, `q` | source: npc, object, container, fishing zone, roll zone, quest |
 | `nf` | NPC faction |
-| `m`, `x`, `y` | place |
+| `m`, `h` | place: the map, and `x` and `y` in thousandths as one number, `x * 10000 + y` |
 | `a` | drops only: subzone area ID |
 | `di` | drops only: instance ID (the source itself when the row has no other) |
 | `cn` | drops only: times seen |
-| `f`, `s`, `b` | faction, seen, build |
+| `f`, `s`, `b`, `v` | faction, seen, build, addon version |
 | `sk`, `c`, `p`, `l`, `sp`, `ch`, `fn`, `gi` | details |
-| `wc`, `wr`, `wl`, `wp` | finder ("Finder") |
+| `w` | finder ("Finder"): `class * 1000000 + race * 1000 + level` |
+| `x`, `y`, `wc`, `wr`, `wl`, `wp` | place and finder as builds to 0.1.0-beta.7 send them: read, never sent |
 
 ### Limits and privacy
 
 - A recipe keeps at most 64 shared sources (`MAX_SHARED_SOURCES`), and a new one past that is dropped and logged (`sources capped`).
 - Why: a peer's rows cannot be checked against the game (toolkit decision 0087), and the most on one recipe in own finds was 8 (Mac save, 2026-11-27).
 - Shared beyond what the game shows: one collection ID per account, so peers running the addon can tell two characters are one player.
+- A peer's save links that ID to what the account found, where and when ("Reports").
 - A drop or fishing find carries where the player stood and when.
 - Share My Finds off stops both.
-- Not sent: `met`, ranks, trainer spells, learned reads, names.
+- Not sent: `reports`, a vendor's `reads`, `missed`, `interface`, `met`, ranks, trainer spells, learned reads, names.
 
 ## Schema
 
@@ -184,3 +200,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 22 | `by` on finds and `metBy` removed, and the map on a peer's trainer and vendor rows; a character's `fromBefore` is removed as its own table comes up to 22 |
 | 23 | `announceNewFinds` folded into `alertLevel`: alerts turned off become `ns.ALERT.OFF`, in `newCharacter` and in each character's table as it comes up to 23 |
 | 24 | Positions without the time of an own find, and factions of NPCs a peer's row names, marked unverified |
+| 25 | Every peer's cursor emptied again, so finds already held get their `reports` |
