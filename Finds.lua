@@ -373,5 +373,7 @@ ns.share = ns.toolkit:NewShare(ns.module, {
 	wire = WireRow,
 	validate = ValidRow,
 	merge = MergeFinds,
-	changed = function() ns.SourcesChanged() end,
+	changed = function()
+		if ns.toolkit.TakesFriends(ns.options) then ns.SourcesChanged() end -- else nothing that came in shows
+	end,
 })

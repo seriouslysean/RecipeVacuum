@@ -159,6 +159,18 @@ describe("options per character", function()
 		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
 
+	-- Fails if a log does not say the choices a report needs, or the line raises.
+	it("the log's state line says the level, the alerts and the filters turned off", function()
+		local ns = login(nil, nil)
+		ns.LIST_FILTERS = { { key = "drop" }, { key = "quest" } }
+		ns.ListFilter = function(key) return key == "drop" end
+		ns.options.sourceLevel, ns.options.alertLevel = ns.LEVEL.SELF, ns.ALERT.OFF
+		local said, pairsList = {}, { ns.module.state() }
+		for index = 1, #pairsList, 2 do said[pairsList[index]] = pairsList[index + 1] end
+		assert(said.level == ns.LEVEL.SELF and said.alerts == ns.ALERT.OFF and said.filters_off == "quest",
+			("level %s, alerts %s, filters %s"):format(tostring(said.level), tostring(said.alerts), tostring(said.filters_off)))
+	end)
+
 	-- Fails if Chat Alerts, which friends' finds use too, is greyed while Track Personal Finds is off.
 	it("Chat Alerts does not wait on Track Personal Finds", function()
 		local ns = login(nil, nil)

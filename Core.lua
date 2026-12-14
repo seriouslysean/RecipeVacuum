@@ -33,7 +33,7 @@ end
 local optionDefaults = {
 	sourceLevel = ns.LEVEL.FRIENDS,
 }
--- The options schema 15 moved. Share My Finds is one switch for the account, kept by the kit, so it is not among them.
+-- The options schema 15 moved.
 local SCHEMA_15_OPTIONS = { "sourceLevel", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
 -- What Chat Alerts speaks of; each level includes the ones before it.
 ns.ALERT = { OFF = 0, SOURCES = 1, SIGHTINGS = 2, ALL = 3 }

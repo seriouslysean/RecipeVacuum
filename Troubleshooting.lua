@@ -547,7 +547,7 @@ end
 
 function ns.StartWorkingLog()
 	UseKeptScan()
-	C_Timer.After(COMPARE_DELAY, CompareTaught)
+	if not ns.tester then C_Timer.After(COMPARE_DELAY, CompareTaught) end
 	toolkit:StartLog(ns.module, ns.db, WatchHandlers())
 end
 

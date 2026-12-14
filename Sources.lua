@@ -45,8 +45,9 @@ local OTHER_FACTION = { Alliance = "Horde", Horde = "Alliance" }
 -- Their vendor alone is shown when nothing else is (OtherFactionVendors).
 function ns.IsOtherFactionNPC(observation)
 	local npc, faction = ns.GetNPC(observation.npc), UnitFactionGroup("player")
-	-- A character of this faction dealt with them, which a peer's word of the NPC's faction does not undo.
-	if npc and npc.factionUnverified and observation.faction == faction then return false end
+	-- A peer's word of the NPC's faction counts only while friends' finds show, and never against a character of this
+	-- faction who dealt with them.
+	if npc and npc.factionUnverified and (observation.faction == faction or not ns.toolkit.TakesFriends(ns.options)) then return false end
 	return npc and npc.faction ~= nil and npc.faction == OTHER_FACTION[faction]
 end
 
@@ -61,9 +62,24 @@ local function OwnPosition(observation)
 	end
 end
 
+-- Where an NPC or object stands, as the level shows it: a place only a friend read counts only while friends' finds show.
+local function ShownPositions(entry)
+	if not entry or ns.toolkit.TakesFriends(ns.options) then return entry and entry.positions end
+	local own
+	for mapID, position in pairs(entry.positions) do
+		if not position.unverified then
+			own = own or {}
+			own[mapID] = position
+		end
+	end
+	return own
+end
+
 -- The NPC a quest is pinned at, so the names said with the pin are that NPC's: the giver once read, else the finisher.
 function ns.QuestNPC(observation)
-	return ns.GetNPC(observation.npc) and observation.npc or observation.finisher
+	local giver = ns.GetNPC(observation.npc)
+	local positions = ShownPositions(giver)
+	return giver and (giver.name or positions and next(positions)) and observation.npc or observation.finisher or observation.npc
 end
 
 -- Name, positions ({ [mapID] = { x, y, seen } }) and a map ID for a source with no position (instance drops).
@@ -71,11 +87,11 @@ function ns.SourceInfo(observation)
 	if observation.quest then
 		local giver = ns.GetNPC(ns.QuestNPC(observation))
 		return C_QuestLog.GetTitleForQuestID(observation.quest) or ("%s %d"):format(QUEST or "Quest", observation.quest),
-			giver and giver.positions, observation.map
+			ShownPositions(giver), observation.map
 	elseif observation.object then
 		local object = GetObject(observation.object)
 		local positions = OwnPosition(observation)
-		if observation.kind ~= "drop" then positions = positions or object and object.positions end
+		if observation.kind ~= "drop" then positions = positions or ShownPositions(object) end
 		return ns.NameShown(object) and object.name or nil, positions, observation.map
 	elseif observation.container then
 		return C_Item.GetItemNameByID(observation.container), nil, nil
@@ -89,7 +105,7 @@ function ns.SourceInfo(observation)
 	local npc = ns.GetNPC(observation.npc)
 	-- A drop is pinned only at its own spot, never at its NPC's positions.
 	local positions = OwnPosition(observation)
-	if observation.kind ~= "drop" then positions = positions or npc and npc.positions end
+	if observation.kind ~= "drop" then positions = positions or ShownPositions(npc) end
 	return ns.NPCName(observation.npc), positions, observation.map
 end
 
@@ -260,16 +276,17 @@ local function Twins(a, b)
 	return NamedDrop(a) and PlaceOnlyDrop(b) and SameDrop(b, a) or PlaceOnlyDrop(a) and NamedDrop(b) and SameDrop(a, b)
 end
 
-function ns.HoldsTwin(list, observation)
-	for _, held in ipairs(list or {}) do
-		if Twins(held, observation) then return true end
-	end
-	return false
-end
-
 -- Two rolls on one map, one of them with no area read: each is kept as it was seen, and the second is no news.
 local function SameRoll(a, b)
 	return a.kind == "drop" and b.kind == "drop" and a.zone ~= nil and a.zone == b.zone and (a.area == nil or b.area == nil)
+end
+
+-- Whether the list holds another source that says this one.
+function ns.HoldsTwin(list, observation)
+	for _, held in ipairs(list or {}) do
+		if held ~= observation and (Twins(held, observation) or SameRoll(held, observation)) then return true end
+	end
+	return false
 end
 
 -- Whether the list already says one of two sources with the other.

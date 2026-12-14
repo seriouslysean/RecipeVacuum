@@ -979,7 +979,8 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self.child:SetHeight(math.max(height, 1))
 	self.empty:Hide()
 	self.empty.Head:Hide()
-	local keepShown = scroll.revealed and sameProfession
+	-- A page turned away from and back leaves the list hidden and still marked as shown.
+	local keepShown = scroll.revealed and sameProfession and scroll:GetAlpha() > 0
 	if not keepShown then
 		scroll:SetAlpha(0)
 		scroll.revealed = false

@@ -1720,6 +1720,28 @@ describe("simulation", function()
 				assert(#run.GetItemSources(2162) == 1, case.name .. ": the player's own source is hidden")
 			end
 		end)
+		-- Fails if what only a friend read of an NPC changes the player's own source at Self Found: a place pins it, a faction
+		-- takes it out, or a giver's takes the pin from the finisher; or if Friends does not show the place at once.
+		it("a friend's place and faction change nothing at Self Found", function()
+			local run = boot(nil)
+			local redraws = 0
+			run.SourcesChanged = function() redraws = redraws + 1 end
+			run.options.sourceLevel = run.LEVEL.SELF
+			local own = { kind = "vendor", npc = 954, seen = now }
+			local errand = { kind = "quest", quest = 77, npc = 955, finisher = 956, seen = now }
+			run.db.npcs[954] = { name = "Own Vendor", positions = {} }
+			run.db.npcs[956] = { name = "Own Finisher", positions = { [1429] = { x = 0.1, y = 0.1, seen = now } } }
+			run.db.found.items[2163] = { own }
+			run.share:Merge({ { k = "vendor", i = 2164, n = 954, nf = "Horde", m = 1429, x = 0.5, y = 0.25, s = now },
+				{ k = "quest", i = 2164, q = 78, n = 955, m = 1429, x = 0.7, y = 0.7, s = now } }, 2)
+			assert(run.db.npcs[954].faction == "Horde" and run.db.npcs[955], "the friend's rows were not kept")
+			assert(run.SourcePosition(own) == nil, "the friend's place pins the player's own vendor")
+			assert(#run.GetItemSources(2163) == 1, "the friend's faction hides the player's own vendor")
+			assert(run.QuestNPC(errand) == 956, "the giver only a friend read is the quest's pin")
+			assert(redraws == 0, "the list was drawn again " .. redraws .. " times for what it does not show")
+			run.options.sourceLevel = run.LEVEL.FRIENDS
+			assert(run.SourcePosition(own) == 1429 and run.QuestNPC(errand) == 955, "Friends does not show the friend's place")
+		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
 			local run, event = bootRun()
@@ -2644,9 +2666,10 @@ describe("simulation", function()
 					{ name = "dungeon", named = { k = "drop", n = 9330, di = 36 }, place = { k = "drop", di = 36 }, count = 1 },
 					{ name = "zone", named = { k = "drop", n = 9331, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 40 }, count = 1 },
 					{ name = "zone, no area", named = { k = "drop", n = 9332, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429 }, count = 1 },
+					{ name = "two rolls, one with no area", named = { k = "drop", z = 1429, m = 1429 }, place = { k = "drop", z = 1429, m = 1429, a = 40 }, count = 1 },
 					{ name = "another area", named = { k = "drop", n = 9333, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 41 }, count = 2 },
 				}
-				local item, level = 2330, h.options.sourceLevel
+				local item, level = 900000, h.options.sourceLevel -- past every item of the seed
 				for _, case in ipairs(twins) do
 					for _, order in ipairs({ { case.named, case.place }, { case.place, case.named } }) do
 						for _, batches in ipairs({ 1, 2 }) do
@@ -2845,6 +2868,8 @@ describe("simulation", function()
 				if key == "IsShown" then return function(o) local parent = rawget(o, "parent"); return rawget(o, "shown") ~= false and (not parent or parent:IsShown()) end end
 				if key == "Show" or key == "Hide" then return function(o) o.shown = key == "Show" end end
 				if key == "SetParent" then return function(o, parent) o.parent = parent end end
+				if key == "SetAlpha" then return function(o, alpha) o.alpha = alpha end end
+				if key == "GetAlpha" then return function(o) return rawget(o, "alpha") or 1 end end
 				if key == "GetNumPoints" then return function() return 0 end end
 				if key == "GetParent" then return function(o) return rawget(o, "parent") end end
 				if key == "SetShown" then return function(o, v) o.shown = v end end
@@ -3790,6 +3815,29 @@ describe("simulation", function()
 			pns.GetListedRecipes = listed
 			assert(ok, err)
 			assert(not hidden and Builds() == builds, "a list read again after a craft stays shown and refreshes in place")
+		end)
+		-- Fails if a page turned to another profession and back, before the other's list is read, leaves the list invisible.
+		it("a list comes back when the page turns away and back before the other is read", function()
+			init(300)
+			Flush()
+			local scroll
+			for _, frame in ipairs(made) do if rawget(frame, "revealed") ~= nil then scroll = frame end end
+			local listed, alpha = pns.GetListedRecipes, 1
+			local setAlpha, getAlpha = rawget(scroll, "SetAlpha"), rawget(scroll, "GetAlpha")
+			scroll.SetAlpha, scroll.GetAlpha = function(_, value) alpha = value end, function() return alpha end
+			local hidden
+			local ok, err = pcall(function()
+				pns.GetListedRecipes = function() end
+				ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 197, professionName = "Tailoring", skillLevel = 40, maxSkillLevel = 75 })
+				Flush()
+				hidden = alpha == 0
+				pns.GetListedRecipes = listed
+				init(300)
+				Flush()
+			end)
+			pns.GetListedRecipes, scroll.SetAlpha, scroll.GetAlpha = listed, setAlpha, getAlpha
+			assert(ok, err)
+			assert(hidden and alpha == 1, "hidden while unread " .. tostring(hidden) .. ", alpha after " .. tostring(alpha))
 		end)
 		-- Fails if a content change blanks a list already shown: the rows are relabelled in place while it stays up.
 		it("a content change keeps the shown list up while it rebuilds", function()

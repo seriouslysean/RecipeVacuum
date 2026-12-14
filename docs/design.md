@@ -239,6 +239,7 @@ Build on a departure only once approved.
 
 - Offer Self Found and Friends, and Public once shipped finds exist.
 - Offer no Solo Self Found, and keep no mark of which character found or came across a recipe: a character saved on it loads on Self Found.
+- Show a place or faction only a friend read only while friends' finds show.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
 ### The other faction's vendors
@@ -247,7 +248,7 @@ Build on a departure only once approved.
 - Show their vendor when the recipe has no other source and its item can be traded, as a copy can still come from another player.
 - Leave out an item bound when picked up, bound to a quest or an account, or not in the seed.
 - Put the faction's crest before the vendor's name in every tooltip, as Blizzard's quest tooltips do (`Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557`).
-- Set no pin for it, and say nothing in chat.
+- Set no pin for it, and announce no find of it. A friend's counts in "Signal received!" with the rest.
 - Drop it once the player has a source of their own.
 
 ### Drops
@@ -267,6 +268,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - The trainer cache maps one service name to one spell, so it keeps an old spell ID after a trainer changes it and grows with each trainer: every player has it, and it matters once either is seen.
 - A recipe's specialization lock still loading counts as in reach for the filter arrow's Available and Unavailable until its made item loads; a failed load leaves it there until the summaries are next read, and one whose tooltip came back empty until a later draw of the panel reads it again: specialized crafters who filter by reach meet it, and it matters on a report.
 - A specialization lock can stay stale until the next skill change or reload, and a specialization picked while none is held locks nothing until a recipe it meets is read again (a listed one after the next skill change, a learned one after a learned recipe or a reload): specialized crafters meet it, and it matters on a report.
+- A friend's faction for a rank's trainer or quest giver hides it when this client never read that NPC's faction, since a rank record keeps no faction of its own: a player whose client gave none meets it, and it matters on a report.
 - A group roll's source cannot be read: every group meets it, and it matters if an API gives it.
 - Boss loot cannot be read, since the dungeon journal does not load (71091): every player meets it, and it matters if the journal loads.
 - A quest given by an object is named by its title in chat: players who take one meet it, and it matters once the working build's `quest giver` line shows a GameObject type.
