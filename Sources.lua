@@ -342,11 +342,16 @@ local function OtherFactionVendors(list, layer, itemIDs)
 	end
 end
 
--- Where a copy of a recipe only the other faction's vendors sell can turn up; nil for any other recipe, and for a
--- self-found character, whom the game keeps out of every auction house.
+-- True when the recipe's only sources are the other faction's vendors: GetSources adds them only to an empty list.
+function ns.OtherFactionOnly(entries)
+	return entries and entries[1] and ns.IsOtherFactionNPC(entries[1]) or false
+end
+
+-- The one line shown in place of the other faction's vendors, after that faction's crest; nil for any other recipe,
+-- and for a self-found character, whom the game keeps out of every auction house.
 function ns.AuctionNote(entries)
-	if not (entries and entries[1] and ns.IsOtherFactionNPC(entries[1])) or C_PlayerInfo.IsSelfFoundActive() then return nil end
-	return L["May be obtained through the Blackwater Auction House."]
+	if not ns.OtherFactionOnly(entries) or C_PlayerInfo.IsSelfFoundActive() then return nil end
+	return ns.FactionCrest(ns.GetNPC(entries[1].npc).faction) .. " " .. L["May be obtained through the Blackwater Auction House."]
 end
 
 function ns.GetSources(recipeInfo)
@@ -738,10 +743,14 @@ end
 local FACTION_CRESTS = { Alliance = "questlog-questtypeicon-alliance", Horde = "questlog-questtypeicon-horde" }
 
 -- A source's name as shown to the player, after its crest when its NPC is the other faction's; then the name alone.
+function ns.FactionCrest(faction)
+	return CreateAtlasMarkup(FACTION_CRESTS[faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT)
+end
+
 function ns.SourceLabel(observation)
 	local name = ns.SourceInfo(observation) or UNKNOWN
 	if not ns.IsOtherFactionNPC(observation) then return name, name end
-	return CreateAtlasMarkup(FACTION_CRESTS[ns.GetNPC(observation.npc).faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT) .. " " .. name, name
+	return ns.FactionCrest(ns.GetNPC(observation.npc).faction) .. " " .. name, name
 end
 
 -- "Vendor: Kendor Kabonka": the kind in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
@@ -896,6 +905,12 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		GameTooltip_AddDisabledLine(tooltip, MarkText("locked", recipeInfo.lockReason))
 	end
 	local entries = ns.GetSources(recipeInfo)
+	-- The other faction's vendors are never listed: the auction house line stands for them.
+	if ns.OtherFactionOnly(entries) then
+		local note = ns.AuctionNote(entries)
+		if note then GameTooltip_AddHighlightLine(tooltip, note, true) return end
+		entries = nil
+	end
 	if not entries then
 		GameTooltip_AddNormalLine(tooltip, ns.UnknownSourceText())
 		return
@@ -903,8 +918,6 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	for _, kind in ipairs(ns.sourceOrder) do
 		AddKindLines(tooltip, entries, kind, detailed, true)
 	end
-	local note = ns.AuctionNote(entries)
-	if note then GameTooltip_AddColoredLine(tooltip, note, GRAY_FONT_COLOR, true) end
 end
 
 -- Faction comes from the recipe's tooltip, a specialization from the made item's.

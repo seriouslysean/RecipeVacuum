@@ -47,6 +47,7 @@ describe("simulation", function()
 		GetBuildInfo = function() return "1.60.1", "71037", "", 16001 end
 		HEADER_COLON = ":"
 		NORMAL_FONT_COLOR = NORMAL_FONT_COLOR or { GetRGB = function() return 1, 0.82, 0 end, WrapTextInColorCode = function(_, text) return text end }
+		HIGHLIGHT_FONT_COLOR = HIGHLIGHT_FONT_COLOR or { GetRGB = function() return 1, 1, 1 end, WrapTextInColorCode = function(_, text) return text end }
 		C_Map = { GetMapInfo = function(id) return id and id > 0 and id ~= UNKNOWN_MAP and { name = "Map" .. id } or nil end,
 		  GetBestMapForUnit = function() return 1429 end,
 		  GetPlayerMapPosition = function() return { GetXY = function() return 0.5, 0.25 end } end }
@@ -2108,22 +2109,26 @@ describe("simulation", function()
 		local sources = b.GetSources({ recipeID = 98 })
 		assert(#sources == 1 and sources[1].npc == 5174, "only this faction's vendor")
 	end)
-	-- Fails if a recipe only the other faction sells stays hidden while a copy can be traded, or shows when none can; if
-	-- that vendor stays beside a source of the player's own; if it shows without its faction's crest or can be pinned; or
-	-- if the player's own source, found later, no longer counts as the recipe's first. Also fails if the auction house's line
-	-- is missing under that vendor, or shows for any other recipe or a self-found character.
-	it("the other faction's vendor shows only for a tradable recipe with no other source, crested and never pinned", function()
+	-- Fails if a recipe only the other faction sells has no source while a copy can be traded, or has one when none can; if
+	-- that vendor stays beside a source of the player's own; if the vendor is listed or offered on Map Pin; or if the player's
+	-- own source, found later, no longer counts as the recipe's first. Also fails if the auction house's line, after that
+	-- faction's crest, is missing in its place, or shows for any other recipe or a self-found character.
+	it("the other faction's vendor is one crested auction house line for a tradable recipe with no other source", function()
 		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
 		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
-		local NOTE, selfFound, noted = "May be obtained through the Blackwater Auction House.", false, 0
-		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine" },
-			info = C_PlayerInfo, texture = C_Texture }
+		local NOTE = "<questlog-questtypeicon-horde> May be obtained through the Blackwater Auction House."
+		local selfFound, noted, named = false, 0, 0
+		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
+			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture }
 		for _, name in ipairs(client.tip) do
 			client[name] = G[name] or false
-			G[name] = function(_, text) if text == NOTE then noted = noted + 1 end end
+			G[name] = function(_, text)
+				if text == NOTE then noted = noted + 1 end
+				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
+			end
 		end
 		C_PlayerInfo = { IsSelfFoundActive = function() return selfFound end }
 		C_Texture = { GetAtlasInfo = function() return { width = 14, height = 14 } end }
@@ -2140,22 +2145,22 @@ describe("simulation", function()
 			local sources = b.GetSources({ recipeID = RECIPE }) or {}
 			assert(#sources == (case.shown and 1 or 0) and (not case.shown or sources[1].npc == case.shown), case.name)
 			if case.shown == RIVAL then
-				local row = b.SourceRows({ recipeID = RECIPE })[1]
-				assert(row.label:find("<questlog-questtypeicon-horde>", 1, true) and row.place == "Map1429", "row " .. row.label)
-				assert(row.target == nil, "the other faction's vendor can be pinned")
-				selfFound = true
+				assert(#b.SourceRows({ recipeID = RECIPE }) == 0, "Map Pin offers the other faction's vendor")
+				selfFound, noted, named = true, 0, 0
 				b.AddSourceLines({}, { recipeID = RECIPE }, true)
-				assert(noted == 0 and select(2, b.SourceRows({ recipeID = RECIPE })) == nil, "a self-found character is sent to the auction house")
+				assert(noted == 0 and named == 0 and select(2, b.SourceRows({ recipeID = RECIPE })) == nil,
+					"a self-found character is sent to the auction house, or shown the vendor")
 				selfFound = false
 				b.db.met.items[TRADED] = 1
 				assert(b.Traces("items", TRADED, Vendor(OWN), b.VisibleLayers()), "the first own source no longer counts")
 				b.db.met.items[TRADED] = nil
 			end
-			noted = 0
+			noted, named = 0, 0
 			if case.shown then b.AddSourceLines({}, { recipeID = RECIPE }, true) end
 			local _, note = b.SourceRows({ recipeID = RECIPE })
 			local want = case.shown == RIVAL
 			assert(noted == (want and 1 or 0) and note == (want and NOTE or nil), case.name .. ": the auction house's line")
+			assert(named == 0, case.name .. ": the other faction's vendor is listed")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
 		for _, name in ipairs(client.tip) do G[name] = client[name] or nil end

@@ -25,6 +25,8 @@ end
 function ns.SourceRows(recipeInfo)
 	local rows = {}
 	local entries = ns.GetSources(recipeInfo) or {}
+	-- The source lines say the auction house line in their place.
+	if ns.OtherFactionOnly(entries) then return rows, ns.AuctionNote(entries) end
 	local scope = ns.DropScope(entries)
 	local scopeShown = false
 	for _, observation in ipairs(entries) do
