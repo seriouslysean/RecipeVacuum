@@ -119,6 +119,12 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Read a finished trainer again for a character only when that character's `rev` for the skill line is above its entry in `revs`.
 - Both are local, never sent.
 
+## Auctioneers
+
+- `auctioneers[npcID]` holds each auction house the player opened: `faction`, the game's reading or `false` when it gives none, then `map`, `x`, `y`, `area` and `seen`.
+- They stay on this account and are never sent (`cairn:y6259`).
+- Only one whose `faction` is not the player's names a town on the other faction's recipes.
+
 ## Sharing
 
 - Send hidden addon messages only.
@@ -204,3 +210,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 24 | Positions without the time of an own find, and factions of NPCs a peer's row names, marked unverified |
 | 25 | Every peer's cursor emptied again, so finds already held get their `reports` |
 | 26 | `learnedReads` emptied, so every trainer is read once more for a known rank |
+| 27 | `auctioneers` added: the auction houses this player opened, kept on this account only |

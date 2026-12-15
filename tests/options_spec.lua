@@ -83,7 +83,7 @@ describe("options per character", function()
 			met = { recipes = { [202] = 1 }, items = {} } }
 		local old = login(account, { schema = 16, sourceLevel = 0 })
 		assert(old.options.sourceLevel == 1, "Solo Self Found is not offered, so a character saved on it is on Self Found")
-		assert(old.db.schema == 26 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
+		assert(old.db.schema == 27 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
 			"the steps that wrote the marks stopped the upgrade, or a mark survived it")
 	end)
 
@@ -91,7 +91,7 @@ describe("options per character", function()
 	it("a character table behind the account loses fromBefore on its own login", function()
 		local account = { schema = 22, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} } }
 		local later = login(account, { schema = 21, character = 2, sourceLevel = 1, fromBefore = true })
-		assert(later.options.fromBefore == nil and later.options.schema == 26, "the character kept fromBefore")
+		assert(later.options.fromBefore == nil and later.options.schema == 27, "the character kept fromBefore")
 		assert(account.found.recipes[101][1].npc == 5, "the account's finds changed on a character's login")
 	end)
 

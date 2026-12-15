@@ -27,9 +27,7 @@ function ns.SourceRows(recipeInfo)
 	local entries = ns.GetSources(recipeInfo) or {}
 	-- The auction house's line stands in their place.
 	if ns.OtherFactionOnly(entries) then
-		local line = ns.AuctionLine(entries)
-		if line then rows[1] = { label = line } end
-		return rows
+		return ns.AuctionRows(entries) or rows
 	end
 	local scope = ns.DropScope(entries)
 	local scopeShown = false

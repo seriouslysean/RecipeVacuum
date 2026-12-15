@@ -162,13 +162,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 26", function()
+	it("schema is 27", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 26, "schema is 26")
+		assert(db.schema == 27, "schema is 27")
 	end)
 	-- Fails if a drop's heading ends without its colon, or a zone drop's, which names its place, gets a second one.
 	it("a drop's heading ends with one colon", function()
@@ -1608,6 +1608,58 @@ describe("simulation", function()
 			C_TooltipInfo.GetHyperlink, C_Timer.NewTimer = function() end, realTimer
 			assert(held and during == nil and run.NPCName(943) == "Fight 943", ("held %s, during %s, after %s"):format(tostring(held),
 				tostring(during), tostring(run.NPCName(943))))
+		end)
+		-- Fails if an auctioneer is not kept with the faction the game reads, is kept with Track Personal Finds off, if an
+		-- auctioneer of the player's own faction becomes an auction row, if a zone's row does not pin its lowest NPC ID
+		-- whatever the order of visits, if zones are not one row each in place order, or if no visit loses the placeless row.
+		it("an auctioneer of no faction of the player's is kept, and its zone's lowest ID is the auction row's pin", function()
+			local run = bootRun()
+			local visit
+			for _, f in ipairs(frames) do if f.events.AUCTION_HOUSE_SHOW then visit = f end end
+			local saved = { faction = UnitFactionGroup, best = C_Map.GetBestMapForUnit, spot = C_Map.GetPlayerMapPosition,
+				markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap, info = C_PlayerInfo, other = run.OtherFactionOnly }
+			local npcFaction, zone, spot
+			UnitFactionGroup = function(unit) if unit == "npc" then return npcFaction end return "Alliance", "Alliance" end
+			C_Map.GetBestMapForUnit = function() return zone end
+			C_Map.GetPlayerMapPosition = function() return { GetXY = function() return spot, 0.25 end } end
+			CreateAtlasMarkup = function(atlas) return "<" .. tostring(atlas) .. ">" end
+			C_Map.CanSetUserWaypointOnMap = function() return true end
+			C_PlayerInfo = { IsSelfFoundActive = function() return false end }
+			run.OtherFactionOnly = function() return true end
+			run.db.npcs[4577] = { positions = {}, faction = "Horde" }
+			place.area = 35
+			local function open(npcID, faction, mapID, x)
+				npcFaction, zone, spot = faction, mapID, x
+				target.npc = "Creature-0-1-0-1-" .. npcID .. "-A"
+				visit.script(visit, "AUCTION_HOUSE_SHOW")
+				target.npc = nil
+			end
+			local ok, err = pcall(function()
+				open(8720, nil, 1434, 0.3)
+				open(8719, "Neutral", 1434, 0.2)
+				open(8670, "Alliance", 1434, 0.1)
+				open(9856, nil, 1446, 0.6)
+				local kept = run.db.auctioneers
+				assert(kept[8720].faction == false and kept[8719].faction == "Neutral" and kept[8670].faction == "Alliance"
+					and kept[8720].area == 35, "the game's faction reading or the area is not kept")
+				run.options.selfFound = false
+				open(9999, nil, 1434, 0.4)
+				assert(kept[9999] == nil, "an auctioneer is kept with Track Personal Finds off")
+				run.options.selfFound = true
+				local auctionRows = run.AuctionRows({ { npc = 4577 } })
+				local shown = {}
+				for _, row in ipairs(auctionRows) do
+					shown[#shown + 1] = ("%s@%s"):format(tostring(row.place), tostring(row.target and row.target.x))
+				end
+				assert(table.concat(shown, ",") == "Area35, Map1434@0.2,Area35, Map1446@0.6", "auctionRows: " .. table.concat(shown, ","))
+				for npcID in pairs(kept) do kept[npcID] = nil end
+				auctionRows = run.AuctionRows({ { npc = 4577 } })
+				assert(#auctionRows == 1 and auctionRows[1].place == nil and auctionRows[1].target == nil, "no visit loses the placeless row")
+			end)
+			UnitFactionGroup, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = saved.faction, saved.best, saved.spot
+			CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap, C_PlayerInfo, run.OtherFactionOnly = saved.markup, saved.pin, saved.info, saved.other
+			place.area = nil
+			assert(ok, err)
 		end)
 		-- The report a player reads after the noise.
 		local function Report(message) return message and message:match("whirs and rattles%. (.-)$") end
@@ -6322,7 +6374,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 26 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 27 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
@@ -6395,7 +6447,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 26 },
+			{ "the schema is current", c.db.schema == 27 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

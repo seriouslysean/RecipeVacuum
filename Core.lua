@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 26
+local SCHEMA = 27
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -55,6 +55,8 @@ local defaults = {
 	-- Trainers whose learned services were read to the end: [npcID] = { line = skill line,
 	-- revs = { [character number] = that character's unsourced count when it was read } }
 	learnedReads = {},
+	-- Auctioneers this player opened: [npcID] = { faction = the game's reading or false, map, x, y, area, seen }
+	auctioneers = {},
 	-- Known recipes with no trainer source: [character number][skill line] = { rev = count, ids = { [recipeID] = true } }
 	unsourcedKnown = {},
 -- recipeFacts: per-build facts from recipe tooltips, rebuilt on a new game build.
@@ -488,6 +490,9 @@ migrations[25] = migrations[19]
 
 -- Schema 26 reads every trainer once more, for the known rank its step shows.
 migrations[26] = function(db) db.learnedReads = {} end
+
+-- Schema 27 adds the auctioneers. The defaults make them; the step keeps the order.
+migrations[27] = function(db) db.auctioneers = db.auctioneers or {} end
 
 -- Each character's own table comes up to the schema on that character's login.
 local characterMigrations = {
