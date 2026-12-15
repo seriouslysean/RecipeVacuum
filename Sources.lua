@@ -754,11 +754,7 @@ local function AddDetailLines(tooltip, observation)
 		GameTooltip_AddColoredDoubleLine(tooltip, REQUIRES_LABEL, ("%s (%d)"):format(profession, observation.skill),
 			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
 	end
-	local money = observation.cost or observation.price
-	if money and money > 0 then
-		GameTooltip_AddColoredDoubleLine(tooltip, COSTS_LABEL, GetMoneyString(money, true),
-			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
-	end
+	-- No cost: the price kept is the finder's, after a reputation discount the player may not share.
 end
 
 -- As precisely as it was recorded: the dungeon, or "subzone, zone"; else the zone.
