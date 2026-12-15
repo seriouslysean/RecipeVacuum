@@ -21,12 +21,16 @@ local function IsPinnable(observation, scope)
 end
 
 -- Each { label, target, place }; target is nil for a source with no place this character can be sent to, shown as plain text.
--- Drops with no one creature are one row naming the scope. Also returns the line that goes under them, if any.
+-- Drops with no one creature are one row naming the scope.
 function ns.SourceRows(recipeInfo)
 	local rows = {}
 	local entries = ns.GetSources(recipeInfo) or {}
-	-- The source lines say the auction house line in their place.
-	if ns.OtherFactionOnly(entries) then return rows, ns.AuctionNote(entries) end
+	-- The auction house's line stands in their place.
+	if ns.OtherFactionOnly(entries) then
+		local line = ns.AuctionLine(entries)
+		if line then rows[1] = { label = line } end
+		return rows
+	end
 	local scope = ns.DropScope(entries)
 	local scopeShown = false
 	for _, observation in ipairs(entries) do
@@ -49,7 +53,7 @@ function ns.SourceRows(recipeInfo)
 				place = place and ns.DropPlaceName(place.kind, place.id) or nil }
 		end
 	end
-	return rows, ns.AuctionNote(entries)
+	return rows
 end
 
 -- Never opens the map: from addon code that taints the Gamepad UI.

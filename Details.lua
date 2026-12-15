@@ -383,14 +383,12 @@ end
 function ns.PinsMixin:ShowTooltip(control)
 	ns.OwnTooltip(control)
 	if self.combat then GameTooltip_AddErrorLine(GameTooltip, ERR_NOT_IN_COMBAT) end
-	-- The source lines end with the note themselves.
 	if #control.sources == 0 and control.recipeInfo then
 		ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true)
 	else
 		for _, source in ipairs(control.sources) do
 			GameTooltip_AddColoredDoubleLine(GameTooltip, source.label, source.place or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR)
 		end
-		if control.sources.note then GameTooltip_AddColoredLine(GameTooltip, control.sources.note, GRAY_FONT_COLOR, true) end
 	end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
@@ -835,8 +833,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	-- A rank row makes nothing and needs no reagents.
 	local schematic = not recipeInfo.isRank and C_TradeSkillUI.GetRecipeSchematic(recipeInfo.recipeID, false) or nil
 	local data = { schematic = schematic, reagents = {}, plain = {}, places = {}, sources = {} }
-	local rows, note = ns.SourceRows(recipeInfo)
-	data.sources.note = note
+	local rows = ns.SourceRows(recipeInfo)
 	for _, row in ipairs(rows) do
 		table.insert(row.target and data.places or data.plain, row)
 	end

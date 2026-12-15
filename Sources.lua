@@ -354,11 +354,13 @@ function ns.OtherFactionOnly(entries)
 	return entries and entries[1] and ns.IsOtherFactionNPC(entries[1]) or false
 end
 
--- The one line shown in place of the other faction's vendors, after that faction's crest; nil for any other recipe,
--- and for a self-found character, whom the game keeps out of every auction house.
-function ns.AuctionNote(entries)
+-- The source line shown in place of the other faction's vendors, after that faction's crest, with no place until
+-- auctioneers are recorded; nil for any other recipe, and for a self-found character, whom the game keeps out of every
+-- auction house.
+function ns.AuctionLine(entries)
 	if not ns.OtherFactionOnly(entries) or C_PlayerInfo.IsSelfFoundActive() then return nil end
-	return ns.FactionCrest(ns.GetNPC(entries[1].npc).faction) .. " " .. L["May be obtained through the Blackwater Auction House."]
+	return ns.FactionCrest(ns.GetNPC(entries[1].npc).faction) .. " "
+		.. NORMAL_FONT_COLOR:WrapTextInColorCode(L["Auction"] .. HEADER_COLON) .. " " .. L["Blackwater Auction House"]
 end
 
 function ns.GetSources(recipeInfo)
@@ -919,8 +921,11 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	local entries = ns.GetSources(recipeInfo)
 	-- The other faction's vendors are never listed: the auction house line stands for them.
 	if ns.OtherFactionOnly(entries) then
-		local note = ns.AuctionNote(entries)
-		if note then GameTooltip_AddHighlightLine(tooltip, note, true) return end
+		local line = ns.AuctionLine(entries)
+		if line then
+			GameTooltip_AddColoredDoubleLine(tooltip, line, "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+			return
+		end
 		entries = nil
 	end
 	if not entries then
