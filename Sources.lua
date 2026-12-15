@@ -749,11 +749,16 @@ function ns.KindText(kind, name)
 	return NORMAL_FONT_COLOR:WrapTextInColorCode(ns.sourceTypes[kind].label .. HEADER_COLON) .. " " .. name
 end
 
+-- A label without its color codes, for the log.
+function ns.PlainText(text)
+	return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
 local function AddDetailLines(tooltip, observation)
 	if observation.skill and observation.skill > 0 then
 		local profession = Professions.GetProfessionInfo().professionName
 		GameTooltip_AddColoredDoubleLine(tooltip, REQUIRES_LABEL, ("%s (%d)"):format(profession, observation.skill),
-			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR)
+			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 	end
 	-- No cost: the price kept is the finder's, after a reputation discount the player may not share.
 end
@@ -791,9 +796,15 @@ ns.DropPlaceName = DropPlaceName
 function ns.DropHeader(scope)
 	local header = DROP_SCOPE_LABELS[scope.scope]
 	if scope.scope == "zone" and scope.place then
-		header = ("%s: %s"):format(header, DropPlaceName(scope.place.kind, scope.place.id))
+		header = ("%s%s %s"):format(header, HEADER_COLON, DropPlaceName(scope.place.kind, scope.place.id))
 	end
 	return header
+end
+
+-- The drop heading as a labelled line reads it: "World Drop:", or "Zone Drop: Westfall", which names its place.
+function ns.DropHeading(scope)
+	if scope.scope == "zone" and scope.place then return ns.DropHeader(scope) end
+	return ns.DropHeader(scope) .. HEADER_COLON
 end
 
 local function AddDropLines(tooltip, entries, detailed, withHeader)
@@ -801,9 +812,8 @@ local function AddDropLines(tooltip, entries, detailed, withHeader)
 	if not scope then
 		return AddKindLines(tooltip, entries, "drop", detailed, withHeader, true)
 	end
-	local header = ns.DropHeader(scope)
 	if withHeader then
-		GameTooltip_AddNormalLine(tooltip, header .. HEADER_COLON)
+		GameTooltip_AddNormalLine(tooltip, ns.DropHeading(scope))
 	end
 	if scope.scope == "world" then
 		-- Creature zones are summarized; fishing and containers keep their own lines.
@@ -819,16 +829,16 @@ local function AddDropLines(tooltip, entries, detailed, withHeader)
 		end
 		table.sort(names, function(a, b) return strcmputf8i(a, b) < 0 end)
 		for index = 1, math.min(#names, DROP_LINES) do
-			GameTooltip_AddHighlightLine(tooltip, names[index])
+			GameTooltip_AddHighlightLine(tooltip, names[index], false)
 		end
 		if #names > DROP_LINES then
-			GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(#names - DROP_LINES), GRAY_FONT_COLOR)
+			GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(#names - DROP_LINES), GRAY_FONT_COLOR, false)
 		end
 		AddKindLines(tooltip, own, "drop", detailed, false, true)
 	else
 		AddKindLines(tooltip, entries, "drop", detailed, false, true)
 	end
-	GameTooltip_AddColoredLine(tooltip, DropEvidence(scope), GRAY_FONT_COLOR)
+	GameTooltip_AddColoredLine(tooltip, DropEvidence(scope), GRAY_FONT_COLOR, false)
 end
 
 function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
@@ -851,11 +861,11 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 			end
 			-- Under a drop's own header the kind is said once.
 			local left = withHeader and ns.KindText(kind, name) or name
-			GameTooltip_AddColoredDoubleLine(tooltip, left, where, HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR)
+			GameTooltip_AddColoredDoubleLine(tooltip, left, where, HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 			local questNPC = observation.quest and ns.QuestNPC(observation)
 			local questNPCName = questNPC and ns.NPCName(questNPC)
 			if questNPCName then
-				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR)
+				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false)
 			end
 			if detailed then
 				AddDetailLines(tooltip, observation)
@@ -867,7 +877,7 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 		for _, observation in ipairs(entries) do
 			if observation.kind == "drop" then total = total + 1 end
 		end
-		GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(total - DROP_LINES), GRAY_FONT_COLOR)
+		GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(total - DROP_LINES), GRAY_FONT_COLOR, false)
 	end
 end
 

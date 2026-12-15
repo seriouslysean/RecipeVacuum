@@ -168,6 +168,12 @@ describe("simulation", function()
 		db = a.db
 		assert(db.schema == 26, "schema is 26")
 	end)
+	-- Fails if a drop's heading ends without its colon, or a zone drop's, which names its place, gets a second one.
+	it("a drop's heading ends with one colon", function()
+		local world, zone = a.DropHeading({ scope = "world" }), a.DropHeading({ scope = "zone", place = { kind = "map", id = 1429 } })
+		assert(world:sub(-1) == ":" and select(2, world:gsub(":", "")) == 1, "world drop heading " .. world)
+		assert(zone:sub(-7) == "Map1429" and select(2, zone:gsub(":", "")) == 1, "zone drop heading " .. zone)
+	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
 	end)

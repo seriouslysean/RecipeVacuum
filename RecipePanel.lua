@@ -43,7 +43,8 @@ function ns.SourceRows(recipeInfo)
 			scopeShown = true
 			-- A zone drop's header already names its place.
 			local place = scope.scope ~= "zone" and scope.place
-			rows[#rows + 1] = { label = ns.DropHeader(scope), place = place and ns.DropPlaceName(place.kind, place.id) or nil }
+			rows[#rows + 1] = { label = NORMAL_FONT_COLOR:WrapTextInColorCode(ns.DropHeading(scope)),
+				place = place and ns.DropPlaceName(place.kind, place.id) or nil }
 		end
 	end
 	return rows, ns.AuctionNote(entries)
