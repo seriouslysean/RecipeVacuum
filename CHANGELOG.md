@@ -4,7 +4,7 @@
 
 ### Added
 
-- Show the other faction's vendor for a tradable recipe with no other source
+- Show the Blackwater Auction House for a tradable recipe only the other faction sells
 
 ### Changed
 
