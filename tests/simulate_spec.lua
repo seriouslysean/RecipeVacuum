@@ -2152,6 +2152,8 @@ describe("simulation", function()
 				b.SummarizeSources(summary)
 				assert(summary.sourceTypes and summary.sourceTypes.faction and not summary.sourceTypes.vendor, "the row is marked as a vendor's")
 				selfFound, noted, named = true, 0, 0
+				b.SummarizeSources(summary)
+				assert(summary.sourceTypes == nil, "a self-found character's row is marked with a source its tooltip does not name")
 				b.AddSourceLines({}, { recipeID = RECIPE }, true)
 				assert(noted == 0 and named == 0 and select(2, b.SourceRows({ recipeID = RECIPE })) == nil,
 					"a self-found character is sent to the auction house, or shown the vendor")

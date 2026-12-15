@@ -423,7 +423,8 @@ function ns.SummarizeSources(recipeInfo)
 	recipeInfo.met = MetLevel(recipeInfo.recipeID)
 	local entries = ns.GetSources(recipeInfo)
 	recipeInfo.requiredSkill = RequiredSkill(recipeInfo.recipeID, entries)
-	if not entries then
+	-- A self-found character cannot reach the other faction's goods: no source, as its tooltip says.
+	if not entries or (ns.OtherFactionOnly(entries) and C_PlayerInfo.IsSelfFoundActive()) then
 		return
 	end
 	local types = {}
