@@ -10,6 +10,7 @@
 
 - Simplify sharing to one setting
 - Shorten the stutter at trainers who teach many recipes you've learned
+- Remove cost to focus on availability
 
 ### Fixed
 
