@@ -641,7 +641,6 @@ end
 -- The client localizes this spell's name, which names fishing sources.
 ns.FISHING_SPELL_ID = 7620
 
-local SUBLINE_INDENT = 10
 local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
 ns.COORDINATE_SCALE = COORDINATE_SCALE
 
@@ -726,9 +725,6 @@ function ns.SourcePosition(observation)
 end
 
 local MARK_TEXT_HEIGHT = 14
--- The space after a mark, about 4 in the tooltip font, so lines under a heading align with its text.
-local MARK_TEXT_GAP = 4
-local MARK_TEXT_INDENT = MARK_TEXT_HEIGHT + MARK_TEXT_GAP
 
 local function MarkText(mark, text)
 	local info = ns.sourceTypes[mark] or marks[mark]
@@ -748,11 +744,16 @@ function ns.SourceLabel(observation)
 	return CreateAtlasMarkup(FACTION_CRESTS[ns.GetNPC(observation.npc).faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT) .. " " .. name, name
 end
 
+-- "Vendor: Kendor Kabonka": the kind in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
+function ns.KindText(kind, name)
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(ns.sourceTypes[kind].label .. HEADER_COLON) .. " " .. name
+end
+
 local function AddDetailLines(tooltip, observation)
 	if observation.skill and observation.skill > 0 then
 		local profession = Professions.GetProfessionInfo().professionName
 		GameTooltip_AddColoredDoubleLine(tooltip, REQUIRES_LABEL, ("%s (%d)"):format(profession, observation.skill),
-			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
+			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR)
 	end
 	-- No cost: the price kept is the finder's, after a reputation discount the player may not share.
 end
@@ -802,7 +803,7 @@ local function AddDropLines(tooltip, entries, detailed, withHeader)
 	end
 	local header = ns.DropHeader(scope)
 	if withHeader then
-		GameTooltip_AddNormalLine(tooltip, MarkText("drop", header))
+		GameTooltip_AddNormalLine(tooltip, header .. HEADER_COLON)
 	end
 	if scope.scope == "world" then
 		-- Creature zones are summarized; fishing and containers keep their own lines.
@@ -818,16 +819,16 @@ local function AddDropLines(tooltip, entries, detailed, withHeader)
 		end
 		table.sort(names, function(a, b) return strcmputf8i(a, b) < 0 end)
 		for index = 1, math.min(#names, DROP_LINES) do
-			GameTooltip_AddColoredLine(tooltip, names[index], HIGHLIGHT_FONT_COLOR, false, MARK_TEXT_INDENT)
+			GameTooltip_AddHighlightLine(tooltip, names[index])
 		end
 		if #names > DROP_LINES then
-			GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(#names - DROP_LINES), GRAY_FONT_COLOR, false, MARK_TEXT_INDENT)
+			GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(#names - DROP_LINES), GRAY_FONT_COLOR)
 		end
 		AddKindLines(tooltip, own, "drop", detailed, false, true)
 	else
 		AddKindLines(tooltip, entries, "drop", detailed, false, true)
 	end
-	GameTooltip_AddColoredLine(tooltip, DropEvidence(scope), GRAY_FONT_COLOR, false, MARK_TEXT_INDENT)
+	GameTooltip_AddColoredLine(tooltip, DropEvidence(scope), GRAY_FONT_COLOR)
 end
 
 function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
@@ -837,10 +838,6 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 	local listed = 0
 	for _, observation in ipairs(entries) do
 		if observation.kind == kind then
-			if withHeader then
-				GameTooltip_AddNormalLine(tooltip, MarkText(kind, ns.sourceTypes[kind].label))
-				withHeader = false
-			end
 			listed = listed + 1
 			if kind == "drop" and listed > DROP_LINES then
 				break
@@ -852,12 +849,13 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 			if detailed and mapInfo and x then
 				where = ("%s %.1f, %.1f"):format(where, x * COORDINATE_SCALE, y * COORDINATE_SCALE)
 			end
-			GameTooltip_AddColoredDoubleLine(tooltip, name, where, HIGHLIGHT_FONT_COLOR, GRAY_FONT_COLOR,
-				false, MARK_TEXT_INDENT)
+			-- Under a drop's own header the kind is said once.
+			local left = withHeader and ns.KindText(kind, name) or name
+			GameTooltip_AddColoredDoubleLine(tooltip, left, where, HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR)
 			local questNPC = observation.quest and ns.QuestNPC(observation)
 			local questNPCName = questNPC and ns.NPCName(questNPC)
 			if questNPCName then
-				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
+				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR)
 			end
 			if detailed then
 				AddDetailLines(tooltip, observation)
@@ -869,7 +867,7 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 		for _, observation in ipairs(entries) do
 			if observation.kind == "drop" then total = total + 1 end
 		end
-		GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(total - DROP_LINES), GRAY_FONT_COLOR, false, MARK_TEXT_INDENT)
+		GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(total - DROP_LINES), GRAY_FONT_COLOR)
 	end
 end
 
@@ -896,7 +894,7 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		AddKindLines(tooltip, entries, kind, detailed, true)
 	end
 	local note = ns.AuctionNote(entries)
-	if note then GameTooltip_AddColoredLine(tooltip, note, GRAY_FONT_COLOR, true, MARK_TEXT_INDENT) end
+	if note then GameTooltip_AddColoredLine(tooltip, note, GRAY_FONT_COLOR, true) end
 end
 
 -- Faction comes from the recipe's tooltip, a specialization from the made item's.

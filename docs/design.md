@@ -113,6 +113,12 @@ Build on a departure only once approved.
 ### Tooltips
 
 - Add sources in `TooltipDataProcessor.AddTooltipPostCall`: lines added after the first build vanished on an uncached item (Mac, 71139, 2026-12-01).
+- Give each source one double line, as Blizzard's appearance tooltip lists its sources (`Blizzard_FrameXMLUtil/CollectionsUtil.lua:327,354`).
+- Put the kind in gold with a colon before the name, then the place on the right, both in white.
+- Use the same lines in Map Pin's tooltip and list of places.
+- Set no kind headings, marks or indents in these lines. Blizzard's tooltips use none.
+- Give drops one gold heading for their place, then the names under it.
+- Show no cost. The price kept is the finder's after a reputation discount.
 
 ### Details
 

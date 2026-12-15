@@ -38,7 +38,7 @@ function ns.SourceRows(recipeInfo)
 				target = { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y,
 					npc = observation.quest and ns.QuestNPC(observation) or nil }
 			end
-			rows[#rows + 1] = { label = ("%s, %s"):format(label, ns.sourceTypes[observation.kind].label), target = target, place = place }
+			rows[#rows + 1] = { label = ns.KindText(observation.kind, label), target = target, place = place }
 		elseif not scopeShown and scope then
 			scopeShown = true
 			-- A zone drop's header already names its place.

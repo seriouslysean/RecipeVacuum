@@ -45,6 +45,8 @@ describe("simulation", function()
 		GetServerTime = function() return now end
 		GetMerchantFilter = function() return 1 end
 		GetBuildInfo = function() return "1.60.1", "71037", "", 16001 end
+		HEADER_COLON = ":"
+		NORMAL_FONT_COLOR = NORMAL_FONT_COLOR or { GetRGB = function() return 1, 0.82, 0 end, WrapTextInColorCode = function(_, text) return text end }
 		C_Map = { GetMapInfo = function(id) return id and id > 0 and id ~= UNKNOWN_MAP and { name = "Map" .. id } or nil end,
 		  GetBestMapForUnit = function() return 1429 end,
 		  GetPlayerMapPosition = function() return { GetXY = function() return 0.5, 0.25 end } end }
@@ -859,7 +861,7 @@ describe("simulation", function()
 		}) do
 			if case.named then db.npcs[61003].name, db.npcs[61003].locale = case.named, GetLocale() end
 			local row, questID = rows[case.row], db.found.recipes[9901][case.row].quest
-			assert(row and row.label == ("Quest Title %d, Quest"):format(questID) and row.target, "row " .. tostring(row and row.label))
+			assert(row and row.label == ("Quest: Quest Title %d"):format(questID) and row.target, "row " .. tostring(row and row.label))
 			local earlier = #messages
 			point = nil
 			a.ShowOnMap(row.target)
@@ -5383,16 +5385,27 @@ describe("simulation", function()
 				Reread()
 				assert(ok, err)
 			end)
-			-- Fails if Map Pin's tooltip leaves out the line its recipe's sources carry, or keeps it for the next recipe.
-			it("Map Pin's tooltip says the line under the recipe's sources", function()
-				local realTip, realOwn, realLine, said = GameTooltip, pns.OwnTooltip, GameTooltip_AddColoredLine, {}
+			-- Fails if Map Pin's tooltip leaves out the line its recipe's sources carry, keeps it for the next recipe, or says it
+			-- twice when no source has a place and the source lines already end with it.
+			it("Map Pin's tooltip says the line under the recipe's sources once", function()
+				local realTip, realOwn, realLine, realDouble, realLines, said = GameTooltip, pns.OwnTooltip, GameTooltip_AddColoredLine,
+					GameTooltip_AddColoredDoubleLine, pns.AddSourceLines, {}
 				GameTooltip = setmetatable({}, { __index = function() return function() end end })
 				pns.OwnTooltip = function() end
 				GameTooltip_AddColoredLine = function(_, text) said[#said + 1] = text end
+				GameTooltip_AddColoredDoubleLine = function() end
+				local current
+				-- The real lines end with the recipe's note, when it has one.
+				pns.AddSourceLines = function(tooltip) if current then GameTooltip_AddColoredLine(tooltip, current) end end
 				local sourceRows, details, shown = pns.SourceRows, pns.panel.Details, {}
 				local ok, err = pcall(function()
-					for index, note in ipairs({ "A note", false }) do
-						pns.SourceRows = function() return { { label = "Vendor " .. index } }, note or nil end
+					for index, case in ipairs({ { rows = 1, note = "A note" }, { rows = 1 }, { rows = 0, note = "A note" } }) do
+						current = case.note
+						pns.SourceRows = function()
+							local pinRows = {}
+							for row = 1, case.rows do pinRows[row] = { label = ("Vendor %d.%d"):format(index, row) } end
+							return pinRows, case.note
+						end
 						details:Fill(pns.panel.selected, pns.panel.profession)
 						said = {}
 						details.Pins:ShowTooltip(details.Pins.mapButton)
@@ -5400,9 +5413,11 @@ describe("simulation", function()
 					end
 				end)
 				GameTooltip, pns.OwnTooltip, GameTooltip_AddColoredLine, pns.SourceRows = realTip, realOwn, realLine, sourceRows
+				GameTooltip_AddColoredDoubleLine, pns.AddSourceLines = realDouble, realLines
 				details:Fill(pns.panel.selected, pns.panel.profession)
 				assert(ok, err)
-				assert(shown[1] == "A note" and shown[2] == "", "said " .. tostring(shown[1]) .. ", then " .. tostring(shown[2]))
+				assert(shown[1] == "A note" and shown[2] == "" and shown[3] == "A note",
+					("said %s, then %s, then %s"):format(tostring(shown[1]), tostring(shown[2]), tostring(shown[3])))
 			end)
 			-- Fails if a row's sources are added once at the hover: the game builds an item's tooltip again when its data
 			-- arrives and drops them, so an uncached item showed none (Mac, build 71139).
@@ -6033,7 +6048,7 @@ describe("simulation", function()
 					Flush()
 					local single = details.Pins.mapButton.single
 					assert(details.Name.text == NAMES[2], "a learned rank's details name " .. tostring(details.Name.text))
-					assert(single and single.label == "Trainer, Trainer", "a learned rank's Map Pin is at " .. tostring(single and single.label))
+					assert(single and single.label == "Trainer: Trainer", "a learned rank's Map Pin is at " .. tostring(single and single.label))
 					-- Every source box off: only rank rows, and the list opens on the first not reached.
 					panel.lastPick[164], panel.selected = nil, false
 					pns.options.listFilters = { learned = true, trainer = false, vendor = false, quest = false, drop = false, unknown = false }
@@ -6086,7 +6101,7 @@ describe("simulation", function()
 				assert(not details.ReagentsLabel:IsShown(), "the details show reagents")
 				for _, button in ipairs(details.reagentRows) do assert(not button:IsShown(), "a reagent row shows") end
 				local single = details.Pins.mapButton.single
-				assert(single and single.target.mapID == 1429 and single.label == "Trainer, Trainer", "Map Pin is at " .. tostring(single and single.label))
+				assert(single and single.target.mapID == 1429 and single.label == "Trainer: Trainer", "Map Pin is at " .. tostring(single and single.label))
 				assert(not details.Sub:IsShown(), "a rank with a source says it has none")
 				-- Its band closed and opened again: the pick and its details stay.
 				local heading = Heading(2)
@@ -6100,7 +6115,7 @@ describe("simulation", function()
 				-- A quest's giver is its place on the map.
 				Records({ [75] = { npcs = {}, items = {}, quests = { [QUEST] = TRAINER } } })
 				single = details.Pins.mapButton.single
-				assert(single and single.target.mapID == 1429 and single.label == "Quest Title 6607, Quest", "Map Pin for a quest is at " .. tostring(single and single.label))
+				assert(single and single.target.mapID == 1429 and single.label == "Quest: Quest Title 6607", "Map Pin for a quest is at " .. tostring(single and single.label))
 				local unsourced = RankRow(3)
 				unsourced.scripts.OnClick(unsourced, "LeftButton")
 				Flush()

@@ -383,12 +383,15 @@ end
 function ns.PinsMixin:ShowTooltip(control)
 	ns.OwnTooltip(control)
 	if self.combat then GameTooltip_AddErrorLine(GameTooltip, ERR_NOT_IN_COMBAT) end
-	if #control.sources == 0 and control.recipeInfo then ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true) end
-	for _, source in ipairs(control.sources) do
-		GameTooltip:AddDoubleLine(source.label, source.place or "", HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
-			NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
+	-- The source lines end with the note themselves.
+	if #control.sources == 0 and control.recipeInfo then
+		ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true)
+	else
+		for _, source in ipairs(control.sources) do
+			GameTooltip_AddColoredDoubleLine(GameTooltip, source.label, source.place or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR)
+		end
+		if control.sources.note then GameTooltip_AddColoredLine(GameTooltip, control.sources.note, GRAY_FONT_COLOR, true) end
 	end
-	if control.sources.note then GameTooltip_AddColoredLine(GameTooltip, control.sources.note, GRAY_FONT_COLOR, true) end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
