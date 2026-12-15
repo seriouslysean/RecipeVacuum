@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 25
+local SCHEMA = 26
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -485,6 +485,9 @@ end
 
 -- Schema 25 asks every peer from the start again, so finds already held get their reports.
 migrations[25] = migrations[19]
+
+-- Schema 26 reads every trainer once more, for the known rank its step shows.
+migrations[26] = function(db) db.learnedReads = {} end
 
 -- Each character's own table comes up to the schema on that character's login.
 local characterMigrations = {

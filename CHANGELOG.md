@@ -13,6 +13,7 @@
 
 ### Fixed
 
+- Record trainers whose only rank you already know
 - Keep a trainer's finds when you close the window early
 - Record recipes in your bags that load slowly
 - Show the recipe list after switching professions quickly

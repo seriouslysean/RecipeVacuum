@@ -491,7 +491,7 @@ local function EndLearned(job, reason)
 	elseif reason == "the player shows learned services" then
 		state.done = true -- the window lists them, so the scan reads them
 	end
-	if job.saved > 0 then job.changed = ns.NoteVisit(job.npc) or job.changed end
+	if job.saved > 0 or job.rankSaved then job.changed = ns.NoteVisit(job.npc) or job.changed end
 	FinishScan(job.count, job.npc, job.changed)
 	-- Stays open a moment after the last pass, for the deferred updates.
 	if ownWindow then
@@ -558,6 +558,10 @@ local function LearnedPass(job)
 					Skip(job, "no name yet")
 				elseif serviceIndex == stepIndex or not category or category == "" then
 					job.done[name] = true -- a rank, not a recipe
+					-- Read while the filter is on. The step has no index once learned rows are hidden again.
+					if serviceIndex == stepIndex and job.professionTrainer and job.rank == nil then
+						job.rank = ns.ReadTrainerRank(serviceIndex) or false
+					end
 				elseif not job.done[name] then
 					rows[#rows + 1] = { index = serviceIndex, name = name }
 				end
@@ -599,6 +603,11 @@ local function LearnedPass(job)
 	local atomicMs = debugprofilestop() - started
 	if not ok then geterrorhandler()(failure) end
 	if not restored then geterrorhandler()(restoreFailure) end
+	if job.rank and not job.rankSaved then
+		job.rankSaved = true
+		ns.SaveTrainerRank(npc.npcID, job.rank)
+		job.line, job.changed = job.line or job.rank.line, true
+	end
 	for _, row in ipairs(resolved) do
 		if job.professionTrainer or C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID) then
 			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID))

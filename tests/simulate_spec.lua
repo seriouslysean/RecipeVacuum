@@ -158,13 +158,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 25", function()
+	it("schema is 26", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 25, "schema is 25")
+		assert(db.schema == 26, "schema is 26")
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -369,11 +369,13 @@ describe("simulation", function()
 
 	-- 3c. Profession ranks (Ranks.lua). Fails if a book used just before a cap rise is not kept as the source of
 	-- that profession's rank from its old cap; if a rise long after a use, or two rises at once, are credited
-	-- (two at once raised a Lua error before); or if a trainer's already-known step or a child skill line is
-	-- recorded.
+	-- (two at once raised a Lua error before); if a trainer's already-known step is placed by the caps; or if a
+	-- child skill line is recorded.
 	describe("profession ranks", function()
 		local hooks, caps, rankFrame, taught = {}, { [185] = 150, [186] = 75 }, nil, nil
 		local stepType, stepSpell = "used", 4036
+		-- One seed for every spec here: Sources.lua reads the seed's rank spells once, at first use.
+		local rankSeed = { rankSpell = { [186] = { [1] = 2575, [2] = 2576, [3] = 3564 }, [2946] = { [2] = 1240962 }, [202] = { [1] = 4036 } } }
 		it("a book used before a cap rise is that rank's source", function()
 			db.ranks = {} -- these specs read only the ranks they record; a real save's own ranks would pass or fail them by chance
 			hooksecurefunc = function(_, name, fn) hooks[name] = fn end
@@ -418,7 +420,7 @@ describe("simulation", function()
 			assert(db.ranks[185][375] == nil, "an item not yet loaded is not taken for a book")
 		end)
 		-- Trainer steps: a "used" Apprentice Engineer step, and a Journeyman Mining step under skill line 2946.
-		it("a trainer's already-known step is not recorded", function()
+		it("a trainer's already-known step is recorded only by the seed", function()
 			a.GetTaughtRecipe = taught
 			C_TooltipInfo = C_TooltipInfo or {}
 			Enum.TooltipDataType = Enum.TooltipDataType or { Spell = 1 }
@@ -427,13 +429,23 @@ describe("simulation", function()
 			GetTrainerServiceSkillReq = function() return "Mining", 50, true end
 			C_TooltipInfo.GetTrainerService = function() return { type = Enum.TooltipDataType.Spell, id = stepSpell } end
 			C_TradeSkillUI.GetTradeSkillLineForRecipe = function(spell)
-				if spell == 2576 then return 2946, "Mining", 186 end
+				if spell == 2576 or spell == 9998 then return 2946, "Mining", 186 end
 				return 202, "Engineering", nil
 			end
-			assert(a.NoteTrainerRank(1702) == false, "a trainer's already-known step is not recorded")
+			-- Fails if a known step is placed by the caps, which are past it, or if a seeded one is dropped. A trainer
+			-- whose only rank the character knows shows nothing else.
+			local seed = a.seed
+			a.seed = rankSeed
+			stepSpell = 4037 -- not in this seed
+			local unseeded = a.NoteTrainerRank(1702) == false and db.ranks[202] == nil
+			stepSpell = 4036
+			local seeded = a.NoteTrainerRank(1702) and db.ranks[202] and db.ranks[202][0] and db.ranks[202][0].npcs[1702] ~= nil
+			db.ranks[202], a.seed = nil, seed
+			assert(unseeded, "an unseeded known step is not recorded")
+			assert(seeded, "a seeded known step is recorded at its own band")
 		end)
 		it("a rank under a child skill line is kept under its profession, at the character's cap", function()
-			stepType, stepSpell = "unavailable", 2576
+			stepType, stepSpell = "unavailable", 9998 -- not in the seed, so the caps place it
 			assert(a.NoteTrainerRank(5392) and db.ranks[186] and db.ranks[186][150] and db.ranks[186][150].npcs[5392] ~= nil
 				and db.ranks[2946] == nil, "a rank under a child skill line is kept under its profession, at the character's cap")
 			-- Fails if the trainer's level and skill for the rank are not kept with it (Blizzard_TrainerUI.lua:618-645).
@@ -448,7 +460,7 @@ describe("simulation", function()
 		it("a trainer's rank is filed by the seed's line and band, whatever line and cap the client reads", function()
 			local saved = { a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe, C_TradeSkillUI.GetProfessionInfoBySkillLineID }
 			-- 2946 is Mining's child line, with rank spells of its own in the seed.
-			a.seed = { rankSpell = { [186] = { [1] = 2575, [2] = 2576, [3] = 3564 }, [2946] = { [2] = 1240962 } } }
+			a.seed = rankSeed
 			C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(line) return { professionID = line, parentProfessionID = line == 2946 and 186 or nil } end
 			local held, order = {}, { 186, 202 }
 			GetProfessions = function() return 1, 2 end
@@ -611,6 +623,21 @@ describe("simulation", function()
 			services = kept
 			assert(read == 1 and RecipeVacuumDB.learnedReads[1244] ~= nil, "the learned read runs and is kept as done")
 			assert(toggles == 2 and RecipeVacuumDB.learnedReads[1245] == nil, "an empty read with no row at all is asked again, not kept as done")
+		end)
+		-- Fails if a trainer whose only service is a rank the character knows is not kept as that rank's source and as a place.
+		-- The window shows it nothing, and the Deck kept no record of one in Shadowglen (1.60.1.71427).
+		it("a trainer showing only a known rank is kept as its source", function()
+			local kept, keptStep = services, GetTrainerServiceStepIndex
+			services = { { name = "Apprentice Engineer", type = "used", spell = 4036, hidden = true } }
+			GetTrainerServiceStepIndex = function() return usedOn and 1 or nil end
+			db.ranks[202] = nil
+			visit(1248, true)
+			services, GetTrainerServiceStepIndex = kept, keptStep
+			local record = db.ranks[202] and db.ranks[202][0]
+			local sourced = record and record.npcs[1248] ~= nil
+			db.ranks[202] = nil
+			assert(sourced, "the known rank is kept with this trainer as its source")
+			assert(RecipeVacuumDB.npcs[1248] ~= nil, "the trainer is kept as a place")
 		end)
 		-- Fails if each learned service costs its own pass: a pass flips the window's filter twice, the read's real cost.
 		it("learned services are read in as few passes as their tooltips' time allows", function()
@@ -6250,7 +6277,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 25 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 26 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
@@ -6323,7 +6350,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 25 },
+			{ "the schema is current", c.db.schema == 26 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

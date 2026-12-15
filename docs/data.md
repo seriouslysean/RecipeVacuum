@@ -203,3 +203,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 23 | `announceNewFinds` folded into `alertLevel`: alerts turned off become `ns.ALERT.OFF`, in `newCharacter` and in each character's table as it comes up to 23 |
 | 24 | Positions without the time of an own find, and factions of NPCs a peer's row names, marked unverified |
 | 25 | Every peer's cursor emptied again, so finds already held get their `reports` |
+| 26 | `learnedReads` emptied, so every trainer is read once more for a known rank |
