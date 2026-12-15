@@ -6,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 145
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 146
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -392,16 +392,21 @@ local function Scrub(text)
 end
 lib.Scrub = Scrub
 
--- The module an error or block belongs to, from its stack: the game blames whichever module's kit copy ran. Returns the
--- module (first frame in a module's own file; else the module whose kit copy ran it; else the game's pick) and a tag
--- (docs/game.md, taint blame).
+-- How much of a stack an error or block keeps: the top, where it failed, and the bottom, where the addon that set it off
+-- usually is (docs/game.md, taint blame).
+local STACK_TOP, STACK_BOTTOM = 12, 8
+
 -- A line's key=value pairs on their own, to append to it: LogLine's form with its event cut off.
 local function Tag(...)
 	return " " .. lib.LogLine("x", ...):sub(3)
 end
 
+-- The module an error or block belongs to, from its stack: the game blames whichever module's kit copy ran. Returns the
+-- module (first frame in a module's own file; else the module whose kit copy ran it; else the game's pick) and a tag
+-- (docs/game.md, taint blame).
+
 local function BlameFromStack(stack, gameAddon)
-	local kitVia
+	local kitVia, other
 	for folder, rest in tostring(stack or ""):gmatch("AddOns[/\\]([^/\\]+)[/\\]([^\n:\"]*)") do
 		if lib.logs[folder] then
 			if rest:find("^Libs[/\\]JigBoltgripToolkit") then
@@ -409,11 +414,14 @@ local function BlameFromStack(stack, gameAddon)
 			else
 				return folder, Tag("owner", folder)
 			end
+		elseif not other and not folder:find("^Blizzard_") then
+			other = folder
 		end
 	end
 	if kitVia then return kitVia, Tag("owner", "kit", "copy", kitVia) end
 	if gameAddon and lib.logs[gameAddon] then return gameAddon, Tag("owner", gameAddon, "source", "game") end
-	return lib.logOrder[1], Tag("owner", "unknown", "blamed", gameAddon)
+	-- None of ours: the first other addon on the stack, as a refusal Blizzard's code makes names no addon.
+	return lib.logOrder[1], Tag("owner", "unknown", "blamed", gameAddon, "stack_addon", other)
 end
 
 -- The client hands a stack that holds a secret back as a secret string, and any read of one is an error.
@@ -473,7 +481,7 @@ end
 
 -- Methods, so a newer copy's handler replaces an older copy's on the one listener.
 function lib:OnBlocked(event, addon, action)
-	local stack = debugstack(3, 12, 0)
+	local stack = debugstack(3, STACK_TOP, STACK_BOTTOM)
 	local burst = NewBurst(tostring(addon), stack, addon, "blocked again", "addon", addon, "call", action)
 	if not burst then return end
 	local line = lib.LogLine("blocked", "event", event, "addon", addon, "call", action)
@@ -678,7 +686,7 @@ local function EnableWorkingBuild(tester)
 		if ChatFrameUtil and ChatFrameUtil.AddSystemMessage then
 			hooksecurefunc(ChatFrameUtil, "AddSystemMessage", function(text)
 				if lib.Readable(text) and text == INTERFACE_ACTION_BLOCKED then
-					lib:OnInterfaceBlocked(text, debugstack(3, 12, 0))
+					lib:OnInterfaceBlocked(text, debugstack(3, STACK_TOP, STACK_BOTTOM))
 				end
 			end)
 		end
@@ -696,7 +704,7 @@ local function EnableWorkingBuild(tester)
 	if not tester and not lib.refusalsHooked and DisplayInterfaceActionBlockedMessage then
 		lib.refusalsHooked = true
 		hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
-			lib:OnInterfaceBlocked(INTERFACE_ACTION_BLOCKED, debugstack(3, 12, 0), true)
+			lib:OnInterfaceBlocked(INTERFACE_ACTION_BLOCKED, debugstack(3, STACK_TOP, STACK_BOTTOM), true)
 		end)
 	end
 	if not tester and not lib.optionsWatched then
