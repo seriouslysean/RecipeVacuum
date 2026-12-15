@@ -5405,13 +5405,13 @@ describe("simulation", function()
 				assert(ok, err)
 			end)
 			-- Fails if Map Pin's tooltip leaves out a row with no place, such as the auction house's, keeps it for the next recipe,
-			-- or says the recipe's sources twice when no source has a row.
+			-- says the recipe's sources twice when no source has a row, or wraps a row, as the list's tooltip does not.
 			it("Map Pin's tooltip says each source row once", function()
 				local realTip, realOwn, realDouble, realLines, said = GameTooltip, pns.OwnTooltip, GameTooltip_AddColoredDoubleLine,
 					pns.AddSourceLines, {}
 				GameTooltip = setmetatable({}, { __index = function() return function() end end })
 				pns.OwnTooltip = function() end
-				GameTooltip_AddColoredDoubleLine = function(_, left) said[#said + 1] = left end
+				GameTooltip_AddColoredDoubleLine = function(_, left, _, _, _, wrap) said[#said + 1] = left .. (wrap == false and "" or " (wraps)") end
 				pns.AddSourceLines = function() said[#said + 1] = "lines" end
 				local sourceRows, details, shown = pns.SourceRows, pns.panel.Details, {}
 				local ok, err = pcall(function()

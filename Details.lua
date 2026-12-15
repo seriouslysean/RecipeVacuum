@@ -387,7 +387,7 @@ function ns.PinsMixin:ShowTooltip(control)
 		ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true)
 	else
 		for _, source in ipairs(control.sources) do
-			GameTooltip_AddColoredDoubleLine(GameTooltip, source.label, source.place or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR)
+			GameTooltip_AddColoredDoubleLine(GameTooltip, source.label, source.place or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 		end
 	end
 	if control.single then
