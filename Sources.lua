@@ -7,7 +7,8 @@ function ns.SourcesChanged()
 	if ns.RequestPanel then ns.RequestPanel() end -- the panel hides itself when empty, so it must hear of a find
 end
 
-ns.sourceOrder = { "trainer", "vendor", "quest", "drop" }
+-- "faction" is no kind of source: it marks a recipe only the other faction's vendors sell (ns.OtherFactionOnly).
+ns.sourceOrder = { "trainer", "vendor", "quest", "drop", "faction" }
 
 -- Labels are Blizzard's localized source names; size is the mark's drawn height.
 ns.sourceTypes = {
@@ -15,6 +16,12 @@ ns.sourceTypes = {
 	vendor  = { label = BATTLE_PET_SOURCE_3 or "Vendor", atlas = "Auctioneer", size = 14 },
 	quest   = { label = BATTLE_PET_SOURCE_2 or "Quest",  texture = "Interface\\GossipFrame\\AvailableQuestIcon", size = 16 },
 	drop    = { label = BATTLE_PET_SOURCE_1 or "Drop",   atlas = "lootroll-icon-need", size = 14 },
+	-- Read at use, as the player's faction is not known when the file loads: the other faction's name and quest crest.
+	faction = setmetatable({ size = 14 }, { __index = function(_, key)
+		local other = UnitFactionGroup("player") == "Horde" and "Alliance" or "Horde"
+		if key == "label" then return other == "Horde" and FACTION_HORDE or FACTION_ALLIANCE end
+		if key == "atlas" then return "questlog-questtypeicon-" .. other:lower() end
+	end }),
 }
 
 -- Self Found shows only the player's own finds, Friends adds the shared layer.
@@ -41,11 +48,14 @@ end
 
 local OTHER_FACTION = { Alliance = "Horde", Horde = "Alliance" }
 
--- An NPC of the other faction: this character cannot buy
--- from or train with them, so they are no source for it.
+-- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
+-- Their vendor alone is shown when nothing else is (OtherFactionVendors).
 function ns.IsOtherFactionNPC(observation)
-	local npc = ns.GetNPC(observation.npc)
-	return npc and npc.faction ~= nil and npc.faction == OTHER_FACTION[UnitFactionGroup("player")]
+	local npc, faction = ns.GetNPC(observation.npc), UnitFactionGroup("player")
+	-- A peer's word of the NPC's faction counts only while friends' finds show, and never against a character of this
+	-- faction who dealt with them.
+	if npc and npc.factionUnverified and (observation.faction == faction or not ns.toolkit.TakesFriends(ns.options)) then return false end
+	return npc and npc.faction ~= nil and npc.faction == OTHER_FACTION[faction]
 end
 
 local function GetObject(objectID)
@@ -59,9 +69,24 @@ local function OwnPosition(observation)
 	end
 end
 
+-- Where an NPC or object stands, as the level shows it: a place only a friend read counts only while friends' finds show.
+local function ShownPositions(entry)
+	if not entry or ns.toolkit.TakesFriends(ns.options) then return entry and entry.positions end
+	local own
+	for mapID, position in pairs(entry.positions) do
+		if not position.unverified then
+			own = own or {}
+			own[mapID] = position
+		end
+	end
+	return own
+end
+
 -- The NPC a quest is pinned at, so the names said with the pin are that NPC's: the giver once read, else the finisher.
 function ns.QuestNPC(observation)
-	return ns.GetNPC(observation.npc) and observation.npc or observation.finisher
+	local giver = ns.GetNPC(observation.npc)
+	local positions = ShownPositions(giver)
+	return giver and (giver.name or positions and next(positions)) and observation.npc or observation.finisher or observation.npc
 end
 
 -- Name, positions ({ [mapID] = { x, y, seen } }) and a map ID for a source with no position (instance drops).
@@ -69,11 +94,11 @@ function ns.SourceInfo(observation)
 	if observation.quest then
 		local giver = ns.GetNPC(ns.QuestNPC(observation))
 		return C_QuestLog.GetTitleForQuestID(observation.quest) or ("%s %d"):format(QUEST or "Quest", observation.quest),
-			giver and giver.positions, observation.map
+			ShownPositions(giver), observation.map
 	elseif observation.object then
 		local object = GetObject(observation.object)
 		local positions = OwnPosition(observation)
-		if observation.kind ~= "drop" then positions = positions or object and object.positions end
+		if observation.kind ~= "drop" then positions = positions or ShownPositions(object) end
 		return ns.NameShown(object) and object.name or nil, positions, observation.map
 	elseif observation.container then
 		return C_Item.GetItemNameByID(observation.container), nil, nil
@@ -87,7 +112,7 @@ function ns.SourceInfo(observation)
 	local npc = ns.GetNPC(observation.npc)
 	-- A drop is pinned only at its own spot, never at its NPC's positions.
 	local positions = OwnPosition(observation)
-	if observation.kind ~= "drop" then positions = positions or npc and npc.positions end
+	if observation.kind ~= "drop" then positions = positions or ShownPositions(npc) end
 	return ns.NPCName(observation.npc), positions, observation.map
 end
 
@@ -258,16 +283,22 @@ local function Twins(a, b)
 	return NamedDrop(a) and PlaceOnlyDrop(b) and SameDrop(b, a) or PlaceOnlyDrop(a) and NamedDrop(b) and SameDrop(a, b)
 end
 
+-- Two rolls on one map, one of them with no area read: each is kept as it was seen, and the second is no news.
+local function SameRoll(a, b)
+	return a.kind == "drop" and b.kind == "drop" and a.zone ~= nil and a.zone == b.zone and (a.area == nil or b.area == nil)
+end
+
+-- Whether the list holds another source that says this one.
 function ns.HoldsTwin(list, observation)
 	for _, held in ipairs(list or {}) do
-		if Twins(held, observation) then return true end
+		if held ~= observation and (Twins(held, observation) or SameRoll(held, observation)) then return true end
 	end
 	return false
 end
 
--- Whether the list shows two sources as one.
+-- Whether the list already says one of two sources with the other.
 local function ListedAsOne(a, b)
-	return SameSource(a, b) or Twins(a, b)
+	return SameSource(a, b) or Twins(a, b) or SameRoll(a, b)
 end
 
 -- Whether the given layers list a source other than added for its recipe, from any item that teaches it: any source,
@@ -307,6 +338,31 @@ function ns.Traces(bucket, id, added, ...)
 	return met.items[id] ~= nil or (recipeID and met.recipes[recipeID] ~= nil) or false
 end
 
+-- The other faction's vendors of a recipe with no source of the player's own: a copy that can be traded still reaches
+-- them through another player. An item the seed does not name as tradable is left out.
+local function OtherFactionVendors(list, layer, itemIDs)
+	if not layer then return end
+	for _, itemID in ipairs(itemIDs or {}) do
+		for _, observation in ipairs(ns.seed.tradable[itemID] and layer.items[itemID] or {}) do
+			if observation.kind == "vendor" and ns.IsOtherFactionNPC(observation) then AppendOnce(list, observation) end
+		end
+	end
+end
+
+-- True when the recipe's only sources are the other faction's vendors: GetSources adds them only to an empty list.
+function ns.OtherFactionOnly(entries)
+	return entries and entries[1] and ns.IsOtherFactionNPC(entries[1]) or false
+end
+
+-- The source line shown in place of the other faction's vendors, after that faction's crest, with no place until
+-- auctioneers are recorded; nil for any other recipe, and for a self-found character, whom the game keeps out of every
+-- auction house.
+function ns.AuctionLine(entries)
+	if not ns.OtherFactionOnly(entries) or C_PlayerInfo.IsSelfFoundActive() then return nil end
+	return ns.FactionCrest(ns.GetNPC(entries[1].npc).faction) .. " "
+		.. NORMAL_FONT_COLOR:WrapTextInColorCode(L["Auction"] .. HEADER_COLON) .. " " .. L["Blackwater Auction House"]
+end
+
 function ns.GetSources(recipeInfo)
 	if not ns.db then
 		return nil
@@ -318,6 +374,10 @@ function ns.GetSources(recipeInfo)
 	AppendLayer(list, found, recipeInfo.recipeID, itemIDs)
 	AppendLayer(list, shared, recipeInfo.recipeID, itemIDs)
 	DropPlaceOnly(list)
+	if #list == 0 then
+		OtherFactionVendors(list, found, itemIDs)
+		OtherFactionVendors(list, shared, itemIDs)
+	end
 	return #list > 0 and list or nil
 end
 
@@ -365,12 +425,17 @@ function ns.SummarizeSources(recipeInfo)
 	recipeInfo.met = MetLevel(recipeInfo.recipeID)
 	local entries = ns.GetSources(recipeInfo)
 	recipeInfo.requiredSkill = RequiredSkill(recipeInfo.recipeID, entries)
-	if not entries then
+	-- A self-found character cannot reach the other faction's goods: no source, as its tooltip says.
+	if not entries or (ns.OtherFactionOnly(entries) and C_PlayerInfo.IsSelfFoundActive()) then
 		return
 	end
 	local types = {}
-	for _, entry in ipairs(entries) do
-		types[entry.kind] = true
+	if ns.OtherFactionOnly(entries) then
+		types.faction = true
+	else
+		for _, entry in ipairs(entries) do
+			types[entry.kind] = true
+		end
 	end
 	recipeInfo.sourceTypes = types
 end
@@ -595,7 +660,6 @@ end
 -- The client localizes this spell's name, which names fishing sources.
 ns.FISHING_SPELL_ID = 7620
 
-local SUBLINE_INDENT = 10
 local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
 ns.COORDINATE_SCALE = COORDINATE_SCALE
 
@@ -680,9 +744,6 @@ function ns.SourcePosition(observation)
 end
 
 local MARK_TEXT_HEIGHT = 14
--- The space after a mark, about 4 in the tooltip font, so lines under a heading align with its text.
-local MARK_TEXT_GAP = 4
-local MARK_TEXT_INDENT = MARK_TEXT_HEIGHT + MARK_TEXT_GAP
 
 local function MarkText(mark, text)
 	local info = ns.sourceTypes[mark] or marks[mark]
@@ -692,17 +753,37 @@ local function MarkText(mark, text)
 	return art .. " " .. text
 end
 
+-- The crests Blizzard's quest tooltips put before a faction's line (Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557).
+local FACTION_CRESTS = { Alliance = "questlog-questtypeicon-alliance", Horde = "questlog-questtypeicon-horde" }
+
+-- A source's name as shown to the player, after its crest when its NPC is the other faction's; then the name alone.
+function ns.FactionCrest(faction)
+	return CreateAtlasMarkup(FACTION_CRESTS[faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT)
+end
+
+function ns.SourceLabel(observation)
+	local name = ns.SourceInfo(observation) or UNKNOWN
+	if not ns.IsOtherFactionNPC(observation) then return name, name end
+	return ns.FactionCrest(ns.GetNPC(observation.npc).faction) .. " " .. name, name
+end
+
+-- "Vendor: Kendor Kabonka": the kind in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
+function ns.KindText(kind, name)
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(ns.sourceTypes[kind].label .. HEADER_COLON) .. " " .. name
+end
+
+-- A label without its color codes, for the log.
+function ns.PlainText(text)
+	return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
 local function AddDetailLines(tooltip, observation)
 	if observation.skill and observation.skill > 0 then
 		local profession = Professions.GetProfessionInfo().professionName
 		GameTooltip_AddColoredDoubleLine(tooltip, REQUIRES_LABEL, ("%s (%d)"):format(profession, observation.skill),
-			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
+			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 	end
-	local money = observation.cost or observation.price
-	if money and money > 0 then
-		GameTooltip_AddColoredDoubleLine(tooltip, COSTS_LABEL, GetMoneyString(money, true),
-			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
-	end
+	-- No cost: the price kept is the finder's, after a reputation discount the player may not share.
 end
 
 -- As precisely as it was recorded: the dungeon, or "subzone, zone"; else the zone.
@@ -738,9 +819,15 @@ ns.DropPlaceName = DropPlaceName
 function ns.DropHeader(scope)
 	local header = DROP_SCOPE_LABELS[scope.scope]
 	if scope.scope == "zone" and scope.place then
-		header = ("%s: %s"):format(header, DropPlaceName(scope.place.kind, scope.place.id))
+		header = ("%s%s %s"):format(header, HEADER_COLON, DropPlaceName(scope.place.kind, scope.place.id))
 	end
 	return header
+end
+
+-- The drop heading as a labelled line reads it: "World Drop:", or "Zone Drop: Westfall", which names its place.
+function ns.DropHeading(scope)
+	if scope.scope == "zone" and scope.place then return ns.DropHeader(scope) end
+	return ns.DropHeader(scope) .. HEADER_COLON
 end
 
 local function AddDropLines(tooltip, entries, detailed, withHeader)
@@ -748,9 +835,8 @@ local function AddDropLines(tooltip, entries, detailed, withHeader)
 	if not scope then
 		return AddKindLines(tooltip, entries, "drop", detailed, withHeader, true)
 	end
-	local header = ns.DropHeader(scope)
 	if withHeader then
-		GameTooltip_AddNormalLine(tooltip, MarkText("drop", header))
+		GameTooltip_AddNormalLine(tooltip, ns.DropHeading(scope))
 	end
 	if scope.scope == "world" then
 		-- Creature zones are summarized; fishing and containers keep their own lines.
@@ -766,16 +852,16 @@ local function AddDropLines(tooltip, entries, detailed, withHeader)
 		end
 		table.sort(names, function(a, b) return strcmputf8i(a, b) < 0 end)
 		for index = 1, math.min(#names, DROP_LINES) do
-			GameTooltip_AddColoredLine(tooltip, names[index], HIGHLIGHT_FONT_COLOR, false, MARK_TEXT_INDENT)
+			GameTooltip_AddHighlightLine(tooltip, names[index], false)
 		end
 		if #names > DROP_LINES then
-			GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(#names - DROP_LINES), GRAY_FONT_COLOR, false, MARK_TEXT_INDENT)
+			GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(#names - DROP_LINES), GRAY_FONT_COLOR, false)
 		end
 		AddKindLines(tooltip, own, "drop", detailed, false, true)
 	else
 		AddKindLines(tooltip, entries, "drop", detailed, false, true)
 	end
-	GameTooltip_AddColoredLine(tooltip, DropEvidence(scope), GRAY_FONT_COLOR, false, MARK_TEXT_INDENT)
+	GameTooltip_AddColoredLine(tooltip, DropEvidence(scope), GRAY_FONT_COLOR, false)
 end
 
 function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
@@ -785,27 +871,24 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 	local listed = 0
 	for _, observation in ipairs(entries) do
 		if observation.kind == kind then
-			if withHeader then
-				GameTooltip_AddNormalLine(tooltip, MarkText(kind, ns.sourceTypes[kind].label))
-				withHeader = false
-			end
 			listed = listed + 1
 			if kind == "drop" and listed > DROP_LINES then
 				break
 			end
-			local name = ns.SourceInfo(observation)
+			local name = ns.SourceLabel(observation)
 			local mapID, x, y = ns.SourcePosition(observation)
 			local mapInfo = mapID and C_Map.GetMapInfo(mapID)
 			local where = ns.PlaceName(observation, mapInfo)
 			if detailed and mapInfo and x then
 				where = ("%s %.1f, %.1f"):format(where, x * COORDINATE_SCALE, y * COORDINATE_SCALE)
 			end
-			GameTooltip_AddColoredDoubleLine(tooltip, name or UNKNOWN, where, HIGHLIGHT_FONT_COLOR, GRAY_FONT_COLOR,
-				false, MARK_TEXT_INDENT)
+			-- Under a drop's own header the kind is said once.
+			local left = withHeader and ns.KindText(kind, name) or name
+			GameTooltip_AddColoredDoubleLine(tooltip, left, where, HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 			local questNPC = observation.quest and ns.QuestNPC(observation)
 			local questNPCName = questNPC and ns.NPCName(questNPC)
 			if questNPCName then
-				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false, MARK_TEXT_INDENT + SUBLINE_INDENT)
+				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false)
 			end
 			if detailed then
 				AddDetailLines(tooltip, observation)
@@ -817,7 +900,7 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 		for _, observation in ipairs(entries) do
 			if observation.kind == "drop" then total = total + 1 end
 		end
-		GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(total - DROP_LINES), GRAY_FONT_COLOR, false, MARK_TEXT_INDENT)
+		GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(total - DROP_LINES), GRAY_FONT_COLOR, false)
 	end
 end
 
@@ -836,6 +919,15 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		GameTooltip_AddDisabledLine(tooltip, MarkText("locked", recipeInfo.lockReason))
 	end
 	local entries = ns.GetSources(recipeInfo)
+	-- The other faction's vendors are never listed: the auction house line stands for them.
+	if ns.OtherFactionOnly(entries) then
+		local line = ns.AuctionLine(entries)
+		if line then
+			GameTooltip_AddColoredDoubleLine(tooltip, line, "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+			return
+		end
+		entries = nil
+	end
 	if not entries then
 		GameTooltip_AddNormalLine(tooltip, ns.UnknownSourceText())
 		return

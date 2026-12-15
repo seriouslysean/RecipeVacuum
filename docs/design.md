@@ -113,6 +113,12 @@ Build on a departure only once approved.
 ### Tooltips
 
 - Add sources in `TooltipDataProcessor.AddTooltipPostCall`: lines added after the first build vanished on an uncached item (Mac, 71139, 2026-12-01).
+- Give each source one double line, as Blizzard's appearance tooltip lists its sources (`Blizzard_FrameXMLUtil/CollectionsUtil.lua:327,354`).
+- Put the kind in gold with a colon before the name, then the place on the right, both in white.
+- Use the same lines in Map Pin's tooltip and list of places.
+- Set no kind headings, marks or indents in these lines. Blizzard's tooltips use none.
+- Give drops one gold heading for their place, then the names under it.
+- Show no cost. The price kept is the finder's after a reputation discount.
 
 ### Details
 
@@ -143,7 +149,7 @@ Build on a departure only once approved.
 - Open the boxes under the arrow, its top left at the arrow's bottom left, as a `DropdownButton` anchors its menu (`Blizzard_Menu/DropdownButton.xml`), clamped to the screen as Blizzard's menus are (`Blizzard_Menu/Menu.lua:1567`), with the dropdown's open and close sounds (`DropdownButton.lua:315,321`). Map Pin's list draws, scrolls and closes it ("Map Pin's list of places"): one list at a time, closed by Escape, a press outside, the arrow again, a recipe picked, the first choice, the panel hidden, and the event before combat. In combat the arrow opens nothing.
 - Size the list to its widest label's whole text, measured unbounded (`GetUnboundedStringWidth`): a label laid out in a narrower entry reports only the part it shows. A list that scrolls adds the bar and its gap. No wider than the screen, so the clamp holds it on screen.
 - Draw each box in the loaded family's menu checkbox (`Blizzard_Menu/Mainline/MenuVariants.lua:11`, a tick over the square; `Cata/MenuVariants.lua:16-18`, one texture swapped), read from the same state constants as the list's art.
-- List, each ticked to show: Available, Unavailable and Already Known in the trainer's filter words and colors (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265`, `AVAILABLE`, `UNAVAILABLE`, `USED`), in its order. Then a section of Blizzard's menus, a divider and the `SOURCES` title (`Blizzard_Menu/MenuVariants.lua:22-29`, `CreateDivider`; `MenuTemplates.lua:294-303`, `CreateTitle`), neither a cursor stop, and the sources in the order the Professions window's Sources filter lists them, by source index (`Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272`, `BATTLE_PET_SOURCE_1` to `_4`): Drop, Quest, Vendor, then Trainer where Profession stands, then `UNKNOWN` for a recipe with no source. Taking Profession's place for Trainer is our mapping: no source index names a trainer. All start ticked but Already Known, as the trainer's filter starts with used services hidden. Set no 8-entry cap on this list: Blizzard's filter menus set no scroll mode, so it scrolls only when the screen has no room.
+- List, each ticked to show: Available, Unavailable and Already Known in the trainer's filter words and colors (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265`, `AVAILABLE`, `UNAVAILABLE`, `USED`), in its order. Then a section of Blizzard's menus, a divider and the `SOURCES` title (`Blizzard_Menu/MenuVariants.lua:22-29`, `CreateDivider`; `MenuTemplates.lua:294-303`, `CreateTitle`), neither a cursor stop, and the sources in the order the Professions window's Sources filter lists them, by source index (`Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272`, `BATTLE_PET_SOURCE_1` to `_4`): Drop, Quest, Vendor, then Trainer where Profession stands, then the other faction's name (`FACTION_HORDE` or `FACTION_ALLIANCE`) for a recipe only its vendors sell, then `UNKNOWN` for a recipe with no source. Taking Profession's place for Trainer is our mapping: no source index names a trainer. All start ticked but Already Known, as the trainer's filter starts with used services hidden. Set no 8-entry cap on this list: Blizzard's filter menus set no scroll mode, so it scrolls only when the screen has no room.
 - Show each source box's row mark (`ns.sourceTypes`, the unknown mark for Unknown) at full strength at the entry's right, centred in one column as wide as the widest mark, so marks of different widths share a centre line, and every label at the checkbox's usual place, as the minimap's tracking menu draws a checkbox's icon beside entries without one (`Blizzard_Minimap/Mainline/Minimap.lua:784-818`, `CreateCheckboxWithIcon`; the label's right at the icon's left). The reach boxes have no mark, so their labels line up with the source boxes' by sharing that place. The list's width adds the column and an 8 px gap, set by eye, to a marked label.
 - Count a recipe available when the row draws it in reach: not disabled, not locked to another specialization, its skill met (`InReach` in `List.lua`, the row's color and arrow too).
 - Read each listed recipe's specialization lock in the sliced read (`Unlearned.lua`, `Summarize`), where its cost, a schematic and the made item's tooltip for a recipe with a specialization line, falls within the read's slices. Filter on the lock read last and read none: the filters run for every recipe in one call, and a skill event clears the read locks, so reading there would put a tooltip read per such recipe in one frame. The one exception is a recipe whose made item loaded but whose tooltip came back without lines: no load is left to answer it, so the filters ask it again at each draw until it answers.
@@ -171,6 +177,7 @@ Build on a departure only once approved.
 
 - Record each rank's sources (trainers, book use, quest turn-ins).
 - File a trainer's rank by its spell where the seed names it (`ns.SeededRank`, the seed's `rankSpell`): on the seed's line, at the cap its band is learned from (`ns.BandCap`). File a child line's rank under its parent (`ns.EffectiveLine`, `C_TradeSkillUI.GetProfessionInfoBySkillLineID`), the line the window and the list read (`Professions.GetEffectiveSkillLineID`, `Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1678-1681`; `ns.RankLine`): the seed's lines 2851, 2933-2948 and 2988 hold rank spells of their own, and 2946 is Mining's child, given with parent 186 (71091). The crafting page shows the parent's ID (171 for Alchemy in the layout records), and every trainer record in the saves names a classic rank spell of a parent line, none a child line's. The client gave Journeyman Mining's line as child line 2946 with no parent, whose cap the caps lack, and it was filed at `ranks[2946][0]` (a saved account); a purchase restarts the scan on the next rank, which the caps may not have risen for. A spell the seed does not name is filed on the client's line at the cap read, and not where that cap already holds another spell: one cap learns one rank.
+- Record a trainer's already-known step only where the seed names its spell. A trainer shows that step when the character has outgrown it, and it is the whole list of one whose only rank is known (Shadowglen's trainers, 1.60.1.71427). Read it in the learned read, while learned services show. The caps are past it, so an unnamed one has no band.
 - Credit no cap rise of a line the last caps lacked: its cap before is not known. A save held Mining's first rank credited to an unrelated quest at cap 0.
 - Show each rank the character's cap has not reached as a row of the list, the first under its band's heading: a rank is a spell learned as a recipe is, and the trainer draws the profession's next rank on a service button of the list rows' own template, pinned first (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:462-468`, the step left out of the list; `:500-512`, drawn on `skillStepButton`; `:545-547`, selected by the same index map as the list's rows; `Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.xml:265`, `ClassTrainerSkillButtonTemplate`). The trainer pins it above its whole list; ours sits under the band the rank opens. Not a mark beside the link button or an icon on a band heading: both were tried and removed.
 - With Already Known ticked, show the ranks the cap has reached too, the same way, first under their bands, Apprentice's included when the seed or the records know it, drawn as learned recipes are (`PROFESSION_RECIPE_COLOR`) and chosen with their sources and Map Pin as the others. With it off, build and read only the ranks not reached.
@@ -210,8 +217,8 @@ Build on a departure only once approved.
 - Never hold a filter change across frames: `TRAINER_UPDATE` rebuilds the list, and it flickered (Deck, 2026-11-27).
 - Read learned services once a visit, in one-frame passes, "used" on and off in the same frame.
 - Skip that read when the character lacks the trainer's profession: it can find nothing, and cost 28 to 36 ms (Deck, 3552ced). Leave the trainer unread for a character who has it.
-- Size a pass by tooltip time (`LEARNED_PASS_MS`): by whole-pass time, 18 services took 18 passes, now two (Deck, 0697d24).
-- Accept a pass over the 5 ms bar: its two filter calls take 19 to 24 ms (Deck, 2026-11-29).
+- Read every learned service in one pass unless their tooltips take over 20 ms (`LEARNED_PASS_MS`). At 4 ms, 18 services took three passes and 120 ms, 10 of it tooltips (Deck, 2026-12-12).
+- Accept a pass over the 5 ms bar: Blizzard's window rebuilds its list at each of its two filter calls, 18 to 47 ms together (Deck, 2026-12-08 to 2026-12-14). A trainer is read once for the account.
 - Read again on an empty list: otherwise no learned recipe got its trainer (Deck, 2026-11-29).
 - Also read where the scan saved a recipe: `IsTradeskillTrainer()` is false for some teachers (Odd Child).
 
@@ -219,6 +226,7 @@ Build on a departure only once approved.
 
 - Read `LOOT_READY` and `LOOT_OPENED`, each window once: `LOOT_OPENED` alone missed auto loot.
 - Name an object by the opening cast's target within 6 s: no call names an object by ID.
+- Keep a roll with no area as it was read, and one with its area beside it: a friend may hold the first already.
 - Keep a group roll by zone, or by instance inside, and treat a roll of an item looted in the last 120 s as that loot.
 - Treat another player's loot line as a sighting: it names no source.
 - Name an unnamed dungeon creature by ID once outside, else by a won encounter whose loot event names the item within 5 s.
@@ -238,7 +246,22 @@ Build on a departure only once approved.
 
 - Offer Self Found and Friends, and Public once shipped finds exist.
 - Offer no Solo Self Found, and keep no mark of which character found or came across a recipe: a character saved on it loads on Self Found.
+- Show a place or faction only a friend read only while friends' finds show.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
+
+### The other faction's vendors
+
+- Count an NPC of the other faction as no source in the list, the chat counts and the ranks.
+- Keep their vendor when the recipe has no other source and its item can be traded, as a copy can still come from another player.
+- Leave out an item bound when picked up, bound to a quest or an account, or not in the seed.
+- Never list the vendor. Show one white line in its place, in the list's and Map Pin's tooltips.
+- Mark the row with the faction's crest, under its own filter box, not as a vendor's. The auction house may hold any tradable recipe, so it is no source of its own.
+- Start the line with the faction's crest, as Blizzard's quest tooltips do (`Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557`).
+- Show one source line in its place: the faction's crest, "Auction:", then Blackwater Auction House. The name is the `AuctionHouse` table's (1.60.1.71427), where Blizzard's translations are too. No API gives it.
+- Leave the place blank until auctioneers are recorded.
+- Show an unknown source for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
+- Set no pin for it, and announce no find of it. A friend's counts in "Signal received!" with the rest.
+- Drop it once the player has a source of their own.
 
 ### Drops
 
@@ -257,6 +280,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - The trainer cache maps one service name to one spell, so it keeps an old spell ID after a trainer changes it and grows with each trainer: every player has it, and it matters once either is seen.
 - A recipe's specialization lock still loading counts as in reach for the filter arrow's Available and Unavailable until its made item loads; a failed load leaves it there until the summaries are next read, and one whose tooltip came back empty until a later draw of the panel reads it again: specialized crafters who filter by reach meet it, and it matters on a report.
 - A specialization lock can stay stale until the next skill change or reload, and a specialization picked while none is held locks nothing until a recipe it meets is read again (a listed one after the next skill change, a learned one after a learned recipe or a reload): specialized crafters meet it, and it matters on a report.
+- A friend's faction for a rank's trainer or quest giver hides it when this client never read that NPC's faction, since a rank record keeps no faction of its own: a player whose client gave none meets it, and it matters on a report.
 - A group roll's source cannot be read: every group meets it, and it matters if an API gives it.
 - Boss loot cannot be read, since the dungeon journal does not load (71091): every player meets it, and it matters if the journal loads.
 - A quest given by an object is named by its title in chat: players who take one meet it, and it matters once the working build's `quest giver` line shows a GameObject type.
@@ -338,6 +362,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Tooltips and windows
 
 - Hover a recipe with another tooltip addon on: do its sources show, once?
+- Hover a recipe only the other faction sells: does the crest sit level with the vendor's name, and is Map Pin greyed?
 - Open the guild bank, to see whether a `guild bank read` line follows when its items arrive.
 - Open and close the auction house, bank, trade, mail and bags: does each give a `window opened` and a `window closed` line?
 

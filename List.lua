@@ -76,7 +76,7 @@ local EMPTY_TOP, EMPTY_WIDTH, EMPTY_GAP = 60, 200, 12
 -- the trainer filter's words, colors and order (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265). Then the
 -- sources under SOURCES, in the order the Professions window's Sources filter lists them, by source index
 -- (Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272, BATTLE_PET_SOURCE_1 to _4): Drop, Quest, Vendor,
--- then Trainer where Profession stands; Unknown, for recipes with no source recorded, last. The choice is kept per
+-- then Trainer where Profession stands; the other faction's, for recipes only its vendors sell; Unknown, for recipes with no source recorded, last. The choice is kept per
 -- character (docs/data.md, "Layers").
 local FILTERS = {
 	{ key = "available", label = AVAILABLE, color = GREEN_FONT_COLOR, default = true },
@@ -86,6 +86,8 @@ local FILTERS = {
 	{ key = "quest", label = ns.sourceTypes.quest.label, mark = "quest", section = SOURCES, default = true },
 	{ key = "vendor", label = ns.sourceTypes.vendor.label, mark = "vendor", section = SOURCES, default = true },
 	{ key = "trainer", label = ns.sourceTypes.trainer.label, mark = "trainer", section = SOURCES, default = true },
+	-- Labelled at draw (Panel.lua): the faction is not known when the file loads.
+	{ key = "faction", mark = "faction", section = SOURCES, default = true },
 	{ key = "unknown", label = UNKNOWN, mark = "unknown", section = SOURCES, default = true },
 }
 ns.LIST_FILTERS = FILTERS
@@ -979,7 +981,8 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self.child:SetHeight(math.max(height, 1))
 	self.empty:Hide()
 	self.empty.Head:Hide()
-	local keepShown = scroll.revealed and sameProfession
+	-- A page turned away from and back leaves the list hidden and still marked as shown.
+	local keepShown = scroll.revealed and sameProfession and scroll:GetAlpha() > 0
 	if not keepShown then
 		scroll:SetAlpha(0)
 		scroll.revealed = false

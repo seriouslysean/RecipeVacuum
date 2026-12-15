@@ -211,7 +211,8 @@ function ns.SayShared()
 	SayNewerRelease()
 	local sources, traced, batches = news.sources, news.traced, news.batches
 	news.sources, news.traced, news.batches = 0, 0, 0
-	if sources == 0 or ns.options.alertLevel == ns.ALERT.OFF then return end
+	-- Friends' finds the list does not show are kept without a word.
+	if sources == 0 or ns.options.alertLevel == ns.ALERT.OFF or not ns.toolkit.TakesFriends(ns.options) then return end
 	ns.toolkit:Trace(ns.module, "share alert", "sources", sources, "traced", traced, "batches", batches)
 	local voice = ns.voice
 	if traced > 0 then
@@ -257,10 +258,10 @@ local function MergeFinds(rows, reporter)
 			capped = capped + 1
 		else
 			if row.n then
-				ns.NoteNPC(db.npcs, row.n, nil, not row.o and row.m, row.x, row.y, row.s, true)
-				ns.NoteNPCFaction(row.n, row.nf, true)
+				changed = ns.NoteNPC(db.npcs, row.n, nil, not row.o and row.m, row.x, row.y, row.s, true) or changed
+				changed = ns.NoteNPCFaction(row.n, row.nf, true, row.s) or changed
 			end
-			if row.o then ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) end
+			if row.o then changed = ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) or changed end
 			local added = false
 			if not observation then
 				added = true
@@ -372,6 +373,7 @@ ns.share = ns.toolkit:NewShare(ns.module, {
 	wire = WireRow,
 	validate = ValidRow,
 	merge = MergeFinds,
-	options = function() return ns.options end, -- sent while Share My Finds is on, taken in at Friends and above
-	changed = function() ns.SourcesChanged() end,
+	changed = function()
+		if ns.toolkit.TakesFriends(ns.options) then ns.SourcesChanged() end -- else nothing that came in shows
+	end,
 })

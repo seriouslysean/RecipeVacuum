@@ -21,21 +21,20 @@ local function RankSources(skillLine, fromCap)
 	return sources
 end
 
--- True when the trainer offers a rank this character lacks. A "used" step is one already known,
--- which a trainer the character has outgrown still shows.
-function ns.NoteTrainerRank(npcID)
-	local step = GetTrainerServiceStepIndex()
+-- The rank at the trainer's step, or nil and true while its tooltip has no spell yet. A "used" step is one already known, which a trainer the character has
+-- outgrown still shows, and the only step of one whose rank is known; only the seed places it, as the caps are past it.
+function ns.ReadTrainerRank(step)
 	if not step then
-		return false
+		return nil
 	end
 	local _, serviceType, _, reqLevel = GetTrainerServiceInfo(step)
-	if serviceType == "used" or serviceType == "header" then
-		return false
+	if serviceType == "header" then
+		return nil
 	end
 	local tooltip = C_TooltipInfo.GetTrainerService(step)
 	local spellID = tooltip and tooltip.type == Enum.TooltipDataType.Spell and tooltip.id
 	if not spellID then
-		return false
+		return nil, true -- no answer yet, unlike a step that is no rank
 	end
 	local skillLine, cap
 	local seeded = ns.SeededRank(spellID)
@@ -43,10 +42,12 @@ function ns.NoteTrainerRank(npcID)
 		-- The seed names the rank's line and band: the client can give a child line with no parent, whose cap is not
 		-- among the caps, and a purchase restarts the scan on the next rank before the caps may have risen.
 		skillLine, cap = ns.EffectiveLine(seeded.line), ns.BandCap(seeded.band)
+	elseif serviceType == "used" then
+		return nil
 	else
 		skillLine = ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
 		if not skillLine then
-			return false
+			return nil
 		end
 		skillLine = ns.EffectiveLine(skillLine)
 		-- A profession the character lacks has no cap: its next rank is the first, from 0.
@@ -54,18 +55,32 @@ function ns.NoteTrainerRank(npcID)
 		-- One cap learns one rank: a record at this cap naming another spell is a cap not yet risen after a purchase.
 		local kept = ns.db.ranks[skillLine] and ns.db.ranks[skillLine][cap]
 		if kept and kept.spell and kept.spell ~= spellID then
-			return false
+			return nil
 		end
 	end
-	local sources = RankSources(skillLine, cap)
-	sources.npcs[npcID] = GetServerTime()
-	sources.spell = spellID -- names the rank
 	-- What the trainer requires for it, as its own line reads them (Blizzard_TrainerUI.lua:618-645): a level above 1, a
 	-- skill above 0; neither is given anywhere without a trainer open.
 	local _, skillRank = GetTrainerServiceSkillReq(step)
-	if reqLevel and reqLevel > 1 then sources.level = reqLevel end
-	if skillRank and skillRank > 0 then sources.skill = skillRank end
+	return { spell = spellID, line = skillLine, cap = cap, level = reqLevel and reqLevel > 1 and reqLevel or nil,
+		skill = skillRank and skillRank > 0 and skillRank or nil }
+end
+
+function ns.SaveTrainerRank(npcID, rank)
+	local sources = RankSources(rank.line, rank.cap)
+	sources.npcs[npcID] = GetServerTime()
+	sources.spell = rank.spell -- names the rank
+	if rank.level then sources.level = rank.level end
+	if rank.skill then sources.skill = rank.skill end
 	ns.RanksChanged()
+end
+
+-- True when the trainer's step is a rank, kept as a source of it.
+function ns.NoteTrainerRank(npcID)
+	local rank = ns.ReadTrainerRank(GetTrainerServiceStepIndex())
+	if not rank then
+		return false
+	end
+	ns.SaveTrainerRank(npcID, rank)
 	return true
 end
 
@@ -100,8 +115,8 @@ local function CreditRise(skillLine, before)
 		sources.items[book.item] = GetServerTime()
 	elseif quest.giver then
 		local giver = quest.giver
-		ns.NoteNPC(ns.db.npcs, giver[1], giver[2], giver[3], giver[4], giver[5], GetServerTime())
-		ns.NoteNPCFaction(giver[1], giver.faction)
+		ns.NoteVisit({ npcID = giver[1], name = giver[2], mapID = giver[3], x = giver[4], y = giver[5], seen = GetServerTime(),
+			npcFaction = giver.faction })
 		sources.quests[quest.quest] = giver[1]
 	end
 	ns.RanksChanged()

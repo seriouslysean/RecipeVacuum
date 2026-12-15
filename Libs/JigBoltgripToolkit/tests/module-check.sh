@@ -69,6 +69,10 @@ step "conformance" env -u JBT_CLASS "$lua" Libs/JigBoltgripToolkit/tests/conform
 for class in $(classes); do
 	step "conformance as a $class" env JBT_CLASS="$class" "$lua" Libs/JigBoltgripToolkit/tests/conformance.lua .
 done
+# As the packager ships it: the debug blocks in place, the TOC stamped.
+for build in beta release; do
+	step "conformance as a $build" env -u JBT_CLASS JBT_BUILD="$build" "$lua" Libs/JigBoltgripToolkit/tests/conformance.lua .
+done
 step "release build compiles" release_build
 step "specs" specs
 step "specs, release build" release_specs

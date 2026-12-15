@@ -286,7 +286,8 @@ function FiltersMixin:Update()
 			return entry.Label:GetUnboundedStringWidth() or 0
 		end
 		if not filter then return self:SectionPart(index, slot), true end
-		entry:SetText(filter.color and filter.color:WrapTextInColorCode(filter.label) or filter.label)
+		local label = filter.label or ns.sourceTypes[filter.mark].label
+		entry:SetText(filter.color and filter.color:WrapTextInColorCode(label) or label)
 		ns.SetDropCheck(entry, ns.ListFilter(filter.key))
 		local mark = filter.mark
 		entry.Mark.Texture:SetShown(mark ~= nil)
@@ -926,6 +927,7 @@ ns.toolkit:EventFrame(ns.module, {
 	TRADE_SKILL_CRAFT_BEGIN = function()
 		if panel then panel.Nav:CraftStarted() end
 	end,
+	TRADE_SKILL_DATA_SOURCE_CHANGING = function() ns.CancelReads("profession changing") end,
 	TRADE_SKILL_DATA_SOURCE_CHANGED = Request,
 })
 
@@ -942,6 +944,7 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	page.RecipeList.SearchBox:HookScript("OnTextChanged", Request)
 	-- The overview page has no profession to list.
 	page:HookScript("OnHide", function()
+		ns.CancelReads("page closed")
 		if not panel then return end
 		panel.wanted = false
 		panel:UpdateVisibility()

@@ -35,6 +35,7 @@ end
 local skillSnapshot
 
 local function ForgetSummaries(reason)
+	if not (next(cache) or next(jobs) or next(partial)) then return end
 	wipe(cache)
 	wipe(jobs) -- a running read sees its job gone and stops
 	wipe(partial)
@@ -307,6 +308,14 @@ local function StagePairs(job)
 	return out
 end
 
+-- The page closed or turns to another profession, maybe another player's: what is left to read is not this character's.
+-- What is read already is kept, and the page asks again when it shows.
+function ns.CancelReads(reason)
+	if not next(jobs) then return end
+	wipe(jobs)
+	ns.toolkit:Trace(ns.module, "recipe read cancelled", "reason", reason)
+end
+
 -- True once finished. A job cleared meanwhile stops without a result.
 local function Slice(professionID, job)
 	if jobs[professionID] ~= job then return true end
@@ -358,7 +367,7 @@ end
 -- reads the summaries again with the learned rows, as a new source does; unticking it reads nothing.
 function ns.GetUnlearnedRecipes(professionInfo, withLearned)
 	local professionID = professionInfo.professionID
-	if not C_TradeSkillUI.IsTradeSkillReady() then
+	if C_TradeSkillUI.IsDataSourceChanging() or not C_TradeSkillUI.IsTradeSkillReady() then
 		return nil
 	end
 	local summary = cache[professionID]

@@ -18,8 +18,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - `devLayout`: the layout records, one per view (`LayoutViews.lua`) and one per profession and recipe typed (`/recipevacuum layout`), read by `tools/layout-diff.lua`.
   - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
   - The rest are the working build's alone: a tester build has no development commands and records no layout.
-- Share My Finds (`RecipeVacuumDB.shareFinds`) is the one account option (kit decision 0103).
-- Every other `RecipeVacuumDB` key is the account's.
+- Every `RecipeVacuumDB` key is the account's.
 - A character with no saved options starts from `RecipeVacuumDB.newCharacter`, then from the defaults.
 - A saved variable that is not a table is replaced by a fresh one that loads as a first run, holding the old value under `setAside` when it is a number, true or false, or a string, cut to the kit's limit (kit `LoadSaved`).
 - A save from a newer version is left as it is: the addon runs on empty copies that are not saved or shared.
@@ -55,7 +54,10 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Store each once: `npcs[npcID]` and `objects[objectID]` hold `name` and `positions[mapID] = { x, y, seen }`, and an NPC also its `faction`.
 - `unverified` on a position and `factionUnverified` on an NPC mark what another player gave, or may have in an old save.
 - Show what is unverified and never send it.
-- A reading here replaces it and clears the mark. A peer's newer position, or a peer's faction, replaces it and keeps the mark.
+- A reading here replaces it and clears the mark. A peer's newer position or faction replaces it and keeps the mark.
+- `factionSeen` on an NPC: the time of the peer's sighting its faction came with. At equal times the higher value wins.
+- Never hide a find this faction's own character made because of a peer's faction for its NPC.
+- Send a find again when its NPC's place or faction is first read here. A later reading a step away sends nothing.
 - Save an NPC only when a source names it.
 - `reads[filter]` on a vendor: `{ seen, build, version }` of the last visit that read every row of its window under that filter (`GetMerchantFilter`). A recipe of that vendor last seen before it was not listed.
 - A filter can hide stock. Take a recipe as out of stock only from a read whose filter hides none.
@@ -131,7 +133,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - `reread`: `1` once a cursor saved before it was emptied.
   - `delivery`: `"group"` only where a working build switched it (`shareway`).
 
-1. A probe (collection ID, generation, revision) goes out on joining a guild or group, reconnecting, and a friend coming online. With Share My Finds off it carries `0-0`, a generation of `A`s and revision 0.
+1. A probe (collection ID, generation, revision) goes out on joining a guild or group, reconnecting, and a friend coming online.
 2. A peer that is behind whispers a request for everything after its revision.
 3. The owner replies with one message of at most 255 bytes, the most rows that fit (64 at most), and the receiver asks again, up to 64 replies.
 4. The rest follows at the next probe (toolkit decision 0087).
@@ -168,7 +170,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Shared beyond what the game shows: one collection ID per account, so peers running the addon can tell two characters are one player.
 - A peer's save links that ID to what the account found, where and when ("Reports").
 - A drop or fishing find carries where the player stood and when.
-- Share My Finds off stops both.
+- Own finds are always sent and friends' always taken in. The level sets what shows (kit decision 0126).
 - Not sent: `reports`, a vendor's `reads`, `missed`, `interface`, `met`, ranks, trainer spells, learned reads, names.
 
 ## Schema
@@ -184,7 +186,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 6 | Recipe item links made again from the tooltip's ID |
 | 7 | Full Color Source Icons option removed |
 | 8 | Two source modes become three levels (`sourceLevel`) |
-| 9 | Sending becomes its own option (`shareFinds`), off at Self Found |
+| 9 | Nothing |
 | 10 | Trainer rank records dropped, to be recorded with the skill-step check |
 | 11 | Options of the old recipe-list rows and `levelTipSeen` removed |
 | 12 | `panelStep` removed |
@@ -193,7 +195,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 15 | Options move to `RecipeVacuumCharDB`; the account's values kept as `newCharacter` |
 | 16 | Per-character data keyed by number, not GUID; `unsourcedKnown`, `learnedReads`, `metBy` emptied, `by` dropped |
 | 17 | Unmarked finds and sightings get `0` (removed by 22) |
-| 18 | Share My Finds is the account's; `newCharacter.shareFinds` taken back, off winning |
+| 18 | Nothing |
 | 19 | Every peer's cursor (`exchange.received`) emptied, so each is asked again from the start |
 | 20 | Names a peer sent dropped; a name is this client's own reading from here on |
 | 21 | Rank records whose spell the seed names moved to its line and band, merged with the record there; book and quest credits at cap 0 dropped |
@@ -201,3 +203,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 23 | `announceNewFinds` folded into `alertLevel`: alerts turned off become `ns.ALERT.OFF`, in `newCharacter` and in each character's table as it comes up to 23 |
 | 24 | Positions without the time of an own find, and factions of NPCs a peer's row names, marked unverified |
 | 25 | Every peer's cursor emptied again, so finds already held get their `reports` |
+| 26 | `learnedReads` emptied, so every trainer is read once more for a known rank |

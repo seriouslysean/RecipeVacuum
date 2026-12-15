@@ -45,6 +45,9 @@ describe("simulation", function()
 		GetServerTime = function() return now end
 		GetMerchantFilter = function() return 1 end
 		GetBuildInfo = function() return "1.60.1", "71037", "", 16001 end
+		HEADER_COLON = ":"
+		NORMAL_FONT_COLOR = NORMAL_FONT_COLOR or { GetRGB = function() return 1, 0.82, 0 end, WrapTextInColorCode = function(_, text) return text end }
+		HIGHLIGHT_FONT_COLOR = HIGHLIGHT_FONT_COLOR or { GetRGB = function() return 1, 1, 1 end, WrapTextInColorCode = function(_, text) return text end }
 		C_Map = { GetMapInfo = function(id) return id and id > 0 and id ~= UNKNOWN_MAP and { name = "Map" .. id } or nil end,
 		  GetBestMapForUnit = function() return 1429 end,
 		  GetPlayerMapPosition = function() return { GetXY = function() return 0.5, 0.25 end } end }
@@ -83,6 +86,7 @@ describe("simulation", function()
 		C_Spell = { GetSpellName = function() return "Fishing" end }
 		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
+		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end
@@ -101,7 +105,6 @@ describe("simulation", function()
 		geterrorhandler = geterrorhandler or function() return error end
 		dofile(repo .. "/Libs/AceLocale-3.0/AceLocale-3.0.lua")
 		assert(loadfile(repo .. "/Locales/enUS.lua"))("RecipeVacuum", {})
-		dofile(repo .. "/Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua")
 		C_Timer = { NewTimer = function() return { Cancel = function() end } end, After = function(_, fn) fn() end }
 		GetTime = function() return clock end
 		UNKNOWN, UNKNOWNOBJECT = "Unknown", "Unknown"
@@ -120,6 +123,7 @@ describe("simulation", function()
 		  function f:Hide() self.shown = false end
 		  function f:HookScript() end -- the kit's working-build event log hooks every frame
 		  frames[#frames + 1] = f; return f end
+		dofile(repo .. "/Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua")
 		GetNumLootItems = function() return #loot end
 		GetLootSlotType = function(i) return loot[i].type end
 		GetLootSlotLink = function(i) return loot[i].link end
@@ -147,7 +151,8 @@ describe("simulation", function()
 		  if saved then dofile(saved) end
 		  local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
-		  ns.SourcesChanged = function() end
+		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
+		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		  if not ns.options.levelPicked then ns.options.sourceLevel, ns.options.levelPicked = ns.LEVEL.FRIENDS, true end -- the player chose Friends
 		  return ns
@@ -157,13 +162,19 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 25", function()
+	it("schema is 26", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 25, "schema is 25")
+		assert(db.schema == 26, "schema is 26")
+	end)
+	-- Fails if a drop's heading ends without its colon, or a zone drop's, which names its place, gets a second one.
+	it("a drop's heading ends with one colon", function()
+		local world, zone = a.DropHeading({ scope = "world" }), a.DropHeading({ scope = "zone", place = { kind = "map", id = 1429 } })
+		assert(world:sub(-1) == ":" and select(2, world:gsub(":", "")) == 1, "world drop heading " .. world)
+		assert(zone:sub(-7) == "Map1429" and select(2, zone:gsub(":", "")) == 1, "zone drop heading " .. zone)
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -368,11 +379,13 @@ describe("simulation", function()
 
 	-- 3c. Profession ranks (Ranks.lua). Fails if a book used just before a cap rise is not kept as the source of
 	-- that profession's rank from its old cap; if a rise long after a use, or two rises at once, are credited
-	-- (two at once raised a Lua error before); or if a trainer's already-known step or a child skill line is
-	-- recorded.
+	-- (two at once raised a Lua error before); if a trainer's already-known step is placed by the caps; or if a
+	-- child skill line is recorded.
 	describe("profession ranks", function()
 		local hooks, caps, rankFrame, taught = {}, { [185] = 150, [186] = 75 }, nil, nil
 		local stepType, stepSpell = "used", 4036
+		-- One seed for every spec here: Sources.lua reads the seed's rank spells once, at first use.
+		local rankSeed = { rankSpell = { [186] = { [1] = 2575, [2] = 2576, [3] = 3564 }, [2946] = { [2] = 1240962 }, [202] = { [1] = 4036 } } }
 		it("a book used before a cap rise is that rank's source", function()
 			db.ranks = {} -- these specs read only the ranks they record; a real save's own ranks would pass or fail them by chance
 			hooksecurefunc = function(_, name, fn) hooks[name] = fn end
@@ -417,7 +430,7 @@ describe("simulation", function()
 			assert(db.ranks[185][375] == nil, "an item not yet loaded is not taken for a book")
 		end)
 		-- Trainer steps: a "used" Apprentice Engineer step, and a Journeyman Mining step under skill line 2946.
-		it("a trainer's already-known step is not recorded", function()
+		it("a trainer's already-known step is recorded only by the seed", function()
 			a.GetTaughtRecipe = taught
 			C_TooltipInfo = C_TooltipInfo or {}
 			Enum.TooltipDataType = Enum.TooltipDataType or { Spell = 1 }
@@ -426,13 +439,23 @@ describe("simulation", function()
 			GetTrainerServiceSkillReq = function() return "Mining", 50, true end
 			C_TooltipInfo.GetTrainerService = function() return { type = Enum.TooltipDataType.Spell, id = stepSpell } end
 			C_TradeSkillUI.GetTradeSkillLineForRecipe = function(spell)
-				if spell == 2576 then return 2946, "Mining", 186 end
+				if spell == 2576 or spell == 9998 then return 2946, "Mining", 186 end
 				return 202, "Engineering", nil
 			end
-			assert(a.NoteTrainerRank(1702) == false, "a trainer's already-known step is not recorded")
+			-- Fails if a known step is placed by the caps, which are past it, or if a seeded one is dropped. A trainer
+			-- whose only rank the character knows shows nothing else.
+			local seed = a.seed
+			a.seed = rankSeed
+			stepSpell = 4037 -- not in this seed
+			local unseeded = a.NoteTrainerRank(1702) == false and db.ranks[202] == nil
+			stepSpell = 4036
+			local seeded = a.NoteTrainerRank(1702) and db.ranks[202] and db.ranks[202][0] and db.ranks[202][0].npcs[1702] ~= nil
+			db.ranks[202], a.seed = nil, seed
+			assert(unseeded, "an unseeded known step is not recorded")
+			assert(seeded, "a seeded known step is recorded at its own band")
 		end)
 		it("a rank under a child skill line is kept under its profession, at the character's cap", function()
-			stepType, stepSpell = "unavailable", 2576
+			stepType, stepSpell = "unavailable", 9998 -- not in the seed, so the caps place it
 			assert(a.NoteTrainerRank(5392) and db.ranks[186] and db.ranks[186][150] and db.ranks[186][150].npcs[5392] ~= nil
 				and db.ranks[2946] == nil, "a rank under a child skill line is kept under its profession, at the character's cap")
 			-- Fails if the trainer's level and skill for the rank are not kept with it (Blizzard_TrainerUI.lua:618-645).
@@ -447,7 +470,7 @@ describe("simulation", function()
 		it("a trainer's rank is filed by the seed's line and band, whatever line and cap the client reads", function()
 			local saved = { a.seed, GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe, C_TradeSkillUI.GetProfessionInfoBySkillLineID }
 			-- 2946 is Mining's child line, with rank spells of its own in the seed.
-			a.seed = { rankSpell = { [186] = { [1] = 2575, [2] = 2576, [3] = 3564 }, [2946] = { [2] = 1240962 } } }
+			a.seed = rankSeed
 			C_TradeSkillUI.GetProfessionInfoBySkillLineID = function(line) return { professionID = line, parentProfessionID = line == 2946 and 186 or nil } end
 			local held, order = {}, { 186, 202 }
 			GetProfessions = function() return 1, 2 end
@@ -611,16 +634,66 @@ describe("simulation", function()
 			assert(read == 1 and RecipeVacuumDB.learnedReads[1244] ~= nil, "the learned read runs and is kept as done")
 			assert(toggles == 2 and RecipeVacuumDB.learnedReads[1245] == nil, "an empty read with no row at all is asked again, not kept as done")
 		end)
+		-- Fails if a trainer whose only service is a rank the character knows is not kept as that rank's source and as a place.
+		-- The window shows it nothing, and the Deck kept no record of one in Shadowglen (1.60.1.71427).
+		it("a trainer showing only a known rank is kept as its source", function()
+			local kept, keptStep = services, GetTrainerServiceStepIndex
+			services = { { name = "Apprentice Engineer", type = "used", spell = 4036, hidden = true } }
+			GetTrainerServiceStepIndex = function() return usedOn and 1 or nil end
+			db.ranks[202] = nil
+			visit(1248, true)
+			services, GetTrainerServiceStepIndex = kept, keptStep
+			local record = db.ranks[202] and db.ranks[202][0]
+			local sourced = record and record.npcs[1248] ~= nil
+			db.ranks[202] = nil
+			assert(sourced, "the known rank is kept with this trainer as its source")
+			assert(RecipeVacuumDB.npcs[1248] ~= nil, "the trainer is kept as a place")
+		end)
+		-- Fails if a step whose tooltip has no spell yet ends the read as done, so the trainer is never asked again.
+		it("a known rank whose tooltip has not loaded is asked again", function()
+			local kept, keptStep = services, GetTrainerServiceStepIndex
+			services = { { name = "Apprentice Engineer", type = "used", hidden = true } }
+			GetTrainerServiceStepIndex = function() return usedOn and 1 or nil end
+			db.ranks[202] = nil
+			visit(1249, true)
+			local early = RecipeVacuumDB.learnedReads[1249] == nil and db.ranks[202] == nil
+			services[1].spell = 4036
+			visit(1249, true)
+			services, GetTrainerServiceStepIndex = kept, keptStep
+			local sourced = db.ranks[202] and db.ranks[202][0] and db.ranks[202][0].npcs[1249] ~= nil
+			db.ranks[202] = nil
+			assert(early, "a read with no spell for the step is not kept as done")
+			assert(sourced, "the next visit keeps the rank")
+		end)
 		-- Fails if each learned service costs its own pass: a pass flips the window's filter twice, the read's real cost.
 		it("learned services are read in as few passes as their tooltips' time allows", function()
 			toggles = 0
-			local kept = services
-			services = { { name = "Recipe L", type = "used", category = "Recipes", spell = 9001, hidden = true },
-				{ name = "Recipe M", type = "used", category = "Recipes", spell = 9001, hidden = true },
-				{ name = "Recipe N", type = "used", category = "Recipes", spell = 9001, hidden = true } }
-			visit(1246, true)
-			services = kept
-			assert(toggles == 1, ("three learned services are one pass (%d)"):format(toggles))
+			local kept, clockNow, read = services, debugprofilestop, C_TooltipInfo.GetTrainerService
+			-- The longest read measured: 18 services, 10 ms of tooltips (Deck, 2026-12-12).
+			local ms = 0
+			services = {}
+			for index = 1, 18 do
+				services[index] = { name = "Recipe L" .. index, type = "used", category = "Recipes", spell = 9300 + index, hidden = true }
+			end
+			debugprofilestop = function() return ms end
+			C_TooltipInfo.GetTrainerService = function(index) ms = ms + 10 / 18 return read(index) end
+			local ok, err = pcall(visit, 1246, true)
+			services, debugprofilestop, C_TooltipInfo.GetTrainerService = kept, clockNow, read
+			assert(ok, err)
+			assert(toggles == 1 and a.db.found.recipes[9318], ("18 learned services took %d passes"):format(toggles))
+		end)
+		-- Fails if a trainer closed before its scan ends leaves the recipes read with no name or place for who teaches them.
+		it("a trainer closed part way through its scan is kept with the recipes read", function()
+			local kept, run, queued = services, RunNextFrame, {}
+			services = { { name = "Recipe Part", type = "available", category = "Recipes", spell = 9190 } }
+			RunNextFrame = function(fn) queued[#queued + 1] = fn end
+			target.npc, target.npcname = "Creature-0-1-0-1-1260-ZZZZ", "Part Way"
+			show("TRAINER_SHOW"); settle()
+			show("TRAINER_CLOSED")
+			services, RunNextFrame, target.npcname = kept, run, nil
+			assert(a.db.found.recipes[9190], "the recipe was not read")
+			local trainer = a.db.npcs[1260]
+			assert(trainer and trainer.name == "Part Way" and next(trainer.positions), "the trainer was not kept")
 		end)
 		-- Fails if a trainer closed while its scan finishes says its new sources at the next trainer or merchant, not at the close.
 		it("a trainer closed on any frame of its scan's end says its new source at the close, once", function()
@@ -708,21 +781,27 @@ describe("simulation", function()
 		assert(saved and #saved == 1 and saved[1].instance == 36 and saved[1].zone == nil,
 			"saved in " .. tostring(saved and saved[1].instance) .. ", zone " .. tostring(saved and saved[1].zone))
 	end)
-	-- Fails if a second roll that gives a zone-only roll its area changes the saved row but neither shares it nor redraws.
-	it("a roll that gives an earlier roll its area is a change that is shared and drawn", function()
-		local redraws, changed = 0, a.SourcesChanged
-		a.SourcesChanged = function() redraws = redraws + 1 end
+	-- Fails if a roll with its area read changes an earlier one that had none, so a friend who holds the earlier one counts
+	-- one sighting more than the player; or if the second is announced as a new source.
+	it("a roll with its area leaves an earlier roll without one as a friend holds it", function()
+		local friend = boot(nil)
+		local function Send()
+			local rows = {}
+			for _, row in ipairs(a.share:Since(0, math.huge)) do if row.i == 3320 then rows[#rows + 1] = row end end
+			friend.share:Merge(rows, #rows)
+		end
 		place.area = nil
 		rollLinks[11] = "item:3320"
 		fire("START_LOOT_ROLL", 11)
+		Send()
 		place.area = 41
-		local revision, drawn = db.exchange.revision, redraws
+		local heard = #messages
 		fire("START_LOOT_ROLL", 11)
 		place.area = 40
-		a.SourcesChanged = changed
-		local saved = db.found.items[3320]
-		assert(#saved == 1 and saved[1].area == 41, "the roll takes its area")
-		assert(db.exchange.revision > revision and redraws > drawn, ("revision %d to %d, redraws %d"):format(revision, db.exchange.revision, redraws - drawn))
+		Send()
+		local mine, theirs = a.DropScope(db.found.items[3320]).times, friend.DropScope(friend.db.shared.items[3320]).times
+		assert(mine == 2 and theirs == 2, ("the player counts %d, the friend %d"):format(mine, theirs))
+		assert(#messages == heard, "the second roll was announced: " .. tostring(messages[#messages]))
 	end)
 	it("a roll with no map outside a dungeon records nothing", function()
 		rollLinks[4] = "item:3200"
@@ -790,7 +869,7 @@ describe("simulation", function()
 		}) do
 			if case.named then db.npcs[61003].name, db.npcs[61003].locale = case.named, GetLocale() end
 			local row, questID = rows[case.row], db.found.recipes[9901][case.row].quest
-			assert(row and row.label == ("Quest Title %d, Quest"):format(questID) and row.target, "row " .. tostring(row and row.label))
+			assert(row and row.label == ("Quest: Quest Title %d"):format(questID) and row.target, "row " .. tostring(row and row.label))
 			local earlier = #messages
 			point = nil
 			a.ShowOnMap(row.target)
@@ -864,7 +943,7 @@ describe("simulation", function()
 		-- The profession's read of the client, which reads learned recipes 1 and 3 for a pick.
 		local function ProfessionRead()
 			local client = G.C_TradeSkillUI
-			G.C_TradeSkillUI = setmetatable({ IsTradeSkillReady = function() return true end, GetAllRecipeIDs = function() return { 1, 3 } end,
+			G.C_TradeSkillUI = setmetatable({ IsTradeSkillReady = function() return true end, IsDataSourceChanging = function() return false end, GetAllRecipeIDs = function() return { 1, 3 } end,
 				GetRecipeInfo = function(id) return { recipeID = id, name = "Recipe " .. id, categoryID = 1, learned = true } end,
 				IsRecipeInSkillLine = function() return true end, GetCategoryInfo = function() return { categoryID = 1, name = "Category" } end },
 				{ __index = client })
@@ -1642,6 +1721,86 @@ describe("simulation", function()
 			assert(other > read and absent and vendor.reads[1].seen == at, "a whole read without the recipe was not noted by its filter")
 			assert(steady == nil and source.missed == missed, "missed is " .. tostring(source.missed))
 		end)
+		-- Fails if a friend who holds a vendor's find never gets the place or faction the player reads on a later visit; if the
+		-- friend's list is not drawn again for it; or if a visit that moves the player a step sends the find again.
+		it("a vendor's place read on a later visit reaches a friend who holds the find", function()
+			local friend = boot(nil)
+			local run = bootRun()
+			local visit
+			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+			GetMerchantNumItems, GetMerchantItemID = function() return 1 end, function() return 2161 end
+			C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
+			local realTime, realPlace, at, spot = GetServerTime, C_Map.GetPlayerMapPosition, now, nil
+			GetServerTime = function() return at end
+			C_Map.GetPlayerMapPosition = function() return spot and { GetXY = function() return spot, 0.25 end } end
+			local sent, redraws = 0, 0
+			run.SourcesChanged = function() redraws = redraws + 1 end
+			local function Visit(x, faction)
+				at, spot = at + 10, x
+				local realFaction = UnitFactionGroup
+				UnitFactionGroup = function(unit) if unit == "npc" then return faction end return "Alliance" end
+				target.npc, target.npcname = "Creature-0-1-0-1-952-V", "Stephen Ryback"
+				visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+				target.npc, target.npcname = nil, nil
+				UnitFactionGroup = realFaction
+				local out = run.share:Since(sent, math.huge)
+				sent = run.db.exchange.revision
+				return #out, #out > 0 and friend.share:Merge(out, 1) or false
+			end
+			local ok, err = pcall(function()
+				Visit(nil, nil)
+				assert(next(friend.db.npcs[952].positions) == nil, "the first visit gave a place")
+				local drawnBefore = redraws
+				local sentRows, drawn = Visit(0.5, nil)
+				assert(redraws == drawnBefore + 1, "the player's own list was drawn " .. redraws - drawnBefore .. " times for the place")
+				assert(sentRows == 1 and drawn and friend.db.npcs[952].positions[1429].x == 0.5, "the place did not reach the friend")
+				sentRows, drawn = Visit(0.5, "Alliance")
+				assert(sentRows == 1 and drawn and friend.db.npcs[952].faction == "Alliance", "the faction did not reach the friend")
+				assert(Visit(0.501, "Alliance") == 0, "a step to the side sent the find again")
+			end)
+			GetServerTime, C_Map.GetPlayerMapPosition = realTime, realPlace
+			assert(ok, err)
+		end)
+		-- Fails if friends' words on an NPC's faction settle by the order they arrive, or hide a vendor the player's own side
+		-- has bought from.
+		it("friends' factions for an NPC settle by the newest sighting, and never hide the player's own source", function()
+			local function Row(faction, at) return { k = "vendor", i = 2162, n = 953, nf = faction, s = at } end
+			for _, case in ipairs({
+				{ name = "newest last", rows = { Row("Alliance", now - 20), Row("Horde", now - 10) } },
+				{ name = "newest first", rows = { Row("Horde", now - 10), Row("Alliance", now - 20) } },
+				{ name = "the same second", rows = { Row("Horde", now - 10), Row("Alliance", now - 10) } },
+				{ name = "the same second, the other order", rows = { Row("Alliance", now - 10), Row("Horde", now - 10) } },
+			}) do
+				local run = boot(nil)
+				for _, row in ipairs(case.rows) do run.share:Merge({ row }, 1) end
+				assert(run.db.npcs[953].faction == "Horde", case.name .. ": " .. tostring(run.db.npcs[953].faction))
+				assert(#run.GetItemSources(2162) == 0, case.name .. ": the other faction's vendor is a source")
+				run.db.found.items[2162] = { { kind = "vendor", npc = 953, faction = "Alliance", seen = now } }
+				assert(#run.GetItemSources(2162) == 1, case.name .. ": the player's own source is hidden")
+			end
+		end)
+		-- Fails if what only a friend read of an NPC changes the player's own source at Self Found: a place pins it, a faction
+		-- takes it out, or a giver's takes the pin from the finisher; or if Friends does not show the place at once.
+		it("a friend's place and faction change nothing at Self Found", function()
+			local run = boot(nil)
+			local redraws = 0
+			run.SourcesChanged = function() redraws = redraws + 1 end
+			run.options.sourceLevel = run.LEVEL.SELF
+			local own = { kind = "vendor", npc = 954, seen = now }
+			local errand = { kind = "quest", quest = 77, npc = 955, finisher = 956, seen = now }
+			run.db.npcs[954] = { name = "Own Vendor", positions = {} }
+			run.db.npcs[956] = { name = "Own Finisher", positions = { [1429] = { x = 0.1, y = 0.1, seen = now } } }
+			run.db.found.items[2163] = { own }
+			run.share:Merge({ { k = "vendor", i = 2164, n = 954, nf = "Horde", m = 1429, x = 0.5, y = 0.25, s = now },
+				{ k = "quest", i = 2164, q = 78, n = 955, m = 1429, x = 0.7, y = 0.7, s = now } }, 2)
+			assert(run.db.npcs[954].faction == "Horde" and run.db.npcs[955], "the friend's rows were not kept")
+			assert(run.SourcePosition(own) == nil, "the friend's place pins the player's own vendor")
+			assert(#run.GetItemSources(2163) == 1, "the friend's faction hides the player's own vendor")
+			assert(run.QuestNPC(errand) == 956, "the giver only a friend read is the quest's pin")
+			assert(redraws == 0, "the list was drawn again " .. redraws .. " times for what it does not show")
+			run.options.sourceLevel = run.LEVEL.FRIENDS
+			assert(run.SourcePosition(own) == 1429 and run.QuestNPC(errand) == 955, "Friends does not show the friend's place")
+		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
 			local run, event = bootRun()
@@ -1950,6 +2109,72 @@ describe("simulation", function()
 		b.db.found.recipes[98] = { { kind = "vendor", npc = 4577, seen = now }, { kind = "vendor", npc = 5174, seen = now } }
 		local sources = b.GetSources({ recipeID = 98 })
 		assert(#sources == 1 and sources[1].npc == 5174, "only this faction's vendor")
+	end)
+	-- Fails if a recipe only the other faction sells has no source while a copy can be traded, or has one when none can; if
+	-- that vendor stays beside a source of the player's own; if the vendor is listed or offered on Map Pin; or if the player's
+	-- own source, found later, no longer counts as the recipe's first. Also fails if the auction house's line, after that
+	-- faction's crest, is missing in its place, or shows for any other recipe or a self-found character.
+	it("the other faction's vendor is one crested auction house line for a tradable recipe with no other source", function()
+		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
+		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
+		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
+		C_Map.CanSetUserWaypointOnMap = function() return true end
+		load("RecipePanel.lua", b)
+		local NOTE = "<questlog-questtypeicon-horde> " .. NORMAL_FONT_COLOR:WrapTextInColorCode("Auction" .. HEADER_COLON) .. " Blackwater Auction House"
+		local selfFound, noted, named = false, 0, 0
+		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
+			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture }
+		for _, name in ipairs(client.tip) do
+			client[name] = G[name] or false
+			G[name] = function(_, text)
+				if text == NOTE then noted = noted + 1 end
+				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
+			end
+		end
+		C_PlayerInfo = { IsSelfFoundActive = function() return selfFound end }
+		C_Texture = { GetAtlasInfo = function() return { width = 14, height = 14 } end }
+		b.seed = { taught = {}, tradable = { [TRADED] = 1 } }
+		b.db.npcs[RIVAL].positions = { [1429] = { x = 0.5, y = 0.5, seen = now } }
+		local function Vendor(npcID) return { kind = "vendor", npc = npcID, seen = now } end
+		for _, case in ipairs({
+			{ name = "a tradable item", item = TRADED, sold = { Vendor(RIVAL) }, shown = RIVAL },
+			{ name = "a bound item", item = BOUND, sold = { Vendor(RIVAL) } },
+			{ name = "a trainer", item = TRADED, sold = { { kind = "trainer", npc = RIVAL, seen = now } } },
+			{ name = "an own vendor beside it", item = TRADED, sold = { Vendor(RIVAL), Vendor(OWN) }, shown = OWN },
+		}) do
+			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = { case.item }, case.sold
+			local sources = b.GetSources({ recipeID = RECIPE }) or {}
+			assert(#sources == (case.shown and 1 or 0) and (not case.shown or sources[1].npc == case.shown), case.name)
+			if case.shown == RIVAL then
+				local pinRows = b.SourceRows({ recipeID = RECIPE })
+				assert(#pinRows == 1 and pinRows[1].label == NOTE and not pinRows[1].target, "Map Pin offers the other faction's vendor, or no auction house line")
+				-- Fails if the row carries the vendor's mark and box, not the other faction's.
+				local summary = { recipeID = RECIPE }
+				b.SummarizeSources(summary)
+				assert(summary.sourceTypes and summary.sourceTypes.faction and not summary.sourceTypes.vendor, "the row is marked as a vendor's")
+				selfFound, noted, named = true, 0, 0
+				b.SummarizeSources(summary)
+				assert(summary.sourceTypes == nil, "a self-found character's row is marked with a source its tooltip does not name")
+				b.AddSourceLines({}, { recipeID = RECIPE }, true)
+				assert(noted == 0 and named == 0 and #b.SourceRows({ recipeID = RECIPE }) == 0,
+					"a self-found character is sent to the auction house, or shown the vendor")
+				selfFound = false
+				b.db.met.items[TRADED] = 1
+				assert(b.Traces("items", TRADED, Vendor(OWN), b.VisibleLayers()), "the first own source no longer counts")
+				b.db.met.items[TRADED] = nil
+			end
+			noted, named = 0, 0
+			if case.shown then b.AddSourceLines({}, { recipeID = RECIPE }, true) end
+			local auctionRows = b.SourceRows({ recipeID = RECIPE })
+			local want = case.shown == RIVAL
+			assert(noted == (want and 1 or 0) and (auctionRows[1] ~= nil and auctionRows[1].label == NOTE) == want, case.name .. ": the auction house's line")
+			assert(named == 0, case.name .. ": the other faction's vendor is listed")
+			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
+		end
+		for _, name in ipairs(client.tip) do G[name] = client[name] or nil end
+		C_PlayerInfo, C_Texture = client.info, client.texture
+		b.db.npcs[RIVAL].positions = {}
+		b.seed, CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap = saved.seed, saved.markup, saved.pin
 	end)
 	-- A received recipe item links to the recipe its tooltip data names once loaded. Fails if a link is made early, from anything but that ID, or for an item that teaches nothing.
 	local RED_LINEN_BAG = 501
@@ -2343,6 +2568,41 @@ describe("simulation", function()
 				frames[#frames].script(frames[#frames], "ITEM_DATA_LOAD_RESULT", 2200, true)
 				assert(h.db.met.recipes[7200] ~= nil, "the late answer counts")
 			end)
+			-- Fails if a bag item met at login, with no window open, is lost when its first request answers.
+			it("a bag item that answers its first request at login is read", function()
+				said = {}
+				local container = C_Container
+				C_Container = { GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end, GetContainerItemID = function() return 2201 end }
+				frames[#frames].script(frames[#frames], "BAG_UPDATE_DELAYED")
+				C_Container = container
+				h.scanned[2201] = 7201
+				frames[#frames].script(frames[#frames], "ITEM_DATA_LOAD_RESULT", 2201, true)
+				assert(h.db.met.recipes[7201] ~= nil and #said == 0, "the first answer was lost, or said: " .. tostring(said[1]))
+			end)
+			-- Fails if each change of a burst reads the whole bank again, or a bank closed before the read loses what came last.
+			it("a burst of bank changes is one read, and a bank closed first is read at the close", function()
+				local container, bank, run, queued = C_Container, C_Bank, RunNextFrame, {}
+				local reads, held = 0, 2202
+				C_Bank = { FetchPurchasedBankTabData = function(kind) if kind == 0 then reads = reads + 1 return { { ID = 6 } } end end }
+				Enum.BankType = { Character = 0, Account = 1 }
+				C_Container = { GetContainerNumSlots = function() return 1 end, GetContainerItemID = function() return held end }
+				h.scanned[2202], h.scanned[2203] = 7202, 7203
+				local ok, err = pcall(function()
+					Event("BANKFRAME_OPENED")
+					RunNextFrame = function(fn) queued[#queued + 1] = fn end
+					reads = 0
+					for _ = 1, 5 do Event("PLAYERBANKSLOTS_CHANGED") end
+					for _, fn in ipairs(queued) do fn() end
+					assert(reads == 1, "five changes cost " .. reads .. " reads")
+					held = 2203
+					Event("PLAYERBANKSLOTS_CHANGED")
+					Event("BANKFRAME_CLOSED")
+					assert(h.db.met.recipes[7203] ~= nil, "the last change before the close was lost")
+				end)
+				C_Container, C_Bank, RunNextFrame, Enum.BankType = container, bank, run, nil
+				for _, fn in ipairs(queued) do fn() end -- what the close left for the next frame
+				assert(ok, err)
+			end)
 			it("closing the bags says the line when only the bags saw the recipe", function()
 				said = {}
 				h.scanned[2106] = 7006
@@ -2419,6 +2679,8 @@ describe("simulation", function()
 			-- Fails if a merge says its line at once, if two batches say two lines, or if the count or the tail is wrong.
 			it("two batches from two peers say nothing at merge and one line at the next transition", function()
 				Begin()
+				local level = h.options.sourceLevel
+				h.options.sourceLevel = h.LEVEL.FRIENDS
 				Teach(2300, 7300); Teach(2301, 7301); Teach(2302, 7302)
 				h.ResetRecipeItems()
 				h.db.met.recipes[7301] = h.LEVEL.SELF -- come across, with no source: the merge traces it
@@ -2429,7 +2691,25 @@ describe("simulation", function()
 				assert(#said == 1 and said[1] == "Signal received! 3 sources siphoned from friends! 1 entry traced!",
 					"one line for both batches, said " .. tostring(said[1]) .. " x" .. #said)
 				Transition()
+				h.options.sourceLevel = level
 				assert(#said == 1, "the bucket is empty once said")
+			end)
+			-- Fails if friends' finds a player chose not to see are announced, or are dropped instead of kept for later.
+			it("friends' finds at Self Found are kept without a line", function()
+				Begin()
+				local level = h.options.sourceLevel
+				h.options.sourceLevel = h.LEVEL.SELF
+				Teach(2303, 7303)
+				h.ResetRecipeItems()
+				h.share:Merge({ { k = "vendor", i = 2303, n = 9303 } }, 1)
+				Transition()
+				local quiet, hidden = #said == 0, #h.GetItemSources(2303) == 0
+				h.options.sourceLevel = h.LEVEL.FRIENDS
+				Transition()
+				local shown = #h.GetItemSources(2303) == 1
+				h.options.sourceLevel = level
+				assert(quiet and #said == 0, "said " .. tostring(said[1]))
+				assert(hidden and shown, "hidden at Self Found " .. tostring(hidden) .. ", shown at Friends " .. tostring(shown))
 			end)
 			-- Fails if the count leaves out a source new to the shared layer (one for a recipe of a profession the character
 			-- lacks, or one the player found too: 311 rows merged said "1 source", 2026-12), or counts a row that adds none to it:
@@ -2477,9 +2757,10 @@ describe("simulation", function()
 					{ name = "dungeon", named = { k = "drop", n = 9330, di = 36 }, place = { k = "drop", di = 36 }, count = 1 },
 					{ name = "zone", named = { k = "drop", n = 9331, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 40 }, count = 1 },
 					{ name = "zone, no area", named = { k = "drop", n = 9332, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429 }, count = 1 },
+					{ name = "two rolls, one with no area", named = { k = "drop", z = 1429, m = 1429 }, place = { k = "drop", z = 1429, m = 1429, a = 40 }, count = 1 },
 					{ name = "another area", named = { k = "drop", n = 9333, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 41 }, count = 2 },
 				}
-				local item, level = 2330, h.options.sourceLevel
+				local item, level = 900000, h.options.sourceLevel -- past every item of the seed
 				for _, case in ipairs(twins) do
 					for _, order in ipairs({ { case.named, case.place }, { case.place, case.named } }) do
 						for _, batches in ipairs({ 1, 2 }) do
@@ -2678,6 +2959,8 @@ describe("simulation", function()
 				if key == "IsShown" then return function(o) local parent = rawget(o, "parent"); return rawget(o, "shown") ~= false and (not parent or parent:IsShown()) end end
 				if key == "Show" or key == "Hide" then return function(o) o.shown = key == "Show" end end
 				if key == "SetParent" then return function(o, parent) o.parent = parent end end
+				if key == "SetAlpha" then return function(o, alpha) o.alpha = alpha end end
+				if key == "GetAlpha" then return function(o) return rawget(o, "alpha") or 1 end end
 				if key == "GetNumPoints" then return function() return 0 end end
 				if key == "GetParent" then return function(o) return rawget(o, "parent") end end
 				if key == "SetShown" then return function(o, v) o.shown = v end end
@@ -2842,7 +3125,7 @@ describe("simulation", function()
 			clientDifficulty, clientCapped = {}, {} -- what the client answers per recipe, set by the skill-up test
 			inLine = { [106] = 999 } -- every other recipe is in the open skill line
 			learnedIDs = {} -- recipes the character knows, set by the discovery bar's test
-			C_TradeSkillUI = { IsTradeSkillReady = function() return true end,
+			C_TradeSkillUI = { IsTradeSkillReady = function() return true end, IsDataSourceChanging = function() return false end,
 			  GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end,
 			  GetAllRecipeIDs = function()
 				  local ids = { 101, 102, 103, 104, 105, 106, 107 }
@@ -2865,7 +3148,7 @@ describe("simulation", function()
 			pns.GetRecipeFaction = function() return false end -- read from tooltip data
 			pns.GetRecipeLock = function() return false end
 			pns.NoteKnown, pns.NoteUnsourced = function() return false end, function() return false end -- Record.lua
-			pns.SourceRows, pns.SortTargets = function() return {} end, function() end -- nor RecipePanel.lua
+			pns.SourceRows, pns.SortPlaces = function() return {} end, function() end -- nor RecipePanel.lua
 			pns.PinShield, pns.HidePinShields, pns.RestorePinShields = function() end, function() end, function() end
 			pns.PinNavFrame = function(control) return control end
 			pns.db.found.recipes[101] = { { kind = "trainer", count = 1, skill = 30 } }
@@ -2879,6 +3162,7 @@ describe("simulation", function()
 			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }, 0
 			SmartNavigation_RegisterOutgoingDirNavCallback = function() outgoingRegistered = outgoingRegistered + 1 end
 			LoadPanelFiles(pns)
+			pns.SourcesChanged = pns.ownSourcesChanged
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
 		end)
@@ -3093,6 +3377,24 @@ describe("simulation", function()
 			spot.x, spot.y = 0.75, 0.125
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			local pinned = details.Pins.mapButton.single
+			-- Fails if a place named more closely since, at the same spot, keeps its old text.
+			for _, spotShown in ipairs({ { label = "Vendor", mapID = 1429, x = 0.1, y = 0.1 }, false }) do
+				local said = "Elwynn Forest"
+				pns.SourceRows = function() return { { label = "Vendor", place = said, target = spotShown or nil } } end
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				said = "Goldshire, Elwynn Forest"
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				assert(details.Pins.mapButton.sources[1].place == said, "the place says " .. tostring(details.Pins.mapButton.sources[1].place))
+			end
+			-- Fails if the details keep the skill a friend's report has since corrected.
+			local recipe, text = pns.panel.selected, nil
+			local skill = recipe.requiredSkill
+			local setText = details.Sub.SetText
+			details.Sub.SetText = function(_, shown) text = shown end
+			recipe.requiredSkill = 61
+			details:Fill(recipe, pns.panel.profession)
+			recipe.requiredSkill, details.Sub.SetText = skill, setText
+			assert(text and text:find("61", 1, true), "the details say " .. tostring(text))
 			pns.SourceRows = sourceRows
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			assert(pinned and pinned.target.x == 0.75 and pinned.target.y == 0.125,
@@ -3605,6 +3907,29 @@ describe("simulation", function()
 			assert(ok, err)
 			assert(not hidden and Builds() == builds, "a list read again after a craft stays shown and refreshes in place")
 		end)
+		-- Fails if a page turned to another profession and back, before the other's list is read, leaves the list invisible.
+		it("a list comes back when the page turns away and back before the other is read", function()
+			init(300)
+			Flush()
+			local scroll
+			for _, frame in ipairs(made) do if rawget(frame, "revealed") ~= nil then scroll = frame end end
+			local listed, alpha = pns.GetListedRecipes, 1
+			local setAlpha, getAlpha = rawget(scroll, "SetAlpha"), rawget(scroll, "GetAlpha")
+			scroll.SetAlpha, scroll.GetAlpha = function(_, value) alpha = value end, function() return alpha end
+			local hidden
+			local ok, err = pcall(function()
+				pns.GetListedRecipes = function() end
+				ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 197, professionName = "Tailoring", skillLevel = 40, maxSkillLevel = 75 })
+				Flush()
+				hidden = alpha == 0
+				pns.GetListedRecipes = listed
+				init(300)
+				Flush()
+			end)
+			pns.GetListedRecipes, scroll.SetAlpha, scroll.GetAlpha = listed, setAlpha, getAlpha
+			assert(ok, err)
+			assert(hidden and alpha == 1, "hidden while unread " .. tostring(hidden) .. ", alpha after " .. tostring(alpha))
+		end)
 		-- Fails if a content change blanks a list already shown: the rows are relabelled in place while it stays up.
 		it("a content change keeps the shown list up while it rebuilds", function()
 			local scroll
@@ -3850,7 +4175,7 @@ describe("simulation", function()
 					GetItemIconByID = function() return 1 end, GetItemQualityByID = function() return 1 end }
 				Professions = { InLocalCraftingMode = function() return true end, GetFirstRecipe = function(r) return r end,
 					SetupOutputIconCommon = function() end, GetProfessionBackgroundAtlas = function() end }
-				pns.SourceRows, pns.SortTargets = function() return {} end, function() end
+				pns.SourceRows, pns.SortPlaces = function() return {} end, function() end
 				C_TradeSkillUI.GetRecipeSchematic = function() return schematic end
 				local standIn = CreateFrame
 				local function Measured(frame)
@@ -4288,7 +4613,7 @@ describe("simulation", function()
 					end
 				end
 				Filters():Close()
-				local want = "available,unavailable,learned,divider,title:Sources,drop,quest,vendor,trainer,unknown"
+				local want = "available,unavailable,learned,divider,title:Sources,drop,quest,vendor,trainer,faction,unknown"
 				assert(table.concat(slots, ",") == want, "the list's slots: " .. table.concat(slots, ","))
 			end)
 			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one; or if
@@ -4324,18 +4649,18 @@ describe("simulation", function()
 				local ok, err = pcall(function()
 					local labels = {}
 					for _, entry in ipairs(Open()) do labels[#labels + 1] = entry.text end
-					assert(table.concat(labels, ",") == "Available,Unavailable,Already Known,Drop,Quest,Vendor,Trainer,Unknown", "labels: " .. table.concat(labels, ","))
-					assert(Ticks() == "xx-xxxxx", "ticks: " .. Ticks())
+					assert(table.concat(labels, ",") == "Available,Unavailable,Already Known,Drop,Quest,Vendor,Trainer,Horde,Unknown", "labels: " .. table.concat(labels, ","))
+					assert(Ticks() == "xx-xxxxxx", "ticks: " .. Ticks())
 					assert(Listed() == ALL, "the defaults list: " .. Listed())
 					local counted = bar.text.text
 					for _, case in ipairs({
-						{ off = { "available" }, shows = "Plans: Sourced", ticks = "-x-xxxxx" },
-						{ off = { "unavailable" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "x--xxxxx" },
-						{ off = { "trainer" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "xx-xxx-x" },
-						{ off = { "vendor" }, shows = ALL, ticks = "xx-xx-xx" },
-						{ off = { "vendor", "drop" }, shows = "Plans: High,Plans: Near,Plans: Sourced", ticks = "xx--x-xx" },
-						{ off = { "quest" }, shows = "Plans: Near,Plans: Sourced,Plans: Unseen", ticks = "xx-x-xxx" },
-						{ off = { "unknown" }, shows = "Plans: High,Plans: Sourced,Plans: Unseen", ticks = "xx-xxxx-" },
+						{ off = { "available" }, shows = "Plans: Sourced", ticks = "-x-xxxxxx" },
+						{ off = { "unavailable" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "x--xxxxxx" },
+						{ off = { "trainer" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "xx-xxx-xx" },
+						{ off = { "vendor" }, shows = ALL, ticks = "xx-xx-xxx" },
+						{ off = { "vendor", "drop" }, shows = "Plans: High,Plans: Near,Plans: Sourced", ticks = "xx--x-xxx" },
+						{ off = { "quest" }, shows = "Plans: Near,Plans: Sourced,Plans: Unseen", ticks = "xx-x-xxxx" },
+						{ off = { "unknown" }, shows = "Plans: High,Plans: Sourced,Plans: Unseen", ticks = "xx-xxxxx-" },
 					}) do
 						local name = table.concat(case.off, "+") .. " off"
 						for _, key in ipairs(case.off) do Press(key) end
@@ -4349,7 +4674,7 @@ describe("simulation", function()
 					pns.options.listFilters = { quest = false } -- a character's saved choice, read by the next page
 					init(20)
 					Flush()
-					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-x-xxx", "the saved choice is read: " .. Listed())
+					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-x-xxxx", "the saved choice is read: " .. Listed())
 				end)
 				Filters():Close()
 				pns.options.listFilters = nil
@@ -4842,6 +5167,42 @@ describe("simulation", function()
 				Relist(20)
 				assert(ok, err)
 			end)
+			-- Fails if a read goes on, or starts again, while the page turns to another profession, where the client answers for
+			-- another player, or once the page closes; or if the list does not come back after.
+			it("a read stops when the profession changes under it or its page closes, and runs again after", function()
+				local page = ProfessionsFrame.CraftingPage
+				local run, clockNow, kept, changing = RunNextFrame, debugprofilestop, pns.GetRecipeLock, C_TradeSkillUI.IsDataSourceChanging
+				local wrong = {}
+				for _, case in ipairs({
+					{ name = "the profession changes", stop = function()
+						C_TradeSkillUI.IsDataSourceChanging = function() return true end
+						for _, frame in ipairs(made) do
+							local scripts = rawget(frame, "scripts")
+							if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "TRADE_SKILL_DATA_SOURCE_CHANGING") end
+						end
+					end },
+					{ name = "the page closes", stop = function() page.scripts.OnHide(page) end },
+				}) do
+					local queued, reads, tick = {}, 0, 0
+					local ok, err = pcall(function()
+						pns.ClearUnlearnedCache()
+						debugprofilestop = function() tick = tick + 10 return tick end -- every slice ends at its first yield
+						RunNextFrame = function(fn) queued[#queued + 1] = fn end
+						local first = pns.GetUnlearnedRecipes(pns.panel.profession)
+						case.stop()
+						pns.GetRecipeLock = function(id) reads = reads + 1 return kept(id) end
+						if C_TradeSkillUI.IsDataSourceChanging() then pns.GetUnlearnedRecipes(pns.panel.profession) end -- a redraw asks meanwhile
+						for _ = 1, 200 do if #queued == 0 then break end table.remove(queued, 1)() end
+						assert(first == nil and reads == 0, "the read went on: " .. reads .. " locks read")
+					end)
+					pns.GetRecipeLock, RunNextFrame, debugprofilestop, C_TradeSkillUI.IsDataSourceChanging = kept, run, clockNow, changing
+					for _, fn in ipairs(queued) do fn() end
+					Relist(20)
+					if not ok then wrong[#wrong + 1] = case.name .. ": " .. tostring(err) end
+					if Listed() ~= ALL then wrong[#wrong + 1] = case.name .. ": the list after is " .. Listed() end
+				end
+				assert(#wrong == 0, table.concat(wrong, "; "))
+			end)
 			-- Fails if a learned recipe whose skill-up answer is still loading holds back the list Already Known adds it to, or keeps
 			-- its read from the cache, so each request reads the profession again.
 			it("a learned recipe still loading holds back neither the list nor the cache", function()
@@ -5042,6 +5403,35 @@ describe("simulation", function()
 				list.toggled = {}
 				Reread()
 				assert(ok, err)
+			end)
+			-- Fails if Map Pin's tooltip leaves out a row with no place, such as the auction house's, keeps it for the next recipe,
+			-- says the recipe's sources twice when no source has a row, or wraps a row, as the list's tooltip does not.
+			it("Map Pin's tooltip says each source row once", function()
+				local realTip, realOwn, realDouble, realLines, said = GameTooltip, pns.OwnTooltip, GameTooltip_AddColoredDoubleLine,
+					pns.AddSourceLines, {}
+				GameTooltip = setmetatable({}, { __index = function() return function() end end })
+				pns.OwnTooltip = function() end
+				GameTooltip_AddColoredDoubleLine = function(_, left, _, _, _, wrap) said[#said + 1] = left .. (wrap == false and "" or " (wraps)") end
+				pns.AddSourceLines = function() said[#said + 1] = "lines" end
+				local sourceRows, details, shown = pns.SourceRows, pns.panel.Details, {}
+				local ok, err = pcall(function()
+					for index, rowCount in ipairs({ 1, 0 }) do
+						pns.SourceRows = function()
+							local pinRows = {}
+							for row = 1, rowCount do pinRows[row] = { label = ("Auction %d.%d"):format(index, row) } end
+							return pinRows
+						end
+						details:Fill(pns.panel.selected, pns.panel.profession)
+						said = {}
+						details.Pins:ShowTooltip(details.Pins.mapButton)
+						shown[index] = table.concat(said, "|")
+					end
+				end)
+				GameTooltip, pns.OwnTooltip, pns.SourceRows = realTip, realOwn, sourceRows
+				GameTooltip_AddColoredDoubleLine, pns.AddSourceLines = realDouble, realLines
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				assert(ok, err)
+				assert(shown[1] == "Auction 1.1" and shown[2] == "lines", ("said %s, then %s"):format(tostring(shown[1]), tostring(shown[2])))
 			end)
 			-- Fails if a row's sources are added once at the hover: the game builds an item's tooltip again when its data
 			-- arrives and drops them, so an uncached item showed none (Mac, build 71139).
@@ -5587,8 +5977,19 @@ describe("simulation", function()
 					assert(not row.SkillUps:IsShown() and not row.Count:IsShown(), case.name .. ": a rank row shows an arrow or a count")
 				end
 				Records(Sources({ [TRAINER] = 1 }))
+				local function Listed()
+					for _, recipe in ipairs(pns.GetListedRecipes(pns.panel.profession)) do if recipe.recipeID == KEYS[2] then return recipe.sourceTypes ~= nil end end
+					return false
+				end
+				local known = pns.db.found.recipes[KEYS[2]]
+				pns.db.found.recipes[KEYS[2]] = { { kind = "trainer", npc = TRAINER } }
+				pns.SourcesChanged()
+				Flush()
+				assert(Listed(), "a recipe of this trainer shows no source")
 				pns.NoteNPCFaction(TRAINER, "Horde")
 				Flush()
+				assert(not Listed(), "a trainer found to be the other faction's is still the recipe's source")
+				pns.db.found.recipes[KEYS[2]] = known
 				assert(Marks(RankRow(2)) == "unknown", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
 				pns.db.npcs[TRAINER].faction = nil
 				Records(nil)
@@ -5661,7 +6062,7 @@ describe("simulation", function()
 					Flush()
 					local single = details.Pins.mapButton.single
 					assert(details.Name.text == NAMES[2], "a learned rank's details name " .. tostring(details.Name.text))
-					assert(single and single.label == "Trainer, Trainer", "a learned rank's Map Pin is at " .. tostring(single and single.label))
+					assert(single and single.label == "Trainer: Trainer", "a learned rank's Map Pin is at " .. tostring(single and single.label))
 					-- Every source box off: only rank rows, and the list opens on the first not reached.
 					panel.lastPick[164], panel.selected = nil, false
 					pns.options.listFilters = { learned = true, trainer = false, vendor = false, quest = false, drop = false, unknown = false }
@@ -5714,7 +6115,7 @@ describe("simulation", function()
 				assert(not details.ReagentsLabel:IsShown(), "the details show reagents")
 				for _, button in ipairs(details.reagentRows) do assert(not button:IsShown(), "a reagent row shows") end
 				local single = details.Pins.mapButton.single
-				assert(single and single.target.mapID == 1429 and single.label == "Trainer, Trainer", "Map Pin is at " .. tostring(single and single.label))
+				assert(single and single.target.mapID == 1429 and single.label == "Trainer: Trainer", "Map Pin is at " .. tostring(single and single.label))
 				assert(not details.Sub:IsShown(), "a rank with a source says it has none")
 				-- Its band closed and opened again: the pick and its details stay.
 				local heading = Heading(2)
@@ -5728,7 +6129,7 @@ describe("simulation", function()
 				-- A quest's giver is its place on the map.
 				Records({ [75] = { npcs = {}, items = {}, quests = { [QUEST] = TRAINER } } })
 				single = details.Pins.mapButton.single
-				assert(single and single.target.mapID == 1429 and single.label == "Quest Title 6607, Quest", "Map Pin for a quest is at " .. tostring(single and single.label))
+				assert(single and single.target.mapID == 1429 and single.label == "Quest: Quest Title 6607", "Map Pin for a quest is at " .. tostring(single and single.label))
 				local unsourced = RankRow(3)
 				unsourced.scripts.OnClick(unsourced, "LeftButton")
 				Flush()
@@ -5921,7 +6322,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 25 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 26 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
@@ -5994,7 +6395,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 25 },
+			{ "the schema is current", c.db.schema == 26 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

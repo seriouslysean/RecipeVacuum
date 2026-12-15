@@ -49,10 +49,22 @@ local function CurrentNPC()
 		name = Visible(UnitName("npc")), mapID = mapID, x = x, y = y, npcFaction = Visible((UnitFactionGroup("npc"))) }
 end
 
--- Runs when a scan found any recipe, new or saved, so a known trainer still refreshes its position.
-local function NoteVisit(npc)
-	ns.NoteNPC(ns.db.npcs, npc.npcID, npc.name, npc.mapID, npc.x, npc.y, npc.seen)
-	ns.NoteNPCFaction(npc.npcID, npc.npcFaction)
+-- Runs before the visit's first recipe is saved, new or not, so a known trainer still refreshes its position and a scan
+-- cut short keeps whose recipes it read. A place or faction first read here goes out again with the finds that name the
+-- NPC, which friends hold without it. Returns whether either was news.
+function ns.NoteVisit(npc)
+	local placed = ns.NoteNPC(ns.db.npcs, npc.npcID, npc.name, npc.mapID, npc.x, npc.y, npc.seen)
+	local sided = ns.NoteNPCFaction(npc.npcID, npc.npcFaction)
+	if not (placed or sided) then return false end
+	for ref, bucket in pairs({ recipe = ns.db.found.recipes, item = ns.db.found.items }) do
+		for id, observations in pairs(bucket) do
+			for _, observation in ipairs(observations) do
+				-- A drop goes out with its own place.
+				if observation.npc == npc.npcID and observation.kind ~= "drop" then ns.MarkFind(observation, ref, id) end
+			end
+		end
+	end
+	return true
 end
 
 -- field identifies the source: object, container, fishing, zone, instance, quest or npc.
@@ -261,6 +273,13 @@ local function HiddenTypes()
 	return #hidden > 0 and table.concat(hidden, ",") or "none"
 end
 
+-- Once a scan, through its restarts.
+local function NoteTrainerVisit(job)
+	if job.visited then return end
+	job.visited = true
+	job.changed = ns.NoteVisit(job.npc) or job.changed
+end
+
 local function ReadTrainerService(job, index)
 	local npc = job.npc
 	local name, serviceType, _, _, _, category = GetTrainerServiceInfo(index)
@@ -287,6 +306,7 @@ local function ReadTrainerService(job, index)
 				if not (skillRank and skillRank > 0) then details.skill = nil end
 				if not (cost and cost > 0) then details.cost = nil end
 			end
+			NoteTrainerVisit(job)
 			local news, updated = Save("recipes", spellID, "trainer", npc, details)
 			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
 			job.recipes = job.recipes + 1
@@ -348,31 +368,25 @@ local function TrainerStep(job)
 	end
 	Closing("rank", function()
 		-- Blizzard's trainer window shows the next rank apart, as its skill step.
-		if job.professionTrainer and ns.NoteTrainerRank(job.npc.npcID) then
-			job.rankNoted = true
-		end
+		if job.professionTrainer and ns.NoteTrainerRank(job.npc.npcID) then NoteTrainerVisit(job) end
 	end, function()
-		Closing("visit", function()
-			if job.rankNoted or job.recipes > 0 then NoteVisit(job.npc) end
-		end, function()
-			-- The job ends as its count is handed over: a visit that ends first finishes it itself, and says it at the close.
-			RunNextFrame(function()
-				if trainerJob ~= job then return end
-				if job.stale then return TrainerStep(job) end
-				local finishStart = debugprofilestop()
-				FinishScan(job.count, job.npc, job.changed)
-				EndTrainerJob(job)
-				local ms = debugprofilestop() - finishStart
-				--@debug@
-				ns.PerfMs("trainer scan finish", ms)
-				ns.PerfMs("trainer scan tooltips", job.tooltipMs)
-				--@end-debug@
-				ns.toolkit:Trace(ns.module, "trainer scan", "services", job.services, "steps", job.steps, "ms", job.ms,
-					"tooltip_ms", job.tooltipMs or 0, "worst_step_ms", job.worstMs, "close_ms", job.closingMs, "finish_ms", ms,
-					"recipes", job.recipes, "new", job.count, "filters_off", HiddenTypes(), "restarts", job.restarts,
-					unpack(SkippedPairs(job.skipped)))
-				QueueLearned(job.npc, job.recipes > 0, job.line)
-			end)
+		-- The job ends as its count is handed over: a visit that ends first finishes it itself, and says it at the close.
+		RunNextFrame(function()
+			if trainerJob ~= job then return end
+			if job.stale then return TrainerStep(job) end
+			local finishStart = debugprofilestop()
+			FinishScan(job.count, job.npc, job.changed)
+			EndTrainerJob(job)
+			local ms = debugprofilestop() - finishStart
+			--@debug@
+			ns.PerfMs("trainer scan finish", ms)
+			ns.PerfMs("trainer scan tooltips", job.tooltipMs)
+			--@end-debug@
+			ns.toolkit:Trace(ns.module, "trainer scan", "services", job.services, "steps", job.steps, "ms", job.ms,
+				"tooltip_ms", job.tooltipMs or 0, "worst_step_ms", job.worstMs, "close_ms", job.closingMs, "finish_ms", ms,
+				"recipes", job.recipes, "new", job.count, "filters_off", HiddenTypes(), "restarts", job.restarts,
+				unpack(SkippedPairs(job.skipped)))
+			QueueLearned(job.npc, job.recipes > 0, job.line)
 		end)
 	end)
 end
@@ -380,7 +394,8 @@ end
 -- Learned ("used") services: atomic one-frame passes, each with "used" on only
 -- inside its own frame. A pass reads tooltips for as long as LEARNED_PASS_MS allows,
 -- and always at least one, so it never starves (docs/design.md, "Trainers").
-local LEARNED_PASS_MS = 4 -- the filter calls around it are a fixed cost that cannot be split
+-- Each further pass costs two more filter calls, more than the tooltips it puts off (docs/design.md, "Trainers").
+local LEARNED_PASS_MS = 20
 local FRAME_BAR_MS = 5 -- the kit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
 local LEARNED_MAX_PASSES = 300 -- no trainer lists this many services
 local learned = {} -- [npcID] = { attempts, done, visit }, this session only
@@ -476,7 +491,7 @@ local function EndLearned(job, reason)
 	elseif reason == "the player shows learned services" then
 		state.done = true -- the window lists them, so the scan reads them
 	end
-	if job.saved > 0 then NoteVisit(job.npc) end
+	if job.saved > 0 or job.rankSaved then job.changed = ns.NoteVisit(job.npc) or job.changed end
 	FinishScan(job.count, job.npc, job.changed)
 	-- Stays open a moment after the last pass, for the deferred updates.
 	if ownWindow then
@@ -492,6 +507,7 @@ local function EndLearned(job, reason)
 		"tooltips", job.tooltips, "tooltip_ms", job.tooltipMs, "cached", job.cached, "saved", job.saved, "new", job.count,
 		"ms", job.ms, "worst_pass_ms", job.worstMs, "over_bar", job.exceptions, "bar_ms", FRAME_BAR_MS, "list_changes", job.restarts,
 		"updates_inside", job.during, "updates_between", job.after, "attempt", state.attempts, "done", state.done and true or false,
+		"rank", job.rank and job.rank.spell or (job.rank == false and "none" or "-"),
 		unpack(SkippedPairs(job.skipped)))
 end
 
@@ -543,6 +559,16 @@ local function LearnedPass(job)
 					Skip(job, "no name yet")
 				elseif serviceIndex == stepIndex or not category or category == "" then
 					job.done[name] = true -- a rank, not a recipe
+					-- Read while the filter is on. The step has no index once learned rows are hidden again.
+					if serviceIndex == stepIndex and job.professionTrainer and job.rank == nil then
+						local rank, unanswered = ns.ReadTrainerRank(serviceIndex)
+						if unanswered then
+							job.gap = true
+							Skip(job, "no spell")
+						else
+							job.rank = rank or false
+						end
+					end
 				elseif not job.done[name] then
 					rows[#rows + 1] = { index = serviceIndex, name = name }
 				end
@@ -584,6 +610,11 @@ local function LearnedPass(job)
 	local atomicMs = debugprofilestop() - started
 	if not ok then geterrorhandler()(failure) end
 	if not restored then geterrorhandler()(restoreFailure) end
+	if job.rank and not job.rankSaved then
+		job.rankSaved = true
+		ns.SaveTrainerRank(npc.npcID, job.rank)
+		job.line, job.changed = job.line or job.rank.line, true
+	end
 	for _, row in ipairs(resolved) do
 		if job.professionTrainer or C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID) then
 			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(row.spellID))
@@ -786,6 +817,7 @@ local function RecordVendor()
 			end
 			if info then
 				NotePendingItem(itemID)
+				if recipes == 0 then changed = ns.NoteVisit(npc) end
 				local news, updated = Save("items", itemID, "vendor", npc, {
 					spellID = info.spellID,
 					price = info.price,
@@ -797,7 +829,6 @@ local function RecordVendor()
 			end
 		end
 	end
-	if recipes > 0 then NoteVisit(npc) end
 	-- A recipe of this vendor last seen before this read was not listed.
 	local entry = whole and ns.db.npcs[npc.npcID]
 	if entry then
@@ -1364,7 +1395,8 @@ local function ReadQuest(event)
 	if unitType then
 		if unitType == "Creature" and id then
 			local mapID, x, y = GetPlayerLocation()
-			questNPC = { id, Visible(UnitName("questnpc")), mapID, x, y, GetServerTime(), faction = Visible((UnitFactionGroup("questnpc"))) }
+			questNPC = { npcID = id, name = Visible(UnitName("questnpc")), mapID = mapID, x = x, y = y, seen = GetServerTime(),
+				npcFaction = Visible((UnitFactionGroup("questnpc"))) }
 			details[event == "QUEST_COMPLETE" and "finisher" or "npc"] = id
 			-- A quest's place is where it is given; the turn-in may be elsewhere.
 			if event == "QUEST_DETAIL" then details.map = mapID end
@@ -1383,8 +1415,7 @@ local function ReadQuest(event)
 				--@end-debug@
 				NotePendingItem(itemID)
 				if questNPC then
-					ns.NoteNPC(ns.db.npcs, unpack(questNPC))
-					ns.NoteNPCFaction(questNPC[1], questNPC.faction)
+					changed = ns.NoteVisit(questNPC)
 					questNPC = nil
 				end
 				local rowDetails = CopyTable(details)
@@ -1436,17 +1467,8 @@ local function ReadRoll(itemID, mapID, area, instance)
 		return SaveInstanceDrop(itemID, instance)
 	end
 	NotePendingItem(itemID)
-	-- A roll saved without a place takes this one, so the same roll is not a second find.
-	local filled
-	for _, saved in ipairs(area and ns.db.found.items[itemID] or {}) do
-		if saved.zone == mapID and saved.area == nil and saved.instance == nil then saved.area, filled = area, saved end
-	end
+	-- An earlier roll with no area keeps none: its place is who it is, and a friend may hold it already.
 	local news, updated = Save("items", itemID, "drop", Source("zone", mapID), { map = mapID, area = area })
-	-- Save finds the filled row unchanged; the area is still news to peers and the list.
-	if filled and not updated then
-		ns.MarkFind(filled, "item", itemID)
-		updated = true
-	end
 	local mapInfo = C_Map.GetMapInfo(mapID)
 	Announce(news and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
 	if updated then

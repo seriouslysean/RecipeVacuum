@@ -3,7 +3,7 @@ local L = ns.L
 
 -- A new character's first choice of whose finds its list shows, drawn in
 -- the panel in place of the list. Until it is made the character is on
--- Self Found: finds are recorded and sent, others' are not taken in.
+-- Self Found: finds are recorded and sent, and others' are taken in but not shown.
 local LEVEL = ns.LEVEL
 local INSET, TOP, CARD_GAP = 8, 84, 0
 -- The game's choice card at character select (Blizzard_GlueXML ExperiencePreset.xml, SuperDistrict.xml).

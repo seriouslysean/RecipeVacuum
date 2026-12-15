@@ -366,7 +366,7 @@ function ns.PinsMixin:MakeSourceButton()
 	text:SetPoint("LEFT")
 	text:SetPoint("RIGHT")
 	button:SetScript("OnClick", function(entry)
-		ns.toolkit:Trace(ns.module, "source pressed", "label", entry.source.label)
+		ns.toolkit:Trace(ns.module, "source pressed", "label", (ns.PlainText(entry.source.label)))
 		ns.ShowOnMap(entry.source.target)
 		pins:Close()
 	end)
@@ -383,10 +383,12 @@ end
 function ns.PinsMixin:ShowTooltip(control)
 	ns.OwnTooltip(control)
 	if self.combat then GameTooltip_AddErrorLine(GameTooltip, ERR_NOT_IN_COMBAT) end
-	if #control.sources == 0 and control.recipeInfo then ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true) end
-	for _, source in ipairs(control.sources) do
-		GameTooltip:AddDoubleLine(source.label, source.place or "", HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b,
-			NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
+	if #control.sources == 0 and control.recipeInfo then
+		ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true)
+	else
+		for _, source in ipairs(control.sources) do
+			GameTooltip_AddColoredDoubleLine(GameTooltip, source.label, source.place or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+		end
 	end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
@@ -463,7 +465,7 @@ function ns.PinsMixin:MakeMapButton()
 	button:SetText(MAP_PIN)
 	button:SetScript("OnClick", function(control)
 		if control.single then
-			ns.toolkit:Trace(ns.module, "source pressed", "label", control.single.label)
+			ns.toolkit:Trace(ns.module, "source pressed", "label", (ns.PlainText(control.single.label)))
 			ns.ShowOnMap(control.single.target)
 		end
 	end)
@@ -626,6 +628,7 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	--@end-debug@
 	--@debug@
 	-- Written only when it changes: each details draw calls it, most with the same controls.
+	if not ns.toolkit:Keeps(ns.module, "map controls") then return end
 	part = debugprofilestop()
 	local function Changed(...)
 		local key = strjoin("|", tostringall(...))
@@ -830,17 +833,11 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	-- A rank row makes nothing and needs no reagents.
 	local schematic = not recipeInfo.isRank and C_TradeSkillUI.GetRecipeSchematic(recipeInfo.recipeID, false) or nil
 	local data = { schematic = schematic, reagents = {}, plain = {}, places = {}, sources = {} }
-	local targets, rowOf = {}, {}
-	for _, row in ipairs(ns.SourceRows(recipeInfo)) do
-		if row.target then
-			targets[#targets + 1] = row.target
-			rowOf[row.target] = row
-		else
-			data.plain[#data.plain + 1] = row
-		end
+	local rows = ns.SourceRows(recipeInfo)
+	for _, row in ipairs(rows) do
+		table.insert(row.target and data.places or data.plain, row)
 	end
-	ns.SortTargets(targets)
-	for _, target in ipairs(targets) do data.places[#data.places + 1] = rowOf[target] end
+	ns.SortPlaces(data.places)
 	for _, list in ipairs({ data.places, data.plain }) do
 		for _, source in ipairs(list) do data.sources[#data.sources + 1] = source end
 	end
@@ -871,12 +868,12 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 			parts[#parts + 1] = ("%d:%d:%d:%s"):format(entry.itemID, entry.have, entry.need, entry.name or "")
 		end
 	end
-	for _, source in ipairs(data.plain) do parts[#parts + 1] = source.label .. "-" end
+	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s"):format(source.label, source.place or "") end
 	for _, source in ipairs(data.places) do
 		local target = source.target
-		parts[#parts + 1] = ("%s+%d:%s:%s"):format(source.label, target.mapID, target.x, target.y)
+		parts[#parts + 1] = ("%s+%d:%s:%s:%s"):format(source.label, target.mapID, target.x, target.y, source.place or "")
 	end
-	parts[#parts + 1] = ":" .. (profession.skillLevel or 0)
+	parts[#parts + 1] = ("%s:%d"):format(recipeInfo.requiredSkill or "", profession.skillLevel or 0)
 	return data, table.concat(parts, ",")
 end
 

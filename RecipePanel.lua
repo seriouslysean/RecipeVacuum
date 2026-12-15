@@ -3,20 +3,11 @@ local _, ns = ...
 -- Map pins for recipe sources. A pin is the user waypoint, super-tracked, and the map opens
 -- through the game's own /mappin from a secure button (docs/design.md, "Gamepad").
 
--- nil when it has no place this character can be sent to.
-function ns.SourceTarget(observation)
-	local mapID, x, y = ns.SourcePosition(observation)
-	if mapID and x and C_Map.CanSetUserWaypointOnMap(mapID) and not ns.IsOtherFactionNPC(observation) then
-		local name = ns.SourceInfo(observation) or UNKNOWN
-		local place = ns.PlaceName(observation, C_Map.GetMapInfo(mapID)) -- a drop names its subzone
-		return { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y,
-			npc = observation.quest and ns.QuestNPC(observation) or nil }
-	end
-end
-
-function ns.SortTargets(targets)
+-- Rows with a target, the player's own map first.
+function ns.SortPlaces(rows)
 	local here = C_Map.GetBestMapForUnit("player")
-	table.sort(targets, function(left, right)
+	table.sort(rows, function(left, right)
+		left, right = left.target, right.target
 		if (left.mapID == here) ~= (right.mapID == here) then
 			return left.mapID == here
 		end
@@ -29,28 +20,37 @@ local function IsPinnable(observation, scope)
 	return observation.kind ~= "drop" or observation.fishing or (scope and scope.scope == "single")
 end
 
--- Each { label, target, place }; target is nil for a source with no place, shown as plain text.
+-- Each { label, target, place }; target is nil for a source with no place this character can be sent to, shown as plain text.
 -- Drops with no one creature are one row naming the scope.
 function ns.SourceRows(recipeInfo)
 	local rows = {}
 	local entries = ns.GetSources(recipeInfo) or {}
+	-- The auction house's line stands in their place.
+	if ns.OtherFactionOnly(entries) then
+		local line = ns.AuctionLine(entries)
+		if line then rows[1] = { label = line } end
+		return rows
+	end
 	local scope = ns.DropScope(entries)
 	local scopeShown = false
 	for _, observation in ipairs(entries) do
-		if IsPinnable(observation, scope) or observation.container then
-			local name = ns.SourceInfo(observation)
-			local target = IsPinnable(observation, scope) and ns.SourceTarget(observation) or nil
-			local mapID = ns.SourcePosition(observation)
-			rows[#rows + 1] = {
-				label = ("%s, %s"):format(name or UNKNOWN, ns.sourceTypes[observation.kind].label),
-				target = target,
-				place = ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)),
-			}
+		local pinnable = IsPinnable(observation, scope)
+		if pinnable or observation.container then
+			local label, name = ns.SourceLabel(observation)
+			local mapID, x, y = ns.SourcePosition(observation)
+			local place = ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)) -- a drop names its subzone
+			local target
+			if pinnable and mapID and x and C_Map.CanSetUserWaypointOnMap(mapID) and not ns.IsOtherFactionNPC(observation) then
+				target = { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y,
+					npc = observation.quest and ns.QuestNPC(observation) or nil }
+			end
+			rows[#rows + 1] = { label = ns.KindText(observation.kind, label), target = target, place = place }
 		elseif not scopeShown and scope then
 			scopeShown = true
 			-- A zone drop's header already names its place.
 			local place = scope.scope ~= "zone" and scope.place
-			rows[#rows + 1] = { label = ns.DropHeader(scope), place = place and ns.DropPlaceName(place.kind, place.id) or nil }
+			rows[#rows + 1] = { label = NORMAL_FONT_COLOR:WrapTextInColorCode(ns.DropHeading(scope)),
+				place = place and ns.DropPlaceName(place.kind, place.id) or nil }
 		end
 	end
 	return rows

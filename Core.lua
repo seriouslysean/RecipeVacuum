@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 25
+local SCHEMA = 26
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -33,7 +33,7 @@ end
 local optionDefaults = {
 	sourceLevel = ns.LEVEL.FRIENDS,
 }
--- The options schema 15 moved. Share My Finds is one switch for the account, kept by the kit, so it is not among them.
+-- The options schema 15 moved.
 local SCHEMA_15_OPTIONS = { "sourceLevel", "selfFound", "announceNewFinds", "alertLevel", "openMap" }
 -- What Chat Alerts speaks of; each level includes the ones before it.
 ns.ALERT = { OFF = 0, SOURCES = 1, SIGHTINGS = 2, ALL = 3 }
@@ -87,6 +87,8 @@ function ns.NameShown(entry)
 	return standing == "own" or standing == "fallback"
 end
 
+-- Returns whether its place is news: for a peer's, one that moves what is shown; for our own, the first read here on that
+-- map, which no friend was sent. A later own reading a step away is not.
 function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	local npc = npcs[npcID]
 	if not npc then
@@ -105,8 +107,12 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 		-- A peer's replaces only an older unverified one; this client's own replaces any unverified one.
 		if not position or (fromPeer and position.unverified and age > 0) or (not fromPeer and (position.unverified or age >= 0)) then
 			npc.positions[mapID] = { x = x, y = y, seen = seen, unverified = fromPeer }
+			if not position then return true end
+			if fromPeer then return position.x ~= x or position.y ~= y end
+			return position.unverified == true
 		end
 	end
+	return false
 end
 
 -- A fight's name stands in for a dungeon creature the client would not name: `fight` marks the entry's name as one,
@@ -135,15 +141,23 @@ function ns.ShowFightName(npc)
 	if ns.NameStanding(npc) == "held" then npc.fight = FIGHT_SHOWN end
 end
 
--- A peer only fills in a faction this client has not read itself.
-function ns.NoteNPCFaction(npcID, faction, fromPeer)
+-- A peer only fills in a faction this client has not read itself. Between peers the newest sighting wins, and at equal
+-- times the higher value, so every player settles on the same one. Returns whether it is news: another faction, or the
+-- first read here, which no friend was sent.
+function ns.NoteNPCFaction(npcID, faction, fromPeer, seen)
 	local npc = ns.db.npcs[npcID]
-	if not (npc and faction) or (fromPeer and npc.faction and not npc.factionUnverified) then return end
-	npc.factionUnverified = fromPeer
-	if npc.faction ~= faction then
-		npc.faction = faction
-		if ns.RanksChanged then ns.RanksChanged() end -- a rank row leaves the other faction's NPCs out when built
+	if not (npc and faction) then return false end
+	local held, unverified = npc.faction, npc.factionUnverified
+	if fromPeer and held then
+		local learned = npc.factionSeen or 0
+		seen = seen or 0
+		if not unverified or seen < learned or (seen == learned and faction <= held) then return false end
 	end
+	npc.faction, npc.factionUnverified, npc.factionSeen = faction, fromPeer, fromPeer and seen or nil
+	if held == faction then return not fromPeer and unverified == true end
+	-- The faction decides which sources are shown; a merge asks once, at its end.
+	if not fromPeer and ns.SourcesChanged then ns.SourcesChanged() end
+	return true
 end
 
 -- One migration per schema number; never remove one.
@@ -250,10 +264,8 @@ migrations[8] = function(db)
 	db.shareWithFriends = nil
 end
 
--- Schema 9 splits sending from the level; a player at Self Found keeps not sending.
-migrations[9] = function(db)
-	db.shareFinds = db.sourceLevel ~= ns.LEVEL.SELF
-end
+-- Schemas 9 and 18 change nothing.
+migrations[9] = function() end
 
 -- Old trainer rank records may name a rank already known. They cannot be told apart,
 -- so all go and the next visits record them again.
@@ -329,15 +341,7 @@ migrations[17] = function(db)
 	end
 end
 
--- Schema 18: Share My Finds is the account's. The start value schema 15 set aside for new characters
--- is taken back, off winning, so a new character can never switch the account's answer.
-migrations[18] = function(db)
-	local start = db.newCharacter
-	if start and start.shareFinds ~= nil then
-		if start.shareFinds == false then db.shareFinds = false end
-		start.shareFinds = nil
-	end
-end
+migrations[18] = migrations[9]
 
 -- Schema 19: a build before it refused a drop placed by its dungeon alone and moved past it,
 -- so every peer is asked again from the start. Rows already held merge to nothing.
@@ -481,6 +485,9 @@ end
 
 -- Schema 25 asks every peer from the start again, so finds already held get their reports.
 migrations[25] = migrations[19]
+
+-- Schema 26 reads every trainer once more, for the known rank its step shows.
+migrations[26] = function(db) db.learnedReads = {} end
 
 -- Each character's own table comes up to the schema on that character's login.
 local characterMigrations = {

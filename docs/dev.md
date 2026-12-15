@@ -66,12 +66,13 @@
 For each new game build, before a release:
 
 1. In a checkout build open any profession, run `/recipevacuum scan`, then `/reload`.
-2. Run `luajit tools/seed.lua <SavedVariables/RecipeVacuum.lua> Data/Seed.lua`. It fetches `ItemSparse` (`learnSkill`) and `SpellEffect` (`rankSpell`) from wago.tools.
+2. Run `luajit tools/seed.lua <SavedVariables/RecipeVacuum.lua> Data/Seed.lua`. It fetches `ItemSparse` (`learnSkill`, `tradable`) and `SpellEffect` (`rankSpell`) from wago.tools.
 3. New pairs are added. A removed or changed pair writes nothing and lists the difference: check it in game, then run with `--accept`.
 4. Commit the file with the release.
 
 - `rankSpell`: `SpellEffect` rows with `Effect` 118, skill line in `EffectMiscValue_0`, step in `EffectBasePointsF`. Keep the lower of two IDs.
 - `learnSkill`: the lowest `RequiredSkillRank` of the items teaching a recipe. Rank 0 means none.
+- `tradable`: the items teaching a recipe whose `Bonding` is none, on equip or on use.
 - Seed only game data, by ID.
 
 ## Translations

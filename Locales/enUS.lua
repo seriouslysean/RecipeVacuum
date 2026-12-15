@@ -62,6 +62,8 @@ L["No recipes discovered yet"] = true
 L["Visit a trainer or vendor to discover recipes."] = true
 L["Recipes you have found and can still learn in this profession."] = true
 L["Press to mark this place on your map."] = true
+L["Auction"] = true
+L["Blackwater Auction House"] = true
 L["dev"] = true
 
 -- Options (Settings.lua)
@@ -83,8 +85,7 @@ L["You and your friends"] = true
 L["Your characters"] = true
 L["Recommended"] = true
 L["Tracks only recipes you see for yourself."] = true
-L["Sends what you find to party, guild and friends who use Recipe Vacuum."] = true
-L["Others can tell your characters are one player, and see where you found drops and fish."] = true
+L["Your finds and their locations are shared with party, guild and friends."] = true
 L["Personal Finds"] = true
 L["Track Personal Finds"] = true
 L["Remembers the trainers, vendors, quests and loot you see, for all your characters."] = true

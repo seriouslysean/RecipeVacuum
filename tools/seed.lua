@@ -73,24 +73,29 @@ end
 -- The skill each recipe is learned at: the lowest RequiredSkillRank among the recipe items that teach it.
 -- A rank of 0 is no requirement and gives nothing, so the panel treats the recipe as unknown rather than free.
 local build = scan and tonumber(scan.build) or current.build or 0
+-- Beside it, the recipe items another player can pass on: not bound, or bound only when equipped or used.
 local learnSkill, learnNote
+local TRADABLE_BINDS = { [0] = true, [2] = true, [3] = true } -- Enum.ItemBind None, OnEquip, OnUse
+local tradable, tradableNote = {}
 do
 	local url = ("https://wago.tools/db2/ItemSparse/csv?build=%s.%d"):format(GAME_VERSION, build)
 	local csv = assert(io.popen("curl -fsS " .. ("%q"):format(url))):read("*a")
 	assert(csv ~= "", "no table from " .. url)
-	local idColumn, rankColumn
+	local idColumn, rankColumn, bindColumn
 	local ranks, itemsRead = {}, 0
 	for fields in CsvRows(csv) do
 		if not idColumn then
 			for index, name in ipairs(fields) do
-				if name == "ID" then idColumn = index elseif name == "RequiredSkillRank" then rankColumn = index end
+				if name == "ID" then idColumn = index elseif name == "RequiredSkillRank" then rankColumn = index
+				elseif name == "Bonding" then bindColumn = index end
 			end
-			assert(idColumn and rankColumn, "ItemSparse has no ID or RequiredSkillRank column")
+			assert(idColumn and rankColumn and bindColumn, "ItemSparse has no ID, RequiredSkillRank or Bonding column")
 		else
 			local itemID = tonumber(fields[idColumn])
 			if itemID and taught[itemID] then
 				itemsRead = itemsRead + 1
 				ranks[itemID] = tonumber(fields[rankColumn]) or 0
+				if TRADABLE_BINDS[tonumber(fields[bindColumn])] then tradable[itemID] = 1 end
 			end
 		end
 	end
@@ -111,6 +116,9 @@ do
 	for _ in pairs(learnSkill) do skillCount = skillCount + 1 end
 	learnNote = ("Game build %d: %d of %d taught recipes have a required skill; %d recipe items are not in ItemSparse."):format(
 		build, skillCount, recipeCount, unlisted)
+	local tradableCount = 0
+	for _ in pairs(tradable) do tradableCount = tradableCount + 1 end
+	tradableNote = ("Game build %d: %d of %d recipe items that teach a recipe can be traded."):format(build, tradableCount, itemsRead)
 end
 
 -- The rank spells: SpellEffect rows of Effect 118 (SKILL_STEP) name the skill line in EffectMiscValue_0 and the step in
@@ -174,6 +182,8 @@ end
 local function Count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
 local taughtAdded, taughtProblems = Differences("taught item", taught, current.taught or {})
 local skillAdded, skillProblems = Differences("learn skill of recipe", learnSkill, current.learnSkill or {})
+local tradableAdded, tradableProblems = Differences("tradable item", tradable, current.tradable or {})
+print(("tradable: %d items, %d added, %d removed or changed"):format(Count(tradable), tradableAdded, #tradableProblems))
 print(("taught: %d pairs, %d added, %d removed or changed"):format(Count(taught), taughtAdded, #taughtProblems))
 local currentFlat = {}
 for line, bySteps in pairs(current.rankSpell or {}) do
@@ -182,10 +192,11 @@ end
 local rankAdded, rankProblems = Differences("rank spell of skill line * 100 + step", rankSpellFlat, currentFlat)
 print(("rankSpell: %d pairs, %d added, %d removed or changed"):format(Count(rankSpellFlat), rankAdded, #rankProblems))
 print(("learnSkill: %d pairs, %d added, %d removed or changed"):format(Count(learnSkill), skillAdded, #skillProblems))
-if #taughtProblems + #skillProblems + #rankProblems > 0 and not accept then
+if #taughtProblems + #skillProblems + #rankProblems + #tradableProblems > 0 and not accept then
 	for _, line in ipairs(taughtProblems) do print(line) end
 	for _, line in ipairs(skillProblems) do print(line) end
 	for _, line in ipairs(rankProblems) do print(line) end
+	for _, line in ipairs(tradableProblems) do print(line) end
 	print("nothing written: check these against the game, then run again with --accept")
 	os.exit(1)
 end
@@ -212,6 +223,7 @@ local lines = {
 	"-- taught: " .. taughtNote,
 	"-- learnSkill: " .. learnNote,
 	"-- rankSpell: " .. rankNote,
+	"-- tradable: " .. tradableNote,
 	("ns.seed = { build = %d, taughtNote = %q, learnNote = %q, rankNote = %q,"):format(build, taughtNote, learnNote, rankNote),
 	"\ttaught = {",
 }
@@ -219,6 +231,9 @@ Rows(lines, taught)
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "\tlearnSkill = {"
 Rows(lines, learnSkill)
+lines[#lines + 1] = "\t},"
+lines[#lines + 1] = "\ttradable = {"
+Rows(lines, tradable)
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "\trankSpell = {"
 local seedLines = {}
