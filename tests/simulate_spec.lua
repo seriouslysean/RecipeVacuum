@@ -86,6 +86,7 @@ describe("simulation", function()
 		C_Spell = { GetSpellName = function() return "Fishing" end }
 		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
+		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end
@@ -2146,6 +2147,10 @@ describe("simulation", function()
 			assert(#sources == (case.shown and 1 or 0) and (not case.shown or sources[1].npc == case.shown), case.name)
 			if case.shown == RIVAL then
 				assert(#b.SourceRows({ recipeID = RECIPE }) == 0, "Map Pin offers the other faction's vendor")
+				-- Fails if the row carries the vendor's mark and box, not the other faction's.
+				local summary = { recipeID = RECIPE }
+				b.SummarizeSources(summary)
+				assert(summary.sourceTypes and summary.sourceTypes.faction and not summary.sourceTypes.vendor, "the row is marked as a vendor's")
 				selfFound, noted, named = true, 0, 0
 				b.AddSourceLines({}, { recipeID = RECIPE }, true)
 				assert(noted == 0 and named == 0 and select(2, b.SourceRows({ recipeID = RECIPE })) == nil,
@@ -4605,7 +4610,7 @@ describe("simulation", function()
 					end
 				end
 				Filters():Close()
-				local want = "available,unavailable,learned,divider,title:Sources,drop,quest,vendor,trainer,unknown"
+				local want = "available,unavailable,learned,divider,title:Sources,drop,quest,vendor,trainer,faction,unknown"
 				assert(table.concat(slots, ",") == want, "the list's slots: " .. table.concat(slots, ","))
 			end)
 			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one; or if
@@ -4641,18 +4646,18 @@ describe("simulation", function()
 				local ok, err = pcall(function()
 					local labels = {}
 					for _, entry in ipairs(Open()) do labels[#labels + 1] = entry.text end
-					assert(table.concat(labels, ",") == "Available,Unavailable,Already Known,Drop,Quest,Vendor,Trainer,Unknown", "labels: " .. table.concat(labels, ","))
-					assert(Ticks() == "xx-xxxxx", "ticks: " .. Ticks())
+					assert(table.concat(labels, ",") == "Available,Unavailable,Already Known,Drop,Quest,Vendor,Trainer,Horde,Unknown", "labels: " .. table.concat(labels, ","))
+					assert(Ticks() == "xx-xxxxxx", "ticks: " .. Ticks())
 					assert(Listed() == ALL, "the defaults list: " .. Listed())
 					local counted = bar.text.text
 					for _, case in ipairs({
-						{ off = { "available" }, shows = "Plans: Sourced", ticks = "-x-xxxxx" },
-						{ off = { "unavailable" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "x--xxxxx" },
-						{ off = { "trainer" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "xx-xxx-x" },
-						{ off = { "vendor" }, shows = ALL, ticks = "xx-xx-xx" },
-						{ off = { "vendor", "drop" }, shows = "Plans: High,Plans: Near,Plans: Sourced", ticks = "xx--x-xx" },
-						{ off = { "quest" }, shows = "Plans: Near,Plans: Sourced,Plans: Unseen", ticks = "xx-x-xxx" },
-						{ off = { "unknown" }, shows = "Plans: High,Plans: Sourced,Plans: Unseen", ticks = "xx-xxxx-" },
+						{ off = { "available" }, shows = "Plans: Sourced", ticks = "-x-xxxxxx" },
+						{ off = { "unavailable" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "x--xxxxxx" },
+						{ off = { "trainer" }, shows = "Plans: High,Plans: Near,Plans: Unseen", ticks = "xx-xxx-xx" },
+						{ off = { "vendor" }, shows = ALL, ticks = "xx-xx-xxx" },
+						{ off = { "vendor", "drop" }, shows = "Plans: High,Plans: Near,Plans: Sourced", ticks = "xx--x-xxx" },
+						{ off = { "quest" }, shows = "Plans: Near,Plans: Sourced,Plans: Unseen", ticks = "xx-x-xxxx" },
+						{ off = { "unknown" }, shows = "Plans: High,Plans: Sourced,Plans: Unseen", ticks = "xx-xxxxx-" },
 					}) do
 						local name = table.concat(case.off, "+") .. " off"
 						for _, key in ipairs(case.off) do Press(key) end
@@ -4666,7 +4671,7 @@ describe("simulation", function()
 					pns.options.listFilters = { quest = false } -- a character's saved choice, read by the next page
 					init(20)
 					Flush()
-					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-x-xxx", "the saved choice is read: " .. Listed())
+					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-x-xxxx", "the saved choice is read: " .. Listed())
 				end)
 				Filters():Close()
 				pns.options.listFilters = nil

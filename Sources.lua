@@ -7,7 +7,8 @@ function ns.SourcesChanged()
 	if ns.RequestPanel then ns.RequestPanel() end -- the panel hides itself when empty, so it must hear of a find
 end
 
-ns.sourceOrder = { "trainer", "vendor", "quest", "drop" }
+-- "faction" is no kind of source: it marks a recipe only the other faction's vendors sell (ns.OtherFactionOnly).
+ns.sourceOrder = { "trainer", "vendor", "quest", "drop", "faction" }
 
 -- Labels are Blizzard's localized source names; size is the mark's drawn height.
 ns.sourceTypes = {
@@ -15,6 +16,12 @@ ns.sourceTypes = {
 	vendor  = { label = BATTLE_PET_SOURCE_3 or "Vendor", atlas = "Auctioneer", size = 14 },
 	quest   = { label = BATTLE_PET_SOURCE_2 or "Quest",  texture = "Interface\\GossipFrame\\AvailableQuestIcon", size = 16 },
 	drop    = { label = BATTLE_PET_SOURCE_1 or "Drop",   atlas = "lootroll-icon-need", size = 14 },
+	-- Read at use, as the player's faction is not known when the file loads: the other faction's name and quest crest.
+	faction = setmetatable({ size = 14 }, { __index = function(_, key)
+		local other = UnitFactionGroup("player") == "Horde" and "Alliance" or "Horde"
+		if key == "label" then return other == "Horde" and FACTION_HORDE or FACTION_ALLIANCE end
+		if key == "atlas" then return "questlog-questtypeicon-" .. other:lower() end
+	end }),
 }
 
 -- Self Found shows only the player's own finds, Friends adds the shared layer.
@@ -420,8 +427,12 @@ function ns.SummarizeSources(recipeInfo)
 		return
 	end
 	local types = {}
-	for _, entry in ipairs(entries) do
-		types[entry.kind] = true
+	if ns.OtherFactionOnly(entries) then
+		types.faction = true
+	else
+		for _, entry in ipairs(entries) do
+			types[entry.kind] = true
+		end
 	end
 	recipeInfo.sourceTypes = types
 end

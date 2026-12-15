@@ -286,7 +286,8 @@ function FiltersMixin:Update()
 			return entry.Label:GetUnboundedStringWidth() or 0
 		end
 		if not filter then return self:SectionPart(index, slot), true end
-		entry:SetText(filter.color and filter.color:WrapTextInColorCode(filter.label) or filter.label)
+		local label = filter.label or ns.sourceTypes[filter.mark].label
+		entry:SetText(filter.color and filter.color:WrapTextInColorCode(label) or label)
 		ns.SetDropCheck(entry, ns.ListFilter(filter.key))
 		local mark = filter.mark
 		entry.Mark.Texture:SetShown(mark ~= nil)
