@@ -21,7 +21,7 @@ local function RankSources(skillLine, fromCap)
 	return sources
 end
 
--- The rank at the trainer's step, or nil. A "used" step is one already known, which a trainer the character has
+-- The rank at the trainer's step, or nil and true while its tooltip has no spell yet. A "used" step is one already known, which a trainer the character has
 -- outgrown still shows, and the only step of one whose rank is known; only the seed places it, as the caps are past it.
 function ns.ReadTrainerRank(step)
 	if not step then
@@ -34,7 +34,7 @@ function ns.ReadTrainerRank(step)
 	local tooltip = C_TooltipInfo.GetTrainerService(step)
 	local spellID = tooltip and tooltip.type == Enum.TooltipDataType.Spell and tooltip.id
 	if not spellID then
-		return nil
+		return nil, true -- no answer yet, unlike a step that is no rank
 	end
 	local skillLine, cap
 	local seeded = ns.SeededRank(spellID)

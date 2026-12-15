@@ -507,6 +507,7 @@ local function EndLearned(job, reason)
 		"tooltips", job.tooltips, "tooltip_ms", job.tooltipMs, "cached", job.cached, "saved", job.saved, "new", job.count,
 		"ms", job.ms, "worst_pass_ms", job.worstMs, "over_bar", job.exceptions, "bar_ms", FRAME_BAR_MS, "list_changes", job.restarts,
 		"updates_inside", job.during, "updates_between", job.after, "attempt", state.attempts, "done", state.done and true or false,
+		"rank", job.rank and job.rank.spell or (job.rank == false and "none" or "-"),
 		unpack(SkippedPairs(job.skipped)))
 end
 
@@ -560,7 +561,13 @@ local function LearnedPass(job)
 					job.done[name] = true -- a rank, not a recipe
 					-- Read while the filter is on. The step has no index once learned rows are hidden again.
 					if serviceIndex == stepIndex and job.professionTrainer and job.rank == nil then
-						job.rank = ns.ReadTrainerRank(serviceIndex) or false
+						local rank, unanswered = ns.ReadTrainerRank(serviceIndex)
+						if unanswered then
+							job.gap = true
+							Skip(job, "no spell")
+						else
+							job.rank = rank or false
+						end
 					end
 				elseif not job.done[name] then
 					rows[#rows + 1] = { index = serviceIndex, name = name }

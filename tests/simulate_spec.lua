@@ -639,6 +639,22 @@ describe("simulation", function()
 			assert(sourced, "the known rank is kept with this trainer as its source")
 			assert(RecipeVacuumDB.npcs[1248] ~= nil, "the trainer is kept as a place")
 		end)
+		-- Fails if a step whose tooltip has no spell yet ends the read as done, so the trainer is never asked again.
+		it("a known rank whose tooltip has not loaded is asked again", function()
+			local kept, keptStep = services, GetTrainerServiceStepIndex
+			services = { { name = "Apprentice Engineer", type = "used", hidden = true } }
+			GetTrainerServiceStepIndex = function() return usedOn and 1 or nil end
+			db.ranks[202] = nil
+			visit(1249, true)
+			local early = RecipeVacuumDB.learnedReads[1249] == nil and db.ranks[202] == nil
+			services[1].spell = 4036
+			visit(1249, true)
+			services, GetTrainerServiceStepIndex = kept, keptStep
+			local sourced = db.ranks[202] and db.ranks[202][0] and db.ranks[202][0].npcs[1249] ~= nil
+			db.ranks[202] = nil
+			assert(early, "a read with no spell for the step is not kept as done")
+			assert(sourced, "the next visit keeps the rank")
+		end)
 		-- Fails if each learned service costs its own pass: a pass flips the window's filter twice, the read's real cost.
 		it("learned services are read in as few passes as their tooltips' time allows", function()
 			toggles = 0
