@@ -26,7 +26,7 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 	"Professions", "ProfessionsFrame", "QUEST", "RAID_CLASS_COLORS", "REQUIRES_LABEL", "TRAINER_REQ_LEVEL", "TRAINER_REQ_LEVEL_RED", "PLAYER_LIST_DELIMITER",
 	"SetTrainerServiceTypeFilter", "GetTrainerSelectionIndex", "ClassTrainerFrame", "FRIENDS", "CALENDAR_COPY_EVENT", "GetProfessions", "GetProfessionInfo", "C_Container", "SOURCE", "strcmputf8i", "strjoin", "strsplit",
 	"tContains", "tDeleteItem", "tostringall", "UiMapPoint",
-	"UIParent", "UnitFactionGroup", "UnitReaction", "UnitIsPVP", "C_PvP", "ItemLocation", "FACTION_HORDE", "FACTION_ALLIANCE", "UnitGUID", "UnitLevel", "UnitName", "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO", "UNKNOWN", "UNKNOWNOBJECT", "wipe", "SHOW", "HIDE", "nop", "PARENS_TEMPLATE", "QUESTION_MARK_ICON", }
+	"UIParent", "UnitFactionGroup", "UnitReaction", "UnitIsPVP", "C_PvP", "FACTION_HORDE", "FACTION_ALLIANCE", "UnitGUID", "UnitLevel", "UnitName", "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO", "UNKNOWN", "UNKNOWNOBJECT", "wipe", "SHOW", "HIDE", "nop", "PARENS_TEMPLATE", "QUESTION_MARK_ICON", }
 
 -- The offline tests stand in for the client, so they define its globals on purpose.
 files["tests"] = { std = "+busted", ignore = { "111", "112", "113", "121", "122", "142", "143", "211" } }
