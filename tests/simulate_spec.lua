@@ -176,6 +176,16 @@ describe("simulation", function()
 		assert(world:sub(-1) == ":" and select(2, world:gsub(":", "")) == 1, "world drop heading " .. world)
 		assert(zone:sub(-7) == "Map1429" and select(2, zone:gsub(":", "")) == 1, "zone drop heading " .. zone)
 	end)
+	-- Fails if a zone drop's heading is gold through its place, or a world drop's loses its gold key.
+	it("a drop's heading is a gold key and a white place", function()
+		local gold, white = NORMAL_FONT_COLOR.WrapTextInColorCode, HIGHLIGHT_FONT_COLOR.WrapTextInColorCode
+		NORMAL_FONT_COLOR.WrapTextInColorCode = function(_, text) return "{gold " .. text .. "}" end
+		HIGHLIGHT_FONT_COLOR.WrapTextInColorCode = function(_, text) return "{white " .. text .. "}" end
+		local world, zone = a.DropHeadingText({ scope = "world" }), a.DropHeadingText({ scope = "zone", place = { kind = "map", id = 1429 } })
+		NORMAL_FONT_COLOR.WrapTextInColorCode, HIGHLIGHT_FONT_COLOR.WrapTextInColorCode = gold, white
+		assert(world:match("^{gold [^{}]+:}$"), "world drop heading " .. world)
+		assert(zone:match("^{gold [^{}]+:} {white Map1429}$"), "zone drop heading " .. zone)
+	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
 	end)
@@ -2190,7 +2200,7 @@ describe("simulation", function()
 				if text == NOTE and right == FACTION_HORDE then noted = noted + 1 end
 				if text == b.UnknownSourceText() then unknown[#unknown + 1] = right end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
-				if type(text) == "string" and text:find("<", 1, true) then marked = marked + 1 end
+				if type(text) == "string" and (text:find("<", 1, true) or text:find("|T", 1, true) or text:find("|A", 1, true)) then marked = marked + 1 end
 			end
 		end
 		C_PlayerInfo = { IsSelfFoundActive = function() return selfFound end }

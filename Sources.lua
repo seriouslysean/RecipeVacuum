@@ -837,6 +837,16 @@ function ns.DropHeading(scope)
 	return ns.DropHeader(scope) .. HEADER_COLON
 end
 
+-- The drop heading as a key and value: the gold key, then a zone drop's place in white.
+function ns.DropHeadingText(scope)
+	local label = DROP_SCOPE_LABELS[scope.scope] .. HEADER_COLON
+	if scope.scope == "zone" and scope.place then
+		return NORMAL_FONT_COLOR:WrapTextInColorCode(label) .. " "
+			.. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(DropPlaceName(scope.place.kind, scope.place.id))
+	end
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(label)
+end
+
 local function AddDropLines(tooltip, entries, detailed, withHeader)
 	local scope = ns.DropScope(entries)
 	if not scope then
@@ -844,7 +854,7 @@ local function AddDropLines(tooltip, entries, detailed, withHeader)
 	end
 	-- One creature's drop is one keyed line, as any source's.
 	if withHeader and scope.scope ~= "single" then
-		GameTooltip_AddNormalLine(tooltip, ns.DropHeading(scope))
+		GameTooltip_AddNormalLine(tooltip, ns.DropHeadingText(scope))
 	end
 	if scope.scope == "single" then
 		AddKindLines(tooltip, entries, "drop", detailed, withHeader, true)
