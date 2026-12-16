@@ -388,46 +388,12 @@ function ns.PanelMixin:HoldBack(reason)
 	ns.toolkit:Trace(ns.module, "profession open", "id", self.profession.professionID, "list", "waiting", "reason", reason)
 end
 
-function ns.PanelMixin:ShowChoice(shown)
-	if shown == (self.choice and self.choice:IsShown() or false) then return end
-	if not self.choice and InCombatLockdown() then return end -- made once combat ends, as the panel (docs/design.md, "Gamepad")
-	-- The cursor on a card loses its button when the choice goes; it is moved once the list is back.
-	local cursor = not shown and SmartNavigation and SmartNavigation.currentButton
-	self.cursorLost = false
-	if cursor and tContains(self.choice.buttons, cursor) then
-		local x, y = cursor:GetCenter()
-		local scale = cursor:GetEffectiveScale()
-		if x then self.cursorLost = { x = x * scale, y = y * scale } end
-	end
-	self.choice = self.choice or ns.MakeChoice(self, function(level)
-		ns.options.sourceLevel = level
-		ns.ChoiceMade()
-		ns.share:Update()
-		ns.SourcesChanged()
-	end)
-	self.choice:SetShown(shown)
-	if shown then self.Filters:Close() end -- its arrow goes with the discovery bar
-	for _, part in ipairs({ self.List, self.DiscoveryBar, self.Details }) do part:SetShown(not shown) end
-	ns.toolkit:Trace(ns.module, "level choice", "shown", shown)
-	self.Nav:Sync()
-end
-
 function ns.PanelMixin:Update()
 	local frameStart = debugprofilestop()
 	-- Runs while the panel is hidden too: a find, a learned recipe or a search can bring it back.
 	if not (self.wanted and self.profession) or Closed() then return end
-	local choosing = ns.ChoiceWaits()
-	self.choosing = choosing
-	self:ShowChoice(choosing)
 	-- Learned recipes are read only while Already Known is ticked.
 	local withLearned = ns.ListFilter("learned")
-	if choosing then
-		self:UpdateVisibility()
-		-- Read while the choice is up, so the list is there as soon as it is made:
-		-- the choice changes whose finds count, not what the client knows.
-		ns.GetUnlearnedRecipes(self.profession, withLearned)
-		return
-	end
 	--@debug@
 	local stage = debugprofilestop()
 	--@end-debug@
@@ -537,8 +503,7 @@ end
 function ns.PanelMixin:UpdateVisibility()
 	local left, center = GetUIPanel("left"), GetUIPanel("center")
 	local covered = (center and center ~= ProfessionsFrame) or (left and left ~= ProfessionsFrame)
-	local choiceLater = ns.ChoiceWaits() and self.choice == false and InCombatLockdown() -- the panel waits with it
-	self:SetShown(self.wanted and not Closed() and not covered and not choiceLater and (not self.bare or ns.ChoiceWaits()))
+	self:SetShown(self.wanted and not Closed() and not covered and not self.bare)
 	self:UpdateToggle()
 end
 
@@ -635,7 +600,6 @@ end
 
 function ns.PanelMixin:Hidden()
 	self.Nav:CursorGone()
-	self.cursorLost = false -- the cursor follows a pick only while the panel stays up
 	self.Details.Pins:Dismiss()
 	self.Filters:Dismiss()
 	--@debug@
@@ -669,8 +633,7 @@ function ns.PanelMixin:Init()
 	self.selected = false -- kept until another is tapped, the profession changes or it leaves the list
 	self.profession = false
 	self.built = false -- the profession whose list was last built
-	self.choice, self.choosing = false, false
-	self.cursorLost, self.nothingFound, self.saidUnderFire = false, false, false
+	self.nothingFound, self.saidUnderFire = false, false
 	self.wanted = false -- a character's own crafting page is open
 	-- No list read yet for the page that is up: opening never shows it half-made.
 	self.bare = true
@@ -802,7 +765,6 @@ function ns.PanelMixin:Init()
 	rankBar:EnableMouse(true)
 	rankBar:SetScript("OnEnter", rankBar.OnEnter)
 	rankBar:SetScript("OnLeave", GameTooltip_Hide)
-	-- A child of the bar, so it hides with it while the first choice shows.
 	self.Filters = CreateAndInitFromMixin(FiltersMixin, self, rankBar)
 
 	local detail = CreateFrame("Frame", nil, self)
@@ -859,7 +821,6 @@ local function OnInit(_, info)
 		-- holds the panel back, so they do not close and reopen.
 		panel.selected = false
 		panel.Details:Invalidate()
-		panel.cursorLost = false
 		ns.toolkit:Trace(ns.module, "profession changed", "id", info.professionID, "details", "kept")
 	end
 	-- Only this character's own professions have recipes to learn, and only while their page is up:
@@ -908,7 +869,6 @@ ns.toolkit:EventFrame(ns.module, {
 		if list and list.finished then list:Warm() end
 		if panel then panel.Details.Resume() end
 		if list and (list.wantCursor or list.orphan) then list:Fill() end -- a cursor kept through a rebuild in combat goes to its item
-		if panel and not panel.choice and ns.ChoiceWaits() then panel.Request() end
 		local info = waitingInit
 		waitingInit = false
 		if info and not panel and ProfessionsFrame:IsShown() then OnInit(nil, info) end

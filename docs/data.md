@@ -5,7 +5,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
-- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `alertLevel`, `openMap`, `levelPicked`, `panelClosed`, `listFilters`.
+- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `alertLevel`, `openMap`, `panelClosed`, `listFilters`.
 - `panelClosed` is `true` while the player keeps the panel closed; unset is open, so it needs no schema step.
 - `listFilters` holds the filter arrow's boxes set away from their default, by key (`List.lua`, `LIST_FILTERS`): `available`, `unavailable`, `learned`, a source kind, `unknown`; unset is every default, so it needs no schema step.
 - Found: `RecipeVacuumDB.found`: what this account saw in play.
@@ -211,3 +211,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 25 | Every peer's cursor emptied again, so finds already held get their `reports` |
 | 26 | `learnedReads` emptied, so every trainer is read once more for a known rank |
 | 27 | `auctioneers` added: the auction houses this player opened, kept on this account only |
+| 28 | `levelPicked` removed as each character's own table comes up to 28; a character that never picked moves to Friends |

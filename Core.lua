@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 27
+local SCHEMA = 28
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -494,10 +494,17 @@ migrations[26] = function(db) db.learnedReads = {} end
 -- Schema 27 adds the auctioneers. The defaults make them; the step keeps the order.
 migrations[27] = function(db) db.auctioneers = db.auctioneers or {} end
 
+-- Schema 28 drops the first choice. A character on Self Found only because it never chose moves to Friends.
+local function StartOnFriends(options)
+	if options.levelPicked == false then options.sourceLevel = ns.LEVEL.FRIENDS end
+	options.levelPicked = nil
+end
+
 -- Each character's own table comes up to the schema on that character's login.
 local characterMigrations = {
 	[22] = function(character) character.fromBefore = nil end,
 	[23] = FoldAlerts,
+	[28] = StartOnFriends,
 }
 
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
@@ -509,19 +516,15 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
 		character = addonName .. "CharDB", characterDefaults = optionDefaults, characterMigrations = characterMigrations,
 		unreadable = ns.voice.savedRepaired, newer = ns.voice.savedNewer })
+	local newInstall = firstLoad and next(db.newCharacter or {}) == nil
 	if firstLoad then
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
 	-- Solo Self Found is not offered: a character saved on it is on Self Found.
 	if options.sourceLevel == LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
-	-- Only a new character of a new install chooses in the panel.
-	if options.levelPicked == nil then
-		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)
-		if not options.levelPicked then options.sourceLevel = ns.LEVEL.SELF end
-	end
 	-- A character from before the alert levels keeps the window
 	-- lines it had; a new install starts on sources alone.
-	if options.alertLevel == nil then options.alertLevel = options.levelPicked and ns.ALERT.SIGHTINGS or ns.ALERT.SOURCES end
+	if options.alertLevel == nil then options.alertLevel = newInstall and ns.ALERT.SOURCES or ns.ALERT.SIGHTINGS end
 	-- A newer seed can take over saved links and waiting items, so each load drops the ones it covers.
 	local seeded = ns.seed and ns.seed.taught or {}
 	for itemID, recipeID in pairs(db.itemRecipe) do

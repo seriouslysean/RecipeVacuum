@@ -621,20 +621,6 @@ function ns.ListMixin:Finish()
 	local host, scroll = self.panel, self.scroll
 	self:Warm()
 	self:ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
-	-- A cursor left on a card that is gone moves, out of combat, to the first item or the nearest
-	-- button. The target is then cleared, so the window does not open on it next time.
-	if host.cursorLost and not InCombatLockdown() and not ns.FocusedDropList() then
-		local at, info = host.cursorLost, SmartNavigation.activeInfo
-		host.cursorLost = false
-		local first = #self.items > 0 and (self.frames[1] or self.frames[self.low])
-		first = first and first:IsShown() and first
-		local target = first or (info and host.Nav:Nearest(info, at))
-		if info and target then
-			SmartNavigation:SetTargetButtonForFrame(info.frame, target)
-			SmartNavigation:SetTargetButtonForFrame(info.frame, nil)
-		end
-		ns.toolkit:Trace(ns.module, "cursor moved", "to", first and "list" or target and "nearest" or "none")
-	end
 	ns.toolkit:Trace(ns.module, "list shown", "id", host.built, "rows", self.recipeCount, "groups", self.bandCount, "ms", self.ms, "passes", self.passes,
 		"made", self.madeInFill, "frames", self.made, "active", self.rows:GetNumActive() + self.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs, "max_items_frame", scroll.mostStepItems)
 	--@debug@

@@ -43,7 +43,7 @@
 
 ### Layout records
 
-- A checkout records each named view once a session (`LayoutViews.lua`, `LAYOUT_VIEWS` in `Troubleshooting.lua`): `choice`, `empty`, `details`, `places`.
+- A checkout records each named view once a session (`LayoutViews.lua`, `LAYOUT_VIEWS` in `Troubleshooting.lua`): `empty`, `details`, `places`.
 - Records land in `RecipeVacuumDB.devLayout`, and `/recipevacuum layout` takes another on demand, replacing the last for that profession and recipe.
 - Compare with `luajit tools/layout-diff.lua <SavedVariables/RecipeVacuum.lua> [view | --list]`: Blizzard, ours and the difference in px, flagged over 1 px.
 - It cannot measure art inside a texture or anything that needs a click.

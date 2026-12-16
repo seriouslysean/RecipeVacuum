@@ -1,6 +1,6 @@
 -- Prints Blizzard's profession window against our panel from a `layout` record (docs/dev.md, "Working build").
 -- Every number is in pixels from its pane's own top-left; differences over 1 px are flagged. The working build records each view
--- by itself ("choice", "empty", "details", "places"; LayoutViews.lua), one per view, the newest session's; no argument prints the
+-- by itself ("empty", "details", "places"; LayoutViews.lua), one per view, the newest session's; no argument prints the
 -- newest record of every view under its own heading. Typed records ("Profession / Recipe") count as the view "typed".
 --   luajit tools/layout-diff.lua <SavedVariables/RecipeVacuum.lua> [--list | view | "Engineering / Reagent Bot" | full record name]
 local path, wanted = arg[1], arg[2]

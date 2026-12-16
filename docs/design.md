@@ -35,7 +35,7 @@ Build on a departure only once approved.
 - Move a position saved on a continent to its zone, also at `PLAYER_LOGIN`: Odd Child was saved on map 1415, 1 of 83.
 - Set jump overrides only out of combat and clear them on `PLAYER_REGEN_DISABLED`: a stale one shows the blocked-action message in combat.
 - Mark, clear or refresh nothing in combat: `SecureHelper.lua:25-27` refuses overrides and `RefreshButtonGroups`.
-- Make no frame under `ProfessionsFrame` in combat: Blizzard's post-hook on `CreateFrame` refreshes the navigated window the given parent leads up to, shown or not (`Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260-262`, `GetParentPanelInfo` at :1032, `UpdateParent` at :1799), and combat refuses the refresh with the blocked-action message (`SecureHelper.lua:182`), seen from another addon's frame on the loot window. Make the panel, its toggle and the first choice at `PLAYER_REGEN_ENABLED`, the panel away until then.
+- Make no frame under `ProfessionsFrame` in combat: Blizzard's post-hook on `CreateFrame` refreshes the navigated window the given parent leads up to, shown or not (`Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260-262`, `GetParentPanelInfo` at :1032, `UpdateParent` at :1799), and combat refuses the refresh with the blocked-action message (`SecureHelper.lua:182`), seen from another addon's frame on the loot window. Make the panel and its toggle at `PLAYER_REGEN_ENABLED`, the panel away until then.
 - Make what combat can need (list rows, the details' frames, the stick's hint) under `UIParent` or the list's hidden holder, then move it in: the hook reads only the parent given, nothing hooks `SetParent`, and `GamepadScrollBarHintMixin:SetOwner` moves the game's own hint the same way (`ScrollBarHint.lua`). Have Blizzard read the window's buttons again after a move, out of combat.
 - Ask for that read once the panel's frames are all made, not after each move: one read takes 4 to 11 ms (Deck, 71346, 2026-12-12).
 - Seen clean (Deck, 71139, 2026-11-30): 43 presses down 64 rows, over a hundred moves, 25 entries, 35 round trips.
@@ -81,7 +81,7 @@ Build on a departure only once approved.
 - Show the template's close button with an `onCloseCallback` that returns false, as the window's output log does (`ScrollingFlatPanel.lua`): `HideUIPanel` never runs.
 - Keep the panel closed for the character once closed, and read no list while closed.
 - Bring a closed panel back by the toggle alone: it shows with the crafting page, so it is there whenever the panel can be.
-- Lead up from the list's first frame to the filter arrow and on to the panel's close button, and from the choice's first card to the close button.
+- Lead up from the list's first frame to the filter arrow and on to the panel's close button.
 
 ### Toggle
 
@@ -146,7 +146,7 @@ Build on a departure only once approved.
 
 - Draw the spell book's settings arrow (`Blizzard_PlayerSpells/Camelot/SpellBook/Blizzard_SpellBookTemplates.xml:63`, `SpellBookSettingsDropdownTemplate`) on our own Button, never a `DropdownButton` ("Gamepad"): 15 by 16, `common-dropdown-a-button` at its atlas size, the same atlas as an `ADD` highlight at 0.4 (`Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:2336`, `UIPanelArrowDropdownButtonTemplate`), the icon nudged 1, -1 while pressed (`UIPanelIconDropdownButtonMixin`).
 - Sit it right of the discovery bar, 5 px off as the spell book's search box sits left of its arrow (`Blizzard_SpellBookTemplates.xml:74`), its middle 4 px under the bar frame's middle as the link button sits beside the window's rank bar (`Blizzard_ProfessionsCrafting.xml:356-360`): the bar's visible body spans about 17.5 px with its middle 13 px under the frame's top, not the fill's middle at 12, and the toggle on the link button's offsets sits centred on the window's bar (Deck, 80c02dc, 2026-12-08). Draw the arrow art 2 px under its button's middle: its visible box sits 2 px above the texture's middle, its shadow below (same screenshot), as Blizzard draws the shadowed arrow 2 px low (`Blizzard_Menu/Mainline/MenuTemplates.xml:41-52`, `WowStyle1ArrowDropdownTemplate`). The spell book's 4 px drop against the frame showed the arrow off the bar's line (Mac, 82bee3c, 2026-12-08), and the fill's middle showed its visible box 3 px above the bar's visible middle (Deck, 80c02dc, 2026-12-08). Under the close button.
-- Open the boxes under the arrow, its top left at the arrow's bottom left, as a `DropdownButton` anchors its menu (`Blizzard_Menu/DropdownButton.xml`), clamped to the screen as Blizzard's menus are (`Blizzard_Menu/Menu.lua:1567`), with the dropdown's open and close sounds (`DropdownButton.lua:315,321`). Map Pin's list draws, scrolls and closes it ("Map Pin's list of places"): one list at a time, closed by Escape, a press outside, the arrow again, a recipe picked, the first choice, the panel hidden, and the event before combat. In combat the arrow opens nothing.
+- Open the boxes under the arrow, its top left at the arrow's bottom left, as a `DropdownButton` anchors its menu (`Blizzard_Menu/DropdownButton.xml`), clamped to the screen as Blizzard's menus are (`Blizzard_Menu/Menu.lua:1567`), with the dropdown's open and close sounds (`DropdownButton.lua:315,321`). Map Pin's list draws, scrolls and closes it ("Map Pin's list of places"): one list at a time, closed by Escape, a press outside, the arrow again, a recipe picked, the panel hidden, and the event before combat. In combat the arrow opens nothing.
 - Size the list to its widest label's whole text, measured unbounded (`GetUnboundedStringWidth`): a label laid out in a narrower entry reports only the part it shows. A list that scrolls adds the bar and its gap. No wider than the screen, so the clamp holds it on screen.
 - Draw each box in the loaded family's menu checkbox (`Blizzard_Menu/Mainline/MenuVariants.lua:11`, a tick over the square; `Cata/MenuVariants.lua:16-18`, one texture swapped), read from the same state constants as the list's art.
 - List, each ticked to show: Available, Unavailable and Already Known in the trainer's filter words and colors (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265`, `AVAILABLE`, `UNAVAILABLE`, `USED`), in its order. Then a section of Blizzard's menus, a divider and the `SOURCES` title (`Blizzard_Menu/MenuVariants.lua:22-29`, `CreateDivider`; `MenuTemplates.lua:294-303`, `CreateTitle`), neither a cursor stop, and the sources in the order the Professions window's Sources filter lists them, by source index (`Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272`, `BATTLE_PET_SOURCE_1` to `_4`): Drop, Quest, Vendor, then Trainer where Profession stands, then the other faction's name (`FACTION_HORDE` or `FACTION_ALLIANCE`) for a recipe only its vendors sell, then `UNKNOWN` for a recipe with no source. Taking Profession's place for Trainer is our mapping: no source index names a trainer. All start ticked but Already Known, as the trainer's filter starts with used services hidden. Set no 8-entry cap on this list: Blizzard's filter menus set no scroll mode, so it scrolls only when the screen has no room.
@@ -206,12 +206,6 @@ Build on a departure only once approved.
 - Test unmet against the tooltip's red, `ffff2020`, not `RED_FONT_COLOR`.
 - Cache tooltip facts per game build: without it a cold build took 29.7 ms against 8.9 (71091, 2026-11-25).
 
-## First choice
-
-- Draw two preset cards, Friends first and starred: a third control read as three choices.
-- Draw no glow at part or full strength, no rectangular focus glow, no halo on Friends and no side-by-side cards (Deck, 2026-11-29).
-- After a pick, set the cursor on the list, then clear the target: the game left it drawn where the card was (Deck, 2026-11-29).
-
 ## Trainers
 
 - Never hold a filter change across frames: `TRAINER_UPDATE` rebuilds the list, and it flickered (Deck, 2026-11-27).
@@ -245,6 +239,7 @@ Build on a departure only once approved.
 ## Sources
 
 - Offer Self Found and Friends, and Public once shipped finds exist.
+- Start every character on Friends. Switch to Self Found in the options to avoid spoilers.
 - Offer no Solo Self Found, and keep no mark of which character found or came across a recipe: a character saved on it loads on Self Found.
 - Show a place or faction only a friend read only while friends' finds show.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
@@ -327,7 +322,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - On the Deck under the Gamepad UI, with the list open, untick a box and tick it again: does the Reset Filters entry come at the list's end and go, the cursor staying on the box? Walk the list: does the cursor pass over the divider and the Sources title without stopping?
 - On the Deck under the Gamepad UI, press A on a lower row, walk up to the arrow and press down: does the cursor land on the row it left, or on the first row in view after a scroll or a filter change, never in the details?
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).
-- Under the Gamepad UI, in combat: open a profession for the first time this session, open a closed panel for a new character's first choice, and pick a recipe with more than 8 reagents. Does any show a blocked-action message, does the panel come once combat ends, and do the reagents moved in during combat reach the d-pad after it?
+- Under the Gamepad UI, in combat: open a profession for the first time this session and pick a recipe with more than 8 reagents. Does any show a blocked-action message, does the panel come once combat ends, and do the reagents moved in during combat reach the d-pad after it?
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
 - Click the map link in one of our chat lines, with the mouse and under the Gamepad UI: does the map open with navigation left clean?
 - With the mouse, click the toggle right of the link button twice, then the X and the toggle: does the panel hide and show with the window left open, the toggle's square following hover and press and its lighter hover border held while the panel is open?

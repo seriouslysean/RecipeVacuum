@@ -161,7 +161,6 @@ describe("simulation", function()
 		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
 		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		  if not ns.options.levelPicked then ns.options.sourceLevel, ns.options.levelPicked = ns.LEVEL.FRIENDS, true end -- the player chose Friends
 		  return ns
 		end
 		function count(layer) local r, i = 0, 0 for _, l in pairs(layer.recipes) do r = r + #l end for _, l in pairs(layer.items) do i = i + #l end return r, i end
@@ -169,13 +168,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 27", function()
+	it("schema is 28", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 27, "schema is 27")
+		assert(db.schema == 28, "schema is 28")
 	end)
 	-- Fails if a drop's heading ends without its colon, or a zone drop's, which names its place, gets a second one.
 	it("a drop's heading ends with one colon", function()
@@ -2983,7 +2982,7 @@ describe("simulation", function()
 		end
 		local realCreateFrame
 		-- The panel's files, in the order the TOC loads them: the loader fails if the TOC puts them in another.
-		local PANEL_FILES = { "Choice.lua", "Ranks.lua", "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
+		local PANEL_FILES = { "Ranks.lua", "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
 		local function LoadPanelFiles(ns)
 			local order = {}
 			for line in io.lines(repo .. "/RecipeVacuum.toc") do
@@ -4150,36 +4149,6 @@ describe("simulation", function()
 			Flush()
 			assert(panel:IsShown(), "the panel is open for the specs after")
 		end)
-		-- Fails if a closed panel opened in combat for a new character's first choice makes the choice under the window, or
-		-- shows the panel with no choice in it; or if the choice is not made and shown once combat ends.
-		it("a closed panel opened in combat for the first choice shows it once combat ends", function()
-			wipe(blocked)
-			local panel = pns.panel
-			local saved = { NORMAL_FONT_COLOR, pns.options.levelPicked }
-			NORMAL_FONT_COLOR = NORMAL_FONT_COLOR or { r = 1, g = 1, b = 1 }
-			panel.GetWidth, panel.GetHeight = function() return 300 end, function() return 600 end
-			local ok, err = pcall(function()
-				assert(not panel.choice, "no choice made yet")
-				panel.onCloseCallback(panel.CloseButton)
-				pns.options.levelPicked = false
-				InCombatLockdown = function() return true end
-				GameTooltip = { GetOwner = function() end } -- the press asks whose tooltip is up
-				panel.Toggle.scripts.OnClick(panel.Toggle)
-				GameTooltip = nil
-				Flush()
-				assert(#blocked == 0 and not panel.choice and not panel:IsShown(), "frames made under the window in combat: " .. table.concat(blocked, ", "))
-				InCombatLockdown = function() return false end
-				CombatEnds()
-				assert(panel.choice and panel.choice:IsShown() and panel:IsShown(), "the choice shows once combat ends")
-			end)
-			InCombatLockdown = function() return false end
-			NORMAL_FONT_COLOR, pns.options.levelPicked = saved[1], saved[2]
-			panel.GetWidth, panel.GetHeight = nil, nil
-			panel.Request()
-			Flush()
-			assert(ok, err)
-			assert(panel:IsShown() and not panel.choice:IsShown(), "the list is back for the specs after")
-		end)
 		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into
 		-- the rank bar past the link button's 2 px, which are clear in both arts: the bar is HIGH strata and draws over it
@@ -4383,7 +4352,7 @@ describe("simulation", function()
 			Flush()
 			assert(tops[1] == 0, "a new recipe scrolls the details back to the top")
 		end)
-		-- Fails if the panel goes away with nothing found (a new install's first choice left a hole where it had been), or if the
+		-- Fails if the panel goes away with nothing found, or if the
 		-- empty list says the wrong thing: nothing found yet is a heading and what to do, a search that matches nothing is flat.
 		it("stays up with nothing found and says why an empty list is empty", function()
 			local panel, empty
@@ -4828,8 +4797,7 @@ describe("simulation", function()
 			-- is a jump of ours while closed; if a jump of ours leads into the open list or out of it (it keeps the cursor and
 			-- Blizzard's search walks it, Details.lua, ns.MakeDropList); if the cursor in it counts as elsewhere; if Escape, a press
 			-- outside, the arrow again or the event before combat leaves the list open or the cursor on a hidden entry instead of
-			-- the arrow; if the arrow opens it in combat; if, with the bar hidden as the first choice hides it, up from the first
-			-- item no longer reaches the close button; if the arrow is a way into the panel from outside, nearer the window than
+			-- the arrow; if the arrow opens it in combat; if the arrow is a way into the panel from outside, nearer the window than
 			-- the list's entry; or if the reset entry is not last once a box changes.
 			it("the arrow is one stop between the list's first item and the close button, and its list keeps the cursor and gives it back", function()
 				local kept = { SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection,
@@ -4973,16 +4941,6 @@ describe("simulation", function()
 						assert(game.currentButton == arrow, case.name .. ": the cursor is not back on the arrow")
 						assert(not Jump(arrow, DOWN) and Jump(first, UP) == arrow, case.name .. ": the jumps did not go back to the closed arrow's")
 					end
-					-- The game's IsShown is the arrow's own flag; only IsVisible reads the bar the first choice hides.
-					local discovery = pns.panel.DiscoveryBar
-					arrow.IsShown = function(own) return rawget(own, "shown") ~= false end
-					discovery:Hide()
-					nav:Sync()
-					local hidden = Jump(first, UP) == close and not Jump(arrow, UP)
-					discovery:Show()
-					arrow.IsShown = nil
-					nav:Sync()
-					assert(hidden, "with the bar hidden, up from the first item is not the close button")
 				end)
 				InCombatLockdown = function() return false end
 				filters:Close()
@@ -5288,9 +5246,9 @@ describe("simulation", function()
 				Relist(20)
 				assert(ok, err)
 			end)
-			-- Fails if one list stays open under the other, if a recipe picked leaves the filter list open over the details it
-			-- changes, or if the first choice leaves it open with the bar it hangs from hidden.
-			it("one list at a time, and a pick or the first choice closes the filter list", function()
+			-- Fails if one list stays open under the other, or if a recipe picked leaves the filter list open over the details it
+			-- changes.
+			it("one list at a time, and a pick closes the filter list", function()
 				local filters, pins, sourceRows = Filters(), pns.panel.Details.Pins, pns.SourceRows
 				local ok, err = pcall(function()
 					pns.SourceRows = function()
@@ -5307,11 +5265,6 @@ describe("simulation", function()
 					for _, item in ipairs(pns.panel.List.items) do if item.recipe and item.recipe ~= pns.panel.selected then recipe = item.recipe end end
 					pns.panel:SelectRecipe(recipe)
 					assert(not filters.open and not filters.menu:IsShown(), "a pick leaves the filter list open")
-					Open()
-					pns.panel:ShowChoice(true)
-					local closed = not filters.open and not filters.menu:IsShown()
-					pns.panel:ShowChoice(false)
-					assert(closed, "the first choice leaves the filter list open")
 				end)
 				pns.SourceRows = sourceRows
 				filters:Close()
@@ -6381,7 +6334,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 27 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 28 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
@@ -6454,7 +6407,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 27 },
+			{ "the schema is current", c.db.schema == 28 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))
@@ -6485,7 +6438,7 @@ describe("simulation", function()
 		local c = boot(nil)
 		local stub, nop = c.PerfMs, function() end
 		-- The panel's files are not loaded here; the working build hooks their steps at load.
-		c.PanelMixin, c.ListMixin = { Update = nop, ShowChoice = nop }, { ShowEmpty = nop }
+		c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
 		c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
 		load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
 		local cleans = c.PerfMs ~= stub -- the release tree drops the file's debug block, and the cleanup with it

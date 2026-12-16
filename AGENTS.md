@@ -95,12 +95,11 @@ The short form of the shared standards, as they apply here.
 | `Finds.lua` | The row shape for the toolkit's share: wire rows, validation, merge, export; and the count of sources new to the player, said at the next transition |
 | `Unlearned.lua` | Which recipes the character hasn't learned, and those it has while Already Known is ticked, by category (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`, the rank line, its cap and its spells: `ns.RankLine`, `ns.RankCap`, `ns.RankSpells`); no UI |
 | `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, and the ranks not reached, with the reached ones too while Already Known is ticked, shaped as rows for the list (`ns.BandRanks`) |
-| `Choice.lua` | A new character's first choice of whose recipes show, drawn in the panel (`ns.MakeChoice`) |
 | `RecipePanel.lua` | Map pins for sources (`ns.ShowOnMap`) and the details' source rows (`ns.SourceRows`) |
 | `Navigation.lua` | The gamepad's way through the panel, one object made with it (`panel.Nav`): the jumps between list and details, what the cursor may enter, the right stick's scroll frame, the focus glow and hints; and the mixin for every frame of ours the cursor can stop on |
 | `List.lua` | The list on its frame (`panel.List`): the window of frames kept only near the view, the row and heading mixins, the filter arrow's boxes (`ns.LIST_FILTERS`, saved by `ns.SetListFilter`), the recipes' filters and layout in rank bands, each band's rank row first, the scroll frame the details share, and `ns.layout`, the measures the files lay out from |
 | `Details.lua` | The chosen recipe's or rank's details on their frame (`panel.Details`): the made item, reagents, background and the sources; and Map Pin's buttons and list of places (`details.Pins`), on the dropped list the filter arrow shares (`ns.OpenDropList`) |
-| `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar and its filter arrow (`panel.Filters`), the first choice and the empty list's reason, rebuilds only when its content changes; closes by its X; its toggle right of the window's link button shows and hides it, kept per character; holds the hooks and events that run before the panel exists |
+| `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar and its filter arrow (`panel.Filters`) and the empty list's reason, rebuilds only when its content changes; closes by its X; its toggle right of the window's link button shows and hides it, kept per character; holds the hooks and events that run before the panel exists |
 | `Settings.lua` | Options page and player commands |
 | `LayoutViews.lua` | Debug block only: records each named view of the layout once per session in the working build |
 | `Art/Icon.tga` | The module's logo, the TOC's `IconTexture` for the AddOns list and the addon menu; the panel's portrait is the stock `INV_Gizmo_01` (`PORTRAIT_ICON` in `Panel.lua`) |
@@ -121,7 +120,7 @@ Reference material lives in `docs/`; code comments stay short and point there.
 | [docs/sharing-chain.md](docs/sharing-chain.md) | How finds are to travel between players and be labelled; not built |
 | [docs/voice.md](docs/voice.md) | The chat voice: rules, sources, delivery |
 | [docs/dev.md](docs/dev.md) | Setup, checks, the working build, tools, seeding, release |
-| [docs/media/](docs/media/) | The page images: two initial images, mouse and gamepad, the first choice, then what the addon does (toolkit standards, "Repository") |
+| [docs/media/](docs/media/) | The page images: two initial images, mouse and gamepad, then what the addon does (toolkit standards, "Repository") |
 | [Toolkit docs/decisions/](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/decisions/README.md) | Every choice, Recipe Vacuum's included, one file each with dates, cited reasons, versions and tests; add Recipe Vacuum's there |
 
 Run `scripts/check` before every commit (docs/dev.md, "Checks").
