@@ -16,7 +16,6 @@ ns.VERSION = (C_AddOns.GetAddOnMetadata(addonName, "Version") or ""):match("^%S+
 ns.LEVEL = toolkit.SOURCE_LEVEL
 
 -- Below Self Found: not offered, so a character saved on it loads on Self Found.
-local LEVEL_SOLO = toolkit.SOURCE_LEVEL.SOLO
 
 -- This character's number on the account, which keys what is kept per character.
 -- Never a GUID, and never in a shared row or an export, so the saved file names no character.
@@ -494,9 +493,11 @@ migrations[26] = function(db) db.learnedReads = {} end
 -- Schema 27 adds the auctioneers. The defaults make them; the step keeps the order.
 migrations[27] = function(db) db.auctioneers = db.auctioneers or {} end
 
--- Schema 28 drops the first choice. A character on Self Found only because it never chose moves to Friends.
+-- Schema 28 drops the first choice and moves every beta save to Friends, the account's start options too.
+migrations[28] = function(db) if db.newCharacter then db.newCharacter.sourceLevel = nil end end
+
 local function StartOnFriends(options)
-	if options.levelPicked == false then options.sourceLevel = ns.LEVEL.FRIENDS end
+	options.sourceLevel = ns.LEVEL.FRIENDS
 	options.levelPicked = nil
 end
 
@@ -520,8 +521,6 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	if firstLoad then
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
-	-- Solo Self Found is not offered: a character saved on it is on Self Found.
-	if options.sourceLevel == LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
 	-- A character from before the alert levels keeps the window
 	-- lines it had; a new install starts on sources alone.
 	if options.alertLevel == nil then options.alertLevel = newInstall and ns.ALERT.SOURCES or ns.ALERT.SIGHTINGS end

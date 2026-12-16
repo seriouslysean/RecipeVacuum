@@ -211,4 +211,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 25 | Every peer's cursor emptied again, so finds already held get their `reports` |
 | 26 | `learnedReads` emptied, so every trainer is read once more for a known rank |
 | 27 | `auctioneers` added: the auction houses this player opened, kept on this account only |
-| 28 | `levelPicked` removed as each character's own table comes up to 28; a character that never picked moves to Friends |
+| 28 | `levelPicked` removed and every character moves to Friends as its own table comes up to 28; the account's `newCharacter.sourceLevel` removed |

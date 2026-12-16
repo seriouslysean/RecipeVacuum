@@ -240,7 +240,7 @@ Build on a departure only once approved.
 
 - Offer Self Found and Friends, and Public once shipped finds exist.
 - Start every character on Friends. Switch to Self Found in the options to avoid spoilers.
-- Offer no Solo Self Found, and keep no mark of which character found or came across a recipe: a character saved on it loads on Self Found.
+- Offer no Solo Self Found, and keep no mark of which character found or came across a recipe.
 - Show a place or faction only a friend read only while friends' finds show.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
