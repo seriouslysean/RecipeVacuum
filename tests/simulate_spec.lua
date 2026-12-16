@@ -1612,6 +1612,8 @@ describe("simulation", function()
 		-- Fails if an auctioneer is not kept with the faction the game reads, is kept with Track Personal Finds off, if an
 		-- auctioneer of the player's own faction becomes an auction row, if a zone's row does not pin its lowest NPC ID
 		-- whatever the order of visits, if zones are not one row each in place order, or if no visit loses the placeless row.
+		-- Also fails if the line is not "Auction House:" and the town, or the town, before any, Unknown, with the other
+		-- faction's name on the right and no crest.
 		it("an auctioneer of no faction of the player's is kept, and its zone's lowest ID is the auction row's pin", function()
 			local run = bootRun()
 			local visit
@@ -1638,6 +1640,7 @@ describe("simulation", function()
 				open(8720, nil, 1434, 0.3)
 				open(8719, "Neutral", 1434, 0.2)
 				open(8670, "Alliance", 1434, 0.1)
+				place.area = nil
 				open(9856, nil, 1446, 0.6)
 				local kept = run.db.auctioneers
 				assert(kept[8720].faction == false and kept[8719].faction == "Neutral" and kept[8670].faction == "Alliance"
@@ -1650,13 +1653,15 @@ describe("simulation", function()
 				local shown = {}
 				for _, row in ipairs(auctionRows) do
 					shown[#shown + 1] = ("%s@%s"):format(tostring(row.town), tostring(row.target and row.target.x))
-					assert(row.place == nil and row.label:sub(-#row.town) == row.town, "the town is the line's name, nothing on the right")
+					assert(row.label == "Auction House: " .. row.town and row.place == FACTION_HORDE and row.target.place == row.town,
+						"the line is not the town keyed by the auction house with the faction on the right: " .. row.label)
 				end
-				assert(table.concat(shown, ",") == "Area35, Map1434@0.2,Area35, Map1446@0.6", "auctionRows: " .. table.concat(shown, ","))
+				assert(table.concat(shown, ",") == "Area35@0.2,Map1446@0.6", "auctionRows: " .. table.concat(shown, ","))
 				for npcID in pairs(kept) do kept[npcID] = nil end
 				auctionRows = run.AuctionRows({ { npc = 4577 } })
 				assert(#auctionRows == 1 and auctionRows[1].town == nil and auctionRows[1].target == nil
-					and auctionRows[1].label:sub(-#UNKNOWN) == UNKNOWN, "no visit loses the row naming no town")
+					and auctionRows[1].label == "Auction House: " .. UNKNOWN and auctionRows[1].place == FACTION_HORDE,
+					"no visit loses the row naming no town")
 			end)
 			UnitFactionGroup, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = saved.faction, saved.best, saved.spot
 			CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap, C_PlayerInfo, run.OtherFactionOnly = saved.markup, saved.pin, saved.info, saved.other
@@ -2166,25 +2171,26 @@ describe("simulation", function()
 	end)
 	-- Fails if a recipe only the other faction sells has no source while a copy can be traded, or has one when none can; if
 	-- that vendor stays beside a source of the player's own; if the vendor is listed or offered on Map Pin; or if the player's
-	-- own source, found later, no longer counts as the recipe's first. Also fails if the auction house's line, after that
-	-- faction's crest, is missing in its place, or shows for any other recipe or a self-found character.
-	it("the other faction's vendor is one crested auction house line for a tradable recipe with no other source", function()
+	-- own source, found later, no longer counts as the recipe's first. Also fails if the auction house's line, that faction's
+	-- name on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
+	-- holds a mark.
+	it("the other faction's vendor is one auction house line, the faction on its right, for a tradable recipe with no other source", function()
 		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
 		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
-		local NOTE = "<questlog-questtypeicon-horde> " .. NORMAL_FONT_COLOR:WrapTextInColorCode("Auction House" .. HEADER_COLON) .. " " .. UNKNOWN
-		local selfFound, noted, named, hinted = false, 0, 0, 0
-		local AUCTION = HIGHLIGHT_FONT_COLOR:WrapTextInColorCode("Auction House")
+		local NOTE = "Auction House: " .. UNKNOWN
+		local selfFound, noted, named, marked, unknown = false, 0, 0, 0, {}
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
 			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture }
 		for _, name in ipairs(client.tip) do
 			client[name] = G[name] or false
-			G[name] = function(_, text)
-				if text == NOTE then noted = noted + 1 end
-				if text == AUCTION then hinted = hinted + 1 end
+			G[name] = function(_, text, right)
+				if text == NOTE and right == FACTION_HORDE then noted = noted + 1 end
+				if text == b.UnknownSourceText() then unknown[#unknown + 1] = right end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
+				if type(text) == "string" and text:find("<", 1, true) then marked = marked + 1 end
 			end
 		end
 		C_PlayerInfo = { IsSelfFoundActive = function() return selfFound end }
@@ -2203,7 +2209,8 @@ describe("simulation", function()
 			assert(#sources == (case.shown and 1 or 0) and (not case.shown or sources[1].npc == case.shown), case.name)
 			if case.shown == RIVAL then
 				local pinRows = b.SourceRows({ recipeID = RECIPE })
-				assert(#pinRows == 1 and pinRows[1].label == NOTE and not pinRows[1].target, "Map Pin offers the other faction's vendor, or no auction house line")
+				assert(#pinRows == 1 and pinRows[1].label == NOTE and pinRows[1].place == FACTION_HORDE and not pinRows[1].target,
+					"Map Pin offers the other faction's vendor, or no auction house line")
 				-- Fails if the row carries the vendor's mark and box, not the other faction's.
 				local summary = { recipeID = RECIPE }
 				b.SummarizeSources(summary)
@@ -2225,16 +2232,17 @@ describe("simulation", function()
 			local want = case.shown == RIVAL
 			assert(noted == (want and 1 or 0) and (auctionRows[1] ~= nil and auctionRows[1].label == NOTE) == want, case.name .. ": the auction house's line")
 			assert(named == 0, case.name .. ": the other faction's vendor is listed")
+			assert(marked == 0, case.name .. ": a source line holds a mark")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
-		-- Fails if an unknown recipe that can be traded has no auction house line under Unknown, or one that binds on pickup,
-		-- or a self-found character's, has one.
-		for _, case in ipairs({ { name = "tradable", item = TRADED, want = 1 }, { name = "bound", item = BOUND, want = 0 },
-			{ name = "self-found", item = TRADED, want = 0, selfFound = true } }) do
+		-- Fails if an unknown recipe that can be traded has no "Auction House" on its Unknown line's right, or one that binds
+		-- on pickup, or a self-found character's, has one; or if the Unknown line is not one line, or holds a mark.
+		for _, case in ipairs({ { name = "tradable", item = TRADED, want = "Auction House" }, { name = "bound", item = BOUND, want = "" },
+			{ name = "self-found", item = TRADED, want = "", selfFound = true } }) do
 			b.db.recipeItems[RECIPE] = { case.item }
-			selfFound, hinted = case.selfFound or false, 0
+			selfFound, unknown, marked = case.selfFound or false, {}, 0
 			b.AddSourceLines({}, { recipeID = RECIPE }, true)
-			assert(hinted == case.want, case.name .. ": the auction house line under Unknown")
+			assert(#unknown == 1 and unknown[1] == case.want and marked == 0, case.name .. ": the Unknown line's note " .. tostring(unknown[1]))
 			b.db.recipeItems[RECIPE] = nil
 		end
 		selfFound = false
@@ -2242,6 +2250,46 @@ describe("simulation", function()
 		C_PlayerInfo, C_Texture = client.info, client.texture
 		b.db.npcs[RIVAL].positions = {}
 		b.seed, CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap = saved.seed, saved.markup, saved.pin
+	end)
+	-- Fails if a place is named by two names, by anything but its area before its zone, or a dungeon by anything but its own.
+	it("a place is one name: the dungeon, else the area, else the zone", function()
+		for _, case in ipairs({
+			{ name = "dungeon", observation = { instance = 36, area = 35 }, map = 1429, want = "Instance36" },
+			{ name = "area", observation = { area = 35 }, map = 1429, want = "Area35" },
+			{ name = "zone", observation = {}, map = 1429, want = "Map1429" },
+			{ name = "no map", observation = {}, want = UNKNOWN },
+		}) do
+			local shown = b.PlaceName(case.observation, case.map and C_Map.GetMapInfo(case.map))
+			assert(shown == case.want, case.name .. ": " .. tostring(shown))
+		end
+	end)
+	-- Fails if a tooltip's source line is not the kind keyed before the name with the place on the right, shows map
+	-- coordinates, or if the trainer's skill requirement is not Blizzard's one line, red while the character's skill is short.
+	it("a source line is key, value and place, with no coordinates, and its requirement is red while unmet", function()
+		local TRAINER, RECIPE = 7001, 9702
+		local saved = { tip = GameTooltip_AddColoredDoubleLine, line = GameTooltip_AddColoredLine, professions = Professions,
+			skill = ITEM_MIN_SKILL, red = RED_FONT_COLOR, gray = GRAY_FONT_COLOR }
+		local doubles, lines, skill = {}, {}, 0
+		GameTooltip_AddColoredDoubleLine = function(_, left, right) doubles[#doubles + 1] = { left, right } end
+		GameTooltip_AddColoredLine = function(_, text, color) lines[#lines + 1] = { text, color } end
+		Professions = { GetProfessionInfo = function() return { professionName = "Tailoring", skillLevel = skill } end }
+		ITEM_MIN_SKILL, RED_FONT_COLOR, GRAY_FONT_COLOR = "Requires %s (%d)", { name = "red" }, { name = "gray" }
+		b.db.npcs[TRAINER] = { name = "Trainer Name", positions = { [1429] = { x = 0.123, y = 0.456, seen = now } } }
+		b.db.found.recipes[RECIPE] = { { kind = "trainer", npc = TRAINER, seen = now, area = 35, skill = 125 } }
+		local ok, err = pcall(function()
+			for _, case in ipairs({ { skill = 100, color = RED_FONT_COLOR }, { skill = 125, color = HIGHLIGHT_FONT_COLOR } }) do
+				doubles, lines, skill = {}, {}, case.skill
+				b.AddSourceLines({}, { recipeID = RECIPE }, true, true)
+				assert(#doubles == 1 and doubles[1][1] == "Trainer: Trainer Name" and doubles[1][2] == "Area35",
+					"source line " .. tostring(doubles[1] and doubles[1][1]) .. " | " .. tostring(doubles[1] and doubles[1][2]))
+				assert(#lines == 1 and lines[1][1] == "Requires Tailoring (125)" and lines[1][2] == case.color,
+					case.skill .. ": requirement line " .. tostring(lines[1] and lines[1][1]))
+			end
+		end)
+		b.db.npcs[TRAINER], b.db.found.recipes[RECIPE] = nil, nil
+		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, Professions = saved.tip, saved.line, saved.professions
+		ITEM_MIN_SKILL, RED_FONT_COLOR, GRAY_FONT_COLOR = saved.skill, saved.red, saved.gray
+		assert(ok, err)
 	end)
 	-- A received recipe item links to the recipe its tooltip data names once loaded. Fails if a link is made early, from anything but that ID, or for an item that teaches nothing.
 	local RED_LINEN_BAG = 501

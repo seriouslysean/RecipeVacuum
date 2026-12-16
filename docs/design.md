@@ -114,10 +114,17 @@ Build on a departure only once approved.
 
 - Add sources in `TooltipDataProcessor.AddTooltipPostCall`: lines added after the first build vanished on an uncached item (Mac, 71139, 2026-12-01).
 - Give each source one double line, as Blizzard's appearance tooltip lists its sources (`Blizzard_FrameXMLUtil/CollectionsUtil.lua:327,354`).
-- Put the kind in gold with a colon before the name, then the place on the right, both in white.
+- Draw every source line as key, value and note: the key in gold with `HEADER_COLON`, the value in white, the note on the right in white (`ns.AddSourceLine`).
+- Use the kind as the key and the source's name as the value. Use one place name as the note.
 - Use the same lines in Map Pin's tooltip and list of places.
-- Set no kind headings, marks or indents in these lines. Blizzard's tooltips use none.
-- Give drops one gold heading for their place, then the names under it.
+- Set no marks or indents in these lines. Blizzard's tooltips use none. Keep marks on the list rows and the filter list.
+- Show no coordinates. Map Pin holds the exact spot.
+- Name a place by one name: the dungeon, else the explored area, else the zone (`ns.PlaceName`). The area is the town or subzone the player knows.
+- Give one creature's drop one keyed line, "Drop:" and its name.
+- Give a zone or world drop one gold heading, then the names under it.
+- Show a trainer's skill requirement as Blizzard's one line, `ITEM_MIN_SKILL`, in white, or red while the character's skill is short.
+- Keep the quest giver's name on a gray line under its quest.
+- Show a specialization lock as the disabled line alone.
 - Show no cost. The price kept is the finder's after a reputation discount.
 
 ### Details
@@ -251,13 +258,13 @@ Build on a departure only once approved.
 - Leave out an item bound when picked up, bound to a quest or an account, or not in the seed.
 - Never list the vendor.
 - Mark the row with the faction's crest, under its own filter box, not as a vendor's. The auction house may hold any tradable recipe, so it is no source of its own.
-- Start the line with the faction's crest, as Blizzard's quest tooltips do (`Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557`).
-- Show one source line in its place: the faction's crest, then "Auction House:" (`BUTTON_LAG_AUCTIONHOUSE`) and the town, or `UNKNOWN` before any is recorded. Nothing shows on the right. The game shows no name for a house.
+- Show one source line in its place: the key "Auction House:" (`BUTTON_LAG_AUCTIONHOUSE`), the town as the value, or `UNKNOWN` before any is recorded, and the other faction's name as the note. The game shows no name for a house.
+- Put no crest in the line.
 - Record each auctioneer the player opens (`AUCTION_HOUSE_SHOW`), with the faction the game reads for it. Keep them on this account only.
 - Show one line per zone with an auctioneer of no faction of the player's, named by its town, and pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
 - Read a Blackwater auctioneer's faction as none: Booty Bay's gave no faction, Stormwind's gave Alliance (Mac, 1.60.1.71427, c694513, 2026-12-16). No API names the open house.
 - Show an unknown source for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
-- Under a recipe's Unknown line, add "Auction House" (`BUTTON_LAG_AUCTIONHOUSE`) when the seed names its item tradable. The player has come across it, and a copy that does not bind on pickup may be on any auction house. Keep the unknown mark. No town, pin or coin. None for a self-found character.
+- Show a recipe with no source as one line: the key `SOURCE`, the value `UNKNOWN`, and the note "Auction House" (`BUTTON_LAG_AUCTIONHOUSE`) when the seed names its item tradable. The player has come across it, and a copy that does not bind on pickup may be on any auction house. No mark, town, pin or coin. No note for a self-found character.
 - Pin only its auctioneer, never the vendor. Announce no find of it. A friend's counts in "Signal received!" with the rest.
 - Drop it once the player has a source of their own.
 
@@ -360,7 +367,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Tooltips and windows
 
 - Hover a recipe with another tooltip addon on: do its sources show, once?
-- Hover a recipe only the other faction sells: does the crest sit level with the vendor's name, and is Map Pin greyed?
+- Hover a recipe only the other faction sells: does the line read "Auction House:" and the town, the faction on the right, and is Map Pin greyed?
 - Open the guild bank, to see whether a `guild bank read` line follows when its items arrive.
 - Open and close the auction house, bank, trade, mail and bags: does each give a `window opened` and a `window closed` line?
 

@@ -20,7 +20,8 @@ local function IsPinnable(observation, scope)
 	return observation.kind ~= "drop" or observation.fishing or (scope and scope.scope == "single")
 end
 
--- Each { label, target, place }; target is nil for a source with no place this character can be sent to, shown as plain text.
+-- Each { label, target, place }: label is a source line's key and value, place its note (ns.AddSourceLine); target is nil
+-- for a source with no place this character can be sent to, shown as plain text.
 -- Drops with no one creature are one row naming the scope.
 function ns.SourceRows(recipeInfo)
 	local rows = {}
@@ -34,7 +35,7 @@ function ns.SourceRows(recipeInfo)
 	for _, observation in ipairs(entries) do
 		local pinnable = IsPinnable(observation, scope)
 		if pinnable or observation.container then
-			local label, name = ns.SourceLabel(observation)
+			local name = ns.SourceLabel(observation)
 			local mapID, x, y = ns.SourcePosition(observation)
 			local place = ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)) -- a drop names its subzone
 			local target
@@ -42,7 +43,7 @@ function ns.SourceRows(recipeInfo)
 				target = { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y,
 					npc = observation.quest and ns.QuestNPC(observation) or nil }
 			end
-			rows[#rows + 1] = { label = ns.KindText(observation.kind, label), target = target, place = place }
+			rows[#rows + 1] = { label = ns.KindText(observation.kind, name), target = target, place = place }
 		elseif not scopeShown and scope then
 			scopeShown = true
 			-- A zone drop's header already names its place.

@@ -372,7 +372,7 @@ function ns.PinsMixin:MakeSourceButton()
 	end)
 	button:SetScript("OnEnter", function(entry)
 		ns.OwnTooltip(entry)
-		GameTooltip_SetTitle(GameTooltip, entry.source.place or ns.PlainText(entry.source.label))
+		GameTooltip_SetTitle(GameTooltip, entry.source.target.place)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
 		GameTooltip:Show()
 	end)
@@ -386,9 +386,7 @@ function ns.PinsMixin:ShowTooltip(control)
 	if #control.sources == 0 and control.recipeInfo then
 		ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true)
 	else
-		for _, source in ipairs(control.sources) do
-			GameTooltip_AddColoredDoubleLine(GameTooltip, source.label, source.place or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
-		end
+		for _, source in ipairs(control.sources) do ns.AddSourceLine(GameTooltip, source.label, source.place) end
 	end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
