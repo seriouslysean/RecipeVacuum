@@ -257,6 +257,7 @@ Build on a departure only once approved.
 - Show one line per zone with an auctioneer of no faction of the player's, named by its town, and pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
 - Read a Blackwater auctioneer's faction as none: Booty Bay's gave no faction, Stormwind's gave Alliance (Mac, 1.60.1.71427, c694513, 2026-12-16). No API names the open house.
 - Show an unknown source for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
+- Under a recipe's Unknown line, add "Auction House" (`BUTTON_LAG_AUCTIONHOUSE`) when the seed names its item tradable. The player has come across it, and a copy that does not bind on pickup may be on any auction house. Keep the unknown mark. No town, pin or coin. None for a self-found character.
 - Pin only its auctioneer, never the vendor. Announce no find of it. A friend's counts in "Signal received!" with the rest.
 - Drop it once the player has a source of their own.
 

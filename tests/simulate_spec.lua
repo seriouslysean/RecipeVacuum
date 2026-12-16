@@ -2175,13 +2175,15 @@ describe("simulation", function()
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
 		local NOTE = "<questlog-questtypeicon-horde> " .. NORMAL_FONT_COLOR:WrapTextInColorCode("Auction House" .. HEADER_COLON) .. " " .. UNKNOWN
-		local selfFound, noted, named = false, 0, 0
+		local selfFound, noted, named, hinted = false, 0, 0, 0
+		local AUCTION = HIGHLIGHT_FONT_COLOR:WrapTextInColorCode("Auction House")
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
 			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture }
 		for _, name in ipairs(client.tip) do
 			client[name] = G[name] or false
 			G[name] = function(_, text)
 				if text == NOTE then noted = noted + 1 end
+				if text == AUCTION then hinted = hinted + 1 end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
 			end
 		end
@@ -2225,6 +2227,17 @@ describe("simulation", function()
 			assert(named == 0, case.name .. ": the other faction's vendor is listed")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
+		-- Fails if an unknown recipe that can be traded has no auction house line under Unknown, or one that binds on pickup,
+		-- or a self-found character's, has one.
+		for _, case in ipairs({ { name = "tradable", item = TRADED, want = 1 }, { name = "bound", item = BOUND, want = 0 },
+			{ name = "self-found", item = TRADED, want = 0, selfFound = true } }) do
+			b.db.recipeItems[RECIPE] = { case.item }
+			selfFound, hinted = case.selfFound or false, 0
+			b.AddSourceLines({}, { recipeID = RECIPE }, true)
+			assert(hinted == case.want, case.name .. ": the auction house line under Unknown")
+			b.db.recipeItems[RECIPE] = nil
+		end
+		selfFound = false
 		for _, name in ipairs(client.tip) do G[name] = client[name] or nil end
 		C_PlayerInfo, C_Texture = client.info, client.texture
 		b.db.npcs[RIVAL].positions = {}

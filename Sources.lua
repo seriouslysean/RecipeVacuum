@@ -927,6 +927,18 @@ function ns.UnknownSourceText()
 	return MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN))
 end
 
+-- The line under Unknown for a recipe whose item the seed names as tradable: the player has come across it, and a
+-- copy that does not bind on pickup may be on any auction house. nil otherwise, and for a self-found character,
+-- whom the game keeps out of every auction house.
+function ns.UnknownAuctionText(recipeID)
+	for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
+		if ns.seed.tradable[itemID] then
+			return not C_PlayerInfo.IsSelfFoundActive() and HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(BUTTON_LAG_AUCTIONHOUSE) or nil
+		end
+	end
+	return nil
+end
+
 -- appended: the tooltip already holds the game's tooltip for what the recipe makes,
 -- so other addons' lines are in it and the title is not set again.
 function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
@@ -950,6 +962,8 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	end
 	if not entries then
 		GameTooltip_AddNormalLine(tooltip, ns.UnknownSourceText())
+		local auction = ns.UnknownAuctionText(recipeInfo.recipeID)
+		if auction then GameTooltip_AddNormalLine(tooltip, auction) end
 		return
 	end
 	for _, kind in ipairs(ns.sourceOrder) do

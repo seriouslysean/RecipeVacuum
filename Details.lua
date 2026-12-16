@@ -949,7 +949,10 @@ function ns.DetailsMixin:Fill(recipe, profession)
 			end
 			if #parts > 0 then lines[#lines + 1] = table.concat(parts, PLAYER_LIST_DELIMITER) end
 		end
-		if recipe.entries == nil then lines[#lines + 1] = ns.UnknownSourceText() end
+		if recipe.entries == nil then
+			lines[#lines + 1] = ns.UnknownSourceText()
+			lines[#lines + 1] = ns.UnknownAuctionText(recipe.recipeID)
+		end
 		sub = #lines > 0 and table.concat(lines, "\n") or nil
 	end
 	self.Sub:SetShown(sub ~= nil)
