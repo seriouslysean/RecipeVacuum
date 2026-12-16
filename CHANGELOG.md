@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.0-beta.10 (2026-12-15)
+
+### Added
+
+- Pin the neutral auction house for cross faction recipes
+
 ## v0.1.0-beta.9 (2026-12-15)
 
 ### Added
