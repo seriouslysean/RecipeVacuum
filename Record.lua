@@ -3,6 +3,8 @@ local _, ns = ...
 -- Only Enum.ItemClass.Recipe items are kept, so other loot costs one item-class check.
 
 local COORDINATE_PRECISION = 1000
+-- Linen Cloth, a stackable trade good, priced the same at every house; only the house's deposit rate changes its deposit.
+local DEPOSIT_PROBE_ITEM = 2589
 
 local function Round(value)
 	return math.floor(value * COORDINATE_PRECISION + 0.5) / COORDINATE_PRECISION
@@ -944,7 +946,9 @@ local function RecordAuctioneer()
 	ns.db.auctioneers[npcID] = { faction = faction or false, map = mapID, x = x, y = y, area = areas and areas[1],
 		seen = GetServerTime() }
 	ns.toolkit:Trace(ns.module, "auctioneer", "npc", npcID, "faction", faction or "none", "map", mapID,
-		"area", areas and areas[1] or false, "reaction", (UnitReaction("npc", "player")))
+		"area", areas and areas[1] or false, "reaction", (UnitReaction("npc", "player")),
+		"deposit", C_AuctionHouse.CalculateCommodityDeposit(DEPOSIT_PROBE_ITEM, 1, 1) or false,
+		"sell", select(11, C_Item.GetItemInfo(DEPOSIT_PROBE_ITEM)) or false)
 end
 
 local visitHandlers = { AUCTION_HOUSE_SHOW = function() if ns.db then RecordAuctioneer() end end }

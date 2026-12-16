@@ -75,6 +75,7 @@ describe("simulation", function()
 		C_Item = { GetItemInfoInstant = function(x) local id = tonumber(x) or tonumber(tostring(x):match("item:(%d+)"))
 		    return id, nil, nil, nil, nil, nonRecipes[id] and 7 or 9, TAILORING_PATTERN end,
 		  GetItemIDByGUID = function(guid) return guid == "Item-1-0-ABC" and 10456 or nil end,
+		  GetItemInfo = function() end,
 		  GetItemNameByID = function(id) return itemNames[id] end,
 		  RequestLoadItemDataByID = function() end }
 		tooltipPostCalls = {}
@@ -88,6 +89,7 @@ describe("simulation", function()
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
 		UnitReaction = function() return 4 end
+		C_AuctionHouse = { CalculateCommodityDeposit = function() return 60 end }
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end
