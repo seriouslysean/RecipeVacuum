@@ -87,13 +87,6 @@ describe("simulation", function()
 		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
-		UnitReaction = function() return 4 end
-		C_AuctionHouse = { GetNumOwnedAuctions = function() return 0 end,
-		  FavoritesAreAvailable = function() return true end, SupportsCopperValues = function() return true end,
-		  ShouldAutoPopulatePrice = function() return true end }
-		C_PvP = { GetZonePVPInfo = function() return "friendly", false, "Alliance" end }
-		UnitIsPVP = function() return false end
-		UnitClassification = UnitClassification or function() return "normal" end
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end

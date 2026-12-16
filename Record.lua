@@ -929,20 +929,8 @@ local function OnVisitEvent(event, itemID)
 	end
 end
 
--- Measurement for the neutral house test (docs/design.md, "The other faction's vendors"). No API names the open house.
-local function ProbeAuctionHouse()
-	local tag, localized = UnitFactionGroup("npc")
-	local pvpType, subZonePvP, zoneFaction = C_PvP.GetZonePVPInfo()
-	ns.toolkit:Trace(ns.module, "house probe", "faction_tag", tag or "none", "faction_text", localized or "none",
-		"reaction", UnitReaction("npc", "player") or false, "npc_pvp", UnitIsPVP("npc"),
-		"classification", UnitClassification("npc") or false,
-		"pvp_type", pvpType or false, "subzone_pvp", subZonePvP, "zone_faction", zoneFaction or false,
-		"owned", C_AuctionHouse.GetNumOwnedAuctions(), "favorites", C_AuctionHouse.FavoritesAreAvailable(),
-		"copper", C_AuctionHouse.SupportsCopperValues(), "auto_price", (C_AuctionHouse.ShouldAutoPopulatePrice()))
-end
-
--- Own auctioneers only: sharing them waits on cairn:y6259. The faction is the game's reading, false when it gives none;
--- which reading a Blackwater auctioneer gives is not yet measured (docs/design.md, "The other faction's vendors").
+-- Own auctioneers only: sharing them waits on cairn:y6259. The faction is the game's reading, false when it gives none,
+-- as a Blackwater auctioneer's is (docs/design.md, "The other faction's vendors").
 local function RecordAuctioneer()
 	local npcID = TalkedNPCID()
 	if not (npcID and ns.options.selfFound) then return end
@@ -957,7 +945,6 @@ local function RecordAuctioneer()
 		seen = GetServerTime() }
 	ns.toolkit:Trace(ns.module, "auctioneer", "npc", npcID, "faction", faction or "none", "map", mapID,
 		"area", areas and areas[1] or false)
-	ProbeAuctionHouse()
 end
 
 local visitHandlers = { AUCTION_HOUSE_SHOW = function() if ns.db then RecordAuctioneer() end end }
