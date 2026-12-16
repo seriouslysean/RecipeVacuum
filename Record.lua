@@ -3,8 +3,6 @@ local _, ns = ...
 -- Only Enum.ItemClass.Recipe items are kept, so other loot costs one item-class check.
 
 local COORDINATE_PRECISION = 1000
--- Linen Cloth, a stackable trade good, priced the same at every house; only the house's deposit rate changes its deposit.
-local DEPOSIT_PROBE_ITEM = 2589
 
 local function Round(value)
 	return math.floor(value * COORDINATE_PRECISION + 0.5) / COORDINATE_PRECISION
@@ -931,6 +929,44 @@ local function OnVisitEvent(event, itemID)
 	end
 end
 
+-- Measurement for the neutral house test (docs/design.md, "The other faction's vendors"). The AuctionHouse table
+-- (1.60.1.71427) gives the faction houses DepositRate 5 and Blackwater 25, but no API names the house that is open.
+-- Common trade goods and a vendor drink, one listing for 12 hours each.
+local PROBE_ITEMS = { 2589, 4306, 2770, 2447, 2318, 159 }
+
+local function BagItemDeposit()
+	for bag = 0, NUM_BAG_SLOTS do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
+			if location:IsValid() and C_AuctionHouse.IsSellItemValid(location, false) then
+				local itemID = C_Item.GetItemID(location)
+				return itemID, C_AuctionHouse.CalculateItemDeposit(location, 1, 1) or false,
+					select(11, C_Item.GetItemInfo(itemID)) or false
+			end
+		end
+	end
+	return false, false, false
+end
+
+local function ProbeAuctionHouse()
+	for _, itemID in ipairs(PROBE_ITEMS) do
+		ns.toolkit:Trace(ns.module, "house deposit", "item", itemID,
+			"deposit", C_AuctionHouse.CalculateCommodityDeposit(itemID, 1, 1) or false,
+			"deposit_48h", C_AuctionHouse.CalculateCommodityDeposit(itemID, 3, 1) or false,
+			"sell", select(11, C_Item.GetItemInfo(itemID)) or false)
+	end
+	local bagItem, bagDeposit, bagSell = BagItemDeposit()
+	local tag, localized = UnitFactionGroup("npc")
+	local pvpType, subZonePvP, zoneFaction = C_PvP.GetZonePVPInfo()
+	ns.toolkit:Trace(ns.module, "house probe", "faction_tag", tag or "none", "faction_text", localized or "none",
+		"reaction", UnitReaction("npc", "player") or false, "npc_pvp", UnitIsPVP("npc"),
+		"classification", UnitClassification("npc") or false,
+		"pvp_type", pvpType or false, "subzone_pvp", subZonePvP, "zone_faction", zoneFaction or false,
+		"owned", C_AuctionHouse.GetNumOwnedAuctions(), "favorites", C_AuctionHouse.FavoritesAreAvailable(),
+		"copper", C_AuctionHouse.SupportsCopperValues(), "auto_price", C_AuctionHouse.ShouldAutoPopulatePrice(),
+		"bag_item", bagItem, "bag_deposit", bagDeposit, "bag_sell", bagSell)
+end
+
 -- Own auctioneers only: sharing them waits on cairn:y6259. The faction is the game's reading, false when it gives none;
 -- which reading a Blackwater auctioneer gives is not yet measured (docs/design.md, "The other faction's vendors").
 local function RecordAuctioneer()
@@ -946,9 +982,8 @@ local function RecordAuctioneer()
 	ns.db.auctioneers[npcID] = { faction = faction or false, map = mapID, x = x, y = y, area = areas and areas[1],
 		seen = GetServerTime() }
 	ns.toolkit:Trace(ns.module, "auctioneer", "npc", npcID, "faction", faction or "none", "map", mapID,
-		"area", areas and areas[1] or false, "reaction", (UnitReaction("npc", "player")),
-		"deposit", C_AuctionHouse.CalculateCommodityDeposit(DEPOSIT_PROBE_ITEM, 1, 1) or false,
-		"sell", select(11, C_Item.GetItemInfo(DEPOSIT_PROBE_ITEM)) or false)
+		"area", areas and areas[1] or false)
+	ProbeAuctionHouse()
 end
 
 local visitHandlers = { AUCTION_HOUSE_SHOW = function() if ns.db then RecordAuctioneer() end end }

@@ -89,7 +89,13 @@ describe("simulation", function()
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
 		UnitReaction = function() return 4 end
-		C_AuctionHouse = { CalculateCommodityDeposit = function() return 60 end }
+		C_AuctionHouse = { CalculateCommodityDeposit = function() return 60 end, GetNumOwnedAuctions = function() return 0 end,
+		  FavoritesAreAvailable = function() return true end, SupportsCopperValues = function() return true end,
+		  ShouldAutoPopulatePrice = function() return true end }
+		C_PvP = { GetZonePVPInfo = function() return "friendly", false, "Alliance" end }
+		UnitIsPVP = function() return false end
+		UnitClassification = UnitClassification or function() return "normal" end
+		NUM_BAG_SLOTS = NUM_BAG_SLOTS or 0
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end
@@ -1619,6 +1625,7 @@ describe("simulation", function()
 			local run = bootRun()
 			local visit
 			for _, f in ipairs(frames) do if f.events.AUCTION_HOUSE_SHOW then visit = f end end
+			C_Container = { GetContainerNumSlots = function() return 0 end }
 			local saved = { faction = UnitFactionGroup, best = C_Map.GetBestMapForUnit, spot = C_Map.GetPlayerMapPosition,
 				markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap, info = C_PlayerInfo, other = run.OtherFactionOnly }
 			local npcFaction, zone, spot
