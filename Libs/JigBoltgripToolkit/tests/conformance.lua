@@ -41,7 +41,7 @@ local function Prose(path, line)
 end
 
 -- Docs and comments are written in one imperative voice, with no attribution of who decided (docs/rules.md,
--- Ethos 7). The patterns match a person named as a source, never an API or log key.
+-- Ethos 9). The patterns match a person named as a source, never an API or log key.
 local ATTRIBUTION = { "%f[%a][Oo]wner,%s*%d%d%d%d%-", "%f[%a][Oo]wner:%s*\"", "%(owner[,;%s%)]",
 	"%f[%a][Tt]he assistant%f[%A]", "^## Owner's words" }
 -- One problem for each line `find` returns something for; `message` takes the path, the line number and what was found.

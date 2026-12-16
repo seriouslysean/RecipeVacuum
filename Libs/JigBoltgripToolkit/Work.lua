@@ -539,29 +539,27 @@ local function DeviceLine()
 end
 
 -- Memory as Blizzard's AddOns list reads it (AddonList.lua: UpdateAddOnMemoryUsage, then GetAddOnMemoryUsage), at logout,
--- and in a working build once MEMORY_SETTLE_SECONDS after login too, so a session's growth shows. The reading walks every
--- addon in one frame, so a tester build takes none in play (docs/decisions/0118).
+-- and in a working build MEMORY_SETTLE_SECONDS after login and every MEMORY_EVERY_SECONDS outside a fight too, so a
+-- session's growth shows. The reading walks every addon in one frame, so a tester build takes none in play
+-- (docs/decisions/0118, 0130).
 local MEMORY_SETTLE_SECONDS = 10
+local MEMORY_EVERY_SECONDS = 600
+-- A walk this recent serves every module's tick, so each round makes one walk however many modules tick.
+local MEMORY_SHARED_SECONDS = 60
 local memoryAtLogin = {}
 
 local function OwnMemory(addon)
 	return GetAddOnMemoryUsage and GetAddOnMemoryUsage(addon) or nil
 end
 
-local function SampleMemoryAtLogin(module)
-	if UpdateAddOnMemoryUsage and not module.tester then
-		local started = debugprofilestop()
-		-- Only the module that made the walk times it: the others' calls in that frame cost nothing.
-		if core:UpdateMemory() then
-			local ms = debugprofilestop() - started
-			work:TimeMs(module, "memory reading", ms)
-			work:FrameWork(module, "memory reading", ms)
-		end
-		memoryAtLogin[module.addon] = OwnMemory(module.addon)
+local function TimedMemoryWalk(module, fresh)
+	local started = debugprofilestop()
+	-- Only the module that made the walk times it: the others' calls cost nothing.
+	if core:UpdateMemory(fresh) then
+		local ms = debugprofilestop() - started
+		work:TimeMs(module, "memory reading", ms)
+		work:FrameWork(module, "memory reading", ms)
 	end
-	-- The game's profiler runs on through a reload, so this reading less the session header's is the login's work.
-	local cpu = ProfilerLine(module.addon)
-	if cpu then core:Log(module, cpu) end
 end
 
 local function MemoryLine(addon)
@@ -570,6 +568,25 @@ local function MemoryLine(addon)
 	return core.LogLine("memory", "own_kb", math.floor(now + 0.5), "login_kb", start and math.floor(start + 0.5),
 		"login_after_s", start and MEMORY_SETTLE_SECONDS, "growth_kb", start and math.floor(now - start + 0.5),
 		"all_lua_mb", collectgarbage("count") / 1024)
+end
+
+-- A fight's frames are where a stutter costs most, so a round that falls in one is skipped.
+local function SampleMemoryInPlay(module)
+	if InCombatLockdown() then return end
+	TimedMemoryWalk(module, MEMORY_SHARED_SECONDS)
+	local line = MemoryLine(module.addon)
+	if line then core:Log(module, line) end
+end
+
+local function SampleMemoryAtLogin(module)
+	if UpdateAddOnMemoryUsage and not module.tester then
+		TimedMemoryWalk(module)
+		memoryAtLogin[module.addon] = OwnMemory(module.addon)
+		C_Timer.NewTicker(MEMORY_EVERY_SECONDS, function() SampleMemoryInPlay(module) end)
+	end
+	-- The game's profiler runs on through a reload, so this reading less the session header's is the login's work.
+	local cpu = ProfilerLine(module.addon)
+	if cpu then core:Log(module, cpu) end
 end
 
 local function WriteTimings(module)
