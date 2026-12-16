@@ -944,7 +944,7 @@ local function RecordAuctioneer()
 	ns.db.auctioneers[npcID] = { faction = faction or false, map = mapID, x = x, y = y, area = areas and areas[1],
 		seen = GetServerTime() }
 	ns.toolkit:Trace(ns.module, "auctioneer", "npc", npcID, "faction", faction or "none", "map", mapID,
-		"area", areas and areas[1] or false)
+		"area", areas and areas[1] or false, "reaction", (UnitReaction("npc", "player")))
 end
 
 local visitHandlers = { AUCTION_HOUSE_SHOW = function() if ns.db then RecordAuctioneer() end end }
