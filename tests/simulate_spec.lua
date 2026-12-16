@@ -162,13 +162,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 28", function()
+	it("schema is 29", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 28, "schema is 28")
+		assert(db.schema == 29, "schema is 29")
 	end)
 	-- Fails if a drop's heading ends without its colon, or a zone drop's, which names its place, gets a second one.
 	it("a drop's heading ends with one colon", function()
@@ -6343,7 +6343,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 28 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 29 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
@@ -6416,7 +6416,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 28 },
+			{ "the schema is current", c.db.schema == 29 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

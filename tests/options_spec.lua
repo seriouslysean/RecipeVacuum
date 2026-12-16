@@ -79,15 +79,17 @@ describe("options per character", function()
 	end)
 
 	-- Fails if a beta save stays off Friends, the flag stays, or a new character copies the account's old Self Found.
-	it("schema 28 moves every saved character and the account's start options to Friends", function()
+	it("schema 29 moves every saved character and the account's start options to Friends", function()
 		local wrong = {}
 		for _, case in ipairs({ { name = "never chose", levelPicked = false }, { name = "chose Self Found", levelPicked = true } }) do
 			local options = login({ schema = 27 }, { schema = 27, character = 1, sourceLevel = 1, alertLevel = 1,
 				levelPicked = case.levelPicked }).options
-			if options.sourceLevel ~= 2 or options.levelPicked ~= nil or options.schema ~= 28 then
+			if options.sourceLevel ~= 2 or options.levelPicked ~= nil or options.schema ~= 29 then
 				wrong[#wrong + 1] = case.name
 			end
 		end
+		local stamped = login({ schema = 28, newCharacter = { sourceLevel = 1 } }, { schema = 28, character = 1, sourceLevel = 1, alertLevel = 1 })
+		if stamped.options.sourceLevel ~= 2 or stamped.db.newCharacter.sourceLevel ~= nil then wrong[#wrong + 1] = "a save stamped 28" end
 		local fresh = login({ schema = 27, newCharacter = { sourceLevel = 1, alertLevel = 1 } }, nil).options
 		if fresh.sourceLevel ~= 2 or fresh.alertLevel ~= 1 then wrong[#wrong + 1] = "new character on an old account" end
 		assert(#wrong == 0, "upgraded wrong " .. table.concat(wrong, "; "))
@@ -100,7 +102,7 @@ describe("options per character", function()
 			met = { recipes = { [202] = 1 }, items = {} } }
 		local old = login(account, { schema = 16, sourceLevel = 0 })
 		assert(old.options.sourceLevel == 2, "Solo Self Found is not offered, so a character saved on it moves to Friends")
-		assert(old.db.schema == 28 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
+		assert(old.db.schema == 29 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
 			"the steps that wrote the marks stopped the upgrade, or a mark survived it")
 	end)
 
@@ -108,7 +110,7 @@ describe("options per character", function()
 	it("a character table behind the account loses fromBefore on its own login", function()
 		local account = { schema = 22, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} } }
 		local later = login(account, { schema = 21, character = 2, sourceLevel = 1, fromBefore = true })
-		assert(later.options.fromBefore == nil and later.options.schema == 28, "the character kept fromBefore")
+		assert(later.options.fromBefore == nil and later.options.schema == 29, "the character kept fromBefore")
 		assert(account.found.recipes[101][1].npc == 5, "the account's finds changed on a character's login")
 	end)
 

@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 28
+local SCHEMA = 29
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -493,8 +493,9 @@ migrations[26] = function(db) db.learnedReads = {} end
 -- Schema 27 adds the auctioneers. The defaults make them; the step keeps the order.
 migrations[27] = function(db) db.auctioneers = db.auctioneers or {} end
 
--- Schema 28 drops the first choice and moves every beta save to Friends, the account's start options too.
-migrations[28] = function(db) if db.newCharacter then db.newCharacter.sourceLevel = nil end end
+-- Schema 29 drops the first choice and moves every beta save to Friends, the account's start options too. Schema 28 was a
+-- working build's narrower step, so a save stamped 28 still takes this one.
+migrations[29] = function(db) if db.newCharacter then db.newCharacter.sourceLevel = nil end end
 
 local function StartOnFriends(options)
 	options.sourceLevel = ns.LEVEL.FRIENDS
@@ -505,7 +506,7 @@ end
 local characterMigrations = {
 	[22] = function(character) character.fromBefore = nil end,
 	[23] = FoldAlerts,
-	[28] = StartOnFriends,
+	[29] = StartOnFriends,
 }
 
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
