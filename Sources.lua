@@ -356,13 +356,13 @@ end
 
 -- The source rows shown in place of the other faction's vendors, after that faction's crest: one per zone this player
 -- opened an auction house of no faction of theirs, at its lowest NPC ID, so the same auctioneer wins whatever the order
--- of visits; one with no place before any. nil for any other recipe, and for a self-found character, whom the game keeps
+-- of visits; one naming no town before any. nil for any other recipe, and for a self-found character, whom the game keeps
 -- out of every auction house.
 function ns.AuctionRows(entries)
 	if not ns.OtherFactionOnly(entries) or C_PlayerInfo.IsSelfFoundActive() then return nil end
-	local name = L["Blackwater Auction House"]
-	local label = ns.FactionCrest(ns.GetNPC(entries[1].npc).faction) .. " "
-		.. NORMAL_FONT_COLOR:WrapTextInColorCode(L["Auction"] .. HEADER_COLON) .. " " .. name
+	-- The town is the line's name: the auction house is the source, and any auctioneer in it serves.
+	local name = BUTTON_LAG_AUCTIONHOUSE
+	local crest = ns.FactionCrest(ns.GetNPC(entries[1].npc).faction) .. " " .. NORMAL_FONT_COLOR:WrapTextInColorCode(name .. HEADER_COLON) .. " "
 	local own, chosen = UnitFactionGroup("player"), {}
 	for npcID, auctioneer in pairs(ns.db.auctioneers) do
 		local mapID = auctioneer.map
@@ -371,13 +371,13 @@ function ns.AuctionRows(entries)
 	local rows = {}
 	for mapID, npcID in pairs(chosen) do
 		local auctioneer = ns.db.auctioneers[npcID]
-		local place = ns.PlaceName(auctioneer, C_Map.GetMapInfo(mapID))
-		rows[#rows + 1] = { label = label, place = place, target = C_Map.CanSetUserWaypointOnMap(mapID)
-			and { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = auctioneer.x, y = auctioneer.y }
+		local town = ns.PlaceName(auctioneer, C_Map.GetMapInfo(mapID))
+		rows[#rows + 1] = { label = crest .. town, town = town, target = C_Map.CanSetUserWaypointOnMap(mapID)
+			and { label = ("%s (%s)"):format(name, town), name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y }
 			or nil }
 	end
-	table.sort(rows, function(left, right) return left.place < right.place end)
-	if #rows == 0 then rows[1] = { label = label } end
+	table.sort(rows, function(left, right) return left.town < right.town end)
+	if #rows == 0 then rows[1] = { label = crest .. UNKNOWN } end
 	return rows
 end
 

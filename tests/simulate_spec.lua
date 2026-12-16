@@ -87,6 +87,7 @@ describe("simulation", function()
 		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
+		BUTTON_LAG_AUCTIONHOUSE, UNKNOWN = "Auction House", UNKNOWN or "Unknown"
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end
@@ -1648,12 +1649,14 @@ describe("simulation", function()
 				local auctionRows = run.AuctionRows({ { npc = 4577 } })
 				local shown = {}
 				for _, row in ipairs(auctionRows) do
-					shown[#shown + 1] = ("%s@%s"):format(tostring(row.place), tostring(row.target and row.target.x))
+					shown[#shown + 1] = ("%s@%s"):format(tostring(row.town), tostring(row.target and row.target.x))
+					assert(row.place == nil and row.label:sub(-#row.town) == row.town, "the town is the line's name, nothing on the right")
 				end
 				assert(table.concat(shown, ",") == "Area35, Map1434@0.2,Area35, Map1446@0.6", "auctionRows: " .. table.concat(shown, ","))
 				for npcID in pairs(kept) do kept[npcID] = nil end
 				auctionRows = run.AuctionRows({ { npc = 4577 } })
-				assert(#auctionRows == 1 and auctionRows[1].place == nil and auctionRows[1].target == nil, "no visit loses the placeless row")
+				assert(#auctionRows == 1 and auctionRows[1].town == nil and auctionRows[1].target == nil
+					and auctionRows[1].label:sub(-#UNKNOWN) == UNKNOWN, "no visit loses the row naming no town")
 			end)
 			UnitFactionGroup, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = saved.faction, saved.best, saved.spot
 			CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap, C_PlayerInfo, run.OtherFactionOnly = saved.markup, saved.pin, saved.info, saved.other
@@ -2171,7 +2174,7 @@ describe("simulation", function()
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
-		local NOTE = "<questlog-questtypeicon-horde> " .. NORMAL_FONT_COLOR:WrapTextInColorCode("Auction" .. HEADER_COLON) .. " Blackwater Auction House"
+		local NOTE = "<questlog-questtypeicon-horde> " .. NORMAL_FONT_COLOR:WrapTextInColorCode("Auction House" .. HEADER_COLON) .. " " .. UNKNOWN
 		local selfFound, noted, named = false, 0, 0
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
 			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture }

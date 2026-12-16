@@ -252,10 +252,9 @@ Build on a departure only once approved.
 - Never list the vendor.
 - Mark the row with the faction's crest, under its own filter box, not as a vendor's. The auction house may hold any tradable recipe, so it is no source of its own.
 - Start the line with the faction's crest, as Blizzard's quest tooltips do (`Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557`).
-- Show one source line in its place: the faction's crest, "Auction:", then Blackwater Auction House. The name is the `AuctionHouse` table's (1.60.1.71427), where Blizzard's translations are too. No API gives it.
+- Show one source line in its place: the faction's crest, then "Auction House:" (`BUTTON_LAG_AUCTIONHOUSE`) and the town, or `UNKNOWN` before any is recorded. Nothing shows on the right. The game shows no name for a house.
 - Record each auctioneer the player opens (`AUCTION_HOUSE_SHOW`), with the faction the game reads for it. Keep them on this account only.
-- Show one line per zone with an auctioneer of no faction of the player's, named by its area, and pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
-- Leave the place blank before any is recorded.
+- Show one line per zone with an auctioneer of no faction of the player's, named by its town, and pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
 - Read a Blackwater auctioneer's faction as none: Booty Bay's gave no faction, Stormwind's gave Alliance (Mac, 1.60.1.71427, c694513, 2026-12-16). No API names the open house.
 - Show an unknown source for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
 - Pin only its auctioneer, never the vendor. Announce no find of it. A friend's counts in "Signal received!" with the rest.
