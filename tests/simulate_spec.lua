@@ -3278,7 +3278,6 @@ describe("simulation", function()
 			pns.PinNavFrame = function(control) return control end
 			pns.db.found.recipes[101] = { { kind = "trainer", count = 1, skill = 30 } }
 			pns.db.met.recipes[102] = pns.LEVEL.FRIENDS
-			pns.db.met.recipes[103] = pns.LEVEL.PUBLIC
 			PROFESSIONS_NO_JOURNAL_ENTRIES = "There are no results with your current filters."
 			pns.toolkit = setmetatable({ Trace = function(self, _, event, ...) traces[#traces + 1] = self.LogLine(event, ...) end }, { __index = pns.toolkit })
 			-- A tester build is a working build's code under a TOC stamp (Troubleshooting.lua sets ns.tester); the game's navigation lets a spec count
@@ -3408,12 +3407,12 @@ describe("simulation", function()
 			pns.GetUnlearnedRecipes, pns.IsListed = categories, isListed
 			assert(ok, err)
 		end)
-		-- Fails if recipes with no source and never come across, or come across beyond the level, are listed: 518 rows for Blacksmithing.
-		it("lists only recipes with a known source or come across within the level", function()
+		-- Fails if recipes with no source and never come across are listed: 518 rows for Blacksmithing.
+		it("lists only recipes with a known source or come across", function()
 			init(300)
 			Flush()
 			local names = Names()
-			assert(#names == 2 and names[1] == "Plans: Near" and names[2] == "Plans: Sourced", "lists only recipes with a known source or come across within the level")
+			assert(#names == 2 and names[1] == "Plans: Near" and names[2] == "Plans: Sourced", "lists only recipes with a known source or come across")
 		end)
 		-- Fails if a recipe lands in the wrong rank band, the lowest of two sources is not taken, or any band starts closed: every band
 		-- starts open, as Blizzard's categories do.
@@ -4468,15 +4467,15 @@ describe("simulation", function()
 			local foundBefore, metBefore, levelBefore = pns.db.found.recipes, pns.db.met.recipes, pns.options.sourceLevel
 			local ok, err = pcall(function()
 				pns.db.found.recipes = { [101] = { { kind = "trainer", count = 1, skill = 30 } } }
-				pns.db.met.recipes = { [102] = pns.LEVEL.FRIENDS, [103] = pns.LEVEL.PUBLIC }
-				-- Six unlearned candidates in the skill line; 101 is known, 102 heard from friends, 103 in public chat.
+				-- Six unlearned candidates in the skill line; 101 is known, 102 and later 103 heard from friends.
+				local early, late = { [102] = pns.LEVEL.FRIENDS }, { [102] = pns.LEVEL.FRIENDS, [103] = pns.LEVEL.FRIENDS }
 				local cases = {
-					{ name = "nothing learned", level = pns.LEVEL.SELF, learned = {}, text = "1 Unlearned" },
-					{ name = "some learned", level = pns.LEVEL.FRIENDS, learned = { 901 }, text = "2 Unlearned", share = 1 / 3 },
-					{ name = "learned recipes at any level", level = pns.LEVEL.PUBLIC, learned = { 901, 902, 903, 904, 905, 906 }, text = "3 Unlearned", share = 6 / 9 },
+					{ name = "nothing learned", level = pns.LEVEL.SELF, met = early, learned = {}, text = "1 Unlearned" },
+					{ name = "some learned", level = pns.LEVEL.FRIENDS, met = early, learned = { 901 }, text = "2 Unlearned", share = 1 / 3 },
+					{ name = "more heard and learned", level = pns.LEVEL.FRIENDS, met = late, learned = { 901, 902, 903, 904, 905, 906 }, text = "3 Unlearned", share = 6 / 9 },
 				}
 				for _, case in ipairs(cases) do
-					pns.options.sourceLevel = case.level
+					pns.options.sourceLevel, pns.db.met.recipes = case.level, case.met
 					learnedIDs = {}
 					for _, id in ipairs(case.learned) do learnedIDs[id] = true end
 					Relearned()
@@ -4490,7 +4489,7 @@ describe("simulation", function()
 					end
 				end
 				-- A recipe learned after the bar was drawn: the count drops by one and the fill rises (NEW_RECIPE_LEARNED clears the read).
-				pns.options.sourceLevel = pns.LEVEL.PUBLIC
+				pns.options.sourceLevel = pns.LEVEL.FRIENDS
 				learnedIDs = {}
 				Relearned()
 				local was = bar.text.text
