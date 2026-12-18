@@ -204,7 +204,7 @@ Build on a departure only once approved.
 
 ## Addon menu
 
-- Open only our own page: the menu runs our function tainted by design (`forceinsecure()`).
+- Open only our own page through the kit's menu functions. The menu runs them tainted by design (`forceinsecure()`).
 - Under the Gamepad UI, say where the page is (kit `docs/game.md`, trap D14).
 
 ## Requirements

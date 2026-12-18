@@ -52,21 +52,3 @@ function ns.InitSettings()
 	toolkit:RegisterCommands(module, ns.commands)
 	toolkit:FinishModule(module)
 end
-
--- The game's addon menu calls these globals, named in the TOC, with the
--- addon's name first. It runs them insecurely by design, so a press only
--- opens our own options page and never selects Blizzard's frames.
-function RecipeVacuum_OnAddonCompartmentClick()
-	if InCombatLockdown() then return end
-	ns.toolkit:OpenOptions(ns.module)
-end
-
-function RecipeVacuum_OnAddonCompartmentEnter(_, button)
-	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-	GameTooltip_SetTitle(GameTooltip, ns.module.title)
-	GameTooltip:Show()
-end
-
-function RecipeVacuum_OnAddonCompartmentLeave()
-	GameTooltip_Hide()
-end
