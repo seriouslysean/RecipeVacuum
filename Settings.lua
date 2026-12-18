@@ -9,8 +9,7 @@ table.insert(ns.commands, 1, { action = "export", label = L["Copy Recipe Sources
 	ns.ExportFinds()
 end })
 
--- The kit's source row. Public is not a choice while no
--- data ships, so the kit loads a saved Public as Friends.
+-- The kit's source row.
 function ns.LevelRow()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
 		self = L["Tracks only recipes you see for yourself."], friends = true,
