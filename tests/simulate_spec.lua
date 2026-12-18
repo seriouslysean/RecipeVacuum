@@ -6414,7 +6414,7 @@ describe("simulation", function()
 			for _, name in ipairs(Names()) do assert(name ~= "Plans: Later Expansion", "shows a recipe of another skill line") end
 			CreateFrame = realCreateFrame
 		end)
-		-- Fails if a clear for a reason already logged this session writes its line again, or no clear is logged.
+		-- Fails if a clear for a reason already logged this session writes its line again, or a reason's first clear is not logged.
 		-- The specs above learn recipes and change ranks many times with the list read between.
 		it("the summaries' clear is logged once per reason a session", function()
 			local seen, cleared = {}, 0
@@ -6424,7 +6424,8 @@ describe("simulation", function()
 					seen[line], cleared = true, cleared + 1
 				end
 			end
-			assert(cleared > 0, "no clear was logged")
+			-- The specs above clear for every reason, so each reason logs once.
+			assert(cleared == 4, ("logged %d reasons, not 4"):format(cleared))
 		end)
 	end)
 

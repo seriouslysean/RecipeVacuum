@@ -432,8 +432,10 @@ end
 -- Only the Recipe class is recorded, so the visit counts its items by class.
 -- The recipe check is that class check (Sources.lua, ns.IsRecipeItem): the two cannot disagree.
 -- The vendor's faction answers an open question (docs/design.md, "Saves, sharing and speed").
+-- A GUID with no NPC ID logs every visit, so one unread GUID does not hide later NPCs.
 local function NewVisit(kind)
-	return NewShape(kind, (select(2, toolkit.GUID(UnitGUID("npc")))))
+	local npcID = select(2, toolkit.GUID(UnitGUID("npc")))
+	return npcID == nil or NewShape(kind, npcID)
 end
 handlers.MERCHANT_SHOW = function()
 	local recipes, byClass, classes = 0, {}, {}
