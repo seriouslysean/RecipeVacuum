@@ -2191,7 +2191,7 @@ describe("simulation", function()
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
 		local NOTE = "Auction House: " .. UNKNOWN
-		local selfFound, noted, named, marked, unknown, hints = false, 0, 0, 0, {}, {}
+		local selfFound, noted, named, marked, unknown, hints, order = false, 0, 0, 0, {}, {}, {}
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
 			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture, gray = GRAY_FONT_COLOR }
 		GRAY_FONT_COLOR = GRAY_FONT_COLOR or { name = "gray" }
@@ -2199,8 +2199,8 @@ describe("simulation", function()
 			client[name] = G[name] or false
 			G[name] = function(_, text, right)
 				if text == NOTE and right == FACTION_HORDE then noted = noted + 1 end
-				if text == b.UnknownSourceText() then unknown[#unknown + 1] = right end
-				if text == BUTTON_LAG_AUCTIONHOUSE then hints[#hints + 1] = right end
+				if text == b.UnknownSourceText() then unknown[#unknown + 1] = right; order[#order + 1] = "unknown" end
+				if text == BUTTON_LAG_AUCTIONHOUSE then hints[#hints + 1] = right; order[#order + 1] = "hint" end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
 				if type(text) == "string" and (text:find("<", 1, true) or text:find("|T", 1, true) or text:find("|A", 1, true)) then marked = marked + 1 end
 			end
@@ -2252,10 +2252,10 @@ describe("simulation", function()
 		for _, case in ipairs({ { name = "tradable", item = TRADED, hint = true }, { name = "bound", item = BOUND },
 			{ name = "self-found", item = TRADED, selfFound = true } }) do
 			b.db.recipeItems[RECIPE] = { case.item }
-			selfFound, unknown, hints, marked = case.selfFound or false, {}, {}, 0
+			selfFound, unknown, hints, order, marked = case.selfFound or false, {}, {}, {}, 0
 			b.AddSourceLines({}, { recipeID = RECIPE }, true)
 			assert(#unknown == 1 and unknown[1] == "" and marked == 0, case.name .. ": the Unknown line's note " .. tostring(unknown[1]))
-			assert(#hints == (case.hint and 1 or 0) and (not case.hint or hints[1] == GRAY_FONT_COLOR), case.name .. ": the Auction House line")
+			assert(#hints == (case.hint and 1 or 0) and (not case.hint or hints[1] == GRAY_FONT_COLOR and order[2] == "hint"), case.name .. ": the Auction House line")
 			b.db.recipeItems[RECIPE] = nil
 		end
 		selfFound = false

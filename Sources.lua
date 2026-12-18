@@ -924,7 +924,7 @@ function ns.UnknownSourceText()
 	return NORMAL_FONT_COLOR:WrapTextInColorCode(SOURCE_LABEL) .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN)
 end
 
--- The Unknown line's note for a recipe whose item the seed names as tradable: the player has come across it, and a
+-- The gray line under the Unknown line for a recipe whose item the seed names as tradable: the player has come across it, and a
 -- copy that does not bind on pickup may be on any auction house. nil otherwise, and for a self-found character,
 -- whom the game keeps out of every auction house.
 function ns.UnknownAuctionText(recipeID)
