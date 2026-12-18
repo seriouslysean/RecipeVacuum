@@ -2191,14 +2191,16 @@ describe("simulation", function()
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
 		local NOTE = "Auction House: " .. UNKNOWN
-		local selfFound, noted, named, marked, unknown = false, 0, 0, 0, {}
+		local selfFound, noted, named, marked, unknown, hints = false, 0, 0, 0, {}, {}
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
-			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture }
+			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture, gray = GRAY_FONT_COLOR }
+		GRAY_FONT_COLOR = GRAY_FONT_COLOR or { name = "gray" }
 		for _, name in ipairs(client.tip) do
 			client[name] = G[name] or false
 			G[name] = function(_, text, right)
 				if text == NOTE and right == FACTION_HORDE then noted = noted + 1 end
 				if text == b.UnknownSourceText() then unknown[#unknown + 1] = right end
+				if text == BUTTON_LAG_AUCTIONHOUSE then hints[#hints + 1] = right end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
 				if type(text) == "string" and (text:find("<", 1, true) or text:find("|T", 1, true) or text:find("|A", 1, true)) then marked = marked + 1 end
 			end
@@ -2245,19 +2247,20 @@ describe("simulation", function()
 			assert(marked == 0, case.name .. ": a source line holds a mark")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
-		-- Fails if an unknown recipe that can be traded has no "Auction House" on its Unknown line's right, or one that binds
-		-- on pickup, or a self-found character's, has one; or if the Unknown line is not one line, or holds a mark.
-		for _, case in ipairs({ { name = "tradable", item = TRADED, want = "Auction House" }, { name = "bound", item = BOUND, want = "" },
-			{ name = "self-found", item = TRADED, want = "", selfFound = true } }) do
+		-- Fails if an unknown recipe that can be traded has no gray "Auction House" line under its Unknown line, or one that binds
+		-- on pickup, or a self-found character's, has one; or if the Unknown line has a note on its right, or holds a mark.
+		for _, case in ipairs({ { name = "tradable", item = TRADED, hint = true }, { name = "bound", item = BOUND },
+			{ name = "self-found", item = TRADED, selfFound = true } }) do
 			b.db.recipeItems[RECIPE] = { case.item }
-			selfFound, unknown, marked = case.selfFound or false, {}, 0
+			selfFound, unknown, hints, marked = case.selfFound or false, {}, {}, 0
 			b.AddSourceLines({}, { recipeID = RECIPE }, true)
-			assert(#unknown == 1 and unknown[1] == case.want and marked == 0, case.name .. ": the Unknown line's note " .. tostring(unknown[1]))
+			assert(#unknown == 1 and unknown[1] == "" and marked == 0, case.name .. ": the Unknown line's note " .. tostring(unknown[1]))
+			assert(#hints == (case.hint and 1 or 0) and (not case.hint or hints[1] == GRAY_FONT_COLOR), case.name .. ": the Auction House line")
 			b.db.recipeItems[RECIPE] = nil
 		end
 		selfFound = false
 		for _, name in ipairs(client.tip) do G[name] = client[name] or nil end
-		C_PlayerInfo, C_Texture = client.info, client.texture
+		C_PlayerInfo, C_Texture, GRAY_FONT_COLOR = client.info, client.texture, client.gray
 		b.db.npcs[RIVAL].positions = {}
 		b.seed, CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap = saved.seed, saved.markup, saved.pin
 	end)
@@ -2287,7 +2290,7 @@ describe("simulation", function()
 		b.db.npcs[TRAINER] = { name = "Trainer Name", positions = { [1429] = { x = 0.123, y = 0.456, seen = now } } }
 		b.db.found.recipes[RECIPE] = { { kind = "trainer", npc = TRAINER, seen = now, area = 35, skill = 125 } }
 		local ok, err = pcall(function()
-			for _, case in ipairs({ { skill = 100, color = RED_FONT_COLOR }, { skill = 125, color = HIGHLIGHT_FONT_COLOR } }) do
+			for _, case in ipairs({ { skill = 100, color = RED_FONT_COLOR }, { skill = 125, color = GRAY_FONT_COLOR } }) do
 				doubles, lines, skill = {}, {}, case.skill
 				b.AddSourceLines({}, { recipeID = RECIPE }, true, true)
 				assert(#doubles == 1 and doubles[1][1] == "Trainer: Trainer Name" and doubles[1][2] == "Area35",
