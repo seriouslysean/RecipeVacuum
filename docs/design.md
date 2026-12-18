@@ -122,7 +122,8 @@ Build on a departure only once approved.
 - Name a place by one name: the dungeon, else the explored area, else the zone (`ns.PlaceName`). The area is the town or subzone the player knows.
 - Give one creature's drop one keyed line, "Drop:" and its name.
 - Give a zone or world drop one gold heading, then the names under it.
-- Show a trainer's skill requirement as Blizzard's one line, `ITEM_MIN_SKILL`, in white, or red while the character's skill is short.
+- Put a source's extras on a gray line under it, as the quest giver's name.
+- Show a trainer's skill requirement as Blizzard's one line, `ITEM_MIN_SKILL`, in gray, or red while the character's skill is short.
 - Keep the quest giver's name on a gray line under its quest.
 - Show a specialization lock as the disabled line alone.
 - Show no cost. The price kept is the finder's after a reputation discount.
@@ -264,7 +265,9 @@ Build on a departure only once approved.
 - Show one line per zone with an auctioneer of no faction of the player's, named by its town, and pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
 - Read a Blackwater auctioneer's faction as none: Booty Bay's gave no faction, Stormwind's gave Alliance (Mac, 1.60.1.71427, c694513, 2026-12-16). No API names the open house.
 - Show an unknown source for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
-- Show a recipe with no source as one line: the key `SOURCE`, the value `UNKNOWN`, and the note "Auction House" (`BUTTON_LAG_AUCTIONHOUSE`) when the seed names its item tradable. The player has come across it, and a copy that does not bind on pickup may be on any auction house. No mark, town, pin or coin. No note for a self-found character.
+- Show a recipe with no source as one line: the key `SOURCE` and the value `UNKNOWN`, with nothing on the right.
+- Add a gray "Auction House" line (`BUTTON_LAG_AUCTIONHOUSE`) under it when the seed names its item tradable. A copy that does not bind on pickup may be on any auction house.
+- Show no mark, town, pin or coin with it, and no Auction House line for a self-found character.
 - Pin only its auctioneer, never the vendor. Announce no find of it. A friend's counts in "Signal received!" with the rest.
 - Drop it once the player has a source of their own.
 

@@ -787,9 +787,9 @@ end
 
 local function AddDetailLines(tooltip, observation)
 	if observation.skill and observation.skill > 0 then
-		-- Red while the skill is short, as an item tooltip colors its requirement line.
+		-- A gray line under its source, as the quest giver's; red while the skill is short, as an item tooltip's requirement.
 		local profession = Professions.GetProfessionInfo()
-		local color = (profession.skillLevel or 0) >= observation.skill and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR
+		local color = (profession.skillLevel or 0) >= observation.skill and GRAY_FONT_COLOR or RED_FONT_COLOR
 		GameTooltip_AddColoredLine(tooltip, ITEM_MIN_SKILL:format(profession.professionName, observation.skill), color, false)
 	end
 	-- No cost: the price kept is the finder's, after a reputation discount the player may not share.
@@ -956,7 +956,9 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		entries = nil
 	end
 	if not entries then
-		ns.AddSourceLine(tooltip, ns.UnknownSourceText(), ns.UnknownAuctionText(recipeInfo.recipeID))
+		ns.AddSourceLine(tooltip, ns.UnknownSourceText())
+		local auction = ns.UnknownAuctionText(recipeInfo.recipeID)
+		if auction then GameTooltip_AddColoredLine(tooltip, auction, GRAY_FONT_COLOR, false) end
 		return
 	end
 	for _, kind in ipairs(ns.sourceOrder) do
