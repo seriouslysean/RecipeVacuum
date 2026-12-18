@@ -34,12 +34,16 @@ local function SkillSnapshot()
 end
 local skillSnapshot
 
+local clearedFor = {} -- [reason] = true once its line is written this session
 local function ForgetSummaries(reason)
 	if not (next(cache) or next(jobs) or next(partial)) then return end
 	wipe(cache)
 	wipe(jobs) -- a running read sees its job gone and stops
 	wipe(partial)
-	ns.toolkit:Trace(ns.module, "summaries cleared", "reason", reason)
+	if not clearedFor[reason] then
+		clearedFor[reason] = true
+		ns.toolkit:Trace(ns.module, "summaries cleared", "reason", reason)
+	end
 end
 
 ns.toolkit:EventFrame(ns.module, {

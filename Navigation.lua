@@ -91,15 +91,12 @@ end
 -- up lands on the nearest row above, scrolled out of view or not.
 function ns.NavigationMixin:PointBack(back)
 	local output = self.panel.Details.Output
-	local count = 0
 	for _, control in ipairs(self:DetailControls()) do
 		if control:IsShown() then
 			self:Set(control, SMART_NAV_INPUT_DIRECTION.LEFT, back)
 			if control == output then self:Set(control, SMART_NAV_INPUT_DIRECTION.UP, back) end
-			count = count + 1
 		end
 	end
-	return count
 end
 
 function ns.NavigationMixin:BackFrame()
@@ -428,7 +425,6 @@ function ns.NavigationMixin:ClearForRebuild()
 	if NavAvailable() and not self:Deferred() then self:FilterJumps() end
 end
 
--- Returns the count of rows and of the controls that lead back.
 function ns.NavigationMixin:Collect()
 	local details = self.panel.Details
 	local top = self:FilterJumps()
@@ -455,17 +451,14 @@ function ns.NavigationMixin:Collect()
 	-- Down from the window's last frame stays in the list; right is the way to the details.
 	if previous then self:Set(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous) end
 	if top == self.panel.Filters.arrow then self:ArrowDown() end
-	if not self.panel.selected then return 0, 0 end
+	if not self.panel.selected then return end
 	local into = details.Output
-	local first, rowCount = nil, 0
+	local first
 	for index = low, high do
 		local frame = frames[index]
 		if frame and frame:IsShown() then
 			self:Set(frame, SMART_NAV_INPUT_DIRECTION.RIGHT, into) -- a heading leads right too
-			if frame.recipe then
-				rowCount = rowCount + 1
-				first = first or frame
-			end
+			first = first or frame.recipe and frame
 		end
 	end
 	-- The cursor's row may lie past the window (a wheel or
@@ -475,7 +468,7 @@ function ns.NavigationMixin:Collect()
 		self:Set(cursor, SMART_NAV_INPUT_DIRECTION.RIGHT, into)
 	end
 	local back = self:BackFrame() or first
-	if not back then return rowCount, 0 end
+	if not back then return end
 	-- Reagents walk in order and end at Show Map: a reagent scrolled out of view is farther
 	-- than something on screen, so left to itself the d-pad would leave the details.
 	previous = details.Output
@@ -496,7 +489,7 @@ function ns.NavigationMixin:Collect()
 	else
 		self:Set(previous, SMART_NAV_INPUT_DIRECTION.DOWN, previous)
 	end
-	local count = self:PointBack(back)
+	self:PointBack(back)
 	-- Nothing lies right of the other controls (the panel is the rightmost window);
 	-- left to itself, the d-pad would reach up and right into the list.
 	self:Set(details.Output, SMART_NAV_INPUT_DIRECTION.RIGHT, firstControl or details.Output)
@@ -518,7 +511,6 @@ function ns.NavigationMixin:Collect()
 		end
 		self:HoldOnScroll(pins.placeMenu.scroll, secure)
 	end
-	return rowCount, count
 end
 
 -- After a stick scroll Blizzard reselects among the scroll frame's own buttons, the places' plain entries, never their
@@ -576,7 +568,7 @@ function ns.NavigationMixin:Sync()
 	local navStarted = debugprofilestop()
 	--@end-debug@
 	self.run = self.run + 1
-	local rowCount, backCount = self:Collect()
+	self:Collect()
 	for frame, directions in pairs(self.set) do
 		local mark = self.mark[frame]
 		for direction in pairs(directions) do
@@ -589,10 +581,6 @@ function ns.NavigationMixin:Sync()
 	--@debug@
 	ns.Perf("panel nav sync whole", navStarted)
 	--@end-debug@
-	if rowCount ~= self.navSetRows or backCount ~= self.navSetBack then
-		self.navSetRows, self.navSetBack = rowCount, backCount
-		ns.toolkit:Trace(ns.module, "nav set", "rows", rowCount, "controls_back", backCount)
-	end
 end
 
 -- The panel's own FrameGlow, from PortraitFrameTemplate, shows while the Professions window's does,

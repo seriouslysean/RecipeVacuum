@@ -53,6 +53,8 @@
 - `/recipevacuum help` lists them, and a tagged build has none.
 - `/boltgrip log` shows each addon's run, `log all` the last 20,000 lines, and `log clear` empties them.
 - The log records loot, quest, vendor and trainer sources and every sharing step (`SHARE` lines), written at `/reload` or logout.
+- Log a vendor, trainer or gossip visit once per NPC a session.
+- Log a window's close only when it counted a recipe, waited for one or was not open.
 - `mockranks` adds rank sources for the session, over the recorded ones, so the list's rank rows and their details can be checked without a trainer: Expert Cooking and First Aid books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the open profession's next rank. A second run adds nothing more, and a reload drops them. It is in a debug block that a tagged build keeps, but a tester build registers no development commands, so only the working build offers it.
 
 ## Tools

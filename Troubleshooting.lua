@@ -428,32 +428,33 @@ handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 	toolkit:Trace(ns.module, "loot history", "encounter", encounter, "key", key, "item", item)
 end
 -- Vendors and trainers are recorded on window open, so the
--- watch logs the visit: who and how many items or services.
--- Only the Recipe class is recorded, so the visit counts its items by class, and only a Recipe item gets its own line.
+-- watch logs the visit once per NPC a session: who and how many items or services.
+-- Only the Recipe class is recorded, so the visit counts its items by class.
 -- The recipe check is that class check (Sources.lua, ns.IsRecipeItem): the two cannot disagree.
+-- The vendor's faction answers an open question (docs/design.md, "Saves, sharing and speed").
+local function NewVisit(kind)
+	return NewShape(kind, (select(2, toolkit.GUID(UnitGUID("npc")))))
+end
 handlers.MERCHANT_SHOW = function()
-	local recipes, byClass, classes, recipeItems = 0, {}, {}, {}
+	local recipes, byClass, classes = 0, {}, {}
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
 		local class = itemID and select(6, C_Item.GetItemInfoInstant(itemID)) or "none"
 		if not byClass[class] then classes[#classes + 1] = class end
 		byClass[class] = (byClass[class] or 0) + 1
-		if IsRecipeItem(itemID) then
-			recipes = recipes + 1
-			recipeItems[#recipeItems + 1] = index
-		end
+		if IsRecipeItem(itemID) then recipes = recipes + 1 end
 	end
-	table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
-	for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
-	toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
-		"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
-	for _, index in ipairs(recipeItems) do
-		toolkit:Trace(ns.module, "vendor item", "n", index, "id", GetMerchantItemID(index), "link", (Describe(GetMerchantItemLink(index))))
+	if NewVisit("vendor") then
+		table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
+		for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
+		toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
+			"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
 	end
 	WatchFound(recipes)
 end
 -- To tell an NPC that only talks from one that sells, trains or gives quests.
 handlers.GOSSIP_SHOW = function()
+	if not NewVisit("gossip") then return end
 	local options = {}
 	for _, option in ipairs(C_GossipInfo.GetOptions()) do
 		table.insert(options, Describe(option.name))
@@ -462,6 +463,7 @@ handlers.GOSSIP_SHOW = function()
 		"quests", C_GossipInfo.GetNumAvailableQuests(), "options", #options > 0 and table.concat(options, "; ") or "none", Where())
 end
 handlers.TRAINER_SHOW = function()
+	if not NewVisit("trainer open") then return end
 	toolkit:Trace(ns.module, "trainer open", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
 		"faction", (UnitFactionGroup("npc")), "profession_trainer", IsTradeskillTrainer() and true or false,
 		"services", GetNumTrainerServices(), Where())
