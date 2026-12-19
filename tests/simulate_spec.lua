@@ -5614,10 +5614,10 @@ describe("simulation", function()
 				end
 				local ok, err = pcall(function()
 					local recipe = { recipeID = 9704, name = "x", isRank = true }
-					local _, before = pns.DetailsMixin.Data({}, recipe, { skillLevel = 0 })
+					local _, keyBefore = pns.DetailsMixin.Data({}, recipe, { skillLevel = 0 })
 					label = "Kam Deepfury (Area41)"
-					local _, after = pns.DetailsMixin.Data({}, recipe, { skillLevel = 0 })
-					assert(before ~= after, "the key did not change with the pin's name")
+					local _, keyAfter = pns.DetailsMixin.Data({}, recipe, { skillLevel = 0 })
+					assert(keyBefore ~= keyAfter, "the key did not change with the pin's name")
 				end)
 				pns.SourceRows = realRows
 				assert(ok, err)
