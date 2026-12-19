@@ -91,13 +91,11 @@ L["Opens a window of every recipe source you found, ready to copy."] = true
 
 -- Tooltips (Sources.lua)
 L["Trainer"] = true
-L["Zone Drop"] = true
-L["Seen %d time"] = true
-L["Seen %d times"] = true
-L["from %d creature"] = true
-L["from %d creatures"] = true
-L["in %d zone"] = true
-L["in %d zones"] = true
+L["Several"] = true
+L["Many"] = true
+L["Seen in %d areas"] = true
+L["Seen in %d zones"] = true
+L["Seen in %d zones on %d continents"] = true
 L["and %d more"] = true
 
 -- Chat (Core.lua)

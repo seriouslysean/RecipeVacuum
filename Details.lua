@@ -384,9 +384,12 @@ function ns.PinsMixin:ShowTooltip(control)
 	ns.OwnTooltip(control)
 	if self.combat then GameTooltip_AddErrorLine(GameTooltip, ERR_NOT_IN_COMBAT) end
 	if #control.sources == 0 and control.recipeInfo then
-		ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true)
+		ns.AddSourceLines(GameTooltip, control.recipeInfo, true)
 	else
-		for _, source in ipairs(control.sources) do ns.AddSourceLine(GameTooltip, source.label, source.place) end
+		for _, source in ipairs(control.sources) do
+			ns.AddSourceLine(GameTooltip, source.label, source.place)
+			if source.note then GameTooltip_AddColoredLine(GameTooltip, source.note, GRAY_FONT_COLOR, false) end
+		end
 	end
 	-- A town is only a place, never a source line: with one, its name is said here, as the list of several says it.
 	if control.single and control.single.pinOnly then ns.AddSourceLine(GameTooltip, control.single.label) end
@@ -870,10 +873,10 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 			parts[#parts + 1] = ("%d:%d:%d:%s"):format(entry.itemID, entry.have, entry.need, entry.name or "")
 		end
 	end
-	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s"):format(source.label, source.place or "") end
+	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s-%s"):format(source.label, source.place or "", source.note or "") end
 	for _, source in ipairs(data.places) do
 		local target = source.target
-		parts[#parts + 1] = ("%s+%d:%s:%s:%s"):format(source.label, target.mapID, target.x, target.y, source.place or "")
+		parts[#parts + 1] = ("%s+%d:%s:%s:%s:%s"):format(source.label, target.mapID, target.x, target.y, source.place or "", source.note or "")
 	end
 	parts[#parts + 1] = ("%s:%d"):format(recipeInfo.requiredSkill or "", profession.skillLevel or 0)
 	return data, table.concat(parts, ",")

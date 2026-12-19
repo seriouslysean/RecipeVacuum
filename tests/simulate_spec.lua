@@ -59,7 +59,7 @@ describe("simulation", function()
 		issecretvalue = function() return false end
 		Enum = { TooltipDataType = { Item = 0, Spell = 1 }, ItemClass = { Recipe = 9 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
 		  ItemRecipeSubclass = { Tailoring = TAILORING_PATTERN },
-		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {} }
+		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {}, UIMapType = { Continent = 2 } }
 		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end,
 			GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end }
 		IsInInstance = function() return place.instance ~= nil, place.instance and "party" or "none" end
@@ -68,7 +68,7 @@ describe("simulation", function()
 		CreateVector2D = function(x, y) return { x = x, y = y } end
 		GetRealZoneText = function(id) return id and "Instance" .. id or "Zone text" end -- with no ID, the zone the player is in
 		C_Map.GetAreaInfo = function(id) return "Area" .. id end
-		BATTLE_PET_SOURCE_1, TRANSMOG_SOURCE_4 = "Drop", "World Drop"
+		BATTLE_PET_SOURCE_1, TRANSMOG_SOURCE_4, WORLD = "Drop", "World Drop", "World"
 		strcmputf8i = strcmputf8i or function(a, b) return a < b and -1 or (a > b and 1 or 0) end
 		function tostringall(...) local out = {} for i = 1, select("#", ...) do out[i] = tostring((select(i, ...))) end return unpack(out) end
 		function strjoin(sep, ...) return table.concat({ ... }, sep) end
@@ -84,7 +84,7 @@ describe("simulation", function()
 			tooltipPostCalls[kind] = earlier and function(...) earlier(...); fn(...) end or fn
 		end }
 		C_Spell = { GetSpellName = function() return "Fishing" end }
-		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
+		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end, RequestLoadQuestByID = function() end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
 		BUTTON_LAG_AUCTIONHOUSE, CLUB_FINDER_ANY_FLAG, FACTION_NEUTRAL, UNKNOWN = "Auction House", "Any", "Neutral", UNKNOWN or "Unknown"
@@ -170,21 +170,46 @@ describe("simulation", function()
 		db = a.db
 		assert(db.schema == 29, "schema is 29")
 	end)
-	-- Fails if a drop's heading ends without its colon, or a zone drop's, which names its place, gets a second one.
-	it("a drop's heading ends with one colon", function()
-		local world, zone = a.DropHeading({ scope = "world" }), a.DropHeading({ scope = "zone", place = { kind = "map", id = 1429 } })
-		assert(world:sub(-1) == ":" and select(2, world:gsub(":", "")) == 1, "world drop heading " .. world)
-		assert(zone:sub(-7) == "Map1429" and select(2, zone:gsub(":", "")) == 1, "zone drop heading " .. zone)
+	-- Fails if the creature side does not read the name, then Several, then Many, by creature types alone.
+	it("a drop's creature side widens from its name to Several to Many", function()
+		for _, case in ipairs({ { types = 1, want = "Drop: NPC1" }, { types = 2, want = "Drop: Several" },
+			{ types = 4, want = "Drop: Several" }, { types = 5, want = "Drop: Many" } }) do
+			local entries = {}
+			for npc = 1, case.types do entries[#entries + 1] = { kind = "drop", npc = npc, map = 1429, area = 41 } end
+			db.npcs[1] = db.npcs[1] or { name = "NPC1", positions = {} }
+			local label = a.PlainText(a.KindText("drop", a.DropScope(entries).label))
+			assert(label == case.want, case.types .. " types: " .. label)
+		end
 	end)
-	-- Fails if a zone drop's heading is gold through its place, or a world drop's loses its gold key.
-	it("a drop's heading is a gold key and a white place", function()
-		local gold, white = NORMAL_FONT_COLOR.WrapTextInColorCode, HIGHLIGHT_FONT_COLOR.WrapTextInColorCode
-		NORMAL_FONT_COLOR.WrapTextInColorCode = function(_, text) return "{gold " .. text .. "}" end
-		HIGHLIGHT_FONT_COLOR.WrapTextInColorCode = function(_, text) return "{white " .. text .. "}" end
-		local world, zone = a.DropHeadingText({ scope = "world" }), a.DropHeadingText({ scope = "zone", place = { kind = "map", id = 1429 } })
-		NORMAL_FONT_COLOR.WrapTextInColorCode, HIGHLIGHT_FONT_COLOR.WrapTextInColorCode = gold, white
-		assert(world:match("^{gold [^{}]+:}$"), "world drop heading " .. world)
-		assert(zone:match("^{gold [^{}]+:} {white Map1429}$"), "zone drop heading " .. zone)
+	-- Fails if the place side is not the narrowest place holding every sighting, if it widens with the creature count,
+	-- or if a widened place has no note saying how many places it stands for.
+	it("a drop's place side is the narrowest that holds every sighting, with a note once it widens", function()
+		local maps = { [11] = { name = "Elwynn", parentMapID = 1 }, [12] = { name = "Westfall", parentMapID = 1 },
+			[21] = { name = "Durotar", parentMapID = 2 }, [1] = { mapID = 1, name = "Eastern Kingdoms", mapType = 2 },
+			[2] = { mapID = 2, name = "Kalimdor", mapType = 2 } }
+		local getMapInfo = C_Map.GetMapInfo
+		C_Map.GetMapInfo = function(id) return maps[id] end
+		local ok, err = pcall(function()
+			for _, case in ipairs({
+				{ name = "one area", seen = { { 11, 41 }, { 11, 41 } }, place = "Area41" },
+				{ name = "one dungeon", seen = { { nil, nil, 36 }, { nil, nil, 36 } }, place = "Instance36" },
+				{ name = "areas of one zone", seen = { { 11, 41 }, { 11, 42 }, { 11, 43 } }, place = "Elwynn", note = "Seen in 3 areas" },
+				{ name = "zones of one continent", seen = { { 11, 41 }, { 12, 50 } }, place = "Eastern Kingdoms", note = "Seen in 2 zones" },
+				{ name = "two continents", seen = { { 11, 41 }, { 12, 50 }, { 21, 60 } }, place = "World", note = "Seen in 3 zones on 2 continents" },
+			}) do
+				for _, npc in ipairs({ 1, 2 }) do -- one creature type or two: the place is the same
+					local entries = {}
+					for _, spot in ipairs(case.seen) do
+						entries[#entries + 1] = { kind = "drop", npc = npc == 1 and 1 or #entries + 1, map = spot[1], area = spot[2], instance = spot[3] }
+					end
+					local scope = a.DropScope(entries)
+					assert(scope.place == case.place and scope.note == case.note,
+						case.name .. ": " .. tostring(scope.place) .. " | " .. tostring(scope.note))
+				end
+			end
+		end)
+		C_Map.GetMapInfo = getMapInfo
+		assert(ok, err)
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -1361,15 +1386,15 @@ describe("simulation", function()
 			kill("Creature-0-1-0-1-900-A", 42)
 			assert(#d.db.found.items[2000] == 2, "the same creature in another subzone is a separate sighting")
 		end)
-		it("one creature is a single-creature drop", function()
-			local single = d.DropScope(d.db.found.items[2000])
-			assert(single.scope == "single" and single.times == 3 and single.creatures == 1 and single.places == 1,
-				"one creature is a single-creature drop")
+		it("one creature in two subzones is its name in their zone", function()
+			local scope = d.DropScope(d.db.found.items[2000])
+			assert(scope.label ~= "Several" and scope.times == 3 and scope.creatures == 1 and scope.place == "Map1429",
+				"one creature in two subzones is its name in their zone")
 		end)
-		it("two creatures in one zone is a zone drop", function()
+		it("two creatures in one zone are Several", function()
 			kill("Creature-0-1-0-1-901-B", 41)
-			local zone = d.DropScope(d.db.found.items[2000])
-			assert(zone.scope == "zone" and zone.place.kind == "map" and zone.place.id == 1429, "two creatures in one zone is a zone drop")
+			local scope = d.DropScope(d.db.found.items[2000])
+			assert(scope.label == "Several" and scope.place == "Map1429", "two creatures in one zone are Several")
 		end)
 		it("a dungeon drop keeps the dungeon, not the subzone", function()
 			kill("Creature-0-1-0-1-902-C", nil, 36)
@@ -1677,7 +1702,7 @@ describe("simulation", function()
 				local lines = {}
 				local saveLine = GameTooltip_AddColoredDoubleLine
 				GameTooltip_AddColoredDoubleLine = function(_, left, right) lines[#lines + 1] = left .. "|" .. right end
-				local tipOk, tipErr = pcall(run.AddSourceLines, GameTooltip, { recipeID = 1, name = "x" }, false, true)
+				local tipOk, tipErr = pcall(run.AddSourceLines, GameTooltip, { recipeID = 1, name = "x" }, true)
 				GameTooltip_AddColoredDoubleLine = saveLine
 				assert(tipOk, tipErr)
 				assert(#lines == 1 and lines[1] == neutral .. "|" .. FACTION_NEUTRAL,
@@ -2077,10 +2102,6 @@ describe("simulation", function()
 			assert(Lines(said) == "1 recipe heard from your group! | Analysis complete! 1 source identified in Instance36! | "
 				.. "Signal received! 1 source siphoned from friends!", "said " .. Lines(said))
 		end)
-		it("three zones is a world drop", function()
-			local world = d.DropScope({ { kind = "drop", npc = 1, map = 1 }, { kind = "drop", npc = 2, map = 2 }, { kind = "drop", npc = 3, map = 3 } })
-			assert(world.scope == "world" and world.places == 3, "three zones is a world drop")
-		end)
 		it("a shared drop carries its subzone, its own spot and its count", function()
 			local sent = d.share:Since(0, math.huge)
 			local wired
@@ -2267,7 +2288,7 @@ describe("simulation", function()
 				selfFound, noted, named = true, 0, 0
 				b.SummarizeSources(summary)
 				assert(summary.sourceTypes == nil, "a self-found character's row is marked with a source its tooltip does not name")
-				b.AddSourceLines({}, { recipeID = RECIPE }, true)
+				b.AddSourceLines({}, { recipeID = RECIPE })
 				assert(noted == 0 and named == 0 and #b.SourceRows({ recipeID = RECIPE }) == 0,
 					"a self-found character is sent to the auction house, or shown the vendor")
 				selfFound = false
@@ -2276,7 +2297,7 @@ describe("simulation", function()
 				b.db.met.items[TRADED] = nil
 			end
 			noted, named = 0, 0
-			if case.shown then b.AddSourceLines({}, { recipeID = RECIPE }, true) end
+			if case.shown then b.AddSourceLines({}, { recipeID = RECIPE }) end
 			local auctionRows = b.SourceRows({ recipeID = RECIPE })
 			local want = case.shown == RIVAL
 			assert(noted == (want and 1 or 0) and (auctionRows[1] ~= nil and auctionRows[1].label == NOTE and auctionRows[1].place == FACTION_NEUTRAL) == want, case.name .. ": the auction house's line")
@@ -2294,7 +2315,7 @@ describe("simulation", function()
 			{ name = "self-found", item = TRADED, selfFound = true } }) do
 			b.db.recipeItems[RECIPE] = { case.item }
 			selfFound, lines, marked = case.selfFound or false, {}, 0
-			b.AddSourceLines({}, { recipeID = RECIPE }, true)
+			b.AddSourceLines({}, { recipeID = RECIPE })
 			local pinRows = b.SourceRows({ recipeID = RECIPE })
 			local line, row = lines[1], pinRows[1]
 			assert(b.HasSourceLines({ recipeID = RECIPE }) == (case.any or false), case.name .. ": HasSourceLines disagrees with the lines")
@@ -2324,8 +2345,8 @@ describe("simulation", function()
 		end
 	end)
 	-- Fails if a tooltip's source line is not the kind keyed before the name with the place on the right, shows map
-	-- coordinates, or if the trainer's skill requirement is not Blizzard's one line, red while the character's skill is short.
-	it("a source line is key, value and place, with no coordinates, and its requirement is red while unmet", function()
+	-- coordinates, or adds the trainer's skill requirement, which the details show.
+	it("a source line is key, value and place, with no coordinates and no requirement line", function()
 		local TRAINER, RECIPE = 7001, 9702
 		local saved = { tip = GameTooltip_AddColoredDoubleLine, line = GameTooltip_AddColoredLine, professions = Professions,
 			skill = ITEM_MIN_SKILL, red = RED_FONT_COLOR, gray = GRAY_FONT_COLOR }
@@ -2339,16 +2360,57 @@ describe("simulation", function()
 		local ok, err = pcall(function()
 			for _, case in ipairs({ { skill = 100, color = RED_FONT_COLOR }, { skill = 125, color = GRAY_FONT_COLOR } }) do
 				doubles, lines, skill = {}, {}, case.skill
-				b.AddSourceLines({}, { recipeID = RECIPE }, true, true)
+				b.AddSourceLines({}, { recipeID = RECIPE }, true)
 				assert(#doubles == 1 and doubles[1][1] == "Trainer: Trainer Name" and doubles[1][2] == "Area35",
 					"source line " .. tostring(doubles[1] and doubles[1][1]) .. " | " .. tostring(doubles[1] and doubles[1][2]))
-				assert(#lines == 1 and lines[1][1] == "Requires Tailoring (125)" and lines[1][2] == case.color,
-					case.skill .. ": requirement line " .. tostring(lines[1] and lines[1][1]))
+				assert(#lines == 0, case.skill .. ": requirement line " .. tostring(lines[1] and lines[1][1]))
 			end
 		end)
 		b.db.npcs[TRAINER], b.db.found.recipes[RECIPE] = nil, nil
 		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, Professions = saved.tip, saved.line, saved.professions
 		ITEM_MIN_SKILL, RED_FONT_COLOR, GRAY_FONT_COLOR = saved.skill, saved.red, saved.gray
+		assert(ok, err)
+	end)
+	-- Fails if a drop seen in two zones is not one line with their continent and a note, or its spots are not each a
+	-- place on Map Pin's list; or if one spot is not the drop line's own pin, with no note.
+	it("a drop is one line, widened to the place holding every spot, and each spot is a place on Map Pin", function()
+		local NPC, RECIPE = 7101, 9703
+		local maps = { [11] = { name = "Elwynn", parentMapID = 1 }, [12] = { name = "Westfall", parentMapID = 1 },
+			[1] = { mapID = 1, name = "Eastern Kingdoms", mapType = 2 } }
+		local saved = { tip = GameTooltip_AddColoredDoubleLine, line = GameTooltip_AddColoredLine, map = C_Map.GetMapInfo,
+			pin = C_Map.CanSetUserWaypointOnMap }
+		local doubles, lines = {}, {}
+		GameTooltip_AddColoredDoubleLine = function(_, left, right) doubles[#doubles + 1] = { b.PlainText(left), right } end
+		GameTooltip_AddColoredLine = function(_, text) lines[#lines + 1] = text end
+		C_Map.GetMapInfo, C_Map.CanSetUserWaypointOnMap = function(id) return maps[id] end, function() return true end
+		b.db.npcs[NPC] = { name = "Kam Deepfury", positions = {} }
+		b.db.found.recipes[RECIPE] = { { kind = "drop", npc = NPC, map = 11, area = 41, x = 0.1, y = 0.2, seen = now },
+			{ kind = "drop", npc = NPC, map = 12, area = 50, x = 0.3, y = 0.4, seen = now } }
+		local ok, err = pcall(function()
+			b.AddSourceLines({}, { recipeID = RECIPE }, true)
+			assert(#doubles == 1 and doubles[1][1] == "Drop: Kam Deepfury" and doubles[1][2] == "Eastern Kingdoms"
+				and #lines == 1 and lines[1] == "Seen in 2 zones", "two zones: " .. tostring(doubles[1] and doubles[1][2]) .. " | " .. tostring(lines[1]))
+			local dropRows = b.SourceRows({ recipeID = RECIPE })
+			assert(#dropRows == 3 and dropRows[1].note == "Seen in 2 zones" and not dropRows[1].target
+				and dropRows[2].pinOnly and dropRows[2].target and dropRows[3].pinOnly and dropRows[3].target, "two spots are two places on the list")
+			table.remove(b.db.found.recipes[RECIPE])
+			dropRows = b.SourceRows({ recipeID = RECIPE })
+			assert(#dropRows == 1 and dropRows[1].target and dropRows[1].place == "Area41" and not dropRows[1].note, "one spot is the line's own pin")
+		end)
+		b.db.npcs[NPC], b.db.found.recipes[RECIPE] = nil, nil
+		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine = saved.tip, saved.line
+		C_Map.GetMapInfo, C_Map.CanSetUserWaypointOnMap = saved.map, saved.pin
+		assert(ok, err)
+	end)
+	-- Fails if a quest whose title the client has not loaded shows its number, or is asked for more than once.
+	it("a quest's title not yet loaded reads Unknown and is asked for once", function()
+		local saved, asked = C_QuestLog, 0
+		C_QuestLog = { GetTitleForQuestID = function() return nil end, RequestLoadQuestByID = function() asked = asked + 1 end }
+		local ok, err = pcall(function()
+			local first, second = b.SourceInfo({ kind = "quest", quest = 4161 }), b.SourceInfo({ kind = "quest", quest = 4161 })
+			assert(first == UNKNOWN and second == UNKNOWN and asked == 1, tostring(first) .. " asked " .. asked)
+		end)
+		C_QuestLog = saved
 		assert(ok, err)
 	end)
 	-- A received recipe item links to the recipe its tooltip data names once loaded. Fails if a link is made early, from anything but that ID, or for an item that teaches nothing.
