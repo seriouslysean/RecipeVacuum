@@ -837,7 +837,9 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	end
 	ns.SortPlaces(data.places)
 	for _, list in ipairs({ data.places, data.plain }) do
-		for _, source in ipairs(list) do data.sources[#data.sources + 1] = source end
+		for _, source in ipairs(list) do
+			if not source.pinOnly then data.sources[#data.sources + 1] = source end
+		end
 	end
 	-- A rank's spell text is empty until its data loads; the rank's name waits for it and redraws (Ranks.lua, RankName).
 	if recipeInfo.isRank and recipeInfo.spellID then data.description = C_Spell.GetSpellDescription(recipeInfo.spellID) or "" end

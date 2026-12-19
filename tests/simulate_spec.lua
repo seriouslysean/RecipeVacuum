@@ -87,7 +87,7 @@ describe("simulation", function()
 		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
-		BUTTON_LAG_AUCTIONHOUSE, CLUB_FINDER_ANY_FLAG, UNKNOWN = "Auction House", "Any", UNKNOWN or "Unknown"
+		BUTTON_LAG_AUCTIONHOUSE, CLUB_FINDER_ANY_FLAG, FACTION_NEUTRAL, UNKNOWN = "Auction House", "Any", "Neutral", UNKNOWN or "Unknown"
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end
@@ -1624,8 +1624,8 @@ describe("simulation", function()
 		-- Fails if an auctioneer is not kept with the faction the game reads, is kept with Track Personal Finds off, if an
 		-- auctioneer of the player's own faction becomes an auction row, if a zone's row does not pin its lowest NPC ID
 		-- whatever the order of visits, if zones are not one row each in place order, or if no visit loses the placeless row.
-		-- Also fails if the line is not "Auction House:" and the town, or the town, before any, Unknown, with the other
-		-- faction's name on the right and no crest.
+		-- Also fails if the tooltip's one line is not "Auction House: Neutral" with nothing on the right, if a town is a
+		-- source line, or if Map Pin's places are not the towns in order.
 		it("an auctioneer of no faction of the player's is kept, and its zone's lowest ID is the auction row's pin", function()
 			local run = bootRun()
 			local visit
@@ -1662,18 +1662,29 @@ describe("simulation", function()
 				assert(kept[9999] == nil, "an auctioneer is kept with Track Personal Finds off")
 				run.options.selfFound = true
 				local auctionRows = run.AuctionRows({ { npc = 4577 } })
+				local neutral = "Auction House: " .. FACTION_NEUTRAL
+				assert(auctionRows[1].label == neutral and auctionRows[1].place == nil and auctionRows[1].target == nil
+					and not auctionRows[1].pinOnly, "the first row is not the Neutral line: " .. tostring(auctionRows[1].label))
 				local shown = {}
-				for _, row in ipairs(auctionRows) do
+				for index = 2, #auctionRows do
+					local row = auctionRows[index]
 					shown[#shown + 1] = ("%s@%s"):format(tostring(row.town), tostring(row.target and row.target.x))
-					assert(row.label == "Auction House: " .. row.town and row.place == FACTION_HORDE and row.target.place == row.town,
-						"the line is not the town keyed by the auction house with the faction on the right: " .. row.label)
+					assert(row.pinOnly and row.label == "Auction House (" .. row.town .. ")" and row.target.place == row.town,
+						"a town is not a pin-only place: " .. row.label)
 				end
-				assert(table.concat(shown, ",") == "Area35@0.2,Map1446@0.6", "auctionRows: " .. table.concat(shown, ","))
+				assert(table.concat(shown, ",") == "Area35@0.2,Map1446@0.6", "towns: " .. table.concat(shown, ","))
+				local lines = {}
+				local saveLine = GameTooltip_AddColoredDoubleLine
+				GameTooltip_AddColoredDoubleLine = function(_, left, right) lines[#lines + 1] = left .. "|" .. right end
+				local tipOk, tipErr = pcall(run.AddSourceLines, GameTooltip, { recipeID = 1, name = "x" }, false, true)
+				GameTooltip_AddColoredDoubleLine = saveLine
+				assert(tipOk, tipErr)
+				assert(#lines == 1 and lines[1]:find(FACTION_NEUTRAL, 1, true) and lines[1]:sub(-1) == "|",
+					"the tooltip is not one Neutral line: " .. table.concat(lines, " / "))
 				for npcID in pairs(kept) do kept[npcID] = nil end
 				auctionRows = run.AuctionRows({ { npc = 4577 } })
-				assert(#auctionRows == 1 and auctionRows[1].town == nil and auctionRows[1].target == nil
-					and auctionRows[1].label == "Auction House: " .. UNKNOWN and auctionRows[1].place == FACTION_HORDE,
-					"no visit loses the row naming no town")
+				assert(#auctionRows == 1 and auctionRows[1].label == neutral and auctionRows[1].target == nil,
+					"no visit loses the Neutral line")
 			end)
 			UnitFactionGroup, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = saved.faction, saved.best, saved.spot
 			CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap, C_PlayerInfo, run.OtherFactionOnly = saved.markup, saved.pin, saved.info, saved.other
@@ -2183,16 +2194,16 @@ describe("simulation", function()
 	end)
 	-- Fails if a recipe only the other faction sells has no source while a copy can be traded, or has one when none can; if
 	-- that vendor stays beside a source of the player's own; if the vendor is listed or offered on Map Pin; or if the player's
-	-- own source, found later, no longer counts as the recipe's first. Also fails if the auction house's line, that faction's
-	-- name on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
+	-- own source, found later, no longer counts as the recipe's first. Also fails if the "Auction House: Neutral" line, with
+	-- nothing on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
 	-- holds a mark.
-	it("the other faction's vendor is one auction house line, the faction on its right, for a tradable recipe with no other source", function()
+	it("the other faction's vendor is one Auction House: Neutral line for a tradable recipe with no other source", function()
 		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
 		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
-		local NOTE = "Auction House: " .. UNKNOWN
+		local NOTE = "Auction House: " .. FACTION_NEUTRAL
 		local selfFound, noted, named, marked, lines = false, 0, 0, 0, {}
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
 			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture, gray = GRAY_FONT_COLOR }
@@ -2200,7 +2211,7 @@ describe("simulation", function()
 		for _, name in ipairs(client.tip) do
 			client[name] = G[name] or false
 			G[name] = function(_, text, right, color)
-				if text == NOTE and right == FACTION_HORDE then noted = noted + 1 end
+				if text == NOTE and right == "" then noted = noted + 1 end
 				if name ~= "GameTooltip_SetTitle" then lines[#lines + 1] = { text = text, right = right, color = color } end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
 				if type(text) == "string" and (text:find("<", 1, true) or text:find("|T", 1, true) or text:find("|A", 1, true)) then marked = marked + 1 end
@@ -2222,7 +2233,7 @@ describe("simulation", function()
 			assert(#sources == (case.shown and 1 or 0) and (not case.shown or sources[1].npc == case.shown), case.name)
 			if case.shown == RIVAL then
 				local pinRows = b.SourceRows({ recipeID = RECIPE })
-				assert(#pinRows == 1 and pinRows[1].label == NOTE and pinRows[1].place == FACTION_HORDE and not pinRows[1].target,
+				assert(#pinRows == 1 and pinRows[1].label == NOTE and pinRows[1].place == nil and not pinRows[1].target,
 					"Map Pin offers the other faction's vendor, or no auction house line")
 				-- Fails if the row carries the vendor's mark and box, not the other faction's.
 				local summary = { recipeID = RECIPE }
@@ -3536,6 +3547,25 @@ describe("simulation", function()
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			assert(pinned and pinned.target.x == 0.75 and pinned.target.y == 0.125,
 				"Map Pin is on " .. tostring(pinned and pinned.target.x) .. ", " .. tostring(pinned and pinned.target.y))
+		end)
+		-- Fails if a pin-only row, an auction house's town, is a source line on Map Pin's tooltip, or is missing from its places.
+		it("Map Pin lists the towns and keeps the Neutral line its one source", function()
+			local sourceRows, details = pns.SourceRows, pns.panel.Details
+			local function Town(name, x)
+				local label = "Auction House (" .. name .. ")"
+				return { label = label, town = name, pinOnly = true, target = { label = label, place = name, mapID = 1434, x = x, y = 0.5 } }
+			end
+			pns.SourceRows = function() return { { label = "Auction House: Neutral" }, Town("Booty Bay", 0.2), Town("Everlook", 0.6) } end
+			local ok, err = pcall(function()
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				local more = details.Pins.mapMore
+				assert(#more.sources == 1 and more.sources[1].label == "Auction House: Neutral",
+					("%d sources, the first %s"):format(#more.sources, tostring(more.sources[1] and more.sources[1].label)))
+				assert(#more.places == 2 and more.places[1].pinOnly and more.places[2].pinOnly, #more.places .. " places")
+			end)
+			pns.SourceRows = sourceRows
+			details:Fill(pns.panel.selected, pns.panel.profession)
+			assert(ok, err)
 		end)
 		-- Map Pin's list of places scrolls past Blizzard's menu cap (Details.lua, DROP_SCROLL_EXTENT) and never past the screen.
 		describe("Map Pin's list of places", function()

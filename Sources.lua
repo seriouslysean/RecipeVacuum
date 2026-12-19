@@ -354,29 +354,31 @@ function ns.OtherFactionOnly(entries)
 	return entries and entries[1] and ns.IsOtherFactionNPC(entries[1]) or false
 end
 
--- The source rows shown in place of the other faction's vendors, the faction's name on the right: one per zone this
--- player opened an auction house of no faction of theirs, at its lowest NPC ID, so the same auctioneer wins whatever the
--- order of visits; one naming no town before any. nil for any other recipe, and for a self-found character, whom the
+-- The source rows shown in place of the other faction's vendors: one line, the auction house keyed Neutral, then a
+-- pin-only row for each zone this player opened an auction house of no faction of theirs, at its lowest NPC ID, so the
+-- same auctioneer wins whatever the order of visits. nil for any other recipe, and for a self-found character, whom the
 -- game keeps out of every auction house.
 function ns.AuctionRows(entries)
 	if not ns.OtherFactionOnly(entries) or C_PlayerInfo.IsSelfFoundActive() then return nil end
-	-- The town is the line's name: the auction house is the source, and any auctioneer in it serves.
-	local name, faction = BUTTON_LAG_AUCTIONHOUSE, ns.sourceTypes.faction.label
+	local name = BUTTON_LAG_AUCTIONHOUSE
 	local own, chosen = UnitFactionGroup("player"), {}
 	for npcID, auctioneer in pairs(ns.db.auctioneers) do
 		local mapID = auctioneer.map
 		if auctioneer.faction ~= own and mapID and not (chosen[mapID] and chosen[mapID] < npcID) then chosen[mapID] = npcID end
 	end
-	local rows = {}
+	local towns = {}
 	for mapID, npcID in pairs(chosen) do
-		local auctioneer = ns.db.auctioneers[npcID]
-		local town = ns.PlaceName(auctioneer, C_Map.GetMapInfo(mapID))
-		rows[#rows + 1] = { label = ns.KeyText(name, town), town = town, place = faction, target = C_Map.CanSetUserWaypointOnMap(mapID)
-			and { label = ("%s (%s)"):format(name, town), name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y }
-			or nil }
+		if C_Map.CanSetUserWaypointOnMap(mapID) then
+			local auctioneer = ns.db.auctioneers[npcID]
+			local town = ns.PlaceName(auctioneer, C_Map.GetMapInfo(mapID))
+			local label = ("%s (%s)"):format(name, town)
+			towns[#towns + 1] = { label = label, town = town, pinOnly = true,
+				target = { label = label, name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y } }
+		end
 	end
-	table.sort(rows, function(left, right) return left.town < right.town end)
-	if #rows == 0 then rows[1] = { label = ns.KeyText(name, UNKNOWN), place = faction } end
+	table.sort(towns, function(left, right) return left.town < right.town end)
+	local rows = { { label = ns.KeyText(name, FACTION_NEUTRAL) } }
+	for _, row in ipairs(towns) do rows[#rows + 1] = row end
 	return rows
 end
 
@@ -939,7 +941,9 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 	if ns.OtherFactionOnly(entries) then
 		local rows = ns.AuctionRows(entries)
 		if rows then
-			for _, row in ipairs(rows) do ns.AddSourceLine(tooltip, row.label, row.place) end
+			for _, row in ipairs(rows) do
+				if not row.pinOnly then ns.AddSourceLine(tooltip, row.label, row.place) end
+			end
 			return
 		end
 		entries = nil

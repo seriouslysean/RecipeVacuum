@@ -22,6 +22,7 @@ end
 
 -- Each { label, target, place }: label is a source line's key and value, place its note (ns.AddSourceLine); target is nil
 -- for a source with no place this character can be sent to, shown as plain text.
+-- pinOnly marks a row that is only a place on Map Pin's list, never a source line.
 -- Drops with no one creature are one row naming the scope.
 function ns.SourceRows(recipeInfo)
 	local rows = {}
