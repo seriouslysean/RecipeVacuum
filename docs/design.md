@@ -121,11 +121,11 @@ Build on a departure only once approved.
 - Set no marks or indents in these lines. Blizzard's tooltips use none. Keep marks on the list rows and the filter list.
 - Show no coordinates. Map Pin holds the exact spot.
 - Name a place by one name: the dungeon, else the explored area, else the zone (`ns.PlaceName`). The area is the town or subzone the player knows.
-- Give one creature's drop one keyed line, "Drop:" and its name.
-- Give a zone or world drop one gold heading, then the names under it.
+- Give the creature drops one keyed line ("Drops").
 - Put a source's extras on a gray line under it, as the quest giver's name.
-- Show a trainer's skill requirement as Blizzard's one line, `ITEM_MIN_SKILL`, in gray, or red while the character's skill is short.
+- Show no skill requirement. The details' requirement line shows it.
 - Keep the quest giver's name on a gray line under its quest.
+- Ask for a quest's title when the client has none (`C_QuestLog.RequestLoadQuestByID`). Show `UNKNOWN` until it arrives.
 - Show a specialization lock as the disabled line alone.
 - Show no cost. The price kept is the finder's after a reputation discount.
 
@@ -274,7 +274,11 @@ Build on a departure only once approved.
 
 ### Drops
 
-- Label one creature "Drop", 2 or more in one place "Zone Drop", 3 or more zones "World Drop": the thresholds are our own.
+- Key the line "Drop:". Use the creature's name as the value, "Several" for 2 to 4 creature types, "Many" for 5 or more. The thresholds are our own.
+- Put the narrowest place that holds every sighting on the right: the area or dungeon, the zone, the continent, else `WORLD`.
+- Add a gray note once the place widens: "Seen in 3 areas", "Seen in 4 zones", "Seen in 6 zones on 2 continents".
+- Put each spot a drop was seen at on Map Pin's list. One spot is the drop line's own pin.
+- Keep fishing and container drops on lines of their own.
 - List a dungeon-only drop only when none of the same recipe names its creature there.
 - List a roll kept by zone only when none of the same recipe names its creature on that map, in the roll's area or, with no area read, in any.
 
