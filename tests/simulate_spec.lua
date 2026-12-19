@@ -4345,6 +4345,18 @@ describe("simulation", function()
 			Flush()
 			assert(panel:IsShown(), "the panel is open for the specs after")
 		end)
+		-- Fails if the cursor landing on a forbidden button (a trade window's, say) has any method but IsForbidden called on
+		-- it, which errors in the client (game.md, clean paths), or leaves the panel's zone where the cursor was.
+		it("the cursor on a forbidden button counts as outside the panel and is asked nothing else", function()
+			local nav, saved = pns.panel.Nav, SmartNavigation
+			local forbidden = setmetatable({ IsForbidden = function() return true end },
+				{ __index = function(_, key) error("asked a forbidden button for " .. key) end })
+			SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = forbidden }
+			nav.zone = "list"
+			local ok, err = pcall(nav.Evaluate, nav)
+			SmartNavigation = saved
+			assert(ok and nav.zone == "outside", "zone " .. tostring(nav.zone) .. ": " .. tostring(err))
+		end)
 		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into
 		-- the rank bar past the link button's 2 px, which are clear in both arts: the bar is HIGH strata and draws over it
