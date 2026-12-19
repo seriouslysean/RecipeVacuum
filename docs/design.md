@@ -116,6 +116,7 @@ Build on a departure only once approved.
 - Give each source one double line, as Blizzard's appearance tooltip lists its sources (`Blizzard_FrameXMLUtil/CollectionsUtil.lua:327,354`).
 - Draw every source line as key, value and note: the key in gold with `HEADER_COLON`, the value in white, the note on the right in white (`ns.AddSourceLine`).
 - Use the kind as the key and the source's name as the value. Use one place name as the note.
+- Put a colon after the key when a name or a list follows it. Put none when the value sits on the right, as an item's slot line.
 - Use the same lines in Map Pin's tooltip and list of places.
 - Set no marks or indents in these lines. Blizzard's tooltips use none. Keep marks on the list rows and the filter list.
 - Show no coordinates. Map Pin holds the exact spot.
@@ -259,7 +260,7 @@ Build on a departure only once approved.
 - Leave out an item bound when picked up, bound to a quest or an account, or not in the seed.
 - Never list the vendor.
 - Mark the row with the faction's crest, under its own filter box, not as a vendor's. The auction house may hold any tradable recipe, so it is no source of its own.
-- Show one source line in its place. Its key is "Auction House:" (`BUTTON_LAG_AUCTIONHOUSE`), with `FACTION_NEUTRAL` on the right, where other lines put the place. The game shows no name for a house.
+- Show one source line in its place. Its key is "Auction House" (`BUTTON_LAG_AUCTIONHOUSE`), with `FACTION_NEUTRAL` on the right, where other lines put the place. The game shows no name for a house.
 - Put no crest in the line.
 - Record each auctioneer the player opens (`AUCTION_HOUSE_SHOW`), with the faction the game reads for it. Keep them on this account only.
 - Put each zone with an auctioneer of neither player faction on Map Pin's list of places, named by its town, never as a source line. Pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
@@ -370,7 +371,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Tooltips and windows
 
 - Hover a recipe with another tooltip addon on: do its sources show, once?
-- Hover a recipe only the other faction sells: does the one line read "Auction House:" with Neutral on the right, and does Map Pin list each neutral town visited?
+- Hover a recipe only the other faction sells: does the one line read "Auction House" with Neutral on the right, and does Map Pin list each neutral town visited?
 - Open the guild bank, to see whether a `guild bank read` line follows when its items arrive.
 - Hover a new recipe in the auction house, bank, trade, mail and bags, then close each: does each give a `window closed` line?
 
