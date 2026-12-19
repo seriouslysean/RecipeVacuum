@@ -157,30 +157,37 @@ local DropPlaceName
 -- else the world, and the note says how many places it stands for once it widens. nil with no creature drop.
 -- Fishing and container drops keep their own lines and count toward neither side.
 function ns.DropScope(entries)
-	local creatures, creatureCount, times, first, firstCreature = {}, 0, 0, nil, nil
-	local zones, zoneCount, zoneList = {}, 0, {}
-	local areas, areaCount = {}, 0
+	local sightings, creatures, creatureCount, times, firstCreature = {}, {}, 0, 0, nil
+	local dungeonMaps = {} -- a roll in a dungeon keeps no map; a kill there does
 	for _, observation in ipairs(entries) do
 		if observation.kind == "drop" and not observation.fishing and not observation.container then
-			first = first or observation
+			sightings[#sightings + 1] = observation
 			local creature = observation.npc and ("npc" .. observation.npc) or observation.object and ("object" .. observation.object)
 			if creature and not creatures[creature] then
 				creatures[creature], creatureCount = true, creatureCount + 1
 				firstCreature = firstCreature or observation
 			end
-			local kind, place = DropZone(observation)
-			local zone = kind and (kind .. place) or "none"
-			if not zones[zone] then
-				zones[zone], zoneCount = true, zoneCount + 1
-				zoneList[#zoneList + 1] = { kind = kind, id = place, map = observation.map or (kind == "map" and place) or nil }
-			end
-			local area = zone .. ":" .. tostring(kind ~= "instance" and observation.area or "")
-			if not areas[area] then areas[area], areaCount = true, areaCount + 1 end
+			if observation.instance and observation.map then dungeonMaps[observation.instance] = observation.map end
 			times = times + (observation.count or 1)
 		end
 	end
+	local first = sightings[1]
 	if not first then
 		return nil
+	end
+	local zones, zoneCount, zoneList, areas, areaCount, oneArea = {}, 0, {}, {}, 0, true
+	for _, observation in ipairs(sightings) do
+		local kind, place = DropZone(observation)
+		local zone = kind and (kind .. place) or "none"
+		if not zones[zone] then
+			zones[zone], zoneCount = true, zoneCount + 1
+			zoneList[#zoneList + 1] = { kind = kind, id = place,
+				map = observation.map or dungeonMaps[observation.instance or 0] or (kind == "map" and place) or nil }
+		end
+		-- A sighting with no area read may lie anywhere in its zone.
+		local area = kind == "instance" and zone or observation.area and (zone .. ":" .. observation.area)
+		if area and not areas[area] then areas[area], areaCount = true, areaCount + 1 end
+		if not area then oneArea = false end
 	end
 	local label = ns.SourceLabel(firstCreature or first)
 	if creatureCount >= MANY_CREATURES then
@@ -189,27 +196,31 @@ function ns.DropScope(entries)
 		label = L["Several"]
 	end
 	local scope = { label = label, times = times, creatures = creatureCount }
-	if areaCount == 1 then
+	if zoneCount == 1 and oneArea and areaCount == 1 then
 		scope.place = ns.PlaceName(first, C_Map.GetMapInfo(first.map or first.zone or 0))
 		return scope
 	end
 	if zoneCount == 1 then
 		scope.place = DropPlaceName(zoneList[1].kind, zoneList[1].id)
-		scope.note = L["Seen in %d areas"]:format(areaCount)
+		if areaCount > 1 then scope.note = L["Seen in %d areas"]:format(areaCount) end
 		return scope
 	end
-	local continents, continentCount, continent = {}, 0, nil
+	-- A zone whose continent is not read widens the place to the world but is not counted as a continent.
+	local continents, continentCount, continent, unread = {}, 0, nil, false
 	for _, zone in ipairs(zoneList) do
 		local info = ContinentOf(zone.map)
-		local key = info and info.mapID or ("none" .. tostring(zone.kind) .. tostring(zone.id))
-		if not continents[key] then
-			continents[key], continentCount, continent = true, continentCount + 1, info
+		if not info then
+			unread = true
+		elseif not continents[info.mapID] then
+			continents[info.mapID], continentCount, continent = true, continentCount + 1, info
 		end
 	end
-	if continentCount == 1 and continent then
+	if continentCount == 1 and not unread then
 		scope.place, scope.note = continent.name, L["Seen in %d zones"]:format(zoneCount)
-	else
+	elseif continentCount > 1 and not unread then
 		scope.place, scope.note = WORLD, L["Seen in %d zones on %d continents"]:format(zoneCount, continentCount)
+	else
+		scope.place, scope.note = WORLD, L["Seen in %d zones"]:format(zoneCount)
 	end
 	return scope
 end

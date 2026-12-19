@@ -186,7 +186,7 @@ describe("simulation", function()
 	it("a drop's place side is the narrowest that holds every sighting, with a note once it widens", function()
 		local maps = { [11] = { name = "Elwynn", parentMapID = 1 }, [12] = { name = "Westfall", parentMapID = 1 },
 			[21] = { name = "Durotar", parentMapID = 2 }, [1] = { mapID = 1, name = "Eastern Kingdoms", mapType = 2 },
-			[2] = { mapID = 2, name = "Kalimdor", mapType = 2 } }
+			[2] = { mapID = 2, name = "Kalimdor", mapType = 2 }, [31] = { name = "Deadmines map", parentMapID = 12 } }
 		local getMapInfo = C_Map.GetMapInfo
 		C_Map.GetMapInfo = function(id) return maps[id] end
 		local ok, err = pcall(function()
@@ -196,6 +196,10 @@ describe("simulation", function()
 				{ name = "areas of one zone", seen = { { 11, 41 }, { 11, 42 }, { 11, 43 } }, place = "Elwynn", note = "Seen in 3 areas" },
 				{ name = "zones of one continent", seen = { { 11, 41 }, { 12, 50 } }, place = "Eastern Kingdoms", note = "Seen in 2 zones" },
 				{ name = "two continents", seen = { { 11, 41 }, { 12, 50 }, { 21, 60 } }, place = "World", note = "Seen in 3 zones on 2 continents" },
+				{ name = "a sighting with no area", seen = { { 11, 41 }, { 11 } }, place = "Elwynn" },
+				{ name = "a dungeon roll whose dungeon a kill placed", seen = { { nil, nil, 36 }, { 31, nil, 36 }, { 12, 50 } },
+					place = "Eastern Kingdoms", note = "Seen in 2 zones" },
+				{ name = "a dungeon roll no kill placed", seen = { { nil, nil, 37 }, { 12, 50 } }, place = "World", note = "Seen in 2 zones" },
 			}) do
 				for _, npc in ipairs({ 1, 2 }) do -- one creature type or two: the place is the same
 					local entries = {}
