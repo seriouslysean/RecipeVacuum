@@ -126,11 +126,25 @@ local function CloseWindow(window)
 	Say(window)
 end
 
+-- The bag frames named in Blizzard_UIPanels_Game ContainerFrame.xml.
+local BAG_FRAME_NAMES = { "ContainerFrameCombinedBags" }
+for index = 1, tonumber(NUM_CONTAINER_FRAMES) or 0 do BAG_FRAME_NAMES[#BAG_FRAME_NAMES + 1] = "ContainerFrame" .. index end
+
+-- The frames are read, never IsAnyBagOpen. It builds Blizzard's bag frame list on first use, and the
+-- Gamepad UI empties that list as it starts. Built first from addon code, the list taints the gamepad
+-- bindings made from it, and the first game menu press is blocked (toolkit docs/game.md, D20).
+local function AnyBagShown()
+	for _, name in ipairs(BAG_FRAME_NAMES) do
+		local bagFrame = _G[name]
+		if bagFrame and bagFrame:IsShown() then return true end
+	end
+	return false
+end
+
 -- The bags have no one open or close event and the client does not always send BAG_CLOSED,
--- so their state is asked of IsAnyBagOpen whenever it can have changed.
+-- so their state is read whenever it can have changed.
 local function SyncBags()
-	local open = IsAnyBagOpen()
-	if open then
+	if AnyBagShown() then
 		if not openWindows[BAGS] then OpenWindow(BAGS) end
 	elseif openWindows[BAGS] then
 		CloseWindow(BAGS)
@@ -149,12 +163,10 @@ end
 -- The bag's frame is hidden as the event fires; ask again once the client has settled.
 local QueueBagSync = ns.toolkit:Coalesce(ns.module, SyncBags, nil, "bag sync")
 
--- The bag frames named in Blizzard_UIPanels_Game ContainerFrame.xml; the hooks only read.
+-- The hooks only read.
 local hookedBagFrames = {}
 local function HookBagFrames()
-	local names = { "ContainerFrameCombinedBags" }
-	for index = 1, tonumber(NUM_CONTAINER_FRAMES) or 0 do names[#names + 1] = "ContainerFrame" .. index end
-	for _, name in ipairs(names) do
+	for _, name in ipairs(BAG_FRAME_NAMES) do
 		local bagFrame = _G[name]
 		if bagFrame and not hookedBagFrames[name] then
 			hookedBagFrames[name] = true
