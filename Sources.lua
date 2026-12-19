@@ -380,7 +380,7 @@ function ns.AuctionRows(entries)
 		end
 	end
 	table.sort(towns, function(left, right) return left.town < right.town end)
-	local rows = { { label = ns.KeyText(name, FACTION_NEUTRAL) } }
+	local rows = { { label = ns.KeyText(name), place = FACTION_NEUTRAL } }
 	for _, row in ipairs(towns) do rows[#rows + 1] = row end
 	return rows
 end
@@ -766,8 +766,10 @@ end
 
 -- "Vendor: Kendor Kabonka": the key in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
 -- The value takes the line's own color.
+-- With no value, the key alone, for a line whose value sits on the right.
 function ns.KeyText(key, value)
-	return NORMAL_FONT_COLOR:WrapTextInColorCode(key .. HEADER_COLON) .. " " .. value
+	local text = NORMAL_FONT_COLOR:WrapTextInColorCode(key .. HEADER_COLON)
+	return value and text .. " " .. value or text
 end
 
 function ns.KindText(kind, name)
@@ -924,7 +926,8 @@ end
 function ns.AnyAuctionText(recipeID)
 	for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
 		if ns.seed.tradable[itemID] then
-			return not C_PlayerInfo.IsSelfFoundActive() and ns.KeyText(BUTTON_LAG_AUCTIONHOUSE, CLUB_FINDER_ANY_FLAG) or nil
+			if C_PlayerInfo.IsSelfFoundActive() then return nil end
+			return ns.KeyText(BUTTON_LAG_AUCTIONHOUSE), CLUB_FINDER_ANY_FLAG
 		end
 	end
 	return nil
@@ -964,8 +967,8 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		entries = nil
 	end
 	if not entries then
-		local auction = ns.AnyAuctionText(recipeInfo.recipeID)
-		if auction then ns.AddSourceLine(tooltip, auction) end
+		local auction, where = ns.AnyAuctionText(recipeInfo.recipeID)
+		if auction then ns.AddSourceLine(tooltip, auction, where) end
 		return
 	end
 	for _, kind in ipairs(ns.sourceOrder) do
