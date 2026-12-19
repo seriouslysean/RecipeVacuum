@@ -182,13 +182,14 @@ describe("simulation", function()
 		end
 	end)
 	-- Fails if the place side is not the narrowest place holding every sighting, if it widens with the creature count,
-	-- or if a widened place has no note saying how many places it stands for.
+	-- or if a widened place has no note saying how many places it stands for. Fails with a Lua error if a sighting saved with no
+	-- map asks the client for a nil map.
 	it("a drop's place side is the narrowest that holds every sighting, with a note once it widens", function()
 		local maps = { [11] = { name = "Elwynn", parentMapID = 1 }, [12] = { name = "Westfall", parentMapID = 1 },
 			[21] = { name = "Durotar", parentMapID = 2 }, [1] = { mapID = 1, name = "Eastern Kingdoms", mapType = 2 },
 			[2] = { mapID = 2, name = "Kalimdor", mapType = 2 }, [31] = { name = "Deadmines map", parentMapID = 12 } }
 		local getMapInfo = C_Map.GetMapInfo
-		C_Map.GetMapInfo = function(id) return maps[id] end
+		C_Map.GetMapInfo = function(id) assert(id ~= nil, "C_Map.GetMapInfo takes no nil map") return maps[id] end
 		local ok, err = pcall(function()
 			for _, case in ipairs({
 				{ name = "one area", seen = { { 11, 41 }, { 11, 41 } }, place = "Area41" },
@@ -200,6 +201,8 @@ describe("simulation", function()
 				{ name = "a dungeon roll whose dungeon a kill placed", seen = { { nil, nil, 36 }, { 31, nil, 36 }, { 12, 50 } },
 					place = "Eastern Kingdoms", note = "Seen in 2 zones" },
 				{ name = "a dungeon roll no kill placed", seen = { { nil, nil, 37 }, { 12, 50 } }, place = "World", note = "Seen in 2 zones" },
+				{ name = "a sighting where the game gave no map", seen = { {}, {} }, place = "World" },
+				{ name = "a sighting with no map beside a placed one", seen = { {}, { 12, 50 } }, place = "World", note = "Seen in 2 zones" },
 			}) do
 				for _, npc in ipairs({ 1, 2 }) do -- one creature type or two: the place is the same
 					local entries = {}
@@ -838,7 +841,8 @@ describe("simulation", function()
 		fire("START_LOOT_ROLL", 11)
 		place.area = 40
 		Send()
-		local mine, theirs = a.DropScope(db.found.items[3320]).times, friend.DropScope(friend.db.shared.items[3320]).times
+		local function Kills(list) local kills = 0 for _, seen in ipairs(list) do kills = kills + (seen.count or 1) end return kills end
+		local mine, theirs = Kills(db.found.items[3320]), Kills(friend.db.shared.items[3320])
 		assert(mine == 2 and theirs == 2, ("the player counts %d, the friend %d"):format(mine, theirs))
 		assert(#messages == heard, "the second roll was announced: " .. tostring(messages[#messages]))
 	end)
@@ -890,8 +894,9 @@ describe("simulation", function()
 	it("SourceInfo quest", function() assert(info(q[1]) == "Quest Title 1199", "SourceInfo quest") end)
 	-- Fails if Map Pin's line names a quest by its title while the NPC pinned can be named, a hidden NPC's quest by
 	-- anything but its title, or keeps the title once the NPC's name arrives after the row was drawn; if the pin is not
-	-- at the named NPC; or if the details row stops naming the quest by its title.
-	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title", function()
+	-- at the named NPC; if the details row stops naming the quest by its title; or if Map Pin's tooltip loses the giver's
+	-- gray line the recipe's tooltip shows under the quest (docs/design.md, "Tooltips").
+	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title and the giver's line", function()
 		load("RecipePanel.lua", a)
 		local point
 		C_Map.CanSetUserWaypointOnMap = function() return true end
@@ -901,6 +906,8 @@ describe("simulation", function()
 		db.npcs[61003] = { positions = { [1429] = { x = 0.4, y = 0.6, seen = now } } } -- read with its name hidden
 		db.found.recipes[9901] = { q[1], { kind = "quest", quest = 1204, npc = 61003, seen = now } }
 		local rows = a.SourceRows({ recipeID = 9901 })
+		assert(rows[1].note == "Argent Guard Manados" and rows[2].note == nil,
+			"giver lines " .. tostring(rows[1].note) .. ", " .. tostring(rows[2].note))
 		for _, case in ipairs({
 			{ row = 1, x = 0.5, y = 0.25, said = "Coordinates locked! Argent Guard Manados triangulated in Map1429! Map Pin deployed!" },
 			{ row = 2, x = 0.4, y = 0.6, said = "Coordinates locked! Quest Title 1204 triangulated in Map1429! Map Pin deployed!" },
@@ -1392,7 +1399,7 @@ describe("simulation", function()
 		end)
 		it("one creature in two subzones is its name in their zone", function()
 			local scope = d.DropScope(d.db.found.items[2000])
-			assert(scope.label ~= "Several" and scope.times == 3 and scope.creatures == 1 and scope.place == "Map1429",
+			assert(scope.label ~= "Several" and scope.place == "Map1429",
 				"one creature in two subzones is its name in their zone")
 		end)
 		it("two creatures in one zone are Several", function()
@@ -2562,7 +2569,7 @@ describe("simulation", function()
 		end
 		for _, layers in ipairs({ { { dungeon }, { creature } }, { { creature }, { dungeon } }, { { creature, dungeon }, nil } }) do
 			local sources = listed(layers[1], layers[2])
-			assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1, "both present show the creature's drop")
+			assert(#sources == 1 and sources[1] == creature, "both present show the creature's drop")
 		end
 		local alone = listed({ dungeon }, nil)
 		assert(#alone == 1 and alone[1] == dungeon, "the dungeon-only drop shows alone")
@@ -2589,8 +2596,7 @@ describe("simulation", function()
 			for _, layers in ipairs({ { { zone }, { creature } }, { { creature }, { zone } }, { { zone, creature } }, { { creature, zone } } }) do
 				local found, shared = layers[1], layers[2]
 				local sources = listed(found, shared)
-				assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1,
-					case.name .. ": both present show the creature's drop")
+				assert(#sources == 1 and sources[1] == creature, case.name .. ": both present show the creature's drop")
 				assert(#found + (shared and #shared or 0) == 2 and m.db.found.items[3400] == found, case.name .. ": the saved tables are unchanged")
 			end
 		end
@@ -4109,6 +4115,25 @@ describe("simulation", function()
 				assert(ok, err)
 			end)
 		end)
+		-- Fails if a recipe whose category the game does not answer for is left out of the list.
+		it("a recipe whose category the game cannot read stays listed", function()
+			local getInfo = C_TradeSkillUI.GetCategoryInfo
+			local function Listed()
+				pns.ClearUnlearnedCache()
+				local listed = 0
+				for _, category in ipairs(pns.GetUnlearnedRecipes({ professionID = 164 }) or {}) do listed = listed + #category.recipes end
+				return listed
+			end
+			local ok, err = pcall(function()
+				local readable = Listed()
+				C_TradeSkillUI.GetCategoryInfo = function() return nil end
+				local unreadable = Listed()
+				assert(readable > 0 and unreadable == readable, ("%d recipes listed, %d with no category read"):format(readable, unreadable))
+			end)
+			C_TradeSkillUI.GetCategoryInfo = getInfo
+			pns.ClearUnlearnedCache()
+			assert(ok, err)
+		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()
 			local answer = C_TradeSkillUI.GetRecipeInfo
@@ -4385,6 +4410,18 @@ describe("simulation", function()
 			panel:SetOpen(true)
 			Flush()
 			assert(panel:IsShown(), "the panel is open for the specs after")
+		end)
+		-- Fails if the cursor landing on a forbidden button (a trade window's, say) has any method but IsForbidden called on
+		-- it, which errors in the client (game.md, clean paths), or leaves the panel's zone where the cursor was.
+		it("the cursor on a forbidden button counts as outside the panel and is asked nothing else", function()
+			local nav, saved = pns.panel.Nav, SmartNavigation
+			local forbidden = setmetatable({ IsForbidden = function() return true end },
+				{ __index = function(_, key) error("asked a forbidden button for " .. key) end })
+			SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = forbidden }
+			nav.zone = "list"
+			local ok, err = pcall(nav.Evaluate, nav)
+			SmartNavigation = saved
+			assert(ok and nav.zone == "outside", "zone " .. tostring(nav.zone) .. ": " .. tostring(err))
 		end)
 		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into

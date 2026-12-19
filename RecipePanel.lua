@@ -49,7 +49,9 @@ function ns.SourceRows(recipeInfo)
 			end
 			if target then spots[#spots + 1] = { label = target.label, target = target, pinOnly = true } end
 		else
-			rows[#rows + 1] = { label = ns.KindText(observation.kind, name), target = target, place = place }
+			local questNPC = observation.quest and ns.QuestNPC(observation)
+			rows[#rows + 1] = { label = ns.KindText(observation.kind, name), target = target, place = place,
+				note = questNPC and ns.NPCName(questNPC) or nil }
 		end
 	end
 	-- One spot is the drop row's own pin. Several are each a place on the list.

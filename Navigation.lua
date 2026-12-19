@@ -309,6 +309,7 @@ end
 
 function ns.NavigationMixin:Evaluate()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
+	if cursor and cursor:IsForbidden() then cursor = nil end -- a forbidden button errors on any other method (game.md, clean paths)
 	local frame, zone = cursor and (cursor.control or cursor), "outside"
 	local lists = self:DropLists()
 	while frame do
