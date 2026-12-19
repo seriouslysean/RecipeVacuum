@@ -32,8 +32,8 @@ function ns.SourceRows(recipeInfo)
 		return ns.AuctionRows(entries) or rows
 	end
 	if not entries[1] then
-		local auction = ns.AnyAuctionText(recipeInfo.recipeID)
-		if auction then rows[1] = { label = auction } end
+		local auction, where = ns.AnyAuctionText(recipeInfo.recipeID)
+		if auction then rows[1] = { label = auction, place = where } end
 		return rows
 	end
 	local scope = ns.DropScope(entries)
