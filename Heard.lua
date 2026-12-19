@@ -444,7 +444,7 @@ end
 -- Only reads the item ID; never touches the tooltip.
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(_, data)
 	local itemID = ns.db and data and data.id
-	if itemID and Readable(itemID) then
+	if Readable(itemID) then -- a hidden ID errors on a bare test, so Readable asks first
 		NoteSeenItem(itemID)
 	end
 end)
