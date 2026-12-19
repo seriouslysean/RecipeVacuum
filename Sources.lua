@@ -354,13 +354,35 @@ function ns.OtherFactionOnly(entries)
 	return entries and entries[1] and ns.IsOtherFactionNPC(entries[1]) or false
 end
 
--- The source line shown in place of the other faction's vendors, after that faction's crest, with no place until
--- auctioneers are recorded; nil for any other recipe, and for a self-found character, whom the game keeps out of every
--- auction house.
-function ns.AuctionLine(entries)
+local PLAYER_FACTIONS = { Alliance = true, Horde = true }
+
+-- The source rows shown in place of the other faction's vendors: one line, the auction house keyed Neutral, then a
+-- pin-only row for each zone this player opened an auction house of no faction of theirs, at its lowest NPC ID, so the
+-- same auctioneer wins whatever the order of visits. nil for any other recipe, and for a self-found character, whom the
+-- game keeps out of every auction house.
+function ns.AuctionRows(entries)
 	if not ns.OtherFactionOnly(entries) or C_PlayerInfo.IsSelfFoundActive() then return nil end
-	return ns.FactionCrest(ns.GetNPC(entries[1].npc).faction) .. " "
-		.. NORMAL_FONT_COLOR:WrapTextInColorCode(L["Auction"] .. HEADER_COLON) .. " " .. L["Blackwater Auction House"]
+	local name = BUTTON_LAG_AUCTIONHOUSE
+	local chosen = {}
+	for npcID, auctioneer in pairs(ns.db.auctioneers) do
+		local mapID = auctioneer.map
+		-- The account keeps every character's auctioneers: the other faction's own houses are not neutral.
+		if not PLAYER_FACTIONS[auctioneer.faction] and mapID and not (chosen[mapID] and chosen[mapID] < npcID) then chosen[mapID] = npcID end
+	end
+	local towns = {}
+	for mapID, npcID in pairs(chosen) do
+		if C_Map.CanSetUserWaypointOnMap(mapID) then
+			local auctioneer = ns.db.auctioneers[npcID]
+			local town = ns.PlaceName(auctioneer, C_Map.GetMapInfo(mapID))
+			local label = ("%s (%s)"):format(name, town)
+			towns[#towns + 1] = { label = label, town = town, pinOnly = true,
+				target = { label = label, name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y } }
+		end
+	end
+	table.sort(towns, function(left, right) return left.town < right.town end)
+	local rows = { { label = ns.KeyText(name), place = FACTION_NEUTRAL } }
+	for _, row in ipairs(towns) do rows[#rows + 1] = row end
+	return rows
 end
 
 function ns.GetSources(recipeInfo)
@@ -660,16 +682,12 @@ end
 -- The client localizes this spell's name, which names fishing sources.
 ns.FISHING_SPELL_ID = 7620
 
-local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
-ns.COORDINATE_SCALE = COORDINATE_SCALE
-
-local SOURCE_LABEL = SOURCE or "Source:"
+ns.COORDINATE_SCALE = 100 -- map coordinates are 0..1, given to /mappin as 0..100
 
 -- Pixel sizes are set by eye: the Gossip files draw smaller than the atlases.
 local marks = {
-	unknown = { atlas = "common-search-magnifyingglass", size = 11 },
 	-- The locked reagent slot's padlock (Blizzard_ProfessionsRecipeReagentSlotBase.xml).
-	-- Its art has a clear edge, so 14 draws as tall as the magnifier.
+	-- Its art has a clear edge, so 14 draws 11 tall.
 	locked = { atlas = "AdventureMapIcon-Lock", size = 14 },
 }
 
@@ -686,8 +704,6 @@ function ns.GetMarks(recipeInfo, out)
 				out[#out + 1] = sourceType
 			end
 		end
-	else
-		out[#out + 1] = "unknown"
 	end
 	return #out
 end
@@ -743,33 +759,27 @@ function ns.SourcePosition(observation)
 	return fallbackMap
 end
 
-local MARK_TEXT_HEIGHT = 14
-
-local function MarkText(mark, text)
-	local info = ns.sourceTypes[mark] or marks[mark]
-	local width = math.floor(MARK_TEXT_HEIGHT * GetMarkAspect(info) + 0.5)
-	local art = info.atlas and CreateAtlasMarkup(info.atlas, width, MARK_TEXT_HEIGHT)
-		or ("|T%s:%d:%d|t"):format(info.texture, MARK_TEXT_HEIGHT, width)
-	return art .. " " .. text
-end
-
--- The crests Blizzard's quest tooltips put before a faction's line (Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557).
-local FACTION_CRESTS = { Alliance = "questlog-questtypeicon-alliance", Horde = "questlog-questtypeicon-horde" }
-
--- A source's name as shown to the player, after its crest when its NPC is the other faction's; then the name alone.
-function ns.FactionCrest(faction)
-	return CreateAtlasMarkup(FACTION_CRESTS[faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT)
-end
-
+-- A source's name as shown to the player.
 function ns.SourceLabel(observation)
-	local name = ns.SourceInfo(observation) or UNKNOWN
-	if not ns.IsOtherFactionNPC(observation) then return name, name end
-	return ns.FactionCrest(ns.GetNPC(observation.npc).faction) .. " " .. name, name
+	return ns.SourceInfo(observation) or UNKNOWN
 end
 
--- "Vendor: Kendor Kabonka": the kind in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
+-- "Vendor: Kendor Kabonka": the key in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
+-- The value takes the line's own color.
+-- With no value, the key alone and no colon, for a line whose value sits on the right, as an item's slot line.
+function ns.KeyText(key, value)
+	if not value then return NORMAL_FONT_COLOR:WrapTextInColorCode(key) end
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(key .. HEADER_COLON) .. " " .. value
+end
+
 function ns.KindText(kind, name)
-	return NORMAL_FONT_COLOR:WrapTextInColorCode(ns.sourceTypes[kind].label .. HEADER_COLON) .. " " .. name
+	return ns.KeyText(ns.sourceTypes[kind].label, name)
+end
+
+-- Every source line: key and value on the left, a place or faction on the right, both in white
+-- (docs/design.md, "Tooltips"). No marks: Blizzard's tooltips put none in such lines.
+function ns.AddSourceLine(tooltip, left, note)
+	GameTooltip_AddColoredDoubleLine(tooltip, left, note or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 end
 
 -- A label without its color codes, for the log.
@@ -779,24 +789,23 @@ end
 
 local function AddDetailLines(tooltip, observation)
 	if observation.skill and observation.skill > 0 then
-		local profession = Professions.GetProfessionInfo().professionName
-		GameTooltip_AddColoredDoubleLine(tooltip, REQUIRES_LABEL, ("%s (%d)"):format(profession, observation.skill),
-			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+		-- A gray line under its source, as the quest giver's; red while the skill is short, as an item tooltip's requirement.
+		local profession = Professions.GetProfessionInfo()
+		local color = (profession.skillLevel or 0) >= observation.skill and GRAY_FONT_COLOR or RED_FONT_COLOR
+		GameTooltip_AddColoredLine(tooltip, ITEM_MIN_SKILL:format(profession.professionName, observation.skill), color, false)
 	end
 	-- No cost: the price kept is the finder's, after a reputation discount the player may not share.
 end
 
--- As precisely as it was recorded: the dungeon, or "subzone, zone"; else the zone.
+-- One name the player knows the place by: the dungeon, else the area, a town or subzone, else the zone. Map Pin
+-- holds the exact spot.
 function ns.PlaceName(observation, mapInfo)
 	if observation.instance then
 		return GetRealZoneText(observation.instance)
 	end
-	local zone = mapInfo and mapInfo.name
-	local subzone = observation.area and C_Map.GetAreaInfo(observation.area)
-	if subzone and subzone ~= "" and subzone ~= zone then
-		return zone and ("%s, %s"):format(subzone, zone) or subzone
-	end
-	return zone or UNKNOWN
+	local area = observation.area and C_Map.GetAreaInfo(observation.area)
+	if area and area ~= "" then return area end
+	return mapInfo and mapInfo.name or UNKNOWN
 end
 
 -- One string per count form, so a translation can word each.
@@ -830,15 +839,28 @@ function ns.DropHeading(scope)
 	return ns.DropHeader(scope) .. HEADER_COLON
 end
 
+-- The drop heading as a key and value: the gold key, then a zone drop's place in white.
+function ns.DropHeadingText(scope)
+	local label = DROP_SCOPE_LABELS[scope.scope] .. HEADER_COLON
+	if scope.scope == "zone" and scope.place then
+		return NORMAL_FONT_COLOR:WrapTextInColorCode(label) .. " "
+			.. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(DropPlaceName(scope.place.kind, scope.place.id))
+	end
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(label)
+end
+
 local function AddDropLines(tooltip, entries, detailed, withHeader)
 	local scope = ns.DropScope(entries)
 	if not scope then
 		return AddKindLines(tooltip, entries, "drop", detailed, withHeader, true)
 	end
-	if withHeader then
-		GameTooltip_AddNormalLine(tooltip, ns.DropHeading(scope))
+	-- One creature's drop is one keyed line, as any source's.
+	if withHeader and scope.scope ~= "single" then
+		GameTooltip_AddNormalLine(tooltip, ns.DropHeadingText(scope))
 	end
-	if scope.scope == "world" then
+	if scope.scope == "single" then
+		AddKindLines(tooltip, entries, "drop", detailed, withHeader, true)
+	elseif scope.scope == "world" then
 		-- Creature zones are summarized; fishing and containers keep their own lines.
 		local seen, names, own = {}, {}, {}
 		for _, observation in ipairs(entries) do
@@ -876,15 +898,9 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 				break
 			end
 			local name = ns.SourceLabel(observation)
-			local mapID, x, y = ns.SourcePosition(observation)
-			local mapInfo = mapID and C_Map.GetMapInfo(mapID)
-			local where = ns.PlaceName(observation, mapInfo)
-			if detailed and mapInfo and x then
-				where = ("%s %.1f, %.1f"):format(where, x * COORDINATE_SCALE, y * COORDINATE_SCALE)
-			end
+			local mapID = ns.SourcePosition(observation)
 			-- Under a drop's own header the kind is said once.
-			local left = withHeader and ns.KindText(kind, name) or name
-			GameTooltip_AddColoredDoubleLine(tooltip, left, where, HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+			ns.AddSourceLine(tooltip, withHeader and ns.KindText(kind, name) or name, ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)))
 			local questNPC = observation.quest and ns.QuestNPC(observation)
 			local questNPCName = questNPC and ns.NPCName(questNPC)
 			if questNPCName then
@@ -905,8 +921,28 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 end
 
 
-function ns.UnknownSourceText()
-	return MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN))
+-- The source line of a recipe with no source whose item the seed names as tradable: a copy that does not bind on pickup
+-- may be on any auction house. nil otherwise, and for a self-found character, whom the game keeps out of every auction house.
+function ns.AnyAuctionText(recipeID)
+	for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
+		if ns.seed.tradable[itemID] then
+			if C_PlayerInfo.IsSelfFoundActive() then return nil end
+			return ns.KeyText(BUTTON_LAG_AUCTIONHOUSE), CLUB_FINDER_ANY_FLAG
+		end
+	end
+	return nil
+end
+
+-- Whether ns.AddSourceLines adds a line, so a caller adds no blank line before none.
+function ns.HasSourceLines(recipeInfo)
+	if recipeInfo.lockReason then return true end
+	local entries = ns.GetSources(recipeInfo)
+	if ns.OtherFactionOnly(entries) then
+		if ns.AuctionRows(entries) then return true end
+		entries = nil
+	end
+	if entries and entries[1] then return true end
+	return ns.AnyAuctionText(recipeInfo.recipeID) ~= nil
 end
 
 -- appended: the tooltip already holds the game's tooltip for what the recipe makes,
@@ -916,20 +952,23 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		GameTooltip_SetTitle(tooltip, recipeInfo.name)
 	end
 	if recipeInfo.lockReason then
-		GameTooltip_AddDisabledLine(tooltip, MarkText("locked", recipeInfo.lockReason))
+		GameTooltip_AddDisabledLine(tooltip, recipeInfo.lockReason)
 	end
 	local entries = ns.GetSources(recipeInfo)
 	-- The other faction's vendors are never listed: the auction house line stands for them.
 	if ns.OtherFactionOnly(entries) then
-		local line = ns.AuctionLine(entries)
-		if line then
-			GameTooltip_AddColoredDoubleLine(tooltip, line, "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+		local rows = ns.AuctionRows(entries)
+		if rows then
+			for _, row in ipairs(rows) do
+				if not row.pinOnly then ns.AddSourceLine(tooltip, row.label, row.place) end
+			end
 			return
 		end
 		entries = nil
 	end
 	if not entries then
-		GameTooltip_AddNormalLine(tooltip, ns.UnknownSourceText())
+		local auction, where = ns.AnyAuctionText(recipeInfo.recipeID)
+		if auction then ns.AddSourceLine(tooltip, auction, where) end
 		return
 	end
 	for _, kind in ipairs(ns.sourceOrder) do

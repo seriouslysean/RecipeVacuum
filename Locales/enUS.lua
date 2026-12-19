@@ -62,8 +62,6 @@ L["No recipes discovered yet"] = true
 L["Visit a trainer or vendor to discover recipes."] = true
 L["Recipes you have found and can still learn in this profession."] = true
 L["Press to mark this place on your map."] = true
-L["Auction"] = true
-L["Blackwater Auction House"] = true
 L["dev"] = true
 
 -- Options (Settings.lua)
@@ -80,10 +78,6 @@ L["Also show recipes seen in bags, banks, mail, trades and the auction house."] 
 L["Also show recipes linked in chat."] = true
 L["Open Map With Pin"] = true
 L["Opens the World Map when Map Pin marks a place."] = true
-L["Self Found"] = true
-L["You and your friends"] = true
-L["Your characters"] = true
-L["Recommended"] = true
 L["Tracks only recipes you see for yourself."] = true
 L["Your finds and their locations are shared with party, guild and friends."] = true
 L["Personal Finds"] = true

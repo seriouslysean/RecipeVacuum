@@ -929,7 +929,25 @@ local function OnVisitEvent(event, itemID)
 	end
 end
 
-local visitHandlers = {}
+-- Own auctioneers only: sharing them waits on cairn:y6259. The faction is the game's reading, false when it gives none,
+-- as a Blackwater auctioneer's is (docs/design.md, "The other faction's vendors").
+local function RecordAuctioneer()
+	local npcID = TalkedNPCID()
+	if not (npcID and ns.options.selfFound) then return end
+	local faction = UnitFactionGroup("npc")
+	-- Readable is false for nil too, and nil is a reading here.
+	if faction ~= nil and not Readable(faction) then return end
+	local mapID, x, y = GetPlayerLocation()
+	if not (mapID and x) then return end
+	mapID, x, y = ns.ZonePosition(mapID, x, y)
+	local areas = C_MapExplorationInfo.GetExploredAreaIDsAtPosition(mapID, CreateVector2D(x, y))
+	ns.db.auctioneers[npcID] = { faction = faction or false, map = mapID, x = x, y = y, area = areas and areas[1],
+		seen = GetServerTime() }
+	ns.toolkit:Trace(ns.module, "auctioneer", "npc", npcID, "faction", faction or "none", "map", mapID,
+		"area", areas and areas[1] or false)
+end
+
+local visitHandlers = { AUCTION_HOUSE_SHOW = function() if ns.db then RecordAuctioneer() end end }
 for _, event in ipairs({ "TRAINER_SHOW", "TRAINER_SERVICE_INFO_NAME_UPDATE", "TRAINER_UPDATE", "TRAINER_CLOSED", "MERCHANT_SHOW",
 	"MERCHANT_UPDATE", "MERCHANT_CLOSED", "GET_ITEM_INFO_RECEIVED" }) do
 	visitHandlers[event] = function(...)

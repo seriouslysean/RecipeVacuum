@@ -13,7 +13,6 @@ Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recip
 
 ![The panel beside the profession window, with a mouse](docs/media/1-panel-mouse.png)
 ![The panel beside the profession window, on a gamepad](docs/media/2-panel-gamepad.png)
-![The first choice](docs/media/3-first-choice.png)
 ![Where a recipe comes from](docs/media/4-where-it-comes-from.png)
 ![The map pin](docs/media/5-map-pin.png)
 ![The chat alert](docs/media/6-chat-alert.png)
@@ -41,7 +40,7 @@ Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recip
 
 You'll find these under AddOns, in Jig Boltgrip's Toolkit.
 
-**Track Recipes From** lets you pick whose recipes you want to see, and you'll be asked the first time you open your professions.
+**Track Recipes From** lets you pick whose recipes you want to see.
 
 - **Friends** includes recipes your friends, guild and group have found
 - **Self Found** only includes recipes your characters have found

@@ -20,15 +20,20 @@ local function IsPinnable(observation, scope)
 	return observation.kind ~= "drop" or observation.fishing or (scope and scope.scope == "single")
 end
 
--- Each { label, target, place }; target is nil for a source with no place this character can be sent to, shown as plain text.
+-- Each { label, target, place }: label is a source line's key and value, place its note (ns.AddSourceLine); target is nil
+-- for a source with no place this character can be sent to, shown as plain text.
+-- pinOnly marks a row that is only a place on Map Pin's list, never a source line.
 -- Drops with no one creature are one row naming the scope.
 function ns.SourceRows(recipeInfo)
 	local rows = {}
 	local entries = ns.GetSources(recipeInfo) or {}
 	-- The auction house's line stands in their place.
 	if ns.OtherFactionOnly(entries) then
-		local line = ns.AuctionLine(entries)
-		if line then rows[1] = { label = line } end
+		return ns.AuctionRows(entries) or rows
+	end
+	if not entries[1] then
+		local auction, where = ns.AnyAuctionText(recipeInfo.recipeID)
+		if auction then rows[1] = { label = auction, place = where } end
 		return rows
 	end
 	local scope = ns.DropScope(entries)
@@ -36,7 +41,7 @@ function ns.SourceRows(recipeInfo)
 	for _, observation in ipairs(entries) do
 		local pinnable = IsPinnable(observation, scope)
 		if pinnable or observation.container then
-			local label, name = ns.SourceLabel(observation)
+			local name = ns.SourceLabel(observation)
 			local mapID, x, y = ns.SourcePosition(observation)
 			local place = ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)) -- a drop names its subzone
 			local target
@@ -44,12 +49,12 @@ function ns.SourceRows(recipeInfo)
 				target = { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y,
 					npc = observation.quest and ns.QuestNPC(observation) or nil }
 			end
-			rows[#rows + 1] = { label = ns.KindText(observation.kind, label), target = target, place = place }
+			rows[#rows + 1] = { label = ns.KindText(observation.kind, name), target = target, place = place }
 		elseif not scopeShown and scope then
 			scopeShown = true
 			-- A zone drop's header already names its place.
 			local place = scope.scope ~= "zone" and scope.place
-			rows[#rows + 1] = { label = NORMAL_FONT_COLOR:WrapTextInColorCode(ns.DropHeading(scope)),
+			rows[#rows + 1] = { label = ns.DropHeadingText(scope),
 				place = place and ns.DropPlaceName(place.kind, place.id) or nil }
 		end
 	end
