@@ -1692,6 +1692,30 @@ describe("simulation", function()
 			place.area = nil
 			assert(ok, err)
 		end)
+		-- Fails if a second visit to the same auctioneer logs it again, or a different auctioneer is not logged.
+		it("an auctioneer is logged once per session", function()
+			local run = bootRun()
+			local visit
+			for _, f in ipairs(frames) do if f.events.AUCTION_HOUSE_SHOW then visit = f end end
+			local logged = {}
+			run.toolkit = setmetatable({ Trace = function(_, _, event, _, npcID)
+				if event == "auctioneer" then logged[#logged + 1] = npcID end
+			end }, { __index = run.toolkit })
+			local saved = { best = C_Map.GetBestMapForUnit, spot = C_Map.GetPlayerMapPosition }
+			C_Map.GetBestMapForUnit = function() return 1455 end
+			C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.3, 0.25 end } end
+			local ok, err = pcall(function()
+				for _, npcID in ipairs({ 8671, 8671, 8720 }) do
+					target.npc = "Creature-0-1-0-1-" .. npcID .. "-A"
+					visit.script(visit, "AUCTION_HOUSE_SHOW")
+				end
+				target.npc = nil
+				assert(table.concat(logged, ",") == "8671,8720", "logged: " .. table.concat(logged, ","))
+			end)
+			C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = saved.best, saved.spot
+			target.npc = nil
+			assert(ok, err)
+		end)
 		-- The report a player reads after the noise.
 		local function Report(message) return message and message:match("whirs and rattles%. (.-)$") end
 		-- "from" a giver, "in" a place, as Blizzard's own strings say (docs/voice.md, "In and from").
@@ -2664,6 +2688,29 @@ describe("simulation", function()
 				assert(#said == 1 and said[1] == "1 recipe seen in a trade!", "the trade, the latest window, was credited and says the singular")
 				Event("MAIL_CLOSED")
 				assert(#said == 1, "the mailbox saw none")
+			end)
+			-- Fails if a window that counted nothing logs its close, or one that counted a recipe or was never open does not.
+			it("a window's close is logged only when it counted a recipe or was not open", function()
+				local closed, toolkit = {}, h.toolkit
+				h.toolkit = setmetatable({ Trace = function(self, _, event, ...)
+					if event == "window closed" then closed[#closed + 1] = self.LogLine(event, ...) end
+				end }, { __index = toolkit })
+				h.scanned[2121] = 7021
+				local hover = tooltipPostCalls[Enum.TooltipDataType.Item]
+				for _, case in ipairs({
+					{ name = "nothing counted", events = { "MAIL_SHOW", "MAIL_CLOSED" }, logged = nil },
+					{ name = "a recipe counted", events = { "AUCTION_HOUSE_SHOW", 2121, "AUCTION_HOUSE_CLOSED" }, logged = "counted=1" },
+					{ name = "never opened", events = { "TRADE_CLOSED" }, logged = "was_open=false" },
+				}) do
+					closed = {}
+					for _, step in ipairs(case.events) do
+						if type(step) == "number" then hover({}, { id = step }) else Event(step) end
+					end
+					local line = closed[1]
+					assert(#closed == (case.logged and 1 or 0) and (not case.logged or line:find(case.logged, 1, true)),
+						("%s: logged %d, %s"):format(case.name, #closed, tostring(line)))
+				end
+				h.toolkit = toolkit
 			end)
 			-- Fails if an item whose data loads after the window closes (an auction search lists items the client has not met) is lost.
 			it("an item that loads after the window closes still counts, and the line waits for it", function()
@@ -6444,6 +6491,19 @@ describe("simulation", function()
 			for _, name in ipairs(Names()) do assert(name ~= "Plans: Later Expansion", "shows a recipe of another skill line") end
 			CreateFrame = realCreateFrame
 		end)
+		-- Fails if a clear for a reason already logged this session writes its line again, or a reason's first clear is not logged.
+		-- The specs above learn recipes and change ranks many times with the list read between.
+		it("the summaries' clear is logged once per reason a session", function()
+			local seen, cleared = {}, 0
+			for _, line in ipairs(traces) do
+				if line:find("^summaries cleared ") then
+					assert(not seen[line], "logged again: " .. line)
+					seen[line], cleared = true, cleared + 1
+				end
+			end
+			-- The specs above clear for every reason, so each reason logs once.
+			assert(cleared == 4, ("logged %d reasons, not 4"):format(cleared))
+		end)
 	end)
 
 	-- 7. Reload is stable
@@ -6549,6 +6609,22 @@ describe("simulation", function()
 		assert(not ok and savedDB.schema == 20, "the damaged time did not stop the step")
 		assert(ranks[2946] and ranks[2946][0] and ranks[2946][0].npcs[5392] == "damaged" and ranks[186][75].npcs[5392] == 200,
 			"a rank record was lost or changed by the stopped step")
+	end)
+	-- Fails if a login that moves no position logs the repair, or one that moves a position does not.
+	it("the positions' repair is logged only when it moves one", function()
+		for _, case in ipairs({ { name = "nothing to move", map = 1429, logged = nil }, { name = "one on a continent", map = 1415, logged = "moved=1" } }) do
+			local r, logged = boot(nil), {}
+			r.toolkit = setmetatable({ Trace = function(self, _, event, ...)
+				if event == "positions repaired" then logged[#logged + 1] = self.LogLine(event, ...) end
+			end }, { __index = r.toolkit })
+			r.ZonePosition = function(mapID, x, y) return mapID == 1415 and 1429 or mapID, x, y end -- 1415 is a continent with no zone
+			r.db.npcs[1] = { positions = { [case.map] = { x = 0.5, y = 0.5, seen = 1 } } }
+			local login
+			for _, f in ipairs(frames) do if f.events.PLAYER_LOGIN and f.events.ITEM_DATA_LOAD_RESULT then login = f end end
+			login.script(login, "PLAYER_LOGIN")
+			assert(#logged == (case.logged and 1 or 0) and (not case.logged or logged[1]:find(case.logged, 1, true)),
+				("%s: logged %d, %s"):format(case.name, #logged, tostring(logged[1])))
+		end
 	end)
 	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes
 	-- a view's record, a typed record keyed by profession and recipe, or a development table still in use; or if a release

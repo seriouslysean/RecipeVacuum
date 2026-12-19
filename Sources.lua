@@ -583,7 +583,7 @@ local function RepairSaved(db)
 	local moved = 0
 	for _, owner in pairs(db.npcs) do moved = moved + RepairPositions(owner.positions) end
 	for _, owner in pairs(db.objects) do moved = moved + RepairPositions(owner.positions) end
-	ns.toolkit:Trace(ns.module, "positions repaired", "moved", moved)
+	if moved > 0 then ns.toolkit:Trace(ns.module, "positions repaired", "moved", moved) end
 end
 
 ns.toolkit:EventFrame(ns.module, {
