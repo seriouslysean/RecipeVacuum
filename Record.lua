@@ -929,6 +929,8 @@ local function OnVisitEvent(event, itemID)
 	end
 end
 
+local loggedAuctioneers = {} -- once per auctioneer per session, as vendors
+
 -- Own auctioneers only: sharing them waits on cairn:y6259. The faction is the game's reading, false when it gives none,
 -- as a Blackwater auctioneer's is (docs/design.md, "The other faction's vendors").
 local function RecordAuctioneer()
@@ -943,6 +945,8 @@ local function RecordAuctioneer()
 	local areas = C_MapExplorationInfo.GetExploredAreaIDsAtPosition(mapID, CreateVector2D(x, y))
 	ns.db.auctioneers[npcID] = { faction = faction or false, map = mapID, x = x, y = y, area = areas and areas[1],
 		seen = GetServerTime() }
+	if loggedAuctioneers[npcID] then return end
+	loggedAuctioneers[npcID] = true
 	ns.toolkit:Trace(ns.module, "auctioneer", "npc", npcID, "faction", faction or "none", "map", mapID,
 		"area", areas and areas[1] or false)
 end

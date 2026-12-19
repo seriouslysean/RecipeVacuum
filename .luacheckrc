@@ -23,9 +23,9 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 	"GetTrainerServiceInfo", "GetTrainerServiceSkillReq", "GetTrainerServiceStepIndex",
 	"GetTrainerServiceTypeFilter", "GRAY_FONT_COLOR", "HIGHLIGHT_FONT_COLOR", "hooksecurefunc", "IsFishingLoot", "IsInInstance", "issecretvalue", "IsTradeskillTrainer", "Item", "LibStub", "MISCELLANEOUS", "PROFESSIONS_CATEGORY_UNLEARNED", "PROFESSION_RECIPE_COLOR", "AVAILABLE", "UNAVAILABLE", "USED", "SOURCES", "CONTEXT_ACTION_LABEL_RESET_FILTERS", "GREEN_FONT_COLOR", "NORMAL_FONT_COLOR",
 	"Professions", "ProfessionsFrame", "QUEST", "RAID_CLASS_COLORS", "REQUIRES_LABEL", "TRAINER_REQ_LEVEL", "TRAINER_REQ_LEVEL_RED", "PLAYER_LIST_DELIMITER",
-	"SetTrainerServiceTypeFilter", "GetTrainerSelectionIndex", "ClassTrainerFrame", "FRIENDS", "CALENDAR_COPY_EVENT", "GetProfessions", "GetProfessionInfo", "C_Container", "SOURCE", "strcmputf8i", "strjoin", "strsplit",
+	"SetTrainerServiceTypeFilter", "GetTrainerSelectionIndex", "ClassTrainerFrame", "FRIENDS", "CALENDAR_COPY_EVENT", "GetProfessions", "GetProfessionInfo", "C_Container", "strcmputf8i", "strjoin", "strsplit",
 	"tContains", "tDeleteItem", "tostringall", "UiMapPoint",
-	"UIParent", "UnitFactionGroup", "FACTION_HORDE", "FACTION_ALLIANCE", "UnitGUID", "UnitLevel", "UnitName", "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO", "UNKNOWN", "BUTTON_LAG_AUCTIONHOUSE", "UNKNOWNOBJECT", "wipe", "SHOW", "HIDE", "nop", "PARENS_TEMPLATE", "QUESTION_MARK_ICON", }
+	"UIParent", "UnitFactionGroup", "FACTION_HORDE", "FACTION_ALLIANCE", "UnitGUID", "UnitLevel", "UnitName", "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO", "UNKNOWN", "BUTTON_LAG_AUCTIONHOUSE", "CLUB_FINDER_ANY_FLAG", "FACTION_NEUTRAL", "UNKNOWNOBJECT", "wipe", "SHOW", "HIDE", "nop", "PARENS_TEMPLATE", "QUESTION_MARK_ICON", }
 
 -- The offline tests stand in for the client, so they define its globals on purpose.
 files["tests"] = { std = "+busted", ignore = { "111", "112", "113", "121", "122", "142", "143", "211" } }

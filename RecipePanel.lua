@@ -22,6 +22,7 @@ end
 
 -- Each { label, target, place }: label is a source line's key and value, place its note (ns.AddSourceLine); target is nil
 -- for a source with no place this character can be sent to, shown as plain text.
+-- pinOnly marks a row that is only a place on Map Pin's list, never a source line.
 -- Drops with no one creature are one row naming the scope.
 function ns.SourceRows(recipeInfo)
 	local rows = {}
@@ -29,6 +30,11 @@ function ns.SourceRows(recipeInfo)
 	-- The auction house's line stands in their place.
 	if ns.OtherFactionOnly(entries) then
 		return ns.AuctionRows(entries) or rows
+	end
+	if not entries[1] then
+		local auction = ns.AnyAuctionText(recipeInfo.recipeID)
+		if auction then rows[1] = { label = auction } end
+		return rows
 	end
 	local scope = ns.DropScope(entries)
 	local scopeShown = false

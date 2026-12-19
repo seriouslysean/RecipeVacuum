@@ -837,7 +837,9 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	end
 	ns.SortPlaces(data.places)
 	for _, list in ipairs({ data.places, data.plain }) do
-		for _, source in ipairs(list) do data.sources[#data.sources + 1] = source end
+		for _, source in ipairs(list) do
+			if not source.pinOnly then data.sources[#data.sources + 1] = source end
+		end
 	end
 	-- A rank's spell text is empty until its data loads; the rank's name waits for it and redraws (Ranks.lua, RankName).
 	if recipeInfo.isRank and recipeInfo.spellID then data.description = C_Spell.GetSpellDescription(recipeInfo.spellID) or "" end
@@ -930,8 +932,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	elseif recipe.isRank then
 		-- A reached rank says so as the trainer's requirement line does for a used service; one not reached shows what it
 		-- requires, when known, as the trainer's line does (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:625-678):
-		-- the skill in a recipe's own form, then the trainer's level, each red while unmet. One with no recorded source says
-		-- that too, so no rank shows only its name.
+		-- the skill in a recipe's own form, then the trainer's level, each red while unmet.
 		local lines = {}
 		if recipe.learned then
 			lines[#lines + 1] = ITEM_SPELL_KNOWN
@@ -947,7 +948,6 @@ function ns.DetailsMixin:Fill(recipe, profession)
 			end
 			if #parts > 0 then lines[#lines + 1] = table.concat(parts, PLAYER_LIST_DELIMITER) end
 		end
-		if recipe.entries == nil then lines[#lines + 1] = ns.UnknownSourceText() end
 		sub = #lines > 0 and table.concat(lines, "\n") or nil
 	end
 	self.Sub:SetShown(sub ~= nil)

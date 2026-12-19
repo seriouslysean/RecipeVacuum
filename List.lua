@@ -58,7 +58,7 @@ local LABEL_GAP = 4
 local KNOWN_ATLAS = "ui-questtracker-tracker-check"
 -- Computed: GetLeft on a just-anchored row forces a layout pass over the whole list.
 local LABEL_ROOM = LIST_WIDTH - ROW_INDENT - LIST_PAD - (SKILL_X + SKILL_WIDTH + LABEL_GAP) - 2 * ROW_PAD
-local MAX_MARKS = 1 + #ns.sourceOrder + 1 -- a lock, every source type, or the unknown mark
+local MAX_MARKS = 1 + #ns.sourceOrder -- a lock and every source type
 local ROW_TEMPLATE = "ProfessionsRecipeListRecipeTemplate"
 local HEADING_TEMPLATE = "ProfessionsRecipeListCategoryTemplate"
 -- A cold row reads recipe and tooltip data; turns this short keep every frame under 16 ms
@@ -88,7 +88,7 @@ local FILTERS = {
 	{ key = "trainer", label = ns.sourceTypes.trainer.label, mark = "trainer", section = SOURCES, default = true },
 	-- Labelled at draw (Panel.lua): the faction is not known when the file loads.
 	{ key = "faction", mark = "faction", section = SOURCES, default = true },
-	{ key = "unknown", label = UNKNOWN, mark = "unknown", section = SOURCES, default = true },
+	{ key = "unknown", label = UNKNOWN, section = SOURCES, default = true },
 }
 ns.LIST_FILTERS = FILTERS
 
