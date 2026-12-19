@@ -259,13 +259,13 @@ Build on a departure only once approved.
 - Leave out an item bound when picked up, bound to a quest or an account, or not in the seed.
 - Never list the vendor.
 - Mark the row with the faction's crest, under its own filter box, not as a vendor's. The auction house may hold any tradable recipe, so it is no source of its own.
-- Show one source line in its place. Its key is "Auction House:" (`BUTTON_LAG_AUCTIONHOUSE`) and its value `FACTION_NEUTRAL`, with nothing on the right. The game shows no name for a house.
+- Show one source line in its place. Its key is "Auction House:" (`BUTTON_LAG_AUCTIONHOUSE`), with `FACTION_NEUTRAL` on the right, where other lines put the place. The game shows no name for a house.
 - Put no crest in the line.
 - Record each auctioneer the player opens (`AUCTION_HOUSE_SHOW`), with the faction the game reads for it. Keep them on this account only.
 - Put each zone with an auctioneer of neither player faction on Map Pin's list of places, named by its town, never as a source line. Pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
 - Read a Blackwater auctioneer's faction as none: Booty Bay's gave no faction, Stormwind's gave Alliance (Mac, 1.60.1.71427, c694513, 2026-12-16). No API names the open house.
 - Show no Auction House line for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
-- Show a recipe with no source as one source line when the seed names its item tradable. Its key is `BUTTON_LAG_AUCTIONHOUSE` and its value `CLUB_FINDER_ANY_FLAG`, with nothing on the right. A copy that does not bind on pickup may be on any auction house.
+- Show a recipe with no source as one source line when the seed names its item tradable. Its key is `BUTTON_LAG_AUCTIONHOUSE`, with `CLUB_FINDER_ANY_FLAG` on the right, where other lines put the place. A copy that does not bind on pickup may be on any auction house.
 - Show no mark, town, pin or coin with it.
 - Show no source line for any other recipe with no source.
 - Pin only its auctioneer, never the vendor. Announce no find of it. A friend's counts in "Signal received!" with the rest.
@@ -370,7 +370,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Tooltips and windows
 
 - Hover a recipe with another tooltip addon on: do its sources show, once?
-- Hover a recipe only the other faction sells: does the one line read "Auction House: Neutral", and does Map Pin list each neutral town visited?
+- Hover a recipe only the other faction sells: does the one line read "Auction House:" with Neutral on the right, and does Map Pin list each neutral town visited?
 - Open the guild bank, to see whether a `guild bank read` line follows when its items arrive.
 - Hover a new recipe in the auction house, bank, trade, mail and bags, then close each: does each give a `window closed` line?
 

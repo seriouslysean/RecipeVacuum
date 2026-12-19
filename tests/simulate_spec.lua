@@ -1624,7 +1624,7 @@ describe("simulation", function()
 		-- Fails if an auctioneer is not kept with the faction the game reads, is kept with Track Personal Finds off, if an
 		-- auctioneer of the player's own faction becomes an auction row, if a zone's row does not pin its lowest NPC ID
 		-- whatever the order of visits, if zones are not one row each in place order, or if no visit loses the placeless row.
-		-- Also fails if the tooltip's one line is not "Auction House: Neutral" with nothing on the right, if a town is a
+		-- Also fails if the tooltip's one line is not "Auction House:" with Neutral on the right, if a town is a
 		-- source line, if the other faction's own house is a town, or if Map Pin's places are not the towns in order.
 		it("an auctioneer of no faction of the player's is kept, and its zone's lowest ID is the auction row's pin", function()
 			local run = bootRun()
@@ -1663,8 +1663,8 @@ describe("simulation", function()
 				assert(kept[9999] == nil, "an auctioneer is kept with Track Personal Finds off")
 				run.options.selfFound = true
 				local auctionRows = run.AuctionRows({ { npc = 4577 } })
-				local neutral = "Auction House: " .. FACTION_NEUTRAL
-				assert(auctionRows[1].label == neutral and auctionRows[1].place == nil and auctionRows[1].target == nil
+				local neutral = "Auction House:"
+				assert(auctionRows[1].label == neutral and auctionRows[1].place == FACTION_NEUTRAL and auctionRows[1].target == nil
 					and not auctionRows[1].pinOnly, "the first row is not the Neutral line: " .. tostring(auctionRows[1].label))
 				local shown = {}
 				for index = 2, #auctionRows do
@@ -1680,7 +1680,7 @@ describe("simulation", function()
 				local tipOk, tipErr = pcall(run.AddSourceLines, GameTooltip, { recipeID = 1, name = "x" }, false, true)
 				GameTooltip_AddColoredDoubleLine = saveLine
 				assert(tipOk, tipErr)
-				assert(#lines == 1 and lines[1]:find(FACTION_NEUTRAL, 1, true) and lines[1]:sub(-1) == "|",
+				assert(#lines == 1 and lines[1] == neutral .. "|" .. FACTION_NEUTRAL,
 					"the tooltip is not one Neutral line: " .. table.concat(lines, " / "))
 				for npcID in pairs(kept) do kept[npcID] = nil end
 				auctionRows = run.AuctionRows({ { npc = 4577 } })
@@ -2219,8 +2219,8 @@ describe("simulation", function()
 	end)
 	-- Fails if a recipe only the other faction sells has no source while a copy can be traded, or has one when none can; if
 	-- that vendor stays beside a source of the player's own; if the vendor is listed or offered on Map Pin; or if the player's
-	-- own source, found later, no longer counts as the recipe's first. Also fails if the "Auction House: Neutral" line, with
-	-- nothing on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
+	-- own source, found later, no longer counts as the recipe's first. Also fails if the "Auction House:" line, with
+	-- Neutral on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
 	-- holds a mark.
 	it("the other faction's vendor is one Auction House: Neutral line for a tradable recipe with no other source", function()
 		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
@@ -2228,7 +2228,7 @@ describe("simulation", function()
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
-		local NOTE = "Auction House: " .. FACTION_NEUTRAL
+		local NOTE = "Auction House:"
 		local selfFound, noted, named, marked, lines = false, 0, 0, 0, {}
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
 			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture, gray = GRAY_FONT_COLOR }
@@ -2236,7 +2236,7 @@ describe("simulation", function()
 		for _, name in ipairs(client.tip) do
 			client[name] = G[name] or false
 			G[name] = function(_, text, right, color)
-				if text == NOTE and right == "" then noted = noted + 1 end
+				if text == NOTE and right == FACTION_NEUTRAL then noted = noted + 1 end
 				if name ~= "GameTooltip_SetTitle" then lines[#lines + 1] = { text = text, right = right, color = color } end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
 				if type(text) == "string" and (text:find("<", 1, true) or text:find("|T", 1, true) or text:find("|A", 1, true)) then marked = marked + 1 end
@@ -2258,7 +2258,7 @@ describe("simulation", function()
 			assert(#sources == (case.shown and 1 or 0) and (not case.shown or sources[1].npc == case.shown), case.name)
 			if case.shown == RIVAL then
 				local pinRows = b.SourceRows({ recipeID = RECIPE })
-				assert(#pinRows == 1 and pinRows[1].label == NOTE and pinRows[1].place == nil and not pinRows[1].target,
+				assert(#pinRows == 1 and pinRows[1].label == NOTE and pinRows[1].place == FACTION_NEUTRAL and not pinRows[1].target,
 					"Map Pin offers the other faction's vendor, or no auction house line")
 				-- Fails if the row carries the vendor's mark and box, not the other faction's.
 				local summary = { recipeID = RECIPE }
@@ -2279,17 +2279,17 @@ describe("simulation", function()
 			if case.shown then b.AddSourceLines({}, { recipeID = RECIPE }, true) end
 			local auctionRows = b.SourceRows({ recipeID = RECIPE })
 			local want = case.shown == RIVAL
-			assert(noted == (want and 1 or 0) and (auctionRows[1] ~= nil and auctionRows[1].label == NOTE) == want, case.name .. ": the auction house's line")
+			assert(noted == (want and 1 or 0) and (auctionRows[1] ~= nil and auctionRows[1].label == NOTE and auctionRows[1].place == FACTION_NEUTRAL) == want, case.name .. ": the auction house's line")
 			assert(named == 0, case.name .. ": the other faction's vendor is listed")
 			assert(marked == 0, case.name .. ": a source line holds a mark")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
 		-- Fails if a recipe with no source shows an Unknown line; if one that can be traded has no "Auction House: Any" source line,
-		-- a gold key and a white value with nothing on the right, in the tooltip and on Map Pin; or if one that binds on pickup, or a
+		-- a gold key with Any on the right, in the tooltip and on Map Pin; or if one that binds on pickup, or a
 		-- self-found character's, has any source line.
 		local gold = NORMAL_FONT_COLOR.WrapTextInColorCode
 		NORMAL_FONT_COLOR.WrapTextInColorCode = function(_, text) return "{gold " .. text .. "}" end
-		local ANY = "{gold Auction House:} Any"
+		local ANY = "{gold Auction House:}"
 		for _, case in ipairs({ { name = "tradable", item = TRADED, any = true }, { name = "bound", item = BOUND },
 			{ name = "self-found", item = TRADED, selfFound = true } }) do
 			b.db.recipeItems[RECIPE] = { case.item }
@@ -2298,9 +2298,9 @@ describe("simulation", function()
 			local pinRows = b.SourceRows({ recipeID = RECIPE })
 			local line, row = lines[1], pinRows[1]
 			assert(b.HasSourceLines({ recipeID = RECIPE }) == (case.any or false), case.name .. ": HasSourceLines disagrees with the lines")
-			assert(#lines == (case.any and 1 or 0) and (not case.any or line.text == ANY and line.right == "" and line.color == HIGHLIGHT_FONT_COLOR)
+			assert(#lines == (case.any and 1 or 0) and (not case.any or line.text == ANY and line.right == "Any" and line.color == HIGHLIGHT_FONT_COLOR)
 				and marked == 0, ("%s: %d lines, the first %s"):format(case.name, #lines, tostring(line and line.text)))
-			assert(#pinRows == (case.any and 1 or 0) and (not case.any or row.label == ANY and row.place == nil and row.target == nil),
+			assert(#pinRows == (case.any and 1 or 0) and (not case.any or row.label == ANY and row.place == "Any" and row.target == nil),
 				("%s: %d Map Pin rows, the first %s"):format(case.name, #pinRows, tostring(row and row.label)))
 			b.db.recipeItems[RECIPE] = nil
 		end
