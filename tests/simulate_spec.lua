@@ -5606,6 +5606,22 @@ describe("simulation", function()
 				Reread()
 				assert(ok, err)
 			end)
+			-- Fails if the details keep a pin whose name changed: a creature's name read after the row was drawn never reached Map Pin.
+			it("a pin whose name arrives later redraws the details", function()
+				local realRows, label = pns.SourceRows, "Unknown (Area41)"
+				pns.SourceRows = function()
+					return { { label = "Drop: Several", place = "Map1429", target = { label = label, mapID = 1429, x = 0.1, y = 0.2 } } }
+				end
+				local ok, err = pcall(function()
+					local recipe = { recipeID = 9704, name = "x", isRank = true }
+					local _, before = pns.DetailsMixin.Data({}, recipe, { skillLevel = 0 })
+					label = "Kam Deepfury (Area41)"
+					local _, after = pns.DetailsMixin.Data({}, recipe, { skillLevel = 0 })
+					assert(before ~= after, "the key did not change with the pin's name")
+				end)
+				pns.SourceRows = realRows
+				assert(ok, err)
+			end)
 			-- Fails if Map Pin's tooltip leaves out a row with no place, such as the auction house's, keeps it for the next recipe,
 			-- says the recipe's sources twice when no source has a row, or wraps a row, as the list's tooltip does not.
 			it("Map Pin's tooltip says each source row once", function()
