@@ -4068,6 +4068,25 @@ describe("simulation", function()
 				assert(ok, err)
 			end)
 		end)
+		-- Fails if a recipe whose category the game does not answer for is left out of the list.
+		it("a recipe whose category the game cannot read stays listed", function()
+			local getInfo = C_TradeSkillUI.GetCategoryInfo
+			local function Listed()
+				pns.ClearUnlearnedCache()
+				local listed = 0
+				for _, category in ipairs(pns.GetUnlearnedRecipes({ professionID = 164 }) or {}) do listed = listed + #category.recipes end
+				return listed
+			end
+			local ok, err = pcall(function()
+				local readable = Listed()
+				C_TradeSkillUI.GetCategoryInfo = function() return nil end
+				local unreadable = Listed()
+				assert(readable > 0 and unreadable == readable, ("%d recipes listed, %d with no category read"):format(readable, unreadable))
+			end)
+			C_TradeSkillUI.GetCategoryInfo = getInfo
+			pns.ClearUnlearnedCache()
+			assert(ok, err)
+		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()
 			local answer = C_TradeSkillUI.GetRecipeInfo

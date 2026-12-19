@@ -241,18 +241,18 @@ local function Summarize(professionID, read, job, withLearned)
 		local categoryID = established[recipeInfo.categoryID] and recipeInfo.categoryID or MISCELLANEOUS_CATEGORY_ID
 		local category = byID[categoryID]
 		if not category then
-			local categoryInfo = categoryID == MISCELLANEOUS_CATEGORY_ID
-				and { categoryID = categoryID, name = MISCELLANEOUS, uiOrder = math.huge }
-				or C_TradeSkillUI.GetCategoryInfo(categoryID)
-			if categoryInfo then
-				category = { info = categoryInfo, recipes = {} }
-				byID[categoryID] = category
+			-- A category the game does not answer for keeps its recipes under Miscellaneous.
+			local categoryInfo = categoryID ~= MISCELLANEOUS_CATEGORY_ID and C_TradeSkillUI.GetCategoryInfo(categoryID)
+			category = not categoryInfo and byID[MISCELLANEOUS_CATEGORY_ID]
+			if not category then
+				category = { info = categoryInfo or { categoryID = MISCELLANEOUS_CATEGORY_ID, name = MISCELLANEOUS, uiOrder = math.huge },
+					recipes = {} }
+				byID[categoryInfo and categoryID or MISCELLANEOUS_CATEGORY_ID] = category
 				table.insert(categories, category)
 			end
+			byID[categoryID] = category
 		end
-		if category then
-			table.insert(category.recipes, recipeInfo)
-		end
+		table.insert(category.recipes, recipeInfo)
 	end
 
 	local learnedRows = false
