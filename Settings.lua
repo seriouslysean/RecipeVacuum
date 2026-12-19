@@ -9,8 +9,7 @@ table.insert(ns.commands, 1, { action = "export", label = L["Copy Recipe Sources
 	ns.ExportFinds()
 end })
 
--- The kit's source row. Public is not a choice while no
--- data ships, so the kit loads a saved Public as Friends.
+-- The kit's source row.
 function ns.LevelRow()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
 		self = L["Tracks only recipes you see for yourself."], friends = true,
@@ -51,22 +50,4 @@ function ns.InitSettings()
 	})
 	toolkit:RegisterCommands(module, ns.commands)
 	toolkit:FinishModule(module)
-end
-
--- The game's addon menu calls these globals, named in the TOC, with the
--- addon's name first. It runs them insecurely by design, so a press only
--- opens our own options page and never selects Blizzard's frames.
-function RecipeVacuum_OnAddonCompartmentClick()
-	if InCombatLockdown() then return end
-	ns.toolkit:OpenOptions(ns.module)
-end
-
-function RecipeVacuum_OnAddonCompartmentEnter(_, button)
-	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-	GameTooltip_SetTitle(GameTooltip, ns.module.title)
-	GameTooltip:Show()
-end
-
-function RecipeVacuum_OnAddonCompartmentLeave()
-	GameTooltip_Hide()
 end

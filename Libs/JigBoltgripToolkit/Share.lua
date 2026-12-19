@@ -240,7 +240,7 @@ end
 
 -- Whether a sender is this player, by Blizzard's rule (NameUtil.IsPlayerMe, Blizzard_FrameXMLUtil/Camelot/NameUtil.lua): the
 -- unmodified name and the second part both equal. A chat sender holds them joined by a hyphen (NameUtil.SplitPlayerNameIntoParts).
--- A sender with no second part has nothing to compare ours with, so it is ours when it equals our first part, as it was
+-- A sender with no second part has nothing to compare the player's name with, so it is the player's when it equals the name's first part, as it was
 -- before this client's second part was known. The one test for every sender the share compares with itself.
 local NAME_SEPARATOR = "-"
 local function SplitSender(sender)
@@ -348,7 +348,7 @@ function Share:UpdateEvents()
 	for _, event in ipairs(SHARE_EVENTS) do
 		if self.enabled then self.frame:RegisterEvent(event) else self.frame:UnregisterEvent(event) end
 	end
-	-- Every addon's messages reach it, so it listens only while the log is on, to count the ones on our prefixes. A
+	-- Every addon's messages reach it, so it listens only while the log is on, to count the ones on the share's prefixes. A
 	-- release keeps a log too, and does not listen.
 	if self.enabled and work:IsLogging(self.module) and not self.module.release then
 		self.frame:RegisterEvent("CHAT_MSG_ADDON")
@@ -572,7 +572,7 @@ function Share:MayLeave(message)
 	elseif self.unreachable[message.target] then
 		return false, "unreachable"
 	end
-	-- Only a message about our own finds carries our collection's ID.
+	-- Only a message about the player's own finds carries the player's collection ID.
 	if not self.spec.sending() and message.text:find(" " .. self.exchange.id .. " ", 1, true) then return false, "sending_off" end
 	return true
 end
@@ -1083,7 +1083,7 @@ function Share:NextPeer()
 end
 
 function Share:QueuePeer(sender, id, generation, tip, repair)
-	-- Revision 0 is a peer that does not share (Offer); it says nothing about our cursor for it.
+	-- Revision 0 is a peer that does not share (Offer); it says nothing about the cursor kept for it.
 	if tip == 0 then return end
 	-- A catch-up set under the sender's earlier generation would ask under it.
 	local catchUp = self.catchUp[sender]
@@ -1175,7 +1175,7 @@ function Share:OnProbe(message, channel, sender)
 		Ignored(self, "probe ignored", "bad_header", "name", sender)
 		return
 	end
-	-- Our own probe comes back on a group or guild channel; with sharing off it carries no ID to know it by.
+	-- The player's own probe comes back on a group or guild channel; with sharing off it carries no ID to know it by.
 	if id == self.exchange.id then self:TraceOwnID(sender) end
 	if id == self.exchange.id or (id == NO_COLLECTION_ID and IsOwnSender(sender)) then return end
 	Trace(self, "heard", "kind", kind, "name", sender, "channel", channel, "collection", id, "generation", generation, "revision", revision,
@@ -1271,7 +1271,7 @@ function Share:HandleData(message, channel, sender)
 			end
 		end
 	elseif (kind == KIND.DATA or kind == KIND.RESULT) and self.spec.receiving() then
-		-- Accept only the answer to our own request, under the generation asked of: an older one's rows may be others.
+		-- Accept only the answer to this client's own request, under the generation asked of: an older one's rows may be others.
 		local peer = self.active
 		if not peer or peer.sender ~= sender or peer.id ~= id or peer.generation ~= generation
 			or (kind == KIND.RESULT) ~= (peer.validate or false) or (kind == KIND.DATA and peer.after ~= after)
@@ -1292,7 +1292,7 @@ end
 -- off a burst of whispers across a guild.
 function Share:HandleGroupData(message, channel, sender)
 	local kind, id, generation, after, rest = ParseHeader(message)
-	-- Our own group send comes back on the channel.
+	-- The player's own group send comes back on the channel.
 	if IsOwnSender(sender) or (kind and id == self.exchange.id) then return end
 	local peer, bound = self.active, kind and self.offeredBy[id]
 	local own = kind and peer and peer.sender == sender and peer.id == id and peer.generation == generation and not peer.validate
@@ -1384,7 +1384,7 @@ function Share:TakeReply(peer, sender, way, channel, id, after, rest)
 				self:CatchUp(sender, id, peer.generation, peer.tip)
 				return
 			end
-			-- The sender's next offer may never come: it counts its replies from before a reload of ours, so the offer
+			-- The sender's next offer may never come: it counts its replies from before this client's reload, so the offer
 			-- can arrive while this request is open, and a steady group sends no other. The peer waits its turn again
 			-- behind anyone already waiting.
 			self:FinishRequest()
@@ -1455,14 +1455,14 @@ function Share:WatchChunks(on)
 	if not self.readChunks then wipe(self.chunks) end
 end
 
--- The session line's arrival counts, by the channel a message came on: other players' probe-prefix messages, then our own
--- coming back on a group or guild channel. Whisper has no echo of our own.
+-- The session line's arrival counts, by the channel a message came on: other players' probe-prefix messages, then the
+-- player's own coming back on a group or guild channel. Whisper has no echo.
 local ARRIVAL_KEYS = {
 	PARTY = { "probe_party", "own_party" }, RAID = { "probe_raid", "own_raid" },
 	INSTANCE_CHAT = { "probe_instance", "own_instance" }, GUILD = { "probe_guild", "own_guild" }, WHISPER = { "probe_whisper" },
 }
 
--- A message on one of our prefixes, counted as the client delivers it, before AceComm, any parse or any trust check. Probe
+-- A message on one of the share's prefixes, counted as the client delivers it, before AceComm, any parse or any trust check. Probe
 -- messages count by channel, since guild traffic must not stand for a silent party; data messages count together, and a
 -- split one counts each chunk.
 function Share:CountArrival(prefix, channel, sender)
@@ -1483,7 +1483,7 @@ function Share:CountArrival(prefix, channel, sender)
 end
 
 -- Once a session, the shape of the first sender seen, with no name in it: which parts a sender has and which of them match
--- ours, so a sender form the comparison misses can be told from one it reads.
+-- the player's name, so a sender form the comparison misses can be told from one it reads.
 function Share:TraceSenderShape(sender, own)
 	local name, second = OwnParts()
 	local head, tail = SplitSender(sender)
@@ -1505,8 +1505,8 @@ function Share:TraceSenderShape(sender, own)
 		"is_first_space_second", Is(joined), "is_full_name", Is(Reading(UnitFullName, "player")), "own", own)
 end
 
--- Once a session, when a probe carries our own collection ID: whether the sender test also took it for ours. Together
--- they say if the test misses the form a sender takes when the message is certainly ours.
+-- Once a session, when a probe carries the player's own collection ID: whether the sender test also took it for the
+-- player's. Together they say if the test misses the form a sender takes when the message is certainly the player's.
 function Share:TraceOwnID(sender)
 	if self.ownIDTraced or not work:IsLogging(self.module) then return end
 	self.ownIDTraced = true
@@ -1628,7 +1628,7 @@ end
 -- This client gives realm 0 for the player, so realm IDs cannot be compared. Blizzard's friends tooltip asks the client
 -- instead, for a character of this game (Blizzard_FriendsFrame/Camelot/FriendsFrame.lua:2062-2063). The call is not yet
 -- seen from an addon, so an error or a secret answer counts as another realm and the refresh goes on. Returns whether
--- the character is on our realm, and whether the call failed.
+-- the character is on the player's realm, and whether the call failed.
 local function SameRealm(game)
 	local id = game.gameAccountID
 	if type(C_BattleNet.IsGameAccountOnSameRealm) ~= "function" or issecretvalue(id) or type(id) ~= "number" then return false, true end
@@ -1637,7 +1637,7 @@ local function SameRealm(game)
 	return same == true, false
 end
 
--- `realms` counts the characters of this game, and how many give realm 0, ours, or the client's same-realm answer, for
+-- `realms` counts the characters of this game, and how many give realm 0, the player's own, or the client's same-realm answer, for
 -- the log.
 local function BattleNetCharacters(index, online, realms)
 	local names = ""
@@ -1669,7 +1669,7 @@ local function BattleNetCharacters(index, online, realms)
 end
 
 -- Once a session, and once more when a Battle.net friend is first seen in this game: whether the client gives realm 0
--- for us and for them, and for how many the client says same realm (game.md, "Names, loot and places"). The friends
+-- for the player and for them, and for how many the client says same realm (game.md, "Names, loot and places"). The friends
 -- test goes by the last. Counts only, no name.
 function Share:TraceRealm(realms)
 	local seen = realms.accounts > 0 and "accounts" or "none"

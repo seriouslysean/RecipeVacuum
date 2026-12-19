@@ -17,7 +17,7 @@ do
 		"Find it in Options, then %s, %s, %s.",
 		"Open the options", "Saved data is from a newer version of %s; it was left unchanged.",
 		"Saved data for %s could not be read; it was set aside and started again.",
-		"Self Found", "Public", "Short range.", "Medium range.", "Long range.", "Solo Self Found", "Close range.",
+		"Self Found", "Short range.", "Medium range.",
 		"Also tracks what your party, guild and friends find.", "Boltgrip's %s %s.",
 	}) do
 		english[text] = true
@@ -324,12 +324,14 @@ function work:RegisterModule(addonName, class)
 	module.title, module.notes = C_AddOns.GetAddOnMetadata(addonName, "Title"), C_AddOns.GetAddOnMetadata(addonName, "Notes")
 	module.class = class or module.class
 	module = core:RegisterModule(module)
+	-- The core's addon menu handler opens the page through this, since the core calls only its own code.
+	module.openOptions = function() work:OpenOptions(module) end
 	self.records[addonName] = module
 	module.class = class or module.class
 	return module
 end
 
--- Selecting our category from addon code is blocked under the gamepad interface; there the player is told where the
+-- Selecting the module's category from addon code is blocked under the gamepad interface; there the player is told where the
 -- page is instead.
 function work:OpenOptions(module)
 	if core.IsGamepadUI() then
@@ -590,6 +592,7 @@ local function SampleMemoryAtLogin(module)
 end
 
 local function WriteTimings(module)
+	work:FlushEvents(module)
 	-- A zone held at logout has nothing of the session after it.
 	core:DropContext(module)
 	core:UpdateMemory()
@@ -628,7 +631,10 @@ local function WatchEvent(module, event, ...)
 	end
 	local handler = watchHandlers[module.addon][event]
 	if handler then
+		-- Timed like an event frame's handlers, so a slow frame can name the log's own work.
+		local started = debugprofilestop()
 		local ok, problem = pcall(handler, ...)
+		work:FrameWork(module, "log " .. event, debugprofilestop() - started)
 		if not ok then
 			if module.tester then problem = core.Scrub(tostring(problem)) end
 			local line = core.LogLine("handler error", "event", event, "message", problem)
@@ -739,9 +745,18 @@ function work.CountList(counts)
 	return table.concat(list, ",")
 end
 
--- Every event a module's frames receive, counted and written once a second as one line, so the log shows what fired
--- around a problem without each handler tracing it.
+-- Every event a module's frames receive, counted and written as one line every 10 seconds, so the log shows what fired
+-- around a problem without each handler tracing it. Every name and count is kept; a line a second filled most of the
+-- log (cairn:tppeg). Logout writes what is left.
+local EVENT_SECONDS = 10
 work.eventCounts = {}
+function work:FlushEvents(module)
+	local state = self.eventCounts[module.addon]
+	if not state or not next(state.counts) then return end
+	local list = work.CountList(state.counts)
+	state.counts = {}
+	work:Trace(module, "events", "names", list)
+end
 function work:CountEvent(module, event)
 	if not core:IsLogging(module) or module.tester then return end
 	local state = self.eventCounts[module.addon]
@@ -752,10 +767,9 @@ function work:CountEvent(module, event)
 	state.counts[event] = (state.counts[event] or 0) + 1
 	if not state.flushing then
 		state.flushing = true
-		C_Timer.After(1, function()
+		C_Timer.After(EVENT_SECONDS, function()
 			state.flushing = false
-			work:Trace(module, "events", "names", work.CountList(state.counts))
-			state.counts = {}
+			work:FlushEvents(module)
 		end)
 	end
 end
@@ -1020,7 +1034,7 @@ function work.ChatBlock()
 end
 
 -- Tooltip text of a row: its tooltip, one line per option for a choice, then its note. The tooltip is the
--- only place addon text can sit beside a Blizzard control without a row of our own.
+-- only place addon text can sit beside a Blizzard control without a row of the module's own.
 local function RowTooltip(row)
 	local lines = { row.tooltip }
 	for _, choice in ipairs(row.kind == "choice" and row.values or {}) do
@@ -1065,8 +1079,9 @@ end
 local VAR_TYPES = { boolean = "Boolean", number = "Number", string = "String" }
 
 -- One order on every page; each section says its place. The lead block is first and has no header, as the rows that
--- open Blizzard's Controls page have none (Controls.lua). A section still titled Keybindings comes last.
-local SECTION_PLACES = { lead = 0, sources = 1, features = 2, blizzard = 3, keys = 4 }
+-- open Blizzard's Controls page have none (Controls.lua). A section still titled Keybindings comes after the rest, then
+-- Commands, then a working build's own section at the very bottom (cairn:9yrkm).
+local SECTION_PLACES = { lead = 0, sources = 1, features = 2, blizzard = 3, keys = 4, working = 5 }
 
 -- Blizzard's sections in the order of its own Settings pages, read from the game's order table
 -- (GameplaySettingsGroup.lua); a page not in it, such as Audio,
@@ -1076,11 +1091,14 @@ local function BlizzardOrder(heading)
 	return order and order[heading] or math.huge
 end
 
-local function OrderedSections(sections)
+local function OrderedSections(module, sections)
 	local ordered, lead = {}, false
 	for index, section in ipairs(sections) do
-		local rank = assert(SECTION_PLACES[section.place], ("section %q needs a place: lead, sources, features or blizzard"):format(
-			tostring(section.heading)))
+		local rank = assert(SECTION_PLACES[section.place],
+			("section %q needs a place: lead, sources, features, blizzard or working"):format(tostring(section.heading)))
+		-- Tester and player builds are what players see: a working build's rows stay in working builds.
+		assert(section.place ~= "working" or not work.IsTester(module),
+			("section %q: a working section is for working builds only"):format(tostring(section.heading)))
 		-- One lead block at most, and only it goes without a header: a second unheaded block would read as part of the section above.
 		if section.place == "lead" then
 			assert(not section.heading and not section.tooltip and not lead, "one lead section at most, with no heading")
@@ -1118,14 +1136,12 @@ end
 -- The module gives its own whole sentences, since a sentence built around a slotted word cannot be
 -- translated well.
 
--- Solo is below Self Found: this character alone, where Self Found is every character of the player's.
-work.SOURCE_LEVEL = { SOLO = 0, SELF = 1, FRIENDS = 2, PUBLIC = 3 }
+-- Two levels, both sharing: Self Found shows only the player's own finds, Friends adds what others send (decision 0126).
+work.SOURCE_LEVEL = { SELF = 1, FRIENDS = 2 }
 local SOURCE_CHOICES = {
-	{ value = 0, name = L["Solo Self Found"], opening = L["Close range."], text = function(spec) return spec.solo end },
 	{ value = 1, name = L["Self Found"], opening = L["Short range."], text = function(spec) return spec.self end },
 	{ value = 2, name = FRIENDS, opening = L["Medium range."],
 		text = function(spec) return spec.friends and L["Also tracks what your party, guild and friends find."] end },
-	{ value = 3, name = L["Public"], opening = L["Long range."], text = function(spec) return spec.public end },
 }
 
 -- Values from here are marked, so BuildOptions can refuse source choices built by hand.
@@ -1156,7 +1172,7 @@ end
 -- spec: SourceChoices' fields, label ("Track Recipes From"), shareTooltip, shareNote and onChange.
 function work:SourceRows(module, options, spec)
 	local choices = self:SourceChoices(spec)
-	-- A saved level the module does not offer (Public, while no data ships) becomes the nearest one below it that it does.
+	-- A saved level the module does not offer becomes the nearest one below it that it does, or the lowest offered.
 	if type(options.sourceLevel) == "number" then
 		local nearest = choices[1].value
 		for _, choice in ipairs(choices) do
@@ -1184,9 +1200,9 @@ local function PutUnder(initializer, variable, parent)
 	initializer:AddEvaluateStateCVar(variable)
 end
 
-function work:BuildOptions(module, db, sections)
-	local category, layout, settings, checkboxes = module.category, module.layout, {}, {}
-	for _, section in ipairs(OrderedSections(sections)) do
+local function BuildRows(module, db, sections, settings, checkboxes)
+	local category, layout = module.category, module.layout
+	for _, section in ipairs(sections) do
 		if section.heading then layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(section.heading, section.tooltip)) end
 		for _, row in ipairs(section.rows) do
 			local setting, initializer
@@ -1210,8 +1226,8 @@ function work:BuildOptions(module, db, sections)
 				-- Blizzard's own key binding row, as the Controls page shows the Interact Key (Controls.lua).
 				local bindingIndex = C_KeyBindings.GetBindingIndex(row.binding)
 				if bindingIndex then
-					-- No search tag of ours either: one written by addon code taints the search that reads it.
-					-- Not CreateKeybindingEntryInitializer: run by an addon, it leaves functions of ours on the row that
+					-- No search tag of the module's either: one written by addon code taints the search that reads it.
+					-- Not CreateKeybindingEntryInitializer: run by an addon, it leaves the module's functions on the row that
 					-- Options search calls unprotected. The template and data are the ones it passes.
 					initializer = Settings.CreateElementInitializer("KeyBindingFrameBindingTemplate",
 						{ bindingIndex = bindingIndex, search = true })
@@ -1240,6 +1256,17 @@ function work:BuildOptions(module, db, sections)
 			if row.kind == "checkbox" then checkboxes[row.key] = setting end
 		end
 	end
+end
+
+-- The page in its one order. A working section is held until FinishModule has added Commands, so it sits at the very
+-- bottom; its settings join the returned table then.
+function work:BuildOptions(module, db, sections)
+	local settings, checkboxes, main, working = {}, {}, {}, {}
+	for _, section in ipairs(OrderedSections(module, sections)) do
+		table.insert(section.place == "working" and working or main, section)
+	end
+	BuildRows(module, db, main, settings, checkboxes)
+	module.workingOptions = #working > 0 and { db = db, sections = working, settings = settings, checkboxes = checkboxes } or nil
 	return settings
 end
 
@@ -1277,6 +1304,11 @@ function work:FinishModule(module)
 					entry.note and (entry.description .. "\n" .. entry.note) or entry.description, false))
 			end
 		end
+	end
+	local held = module.workingOptions
+	if held then
+		module.workingOptions = nil
+		BuildRows(module, held.db, held.sections, held.settings, held.checkboxes)
 	end
 	module.finished = true
 	work:AddWorkingSection(module)

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Copies this module's working build into the Mac's game; the steps are the toolkit's shared copy.
+#   scripts/deploy-mac
+set -euo pipefail
+exec bash Libs/JigBoltgripToolkit/tests/deploy.sh mac "$@"
