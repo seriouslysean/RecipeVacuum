@@ -2222,7 +2222,7 @@ describe("simulation", function()
 	-- own source, found later, no longer counts as the recipe's first. Also fails if the "Auction House" line, with
 	-- Neutral on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
 	-- holds a mark.
-	it("the other faction's vendor is one Auction House: Neutral line for a tradable recipe with no other source", function()
+	it("the other faction's vendor is one Auction House line, Neutral on the right, for a tradable recipe with no other source", function()
 		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
 		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
@@ -3604,15 +3604,15 @@ describe("simulation", function()
 				local label = "Auction House (" .. name .. ")"
 				return { label = label, town = name, pinOnly = true, target = { label = label, place = name, mapID = 1434, x = x, y = 0.5 } }
 			end
-			pns.SourceRows = function() return { { label = "Auction House: Neutral" }, Town("Booty Bay", 0.2), Town("Everlook", 0.6) } end
+			pns.SourceRows = function() return { { label = "Auction House", place = "Neutral" }, Town("Booty Bay", 0.2), Town("Everlook", 0.6) } end
 			local ok, err = pcall(function()
 				details:Fill(pns.panel.selected, pns.panel.profession)
 				local more = details.Pins.mapMore
-				assert(#more.sources == 1 and more.sources[1].label == "Auction House: Neutral",
+				assert(#more.sources == 1 and more.sources[1].label == "Auction House" and more.sources[1].place == "Neutral",
 					("%d sources, the first %s"):format(#more.sources, tostring(more.sources[1] and more.sources[1].label)))
 				assert(#more.places == 2 and more.places[1].pinOnly and more.places[2].pinOnly, #more.places .. " places")
 				-- Fails if one town's button tooltip does not name the town.
-				pns.SourceRows = function() return { { label = "Auction House: Neutral" }, Town("Booty Bay", 0.2) } end
+				pns.SourceRows = function() return { { label = "Auction House", place = "Neutral" }, Town("Booty Bay", 0.2) } end
 				details:Fill(pns.panel.selected, pns.panel.profession)
 				local said, addLine, own, tip = {}, GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip
 				GameTooltip_AddColoredDoubleLine = function(_, left) said[#said + 1] = left end
@@ -3623,7 +3623,7 @@ describe("simulation", function()
 				GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip = addLine, own, tip
 				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = blank, normal
 				assert(tipOk, tipErr)
-				assert(table.concat(said, "/") == "Auction House: Neutral/Auction House (Booty Bay)", "said: " .. table.concat(said, "/"))
+				assert(table.concat(said, "/") == "Auction House/Auction House (Booty Bay)", "said: " .. table.concat(said, "/"))
 			end)
 			pns.SourceRows = sourceRows
 			details:Fill(pns.panel.selected, pns.panel.profession)
