@@ -31,7 +31,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - `trainer`: by `npc`, with details `skill` and `cost`.
 - `vendor`: by `npc`, with details `price`, `limited` and `spellID`.
 - `quest`: by `quest`, with details `npc` (giver), `finisher`, `giverItem`, `choice` and `map`.
-- `drop`: by one of `npc`, `object`, `container` (item ID), `fishing` (map ID), `zone` (map ID, a group roll), `instance` (instance ID, a group roll inside), with details `map`, `x`, `y`, `area` and `count`.
+- `drop`: by one of `npc`, `object`, `container` (item ID), `fishing` (map ID), `zone` (map ID, a group roll), `instance` (instance ID, a group roll inside), with details `map`, `x`, `y`, `area` and `count`. Nothing shows `count` yet. It is kept for a drop rate.
 - `faction`: the faction of the character who saw it.
 - `seen`: server time.
 - `rev`: the account's revision counter, in Found only.

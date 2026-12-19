@@ -152,12 +152,12 @@ end
 
 local DropPlaceName
 
--- One line for every creature drop: { label, place, note, times, creatures }. The label is the creature's name, else
+-- One line for every creature drop: { label, place, note }. The label is the creature's name, else
 -- "Several" or "Many". The place is the narrowest that holds every sighting: its area or dungeon, its zone, its continent,
 -- else the world, and the note says how many places it stands for once it widens. nil with no creature drop.
 -- Fishing and container drops keep their own lines and count toward neither side.
 function ns.DropScope(entries)
-	local sightings, creatures, creatureCount, times, firstCreature = {}, {}, 0, 0, nil
+	local sightings, creatures, creatureCount, firstCreature = {}, {}, 0, nil
 	local dungeonMaps = {} -- a roll in a dungeon keeps no map; a kill there does
 	for _, observation in ipairs(entries) do
 		if observation.kind == "drop" and not observation.fishing and not observation.container then
@@ -168,7 +168,6 @@ function ns.DropScope(entries)
 				firstCreature = firstCreature or observation
 			end
 			if observation.instance and observation.map then dungeonMaps[observation.instance] = observation.map end
-			times = times + (observation.count or 1)
 		end
 	end
 	local first = sightings[1]
@@ -195,7 +194,7 @@ function ns.DropScope(entries)
 	elseif creatureCount >= SEVERAL_CREATURES then
 		label = L["Several"]
 	end
-	local scope = { label = label, times = times, creatures = creatureCount }
+	local scope = { label = label }
 	if zoneCount == 1 and oneArea and areaCount == 1 then
 		scope.place = ns.PlaceName(first, C_Map.GetMapInfo(first.map or first.zone or 0))
 		return scope

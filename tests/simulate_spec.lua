@@ -841,7 +841,8 @@ describe("simulation", function()
 		fire("START_LOOT_ROLL", 11)
 		place.area = 40
 		Send()
-		local mine, theirs = a.DropScope(db.found.items[3320]).times, friend.DropScope(friend.db.shared.items[3320]).times
+		local function Kills(list) local kills = 0 for _, seen in ipairs(list) do kills = kills + (seen.count or 1) end return kills end
+		local mine, theirs = Kills(db.found.items[3320]), Kills(friend.db.shared.items[3320])
 		assert(mine == 2 and theirs == 2, ("the player counts %d, the friend %d"):format(mine, theirs))
 		assert(#messages == heard, "the second roll was announced: " .. tostring(messages[#messages]))
 	end)
@@ -1398,7 +1399,7 @@ describe("simulation", function()
 		end)
 		it("one creature in two subzones is its name in their zone", function()
 			local scope = d.DropScope(d.db.found.items[2000])
-			assert(scope.label ~= "Several" and scope.times == 3 and scope.creatures == 1 and scope.place == "Map1429",
+			assert(scope.label ~= "Several" and scope.place == "Map1429",
 				"one creature in two subzones is its name in their zone")
 		end)
 		it("two creatures in one zone are Several", function()
@@ -2544,7 +2545,7 @@ describe("simulation", function()
 		end
 		for _, layers in ipairs({ { { dungeon }, { creature } }, { { creature }, { dungeon } }, { { creature, dungeon }, nil } }) do
 			local sources = listed(layers[1], layers[2])
-			assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1, "both present show the creature's drop")
+			assert(#sources == 1 and sources[1] == creature, "both present show the creature's drop")
 		end
 		local alone = listed({ dungeon }, nil)
 		assert(#alone == 1 and alone[1] == dungeon, "the dungeon-only drop shows alone")
@@ -2571,8 +2572,7 @@ describe("simulation", function()
 			for _, layers in ipairs({ { { zone }, { creature } }, { { creature }, { zone } }, { { zone, creature } }, { { creature, zone } } }) do
 				local found, shared = layers[1], layers[2]
 				local sources = listed(found, shared)
-				assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1,
-					case.name .. ": both present show the creature's drop")
+				assert(#sources == 1 and sources[1] == creature, case.name .. ": both present show the creature's drop")
 				assert(#found + (shared and #shared or 0) == 2 and m.db.found.items[3400] == found, case.name .. ": the saved tables are unchanged")
 			end
 		end
