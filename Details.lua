@@ -876,7 +876,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s-%s"):format(source.label, source.place or "", source.note or "") end
 	for _, source in ipairs(data.places) do
 		local target = source.target
-		parts[#parts + 1] = ("%s+%d:%s:%s:%s:%s"):format(source.label, target.mapID, target.x, target.y, source.place or "", source.note or "")
+		parts[#parts + 1] = ("%s+%s+%d:%s:%s:%s:%s"):format(source.label, target.label, target.mapID, target.x, target.y, source.place or "", source.note or "")
 	end
 	parts[#parts + 1] = ("%s:%d"):format(recipeInfo.requiredSkill or "", profession.skillLevel or 0)
 	return data, table.concat(parts, ",")
