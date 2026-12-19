@@ -226,6 +226,9 @@ function ns.DropScope(entries)
 end
 
 function DropPlaceName(kind, id)
+	if not id then -- a sighting saved where the game gave no map
+		return WORLD
+	end
 	if kind == "instance" then
 		return GetRealZoneText(id)
 	end

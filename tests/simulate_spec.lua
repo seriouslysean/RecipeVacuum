@@ -182,13 +182,14 @@ describe("simulation", function()
 		end
 	end)
 	-- Fails if the place side is not the narrowest place holding every sighting, if it widens with the creature count,
-	-- or if a widened place has no note saying how many places it stands for.
+	-- or if a widened place has no note saying how many places it stands for. Fails with a Lua error if a sighting saved with no
+	-- map asks the client for a nil map.
 	it("a drop's place side is the narrowest that holds every sighting, with a note once it widens", function()
 		local maps = { [11] = { name = "Elwynn", parentMapID = 1 }, [12] = { name = "Westfall", parentMapID = 1 },
 			[21] = { name = "Durotar", parentMapID = 2 }, [1] = { mapID = 1, name = "Eastern Kingdoms", mapType = 2 },
 			[2] = { mapID = 2, name = "Kalimdor", mapType = 2 }, [31] = { name = "Deadmines map", parentMapID = 12 } }
 		local getMapInfo = C_Map.GetMapInfo
-		C_Map.GetMapInfo = function(id) return maps[id] end
+		C_Map.GetMapInfo = function(id) assert(id ~= nil, "C_Map.GetMapInfo takes no nil map") return maps[id] end
 		local ok, err = pcall(function()
 			for _, case in ipairs({
 				{ name = "one area", seen = { { 11, 41 }, { 11, 41 } }, place = "Area41" },
@@ -200,6 +201,8 @@ describe("simulation", function()
 				{ name = "a dungeon roll whose dungeon a kill placed", seen = { { nil, nil, 36 }, { 31, nil, 36 }, { 12, 50 } },
 					place = "Eastern Kingdoms", note = "Seen in 2 zones" },
 				{ name = "a dungeon roll no kill placed", seen = { { nil, nil, 37 }, { 12, 50 } }, place = "World", note = "Seen in 2 zones" },
+				{ name = "a sighting where the game gave no map", seen = { {}, {} }, place = "World" },
+				{ name = "a sighting with no map beside a placed one", seen = { {}, { 12, 50 } }, place = "World", note = "Seen in 2 zones" },
 			}) do
 				for _, npc in ipairs({ 1, 2 }) do -- one creature type or two: the place is the same
 					local entries = {}
