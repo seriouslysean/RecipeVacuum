@@ -30,6 +30,11 @@ function ns.SourceRows(recipeInfo)
 	if ns.OtherFactionOnly(entries) then
 		return ns.AuctionRows(entries) or rows
 	end
+	if not entries[1] then
+		local auction = ns.AnyAuctionText(recipeInfo.recipeID)
+		if auction then rows[1] = { label = auction } end
+		return rows
+	end
 	local scope = ns.DropScope(entries)
 	local scopeShown = false
 	for _, observation in ipairs(entries) do

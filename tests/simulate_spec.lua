@@ -87,7 +87,7 @@ describe("simulation", function()
 		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
-		BUTTON_LAG_AUCTIONHOUSE, UNKNOWN = "Auction House", UNKNOWN or "Unknown"
+		BUTTON_LAG_AUCTIONHOUSE, CLUB_FINDER_ANY_FLAG, UNKNOWN = "Auction House", "Any", UNKNOWN or "Unknown"
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end
@@ -1116,11 +1116,13 @@ describe("simulation", function()
 				and a2.ReadSpecialization(3) == true and a2.GetRecipeLock(1) == "Requires Goblin Engineer" and itemReads == 2,
 				"kept facts spare the lookups")
 		end)
+		-- Also fails if a recipe with no source gets a mark.
 		it("a locked recipe gets the lock mark first, left of the source marks", function()
 			local marks = {}
-			local n = a.GetMarks({ lockReason = "x" }, marks)
-			assert(n == 2 and marks[1] == "locked" and marks[2] == "unknown",
+			local n = a.GetMarks({ lockReason = "x", sourceTypes = { vendor = true } }, marks)
+			assert(n == 2 and marks[1] == "locked" and marks[2] == "vendor",
 				"a locked recipe gets the lock mark first, left of the source marks")
+			assert(a.GetMarks({}, marks) == 0, "a recipe with no source gets the mark " .. tostring(marks[1]))
 		end)
 	end)
 
@@ -2191,16 +2193,15 @@ describe("simulation", function()
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
 		local NOTE = "Auction House: " .. UNKNOWN
-		local selfFound, noted, named, marked, unknown, hints, order = false, 0, 0, 0, {}, {}, {}
+		local selfFound, noted, named, marked, lines = false, 0, 0, 0, {}
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
 			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture, gray = GRAY_FONT_COLOR }
 		GRAY_FONT_COLOR = GRAY_FONT_COLOR or { name = "gray" }
 		for _, name in ipairs(client.tip) do
 			client[name] = G[name] or false
-			G[name] = function(_, text, right)
+			G[name] = function(_, text, right, color)
 				if text == NOTE and right == FACTION_HORDE then noted = noted + 1 end
-				if text == b.UnknownSourceText() then unknown[#unknown + 1] = right; order[#order + 1] = "unknown" end
-				if text == BUTTON_LAG_AUCTIONHOUSE then hints[#hints + 1] = right; order[#order + 1] = "hint" end
+				if name ~= "GameTooltip_SetTitle" then lines[#lines + 1] = { text = text, right = right, color = color } end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
 				if type(text) == "string" and (text:find("<", 1, true) or text:find("|T", 1, true) or text:find("|A", 1, true)) then marked = marked + 1 end
 			end
@@ -2247,17 +2248,26 @@ describe("simulation", function()
 			assert(marked == 0, case.name .. ": a source line holds a mark")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
-		-- Fails if an unknown recipe that can be traded has no gray "Auction House" line under its Unknown line, or one that binds
-		-- on pickup, or a self-found character's, has one; or if the Unknown line has a note on its right, or holds a mark.
-		for _, case in ipairs({ { name = "tradable", item = TRADED, hint = true }, { name = "bound", item = BOUND },
+		-- Fails if a recipe with no source shows an Unknown line; if one that can be traded has no "Auction House: Any" source line,
+		-- a gold key and a white value with nothing on the right, in the tooltip and on Map Pin; or if one that binds on pickup, or a
+		-- self-found character's, has any source line.
+		local gold = NORMAL_FONT_COLOR.WrapTextInColorCode
+		NORMAL_FONT_COLOR.WrapTextInColorCode = function(_, text) return "{gold " .. text .. "}" end
+		local ANY = "{gold Auction House:} Any"
+		for _, case in ipairs({ { name = "tradable", item = TRADED, any = true }, { name = "bound", item = BOUND },
 			{ name = "self-found", item = TRADED, selfFound = true } }) do
 			b.db.recipeItems[RECIPE] = { case.item }
-			selfFound, unknown, hints, order, marked = case.selfFound or false, {}, {}, {}, 0
+			selfFound, lines, marked = case.selfFound or false, {}, 0
 			b.AddSourceLines({}, { recipeID = RECIPE }, true)
-			assert(#unknown == 1 and unknown[1] == "" and marked == 0, case.name .. ": the Unknown line's note " .. tostring(unknown[1]))
-			assert(#hints == (case.hint and 1 or 0) and (not case.hint or hints[1] == GRAY_FONT_COLOR and order[2] == "hint"), case.name .. ": the Auction House line")
+			local pinRows = b.SourceRows({ recipeID = RECIPE })
+			local line, row = lines[1], pinRows[1]
+			assert(#lines == (case.any and 1 or 0) and (not case.any or line.text == ANY and line.right == "" and line.color == HIGHLIGHT_FONT_COLOR)
+				and marked == 0, ("%s: %d lines, the first %s"):format(case.name, #lines, tostring(line and line.text)))
+			assert(#pinRows == (case.any and 1 or 0) and (not case.any or row.label == ANY and row.place == nil and row.target == nil),
+				("%s: %d Map Pin rows, the first %s"):format(case.name, #pinRows, tostring(row and row.label)))
 			b.db.recipeItems[RECIPE] = nil
 		end
+		NORMAL_FONT_COLOR.WrapTextInColorCode = gold
 		selfFound = false
 		for _, name in ipairs(client.tip) do G[name] = client[name] or nil end
 		C_PlayerInfo, C_Texture, GRAY_FONT_COLOR = client.info, client.texture, client.gray
@@ -4713,7 +4723,7 @@ describe("simulation", function()
 				local want = "available,unavailable,learned,divider,title:Sources,drop,quest,vendor,trainer,faction,unknown"
 				assert(table.concat(slots, ",") == want, "the list's slots: " .. table.concat(slots, ","))
 			end)
-			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one; or if
+			-- Fails if a source box does not show the mark its rows carry, or a reach box or Unknown shows one; or if
 			-- the marks, of different widths, are not centred on one line in a column of the widest mark's width at the entries' right.
 			it("each source box shows its rows' mark, the reach boxes none, centred in one column", function()
 				local wrong = {}
@@ -4731,7 +4741,7 @@ describe("simulation", function()
 				for _, entry in ipairs(Open()) do
 					local key, texture = entry.filter.key, entry.Mark.Texture
 					local kind = pns.sourceTypes[key]
-					local want = kind and (kind.atlas or kind.texture) or (key == "unknown" and "common-search-magnifyingglass") or nil
+					local want = kind and (kind.atlas or kind.texture) or nil
 					local shown = texture:IsShown() and (rawget(texture, "atlas") or rawget(texture, "file")) or nil
 					if shown ~= want then wrong[#wrong + 1] = ("%s: %s"):format(key, tostring(shown)) end
 				end
@@ -6006,7 +6016,7 @@ describe("simulation", function()
 					assert((Heading(4) ~= nil) == (tContains(case.ranks, 4) and true or false), ("cap %d: band 4's heading"):format(case.cap))
 					if case.ranks[1] then
 						local next = case.ranks[1]
-						assert(Marks(RankRow(next)) == "unknown", ("cap %d: a rank with no record shows %s"):format(case.cap, Marks(RankRow(next))))
+						assert(Marks(RankRow(next)) == "", ("cap %d: a rank with no record shows %s"):format(case.cap, Marks(RankRow(next))))
 						assert(pns.NoteTrainerRank(TRAINER), ("cap %d: the trainer's rank is not recorded"):format(case.cap))
 						Flush()
 						assert(Marks(RankRow(next)) == "trainer", ("cap %d: the trainer recorded at it shows %s"):format(case.cap, Marks(RankRow(next))))
@@ -6038,18 +6048,18 @@ describe("simulation", function()
 				init(300)
 				Flush()
 			end)
-			-- Fails if a rank row's mark is not the type of what was recorded for it (a trainer, a book's own sellers, a quest), the unknown
-			-- mark with nothing recorded or only the other faction's, if an NPC's faction learned later leaves its mark, or if it shows a
+			-- Fails if a rank row's mark is not the type of what was recorded for it (a trainer, a book's own sellers, a quest), or if it
+			-- has one with nothing recorded or only the other faction's, if an NPC's faction learned later leaves its mark, or if it shows a
 			-- recipe's skill-up arrow or craftable count.
-			it("a rank row carries its sources' marks, else the unknown mark, and no arrow or count", function()
+			it("a rank row carries its sources' marks, else none, and no arrow or count", function()
 				local function Sources(npcs, items, quests) return { [75] = { npcs = npcs or {}, items = items or {}, quests = quests or {} } } end
 				local cases = {
 					{ name = "a trainer", ranks = Sources({ [TRAINER] = 1 }), marks = "trainer" },
 					{ name = "a book a vendor sells", ranks = Sources(nil, { [BOOK] = 1 }), marks = "vendor" },
 					{ name = "a quest", ranks = Sources(nil, nil, { [QUEST] = TRAINER }), marks = "quest" },
 					{ name = "a trainer and a book", ranks = Sources({ [TRAINER] = 1 }, { [BOOK] = 1 }), marks = "trainer,vendor" },
-					{ name = "the other faction's trainer", ranks = Sources({ [RIVAL] = 1 }), marks = "unknown" },
-					{ name = "nothing recorded", marks = "unknown" },
+					{ name = "the other faction's trainer", ranks = Sources({ [RIVAL] = 1 }), marks = "" },
+					{ name = "nothing recorded", marks = "" },
 				}
 				for _, case in ipairs(cases) do
 					Records(case.ranks)
@@ -6071,7 +6081,7 @@ describe("simulation", function()
 				Flush()
 				assert(not Listed(), "a trainer found to be the other faction's is still the recipe's source")
 				pns.db.found.recipes[KEYS[2]] = known
-				assert(Marks(RankRow(2)) == "unknown", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
+				assert(Marks(RankRow(2)) == "", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
 				pns.db.npcs[TRAINER].faction = nil
 				Records(nil)
 			end)
@@ -6214,7 +6224,7 @@ describe("simulation", function()
 				local unsourced = RankRow(3)
 				unsourced.scripts.OnClick(unsourced, "LeftButton")
 				Flush()
-				assert(details.Sub:IsShown() and details.Sub.text == pns.UnknownSourceText(), "a rank with no source says " .. tostring(details.Sub.text))
+				assert(not details.Sub:IsShown(), "a rank with no source says " .. tostring(details.Sub.text))
 				row = RankRow(2)
 				row.scripts.OnClick(row, "LeftButton")
 				Flush()
@@ -6255,16 +6265,14 @@ describe("simulation", function()
 			end)
 			-- Fails if a rank's details show only its name (Deck, 2026-12-08: a reached Engineering rank with a trainer showed its
 			-- name alone): if its spell's description is not under it once loaded, or shows before; if a reached rank does not say
-			-- so as the trainer's used service does; if one with no source does not say so, or one with a source does; or if any
-			-- shows only its name.
+			-- so as the trainer's used service does; if one with no source shows a source line; or if any shows only its name.
 			it("a rank's details show its spell's description, what the records hold and never only its name", function()
 				local details = pns.panel.Details
 				local trainer = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } }
 				local cases = {
 					{ name = "a rank with a trainer", cap = 75, band = 2, records = trainer, description = "Teaches Journeyman" },
 					{ name = "its spell still loading", cap = 75, band = 2, records = trainer, loading = 3100, description = "Teaches Journeyman" },
-					{ name = "a rank with no source", cap = 75, band = 3, description = "Teaches Expert", sub = "unknown" },
-					{ name = "no source and no description", cap = 75, band = 3, empty = 3538, sub = "unknown" },
+					{ name = "a rank with no source", cap = 75, band = 3, description = "Teaches Expert" },
 					{ name = "a reached rank with a trainer", cap = 150, band = 2, learned = true, records = trainer, description = "Teaches Journeyman",
 						sub = "Already known" },
 					{ name = "a reached rank whose trainer gave requirements", cap = 150, band = 2, learned = true, description = "Teaches Journeyman",
@@ -6283,7 +6291,6 @@ describe("simulation", function()
 					for _, case in ipairs(cases) do
 						Cap(case.cap)
 						pns.options.listFilters = case.learned and { learned = true } or nil
-						if case.empty then descriptions[case.empty] = "" end
 						if case.loading then uncached[case.loading] = true end
 						UnitLevel = function() return case.level or 1 end
 						learnedAt[3100] = case.learnedAt
@@ -6305,10 +6312,8 @@ describe("simulation", function()
 						local described = details.Description:IsShown() and details.Description.text or nil
 						if described ~= case.description then wrong[#wrong + 1] = ("%s: description %s"):format(case.name, tostring(described)) end
 						local sub = details.Sub:IsShown() and details.Sub.text or nil
-						local want = case.sub == "unknown" and pns.UnknownSourceText() or case.sub
-						if sub ~= want then wrong[#wrong + 1] = ("%s: requirement line %s"):format(case.name, tostring(sub)) end
+						if sub ~= case.sub then wrong[#wrong + 1] = ("%s: requirement line %s"):format(case.name, tostring(sub)) end
 						if not (described or sub) then wrong[#wrong + 1] = case.name .. ": only its name" end
-						if case.empty then descriptions[case.empty] = nil end
 					end
 				end)
 				pns.options.listFilters = nil

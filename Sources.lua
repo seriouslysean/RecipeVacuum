@@ -679,13 +679,10 @@ ns.FISHING_SPELL_ID = 7620
 
 ns.COORDINATE_SCALE = 100 -- map coordinates are 0..1, given to /mappin as 0..100
 
-local SOURCE_LABEL = SOURCE or "Source:"
-
 -- Pixel sizes are set by eye: the Gossip files draw smaller than the atlases.
 local marks = {
-	unknown = { atlas = "common-search-magnifyingglass", size = 11 },
 	-- The locked reagent slot's padlock (Blizzard_ProfessionsRecipeReagentSlotBase.xml).
-	-- Its art has a clear edge, so 14 draws as tall as the magnifier.
+	-- Its art has a clear edge, so 14 draws 11 tall.
 	locked = { atlas = "AdventureMapIcon-Lock", size = 14 },
 }
 
@@ -702,8 +699,6 @@ function ns.GetMarks(recipeInfo, out)
 				out[#out + 1] = sourceType
 			end
 		end
-	else
-		out[#out + 1] = "unknown"
 	end
 	return #out
 end
@@ -919,18 +914,12 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 end
 
 
--- SOURCE holds its own colon. The value is white in the details' gold requirement font too.
-function ns.UnknownSourceText()
-	return NORMAL_FONT_COLOR:WrapTextInColorCode(SOURCE_LABEL) .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN)
-end
-
--- The gray line under the Unknown line for a recipe whose item the seed names as tradable: the player has come across it, and a
--- copy that does not bind on pickup may be on any auction house. nil otherwise, and for a self-found character,
--- whom the game keeps out of every auction house.
-function ns.UnknownAuctionText(recipeID)
+-- The source line of a recipe with no source whose item the seed names as tradable: a copy that does not bind on pickup
+-- may be on any auction house. nil otherwise, and for a self-found character, whom the game keeps out of every auction house.
+function ns.AnyAuctionText(recipeID)
 	for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
 		if ns.seed.tradable[itemID] then
-			return not C_PlayerInfo.IsSelfFoundActive() and BUTTON_LAG_AUCTIONHOUSE or nil
+			return not C_PlayerInfo.IsSelfFoundActive() and ns.KeyText(BUTTON_LAG_AUCTIONHOUSE, CLUB_FINDER_ANY_FLAG) or nil
 		end
 	end
 	return nil
@@ -956,9 +945,8 @@ function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
 		entries = nil
 	end
 	if not entries then
-		ns.AddSourceLine(tooltip, ns.UnknownSourceText())
-		local auction = ns.UnknownAuctionText(recipeInfo.recipeID)
-		if auction then GameTooltip_AddColoredLine(tooltip, auction, GRAY_FONT_COLOR, false) end
+		local auction = ns.AnyAuctionText(recipeInfo.recipeID)
+		if auction then ns.AddSourceLine(tooltip, auction) end
 		return
 	end
 	for _, kind in ipairs(ns.sourceOrder) do

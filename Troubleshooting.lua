@@ -781,7 +781,7 @@ end, quiet = true })
 -- Rank sources for this session only, so the list's rank rows and their details can be checked without visiting
 -- trainers: Expert books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the
 -- open profession's next rank, added over the recorded ones; running it again adds nothing more. Any other rank not
--- reached keeps what was recorded, else the unknown mark.
+-- reached keeps what was recorded, else no mark.
 local MOCK_BOOK_VENDORS = {
 	-- item, npc, name, faction, uiMapID, x, y
 	{ 16072, 3955, "Shandrina", "Alliance", 1440, 0.494, 0.670 },
