@@ -766,10 +766,10 @@ end
 
 -- "Vendor: Kendor Kabonka": the key in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
 -- The value takes the line's own color.
--- With no value, the key alone, for a line whose value sits on the right.
+-- With no value, the key alone and no colon, for a line whose value sits on the right, as an item's slot line.
 function ns.KeyText(key, value)
-	local text = NORMAL_FONT_COLOR:WrapTextInColorCode(key .. HEADER_COLON)
-	return value and text .. " " .. value or text
+	if not value then return NORMAL_FONT_COLOR:WrapTextInColorCode(key) end
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(key .. HEADER_COLON) .. " " .. value
 end
 
 function ns.KindText(kind, name)

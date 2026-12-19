@@ -1624,7 +1624,7 @@ describe("simulation", function()
 		-- Fails if an auctioneer is not kept with the faction the game reads, is kept with Track Personal Finds off, if an
 		-- auctioneer of the player's own faction becomes an auction row, if a zone's row does not pin its lowest NPC ID
 		-- whatever the order of visits, if zones are not one row each in place order, or if no visit loses the placeless row.
-		-- Also fails if the tooltip's one line is not "Auction House:" with Neutral on the right, if a town is a
+		-- Also fails if the tooltip's one line is not "Auction House", no colon, with Neutral on the right, if a town is a
 		-- source line, if the other faction's own house is a town, or if Map Pin's places are not the towns in order.
 		it("an auctioneer of no faction of the player's is kept, and its zone's lowest ID is the auction row's pin", function()
 			local run = bootRun()
@@ -1663,7 +1663,7 @@ describe("simulation", function()
 				assert(kept[9999] == nil, "an auctioneer is kept with Track Personal Finds off")
 				run.options.selfFound = true
 				local auctionRows = run.AuctionRows({ { npc = 4577 } })
-				local neutral = "Auction House:"
+				local neutral = "Auction House"
 				assert(auctionRows[1].label == neutral and auctionRows[1].place == FACTION_NEUTRAL and auctionRows[1].target == nil
 					and not auctionRows[1].pinOnly, "the first row is not the Neutral line: " .. tostring(auctionRows[1].label))
 				local shown = {}
@@ -2195,7 +2195,7 @@ describe("simulation", function()
 	end)
 	-- Fails if a recipe only the other faction sells has no source while a copy can be traded, or has one when none can; if
 	-- that vendor stays beside a source of the player's own; if the vendor is listed or offered on Map Pin; or if the player's
-	-- own source, found later, no longer counts as the recipe's first. Also fails if the "Auction House:" line, with
+	-- own source, found later, no longer counts as the recipe's first. Also fails if the "Auction House" line, with
 	-- Neutral on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
 	-- holds a mark.
 	it("the other faction's vendor is one Auction House: Neutral line for a tradable recipe with no other source", function()
@@ -2204,7 +2204,7 @@ describe("simulation", function()
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
-		local NOTE = "Auction House:"
+		local NOTE = "Auction House"
 		local selfFound, noted, named, marked, lines = false, 0, 0, 0, {}
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
 			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture, gray = GRAY_FONT_COLOR }
@@ -2260,12 +2260,12 @@ describe("simulation", function()
 			assert(marked == 0, case.name .. ": a source line holds a mark")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
-		-- Fails if a recipe with no source shows an Unknown line; if one that can be traded has no "Auction House: Any" source line,
-		-- a gold key with Any on the right, in the tooltip and on Map Pin; or if one that binds on pickup, or a
+		-- Fails if a recipe with no source shows an Unknown line; if one that can be traded has no "Auction House" source line,
+		-- a gold key with no colon and Any on the right, in the tooltip and on Map Pin; or if one that binds on pickup, or a
 		-- self-found character's, has any source line.
 		local gold = NORMAL_FONT_COLOR.WrapTextInColorCode
 		NORMAL_FONT_COLOR.WrapTextInColorCode = function(_, text) return "{gold " .. text .. "}" end
-		local ANY = "{gold Auction House:}"
+		local ANY = "{gold Auction House}"
 		for _, case in ipairs({ { name = "tradable", item = TRADED, any = true }, { name = "bound", item = BOUND },
 			{ name = "self-found", item = TRADED, selfFound = true } }) do
 			b.db.recipeItems[RECIPE] = { case.item }
