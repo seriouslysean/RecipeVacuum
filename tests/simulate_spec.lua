@@ -893,8 +893,9 @@ describe("simulation", function()
 	it("SourceInfo quest", function() assert(info(q[1]) == "Quest Title 1199", "SourceInfo quest") end)
 	-- Fails if Map Pin's line names a quest by its title while the NPC pinned can be named, a hidden NPC's quest by
 	-- anything but its title, or keeps the title once the NPC's name arrives after the row was drawn; if the pin is not
-	-- at the named NPC; or if the details row stops naming the quest by its title.
-	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title", function()
+	-- at the named NPC; if the details row stops naming the quest by its title; or if Map Pin's tooltip loses the giver's
+	-- gray line the recipe's tooltip shows under the quest (docs/design.md, "Tooltips").
+	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title and the giver's line", function()
 		load("RecipePanel.lua", a)
 		local point
 		C_Map.CanSetUserWaypointOnMap = function() return true end
@@ -904,6 +905,8 @@ describe("simulation", function()
 		db.npcs[61003] = { positions = { [1429] = { x = 0.4, y = 0.6, seen = now } } } -- read with its name hidden
 		db.found.recipes[9901] = { q[1], { kind = "quest", quest = 1204, npc = 61003, seen = now } }
 		local rows = a.SourceRows({ recipeID = 9901 })
+		assert(rows[1].note == "Argent Guard Manados" and rows[2].note == nil,
+			"giver lines " .. tostring(rows[1].note) .. ", " .. tostring(rows[2].note))
 		for _, case in ipairs({
 			{ row = 1, x = 0.5, y = 0.25, said = "Coordinates locked! Argent Guard Manados triangulated in Map1429! Map Pin deployed!" },
 			{ row = 2, x = 0.4, y = 0.6, said = "Coordinates locked! Quest Title 1204 triangulated in Map1429! Map Pin deployed!" },
