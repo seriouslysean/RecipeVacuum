@@ -1625,7 +1625,7 @@ describe("simulation", function()
 		-- auctioneer of the player's own faction becomes an auction row, if a zone's row does not pin its lowest NPC ID
 		-- whatever the order of visits, if zones are not one row each in place order, or if no visit loses the placeless row.
 		-- Also fails if the tooltip's one line is not "Auction House: Neutral" with nothing on the right, if a town is a
-		-- source line, or if Map Pin's places are not the towns in order.
+		-- source line, if the other faction's own house is a town, or if Map Pin's places are not the towns in order.
 		it("an auctioneer of no faction of the player's is kept, and its zone's lowest ID is the auction row's pin", function()
 			local run = bootRun()
 			local visit
@@ -1652,6 +1652,7 @@ describe("simulation", function()
 				open(8720, nil, 1434, 0.3)
 				open(8719, "Neutral", 1434, 0.2)
 				open(8670, "Alliance", 1434, 0.1)
+				open(3410, "Horde", 1454, 0.9)
 				place.area = nil
 				open(9856, nil, 1446, 0.6)
 				local kept = run.db.auctioneers
@@ -2272,6 +2273,7 @@ describe("simulation", function()
 			b.AddSourceLines({}, { recipeID = RECIPE }, true)
 			local pinRows = b.SourceRows({ recipeID = RECIPE })
 			local line, row = lines[1], pinRows[1]
+			assert(b.HasSourceLines({ recipeID = RECIPE }) == (case.any or false), case.name .. ": HasSourceLines disagrees with the lines")
 			assert(#lines == (case.any and 1 or 0) and (not case.any or line.text == ANY and line.right == "" and line.color == HIGHLIGHT_FONT_COLOR)
 				and marked == 0, ("%s: %d lines, the first %s"):format(case.name, #lines, tostring(line and line.text)))
 			assert(#pinRows == (case.any and 1 or 0) and (not case.any or row.label == ANY and row.place == nil and row.target == nil),
@@ -3562,6 +3564,19 @@ describe("simulation", function()
 				assert(#more.sources == 1 and more.sources[1].label == "Auction House: Neutral",
 					("%d sources, the first %s"):format(#more.sources, tostring(more.sources[1] and more.sources[1].label)))
 				assert(#more.places == 2 and more.places[1].pinOnly and more.places[2].pinOnly, #more.places .. " places")
+				-- Fails if one town's button tooltip does not name the town.
+				pns.SourceRows = function() return { { label = "Auction House: Neutral" }, Town("Booty Bay", 0.2) } end
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				local said, addLine, own, tip = {}, GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip
+				GameTooltip_AddColoredDoubleLine = function(_, left) said[#said + 1] = left end
+				local blank, normal = GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine
+				pns.OwnTooltip, GameTooltip = function() end, { Show = function() end }
+				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = function() end, function() end
+				local tipOk, tipErr = pcall(details.Pins.ShowTooltip, details.Pins, details.Pins.mapButton)
+				GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip = addLine, own, tip
+				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = blank, normal
+				assert(tipOk, tipErr)
+				assert(table.concat(said, "/") == "Auction House: Neutral/Auction House (Booty Bay)", "said: " .. table.concat(said, "/"))
 			end)
 			pns.SourceRows = sourceRows
 			details:Fill(pns.panel.selected, pns.panel.profession)

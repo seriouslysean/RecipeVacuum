@@ -388,6 +388,8 @@ function ns.PinsMixin:ShowTooltip(control)
 	else
 		for _, source in ipairs(control.sources) do ns.AddSourceLine(GameTooltip, source.label, source.place) end
 	end
+	-- A town is only a place, never a source line: with one, its name is said here, as the list of several says it.
+	if control.single and control.single.pinOnly then ns.AddSourceLine(GameTooltip, control.single.label) end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])

@@ -354,6 +354,8 @@ function ns.OtherFactionOnly(entries)
 	return entries and entries[1] and ns.IsOtherFactionNPC(entries[1]) or false
 end
 
+local PLAYER_FACTIONS = { Alliance = true, Horde = true }
+
 -- The source rows shown in place of the other faction's vendors: one line, the auction house keyed Neutral, then a
 -- pin-only row for each zone this player opened an auction house of no faction of theirs, at its lowest NPC ID, so the
 -- same auctioneer wins whatever the order of visits. nil for any other recipe, and for a self-found character, whom the
@@ -361,10 +363,11 @@ end
 function ns.AuctionRows(entries)
 	if not ns.OtherFactionOnly(entries) or C_PlayerInfo.IsSelfFoundActive() then return nil end
 	local name = BUTTON_LAG_AUCTIONHOUSE
-	local own, chosen = UnitFactionGroup("player"), {}
+	local chosen = {}
 	for npcID, auctioneer in pairs(ns.db.auctioneers) do
 		local mapID = auctioneer.map
-		if auctioneer.faction ~= own and mapID and not (chosen[mapID] and chosen[mapID] < npcID) then chosen[mapID] = npcID end
+		-- The account keeps every character's auctioneers: the other faction's own houses are not neutral.
+		if not PLAYER_FACTIONS[auctioneer.faction] and mapID and not (chosen[mapID] and chosen[mapID] < npcID) then chosen[mapID] = npcID end
 	end
 	local towns = {}
 	for mapID, npcID in pairs(chosen) do
@@ -925,6 +928,18 @@ function ns.AnyAuctionText(recipeID)
 		end
 	end
 	return nil
+end
+
+-- Whether ns.AddSourceLines adds a line, so a caller adds no blank line before none.
+function ns.HasSourceLines(recipeInfo)
+	if recipeInfo.lockReason then return true end
+	local entries = ns.GetSources(recipeInfo)
+	if ns.OtherFactionOnly(entries) then
+		if ns.AuctionRows(entries) then return true end
+		entries = nil
+	end
+	if entries and entries[1] then return true end
+	return ns.AnyAuctionText(recipeInfo.recipeID) ~= nil
 end
 
 -- appended: the tooltip already holds the game's tooltip for what the recipe makes,

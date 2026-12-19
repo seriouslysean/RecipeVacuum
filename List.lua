@@ -186,7 +186,7 @@ end
 local function AddRowSources(tooltip)
 	if tooltip ~= GameTooltip then return end
 	local owner = tooltip:GetOwner()
-	if not (owner and owner.OnRowEnter == ns.RowMixin.OnRowEnter and owner.recipe) then return end
+	if not (owner and owner.OnRowEnter == ns.RowMixin.OnRowEnter and owner.recipe and ns.HasSourceLines(owner.recipe)) then return end
 	GameTooltip_AddBlankLineToTooltip(tooltip)
 	ns.AddSourceLines(tooltip, owner.recipe, true, true)
 	tooltip:Show() -- sizes the tooltip to the added lines

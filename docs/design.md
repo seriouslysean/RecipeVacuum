@@ -262,7 +262,7 @@ Build on a departure only once approved.
 - Show one source line in its place. Its key is "Auction House:" (`BUTTON_LAG_AUCTIONHOUSE`) and its value `FACTION_NEUTRAL`, with nothing on the right. The game shows no name for a house.
 - Put no crest in the line.
 - Record each auctioneer the player opens (`AUCTION_HOUSE_SHOW`), with the faction the game reads for it. Keep them on this account only.
-- Put each zone with an auctioneer of no faction of the player's on Map Pin's list of places, named by its town, never as a source line. Pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
+- Put each zone with an auctioneer of neither player faction on Map Pin's list of places, named by its town, never as a source line. Pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
 - Read a Blackwater auctioneer's faction as none: Booty Bay's gave no faction, Stormwind's gave Alliance (Mac, 1.60.1.71427, c694513, 2026-12-16). No API names the open house.
 - Show no Auction House line for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
 - Show a recipe with no source as one source line when the seed names its item tradable. Its key is `BUTTON_LAG_AUCTIONHOUSE` and its value `CLUB_FINDER_ANY_FLAG`, with nothing on the right. A copy that does not bind on pickup may be on any auction house.
