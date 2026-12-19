@@ -1678,6 +1678,30 @@ describe("simulation", function()
 			place.area = nil
 			assert(ok, err)
 		end)
+		-- Fails if a second visit to the same auctioneer logs it again, or a different auctioneer is not logged.
+		it("an auctioneer is logged once per session", function()
+			local run = bootRun()
+			local visit
+			for _, f in ipairs(frames) do if f.events.AUCTION_HOUSE_SHOW then visit = f end end
+			local logged = {}
+			run.toolkit = setmetatable({ Trace = function(_, _, event, _, npcID)
+				if event == "auctioneer" then logged[#logged + 1] = npcID end
+			end }, { __index = run.toolkit })
+			local saved = { best = C_Map.GetBestMapForUnit, spot = C_Map.GetPlayerMapPosition }
+			C_Map.GetBestMapForUnit = function() return 1455 end
+			C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.3, 0.25 end } end
+			local ok, err = pcall(function()
+				for _, npcID in ipairs({ 8671, 8671, 8720 }) do
+					target.npc = "Creature-0-1-0-1-" .. npcID .. "-A"
+					visit.script(visit, "AUCTION_HOUSE_SHOW")
+				end
+				target.npc = nil
+				assert(table.concat(logged, ",") == "8671,8720", "logged: " .. table.concat(logged, ","))
+			end)
+			C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = saved.best, saved.spot
+			target.npc = nil
+			assert(ok, err)
+		end)
 		-- The report a player reads after the noise.
 		local function Report(message) return message and message:match("whirs and rattles%. (.-)$") end
 		-- "from" a giver, "in" a place, as Blizzard's own strings say (docs/voice.md, "In and from").
