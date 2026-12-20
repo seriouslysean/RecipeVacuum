@@ -51,11 +51,13 @@ local function Unanswered(window)
 	return unanswered
 end
 
-local function Say(window)
+local function Say(window, waited)
 	local count = counts[window] or 0
 	counts[window] = nil
 	local announce = ns.options.alertLevel >= (CHAT_LEVEL[window] or ns.ALERT.SIGHTINGS)
-	ns.toolkit:Trace(ns.module, "window closed", "window", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
+	if count > 0 or waited then
+		ns.toolkit:Trace(ns.module, "window closed", "window", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
+	end
 	if count > 0 and announce then
 		ns.toolkit:Say(ns.module, SEEN_LINES[window], count)
 	end
@@ -83,7 +85,7 @@ local function EndClosing(window, token)
 			late[itemID] = GetTime() -- its answer is still taken, without a line
 		end
 	end
-	Say(window) -- the count as it stands; a recipe that answers later joins the list without a line
+	Say(window, true) -- the count as it stands; a recipe that answers later joins the list without a line
 end
 
 local function SayHeard()
@@ -98,7 +100,6 @@ local function OpenWindow(window)
 	if not openWindows[window] then
 		openWindows[window] = true
 		if window ~= BAGS then table.insert(openOrder, window) end
-		ns.toolkit:Trace(ns.module, "window opened", "window", window)
 	else
 		ns.toolkit:Trace(ns.module, "window opened", "window", window, "again", "true")
 	end
@@ -515,14 +516,4 @@ for event, handler in pairs(handlers) do
 		if ns.db then handler(...) end
 	end
 end
---@debug@
--- Each event's own cost by name, so a slow frame is traced to the event that ran in it.
-for event, handler in pairs(handlers) do
-	handlers[event] = function(...)
-		local started = debugprofilestop()
-		handler(...)
-		ns.Perf("heard " .. event, started)
-	end
-end
---@end-debug@
 ns.toolkit:EventFrame(ns.module, handlers)

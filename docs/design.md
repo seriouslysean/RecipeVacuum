@@ -375,7 +375,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Hover a recipe with another tooltip addon on: do its sources show, once?
 - Hover a recipe only the other faction sells: does the one line read "Auction House" with Neutral on the right, and does Map Pin list each neutral town visited?
 - Open the guild bank, to see whether a `guild bank read` line follows when its items arrive.
-- Open and close the auction house, bank, trade, mail and bags: does each give a `window opened` and a `window closed` line?
+- Hover a new recipe in the auction house, bank, trade, mail and bags, then close each: does each give a `window closed` line?
 
 ### Saves, sharing and speed
 
