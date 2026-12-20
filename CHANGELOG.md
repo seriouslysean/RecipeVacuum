@@ -1,14 +1,22 @@
 # Changelog
 
-## v0.1.0-beta.10 (2026-12-15)
+## v0.1.0-beta.10 (2026-12-19)
 
 ### Added
 
 - Pin the neutral auction house for cross faction recipes
+- Show the auction house for a tradable recipe with no known source
 
 ### Changed
 
 - New characters start on Friends, with Self Found in the options
+- Show one drop line, from the creature to Several or Many, in the closest place it was seen
+- Remove the Unknown line and the trainer's skill need from tooltips
+
+### Fixed
+
+- Show a quest's name, not its number
+- Show the quest giver on Map Pin
 
 ## v0.1.0-beta.9 (2026-12-15)
 
