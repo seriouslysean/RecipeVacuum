@@ -6,7 +6,7 @@
 
 -- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
 -- writes category and layout (RegisterModule). A field it reads is part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 154
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 155
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -769,6 +769,17 @@ end
 
 local Append
 
+-- The log window drawn again from the lines kept now, when it is open on a log.
+local function RefreshLogWindow()
+	local frame = lib.textFrame
+	local shown = frame and frame:IsShown() and frame.log
+	if shown == "all" then
+		lib:ShowAllLogs(frame.allLines, true)
+	elseif shown then
+		lib:ShowLog(shown.module, nil, true)
+	end
+end
+
 -- A dated line already carries its own date, so it is not stamped again. A held context line goes first (LogContext).
 function lib:Log(module, line, dated)
 	local log = self.logs[module.addon]
@@ -821,12 +832,7 @@ Append = function(self, log, text)
 		self.refreshQueued = true
 		C_Timer.After(LOG_REFRESH_SECONDS, function()
 			lib.refreshQueued = nil
-			local shown = lib.textFrame:IsShown() and lib.textFrame.log
-			if shown == "all" then
-				lib:ShowAllLogs(lib.textFrame.allLines, true)
-			elseif shown then
-				lib:ShowLog(shown.module, nil, true)
-			end
+			RefreshLogWindow()
 		end)
 	end
 end
@@ -901,6 +907,7 @@ local function KitCommand(name, word)
 			log.saved.devLog, log.saved.devLogRun = {}, nil
 			log.held, log.viewStart = nil, nil
 		end
+		RefreshLogWindow()
 		lib:Print("Logs purged!")
 	elseif word == "all" or word == "" then
 		for _, addon in ipairs(lib.logOrder) do
