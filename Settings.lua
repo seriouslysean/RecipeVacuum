@@ -15,10 +15,7 @@ function ns.LevelRow()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
 		self = L["Tracks only recipes you see for yourself."], friends = true,
 		shareNote = L["Your finds and their locations are shared with party, guild and friends."],
-		onChange = function()
-			ns.ChoiceMade()
-			ns.SourcesChanged()
-		end })
+		onChange = ns.SourcesChanged })
 end
 
 -- What a log's `state` line says: the choices that decide what is recorded, listed and announced.

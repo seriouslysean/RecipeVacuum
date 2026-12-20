@@ -471,15 +471,15 @@ for event, handler in pairs(groupLoot) do
 	handlers[event] = own and function(...) handler(...) return own(...) end or handler
 end
 
--- What a tester build answers: drops and bosses with their place, the first
--- choice, what a list holds and costs. Nothing about whom the player talks to.
+-- What a tester build answers: drops and bosses with their place,
+-- what a list holds and costs. Nothing about whom the player talks to.
 ns.module.testerFacts = { place = true, position = true }
 ns.tester = toolkit.IsTester(ns.module)
 ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true, CHAT_MSG_LOOT = true, UNIT_DIED = true, CHAT_MSG_OPENING = true, UNIT_SPELLCAST_SUCCEEDED = true,
 	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
 ns.module.testerKeep = {}
 for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "encounter names", "creature name", "dungeon names", "dungeon line", "name lookups", "object name", "group loot", "loot rules", "opening seen", "loot name", "boss end", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
-	"level choice", "level chosen", "cursor moved", "item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped", "share alert" }) do
+	"item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped", "share alert" }) do
 	ns.module.testerKeep[event] = true
 end
 
@@ -781,7 +781,7 @@ end, quiet = true })
 -- Rank sources for this session only, so the list's rank rows and their details can be checked without visiting
 -- trainers: Expert books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the
 -- open profession's next rank, added over the recorded ones; running it again adds nothing more. Any other rank not
--- reached keeps what was recorded, else the unknown mark.
+-- reached keeps what was recorded, else no mark.
 local MOCK_BOOK_VENDORS = {
 	-- item, npc, name, faction, uiMapID, x, y
 	{ 16072, 3955, "Shandrina", "Alliance", 1440, 0.494, 0.670 },
@@ -1302,10 +1302,6 @@ local function PanelPart(key)
 	return panel and panel:IsShown() and panel[key]
 end
 local LAYOUT_VIEWS = {
-	{ name = "choice", ready = function()
-		local panel = ns.panel
-		return panel and panel:IsShown() and panel.choice and panel.choice:IsShown() or false
-	end },
 	{ name = "empty", ready = function()
 		local list = PanelPart("List")
 		return list and list.scroll.revealed and list.empty:IsShown() or false
@@ -1344,15 +1340,11 @@ if not ns.tester then
 		ns.toolkit:Trace(ns.module, "layout gave up", "view", view, "tries", tries)
 	end)
 	-- After each step that can finish a view.
-	for _, hook in ipairs({ { ns.PanelMixin, "Update" }, { ns.PanelMixin, "ShowChoice" }, { ns.ListMixin, "ShowEmpty" },
+	for _, hook in ipairs({ { ns.PanelMixin, "Update" }, { ns.ListMixin, "ShowEmpty" },
 		{ ns.DetailsMixin, "Fill" }, { ns.PinsMixin, "Update" } }) do
 		hooksecurefunc(hook[1], hook[2], check)
 	end
 end
-table.insert(troubleshooting, { "choice", "Ask this character again whose recipes should show", function()
-	ns.options.levelPicked = false
-	ns.SourcesChanged()
-end, quiet = true })
 table.insert(troubleshooting, { "scan", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
 
 ns.commands = ns.commands or {}

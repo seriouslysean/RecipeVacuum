@@ -143,7 +143,7 @@ function ns.NavigationMixin:ReadDue()
 	if not self.created then return false end
 	local panel = self.panel
 	if not panel:IsShown() then return self.toggleAdded end
-	return panel.choosing or not panel.Details.making and panel.List.warmed
+	return not panel.Details.making and panel.List.warmed
 end
 
 -- The cursor is drawn at a wide row's left edge, as Blizzard's category list rows do.
@@ -312,6 +312,7 @@ end
 
 function ns.NavigationMixin:Evaluate()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
+	if cursor and cursor:IsForbidden() then cursor = nil end -- a forbidden button errors on any other method (game.md, clean paths)
 	local frame, zone = cursor and (cursor.control or cursor), "outside"
 	local lists = self:DropLists()
 	while frame do
@@ -379,8 +380,8 @@ end
 
 -- The title strip's stops above the list: the filter arrow, then the close button. Up from the list's first item is the
 -- arrow and up again the close button, each a jump of ours as up to the close button was. The open list of filters keeps
--- the cursor and is walked by Blizzard's own search (Details.lua, ns.MakeDropList). The choice hides the arrow with the
--- bar. Returns the stop up from the list's first item.
+-- the cursor and is walked by Blizzard's own search (Details.lua, ns.MakeDropList). Returns the stop up
+-- from the list's first item.
 function ns.NavigationMixin:FilterJumps()
 	local filters, close = self.panel.Filters, self.panel.CloseButton
 	if not filters.arrow:IsVisible() then return close end
@@ -431,16 +432,6 @@ end
 -- Returns the count of rows and of the controls that lead back.
 function ns.NavigationMixin:Collect()
 	local details = self.panel.Details
-	-- Up from the top leads to the close button above it, so the d-pad reaches it from the list or the choice.
-	local close = self.panel.CloseButton
-	if self.panel.choice and self.panel.choice:IsShown() then
-		local buttons = self.panel.choice.buttons
-		for index, button in ipairs(buttons) do
-			self:Set(button, SMART_NAV_INPUT_DIRECTION.UP, buttons[index - 1] or close)
-			self:Set(button, SMART_NAV_INPUT_DIRECTION.DOWN, buttons[index + 1] or button)
-		end
-		return 0, 0
-	end
 	local top = self:FilterJumps()
 	-- Up and down walk the frames in the list's own order. Left to itself the d-pad goes to the
 	-- nearest button on screen, and a row scrolled out of view is farther than the details below, so
@@ -637,25 +628,6 @@ function ns.NavigationMixin:Hints()
 	end
 end
 
--- Its groups are read, never written.
-function ns.NavigationMixin:Nearest(info, at)
-	local best, bestDistance
-	local function Look(buttons)
-		for _, button in ipairs(buttons or {}) do
-			local x, y = button:GetCenter()
-			if x and button:IsVisible() then
-				local scale = button:GetEffectiveScale()
-				local distance = (x * scale - at.x) ^ 2 + (y * scale - at.y) ^ 2
-				if not bestDistance or distance < bestDistance then best, bestDistance = button, distance end
-			end
-		end
-	end
-	for _, group in pairs(info.buttonGroups or {}) do
-		Look(group.buttons)
-		for _, scrolled in ipairs(group.scrollFrames or {}) do Look(scrolled.buttons) end
-	end
-	return best
-end
 --@debug@
 
 -- Where the cursor goes when it leaves the made item. After a d-pad move the outgoing

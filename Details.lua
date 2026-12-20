@@ -372,7 +372,7 @@ function ns.PinsMixin:MakeSourceButton()
 	end)
 	button:SetScript("OnEnter", function(entry)
 		ns.OwnTooltip(entry)
-		GameTooltip_SetTitle(GameTooltip, entry.source.place)
+		GameTooltip_SetTitle(GameTooltip, entry.source.target.place)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
 		GameTooltip:Show()
 	end)
@@ -384,12 +384,15 @@ function ns.PinsMixin:ShowTooltip(control)
 	ns.OwnTooltip(control)
 	if self.combat then GameTooltip_AddErrorLine(GameTooltip, ERR_NOT_IN_COMBAT) end
 	if #control.sources == 0 and control.recipeInfo then
-		ns.AddSourceLines(GameTooltip, control.recipeInfo, false, true)
+		ns.AddSourceLines(GameTooltip, control.recipeInfo, true)
 	else
 		for _, source in ipairs(control.sources) do
-			GameTooltip_AddColoredDoubleLine(GameTooltip, source.label, source.place or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+			ns.AddSourceLine(GameTooltip, source.label, source.place)
+			if source.note then GameTooltip_AddColoredLine(GameTooltip, source.note, GRAY_FONT_COLOR, false) end
 		end
 	end
+	-- A town is only a place, never a source line: with one, its name is said here, as the list of several says it.
+	if control.single and control.single.pinOnly then ns.AddSourceLine(GameTooltip, control.single.label) end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
@@ -839,7 +842,9 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	end
 	ns.SortPlaces(data.places)
 	for _, list in ipairs({ data.places, data.plain }) do
-		for _, source in ipairs(list) do data.sources[#data.sources + 1] = source end
+		for _, source in ipairs(list) do
+			if not source.pinOnly then data.sources[#data.sources + 1] = source end
+		end
 	end
 	-- A rank's spell text is empty until its data loads; the rank's name waits for it and redraws (Ranks.lua, RankName).
 	if recipeInfo.isRank and recipeInfo.spellID then data.description = C_Spell.GetSpellDescription(recipeInfo.spellID) or "" end
@@ -868,10 +873,10 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 			parts[#parts + 1] = ("%d:%d:%d:%s"):format(entry.itemID, entry.have, entry.need, entry.name or "")
 		end
 	end
-	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s"):format(source.label, source.place or "") end
+	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s-%s"):format(source.label, source.place or "", source.note or "") end
 	for _, source in ipairs(data.places) do
 		local target = source.target
-		parts[#parts + 1] = ("%s+%d:%s:%s:%s"):format(source.label, target.mapID, target.x, target.y, source.place or "")
+		parts[#parts + 1] = ("%s+%s+%d:%s:%s:%s:%s"):format(source.label, target.label, target.mapID, target.x, target.y, source.place or "", source.note or "")
 	end
 	parts[#parts + 1] = ("%s:%d"):format(recipeInfo.requiredSkill or "", profession.skillLevel or 0)
 	return data, table.concat(parts, ",")
@@ -932,8 +937,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	elseif recipe.isRank then
 		-- A reached rank says so as the trainer's requirement line does for a used service; one not reached shows what it
 		-- requires, when known, as the trainer's line does (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:625-678):
-		-- the skill in a recipe's own form, then the trainer's level, each red while unmet. One with no recorded source says
-		-- that too, so no rank shows only its name.
+		-- the skill in a recipe's own form, then the trainer's level, each red while unmet.
 		local lines = {}
 		if recipe.learned then
 			lines[#lines + 1] = ITEM_SPELL_KNOWN
@@ -949,7 +953,6 @@ function ns.DetailsMixin:Fill(recipe, profession)
 			end
 			if #parts > 0 then lines[#lines + 1] = table.concat(parts, PLAYER_LIST_DELIMITER) end
 		end
-		if recipe.entries == nil then lines[#lines + 1] = ns.UnknownSourceText() end
 		sub = #lines > 0 and table.concat(lines, "\n") or nil
 	end
 	self.Sub:SetShown(sub ~= nil)

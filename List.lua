@@ -58,7 +58,7 @@ local LABEL_GAP = 4
 local KNOWN_ATLAS = "ui-questtracker-tracker-check"
 -- Computed: GetLeft on a just-anchored row forces a layout pass over the whole list.
 local LABEL_ROOM = LIST_WIDTH - ROW_INDENT - LIST_PAD - (SKILL_X + SKILL_WIDTH + LABEL_GAP) - 2 * ROW_PAD
-local MAX_MARKS = 1 + #ns.sourceOrder + 1 -- a lock, every source type, or the unknown mark
+local MAX_MARKS = 1 + #ns.sourceOrder -- a lock and every source type
 local ROW_TEMPLATE = "ProfessionsRecipeListRecipeTemplate"
 local HEADING_TEMPLATE = "ProfessionsRecipeListCategoryTemplate"
 -- A cold row reads recipe and tooltip data; turns this short keep every frame under 16 ms
@@ -88,7 +88,7 @@ local FILTERS = {
 	{ key = "trainer", label = ns.sourceTypes.trainer.label, mark = "trainer", section = SOURCES, default = true },
 	-- Labelled at draw (Panel.lua): the faction is not known when the file loads.
 	{ key = "faction", mark = "faction", section = SOURCES, default = true },
-	{ key = "unknown", label = UNKNOWN, mark = "unknown", section = SOURCES, default = true },
+	{ key = "unknown", label = UNKNOWN, section = SOURCES, default = true },
 }
 ns.LIST_FILTERS = FILTERS
 
@@ -175,7 +175,7 @@ function ns.RowMixin:OnRowEnter()
 	elseif spellID then
 		GameTooltip:SetSpellByID(spellID)
 	else
-		ns.AddSourceLines(GameTooltip, recipe, true)
+		ns.AddSourceLines(GameTooltip, recipe)
 	end
 	GameTooltip:Show()
 end
@@ -186,9 +186,9 @@ end
 local function AddRowSources(tooltip)
 	if tooltip ~= GameTooltip then return end
 	local owner = tooltip:GetOwner()
-	if not (owner and owner.OnRowEnter == ns.RowMixin.OnRowEnter and owner.recipe) then return end
+	if not (owner and owner.OnRowEnter == ns.RowMixin.OnRowEnter and owner.recipe and ns.HasSourceLines(owner.recipe)) then return end
 	GameTooltip_AddBlankLineToTooltip(tooltip)
-	ns.AddSourceLines(tooltip, owner.recipe, true, true)
+	ns.AddSourceLines(tooltip, owner.recipe, true)
 	tooltip:Show() -- sizes the tooltip to the added lines
 end
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, AddRowSources)
@@ -621,20 +621,6 @@ function ns.ListMixin:Finish()
 	local host, scroll = self.panel, self.scroll
 	self:Warm()
 	self:ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
-	-- A cursor left on a card that is gone moves, out of combat, to the first item or the nearest
-	-- button. The target is then cleared, so the window does not open on it next time.
-	if host.cursorLost and not InCombatLockdown() and not ns.FocusedDropList() then
-		local at, info = host.cursorLost, SmartNavigation.activeInfo
-		host.cursorLost = false
-		local first = #self.items > 0 and (self.frames[1] or self.frames[self.low])
-		first = first and first:IsShown() and first
-		local target = first or (info and host.Nav:Nearest(info, at))
-		if info and target then
-			SmartNavigation:SetTargetButtonForFrame(info.frame, target)
-			SmartNavigation:SetTargetButtonForFrame(info.frame, nil)
-		end
-		ns.toolkit:Trace(ns.module, "cursor moved", "to", first and "list" or target and "nearest" or "none")
-	end
 	ns.toolkit:Trace(ns.module, "list shown", "id", host.built, "rows", self.recipeCount, "groups", self.bandCount, "ms", self.ms, "passes", self.passes,
 		"made", self.madeInFill, "frames", self.made, "active", self.rows:GetNumActive() + self.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs, "max_items_frame", scroll.mostStepItems)
 	--@debug@

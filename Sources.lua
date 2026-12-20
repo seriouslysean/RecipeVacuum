@@ -89,12 +89,24 @@ function ns.QuestNPC(observation)
 	return giver and (giver.name or positions and next(positions)) and observation.npc or observation.finisher or observation.npc
 end
 
+-- The client loads a quest's title only when asked. Each arrival redraws the sources once.
+local awaitedQuests = {}
+
+local function QuestTitle(questID)
+	local title = C_QuestLog.GetTitleForQuestID(questID)
+	if title then return title end
+	if not awaitedQuests[questID] then
+		awaitedQuests[questID] = true
+		C_QuestLog.RequestLoadQuestByID(questID)
+	end
+	return UNKNOWN
+end
+
 -- Name, positions ({ [mapID] = { x, y, seen } }) and a map ID for a source with no position (instance drops).
 function ns.SourceInfo(observation)
 	if observation.quest then
 		local giver = ns.GetNPC(ns.QuestNPC(observation))
-		return C_QuestLog.GetTitleForQuestID(observation.quest) or ("%s %d"):format(QUEST or "Quest", observation.quest),
-			ShownPositions(giver), observation.map
+		return QuestTitle(observation.quest), ShownPositions(giver), observation.map
 	elseif observation.object then
 		local object = GetObject(observation.object)
 		local positions = OwnPosition(observation)
@@ -116,15 +128,9 @@ function ns.SourceInfo(observation)
 	return ns.NPCName(observation.npc), positions, observation.map
 end
 
--- Drop scope from sightings, by thresholds of our own (docs/design.md, "Drops").
-local ZONE_DROP_CREATURES = 2 -- creature types in one zone or dungeon for a zone drop
-local WORLD_DROP_ZONES = 3    -- zones or dungeons for a world drop
-local DROP_SCOPE_LABELS = {
-	single = BATTLE_PET_SOURCE_1 or "Drop",
-	zone = L["Zone Drop"],             -- no Blizzard string
-	world = TRANSMOG_SOURCE_4 or "World Drop",
-	mixed = BATTLE_PET_SOURCE_1 or "Drop",
-}
+-- A drop's creature side and place side each widen on their own count (docs/design.md, "Drops").
+local SEVERAL_CREATURES = 2 -- creature types that read "Several"
+local MANY_CREATURES = 5    -- creature types that read "Many"
 
 local function DropZone(observation)
 	if observation.instance then
@@ -134,39 +140,94 @@ local function DropZone(observation)
 	return zone and "map", zone
 end
 
--- Fishing and container drops keep their own lines and do not count toward scope.
+-- The continent a map lies on, nil when its parents reach none.
+local function ContinentOf(mapID)
+	local info = mapID and C_Map.GetMapInfo(mapID)
+	while info do
+		if info.mapType == Enum.UIMapType.Continent then return info end
+		info = info.parentMapID and info.parentMapID > 0 and C_Map.GetMapInfo(info.parentMapID) or nil
+	end
+	return nil
+end
+
+local DropPlaceName
+
+-- One line for every creature drop: { label, place, note }. The label is the creature's name, else
+-- "Several" or "Many". The place is the narrowest that holds every sighting: its area or dungeon, its zone, its continent,
+-- else the world, and the note says how many places it stands for once it widens. nil with no creature drop.
+-- Fishing and container drops keep their own lines and count toward neither side.
 function ns.DropScope(entries)
-	local creatures, places, times, placeCount, creatureCount = {}, {}, 0, 0, 0
-	local onlyPlace
+	local sightings, creatures, creatureCount, firstCreature = {}, {}, 0, nil
+	local dungeonMaps = {} -- a roll in a dungeon keeps no map; a kill there does
 	for _, observation in ipairs(entries) do
 		if observation.kind == "drop" and not observation.fishing and not observation.container then
+			sightings[#sightings + 1] = observation
 			local creature = observation.npc and ("npc" .. observation.npc) or observation.object and ("object" .. observation.object)
 			if creature and not creatures[creature] then
 				creatures[creature], creatureCount = true, creatureCount + 1
+				firstCreature = firstCreature or observation
 			end
-			local kind, place = DropZone(observation)
-			if place and not places[kind .. place] then
-				places[kind .. place], placeCount = { kind = kind, id = place }, placeCount + 1
-				onlyPlace = places[kind .. place]
-			end
-			times = times + (observation.count or 1)
+			if observation.instance and observation.map then dungeonMaps[observation.instance] = observation.map end
 		end
 	end
-	if times == 0 then
+	local first = sightings[1]
+	if not first then
 		return nil
 	end
-	local scope = "mixed"
-	if placeCount >= WORLD_DROP_ZONES then
-		scope = "world"
-	elseif creatureCount >= ZONE_DROP_CREATURES and placeCount == 1 then
-		scope = "zone"
-	elseif creatureCount == 1 then
-		scope = "single"
+	local zones, zoneCount, zoneList, areas, areaCount, oneArea = {}, 0, {}, {}, 0, true
+	for _, observation in ipairs(sightings) do
+		local kind, place = DropZone(observation)
+		local zone = kind and (kind .. place) or "none"
+		if not zones[zone] then
+			zones[zone], zoneCount = true, zoneCount + 1
+			zoneList[#zoneList + 1] = { kind = kind, id = place,
+				map = observation.map or dungeonMaps[observation.instance or 0] or (kind == "map" and place) or nil }
+		end
+		-- A sighting with no area read may lie anywhere in its zone.
+		local area = kind == "instance" and zone or observation.area and (zone .. ":" .. observation.area)
+		if area and not areas[area] then areas[area], areaCount = true, areaCount + 1 end
+		if not area then oneArea = false end
 	end
-	return { scope = scope, times = times, creatures = creatureCount, places = placeCount, place = placeCount == 1 and onlyPlace or nil }
+	local label = ns.SourceLabel(firstCreature or first)
+	if creatureCount >= MANY_CREATURES then
+		label = L["Many"]
+	elseif creatureCount >= SEVERAL_CREATURES then
+		label = L["Several"]
+	end
+	local scope = { label = label }
+	if zoneCount == 1 and oneArea and areaCount == 1 then
+		scope.place = ns.PlaceName(first, C_Map.GetMapInfo(first.map or first.zone or 0))
+		return scope
+	end
+	if zoneCount == 1 then
+		scope.place = DropPlaceName(zoneList[1].kind, zoneList[1].id)
+		if areaCount > 1 then scope.note = L["Seen in %d areas"]:format(areaCount) end
+		return scope
+	end
+	-- A zone whose continent is not read widens the place to the world but is not counted as a continent.
+	local continents, continentCount, continent, unread = {}, 0, nil, false
+	for _, zone in ipairs(zoneList) do
+		local info = ContinentOf(zone.map)
+		if not info then
+			unread = true
+		elseif not continents[info.mapID] then
+			continents[info.mapID], continentCount, continent = true, continentCount + 1, info
+		end
+	end
+	if continentCount == 1 and not unread then
+		scope.place, scope.note = continent.name, L["Seen in %d zones"]:format(zoneCount)
+	elseif continentCount > 1 and not unread then
+		scope.place, scope.note = WORLD, L["Seen in %d zones on %d continents"]:format(zoneCount, continentCount)
+	else
+		scope.place, scope.note = WORLD, L["Seen in %d zones"]:format(zoneCount)
+	end
+	return scope
 end
 
-local function DropPlaceName(kind, id)
+function DropPlaceName(kind, id)
+	if not id then -- a sighting saved where the game gave no map
+		return WORLD
+	end
 	if kind == "instance" then
 		return GetRealZoneText(id)
 	end
@@ -354,13 +415,35 @@ function ns.OtherFactionOnly(entries)
 	return entries and entries[1] and ns.IsOtherFactionNPC(entries[1]) or false
 end
 
--- The source line shown in place of the other faction's vendors, after that faction's crest, with no place until
--- auctioneers are recorded; nil for any other recipe, and for a self-found character, whom the game keeps out of every
--- auction house.
-function ns.AuctionLine(entries)
+local PLAYER_FACTIONS = { Alliance = true, Horde = true }
+
+-- The source rows shown in place of the other faction's vendors: one line, the auction house keyed Neutral, then a
+-- pin-only row for each zone this player opened an auction house of no faction of theirs, at its lowest NPC ID, so the
+-- same auctioneer wins whatever the order of visits. nil for any other recipe, and for a self-found character, whom the
+-- game keeps out of every auction house.
+function ns.AuctionRows(entries)
 	if not ns.OtherFactionOnly(entries) or C_PlayerInfo.IsSelfFoundActive() then return nil end
-	return ns.FactionCrest(ns.GetNPC(entries[1].npc).faction) .. " "
-		.. NORMAL_FONT_COLOR:WrapTextInColorCode(L["Auction"] .. HEADER_COLON) .. " " .. L["Blackwater Auction House"]
+	local name = BUTTON_LAG_AUCTIONHOUSE
+	local chosen = {}
+	for npcID, auctioneer in pairs(ns.db.auctioneers) do
+		local mapID = auctioneer.map
+		-- The account keeps every character's auctioneers: the other faction's own houses are not neutral.
+		if not PLAYER_FACTIONS[auctioneer.faction] and mapID and not (chosen[mapID] and chosen[mapID] < npcID) then chosen[mapID] = npcID end
+	end
+	local towns = {}
+	for mapID, npcID in pairs(chosen) do
+		if C_Map.CanSetUserWaypointOnMap(mapID) then
+			local auctioneer = ns.db.auctioneers[npcID]
+			local town = ns.PlaceName(auctioneer, C_Map.GetMapInfo(mapID))
+			local label = ("%s (%s)"):format(name, town)
+			towns[#towns + 1] = { label = label, town = town, pinOnly = true,
+				target = { label = label, name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y } }
+		end
+	end
+	table.sort(towns, function(left, right) return left.town < right.town end)
+	local rows = { { label = ns.KeyText(name), place = FACTION_NEUTRAL } }
+	for _, row in ipairs(towns) do rows[#rows + 1] = row end
+	return rows
 end
 
 function ns.GetSources(recipeInfo)
@@ -566,6 +649,12 @@ end
 
 ns.toolkit:EventFrame(ns.module, {
 	PLAYER_LOGIN = function() RepairSaved(ns.db) end,
+	QUEST_DATA_LOAD_RESULT = function(questID, success)
+		if awaitedQuests[questID] then
+			awaitedQuests[questID] = nil
+			if success then ns.SourcesChanged() end
+		end
+	end,
 	ITEM_DATA_LOAD_RESULT = function(itemID, success)
 		if awaitedItems[itemID] then
 			awaitedItems[itemID] = nil
@@ -660,16 +749,12 @@ end
 -- The client localizes this spell's name, which names fishing sources.
 ns.FISHING_SPELL_ID = 7620
 
-local COORDINATE_SCALE = 100 -- map coordinates are 0..1, shown as 0..100
-ns.COORDINATE_SCALE = COORDINATE_SCALE
-
-local SOURCE_LABEL = SOURCE or "Source:"
+ns.COORDINATE_SCALE = 100 -- map coordinates are 0..1, given to /mappin as 0..100
 
 -- Pixel sizes are set by eye: the Gossip files draw smaller than the atlases.
 local marks = {
-	unknown = { atlas = "common-search-magnifyingglass", size = 11 },
 	-- The locked reagent slot's padlock (Blizzard_ProfessionsRecipeReagentSlotBase.xml).
-	-- Its art has a clear edge, so 14 draws as tall as the magnifier.
+	-- Its art has a clear edge, so 14 draws 11 tall.
 	locked = { atlas = "AdventureMapIcon-Lock", size = 14 },
 }
 
@@ -686,8 +771,6 @@ function ns.GetMarks(recipeInfo, out)
 				out[#out + 1] = sourceType
 			end
 		end
-	else
-		out[#out + 1] = "unknown"
 	end
 	return #out
 end
@@ -743,33 +826,27 @@ function ns.SourcePosition(observation)
 	return fallbackMap
 end
 
-local MARK_TEXT_HEIGHT = 14
-
-local function MarkText(mark, text)
-	local info = ns.sourceTypes[mark] or marks[mark]
-	local width = math.floor(MARK_TEXT_HEIGHT * GetMarkAspect(info) + 0.5)
-	local art = info.atlas and CreateAtlasMarkup(info.atlas, width, MARK_TEXT_HEIGHT)
-		or ("|T%s:%d:%d|t"):format(info.texture, MARK_TEXT_HEIGHT, width)
-	return art .. " " .. text
-end
-
--- The crests Blizzard's quest tooltips put before a faction's line (Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557).
-local FACTION_CRESTS = { Alliance = "questlog-questtypeicon-alliance", Horde = "questlog-questtypeicon-horde" }
-
--- A source's name as shown to the player, after its crest when its NPC is the other faction's; then the name alone.
-function ns.FactionCrest(faction)
-	return CreateAtlasMarkup(FACTION_CRESTS[faction], MARK_TEXT_HEIGHT, MARK_TEXT_HEIGHT)
-end
-
+-- A source's name as shown to the player.
 function ns.SourceLabel(observation)
-	local name = ns.SourceInfo(observation) or UNKNOWN
-	if not ns.IsOtherFactionNPC(observation) then return name, name end
-	return ns.FactionCrest(ns.GetNPC(observation.npc).faction) .. " " .. name, name
+	return ns.SourceInfo(observation) or UNKNOWN
 end
 
--- "Vendor: Kendor Kabonka": the kind in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
+-- "Vendor: Kendor Kabonka": the key in gold, as Blizzard's labelled tooltip lines read (Blizzard_FrameXMLUtil/CollectionsUtil.lua:327).
+-- The value takes the line's own color.
+-- With no value, the key alone and no colon, for a line whose value sits on the right, as an item's slot line.
+function ns.KeyText(key, value)
+	if not value then return NORMAL_FONT_COLOR:WrapTextInColorCode(key) end
+	return NORMAL_FONT_COLOR:WrapTextInColorCode(key .. HEADER_COLON) .. " " .. value
+end
+
 function ns.KindText(kind, name)
-	return NORMAL_FONT_COLOR:WrapTextInColorCode(ns.sourceTypes[kind].label .. HEADER_COLON) .. " " .. name
+	return ns.KeyText(ns.sourceTypes[kind].label, name)
+end
+
+-- Every source line: key and value on the left, a place or faction on the right, both in white
+-- (docs/design.md, "Tooltips"). No marks: Blizzard's tooltips put none in such lines.
+function ns.AddSourceLine(tooltip, left, note)
+	GameTooltip_AddColoredDoubleLine(tooltip, left, note or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 end
 
 -- A label without its color codes, for the log.
@@ -777,96 +854,40 @@ function ns.PlainText(text)
 	return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
 
-local function AddDetailLines(tooltip, observation)
-	if observation.skill and observation.skill > 0 then
-		local profession = Professions.GetProfessionInfo().professionName
-		GameTooltip_AddColoredDoubleLine(tooltip, REQUIRES_LABEL, ("%s (%d)"):format(profession, observation.skill),
-			NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
-	end
-	-- No cost: the price kept is the finder's, after a reputation discount the player may not share.
-end
-
--- As precisely as it was recorded: the dungeon, or "subzone, zone"; else the zone.
+-- One name the player knows the place by: the dungeon, else the area, a town or subzone, else the zone. Map Pin
+-- holds the exact spot.
 function ns.PlaceName(observation, mapInfo)
 	if observation.instance then
 		return GetRealZoneText(observation.instance)
 	end
-	local zone = mapInfo and mapInfo.name
-	local subzone = observation.area and C_Map.GetAreaInfo(observation.area)
-	if subzone and subzone ~= "" and subzone ~= zone then
-		return zone and ("%s, %s"):format(subzone, zone) or subzone
-	end
-	return zone or UNKNOWN
+	local area = observation.area and C_Map.GetAreaInfo(observation.area)
+	if area and area ~= "" then return area end
+	return mapInfo and mapInfo.name or UNKNOWN
 end
 
--- One string per count form, so a translation can word each.
-local function Plural(count, one, many)
-	return (count == 1 and one or many):format(count)
-end
-
--- "Seen 3 times from 2 creatures in 1 zone": how much a drop label rests on.
-local function DropEvidence(scope)
-	return ("%s %s %s"):format(Plural(scope.times, L["Seen %d time"], L["Seen %d times"]),
-		Plural(scope.creatures, L["from %d creature"], L["from %d creatures"]), Plural(scope.places, L["in %d zone"], L["in %d zones"]))
-end
-
-local DROP_LINES = 6 -- sightings listed under a drop header before "and N more"
+local DROP_LINES = 6 -- fishing and container drops listed before "and N more"
 
 local AddKindLines
 
 ns.DropPlaceName = DropPlaceName
 
-function ns.DropHeader(scope)
-	local header = DROP_SCOPE_LABELS[scope.scope]
-	if scope.scope == "zone" and scope.place then
-		header = ("%s%s %s"):format(header, HEADER_COLON, DropPlaceName(scope.place.kind, scope.place.id))
-	end
-	return header
-end
-
--- The drop heading as a labelled line reads it: "World Drop:", or "Zone Drop: Westfall", which names its place.
-function ns.DropHeading(scope)
-	if scope.scope == "zone" and scope.place then return ns.DropHeader(scope) end
-	return ns.DropHeader(scope) .. HEADER_COLON
-end
-
-local function AddDropLines(tooltip, entries, detailed, withHeader)
+-- One line for the creature drops, then fishing and containers on their own.
+local function AddDropLines(tooltip, entries)
 	local scope = ns.DropScope(entries)
-	if not scope then
-		return AddKindLines(tooltip, entries, "drop", detailed, withHeader, true)
+	if scope then
+		ns.AddSourceLine(tooltip, ns.KindText("drop", scope.label), scope.place)
+		if scope.note then GameTooltip_AddColoredLine(tooltip, scope.note, GRAY_FONT_COLOR, false) end
 	end
-	if withHeader then
-		GameTooltip_AddNormalLine(tooltip, ns.DropHeading(scope))
+	local own = {}
+	for _, observation in ipairs(entries) do
+		if observation.kind == "drop" and (observation.fishing or observation.container) then own[#own + 1] = observation end
 	end
-	if scope.scope == "world" then
-		-- Creature zones are summarized; fishing and containers keep their own lines.
-		local seen, names, own = {}, {}, {}
-		for _, observation in ipairs(entries) do
-			local kind, place = DropZone(observation)
-			if observation.kind == "drop" and (observation.fishing or observation.container) then
-				own[#own + 1] = observation
-			elseif observation.kind == "drop" and place and not seen[kind .. place] then
-				seen[kind .. place] = true
-				names[#names + 1] = DropPlaceName(kind, place)
-			end
-		end
-		table.sort(names, function(a, b) return strcmputf8i(a, b) < 0 end)
-		for index = 1, math.min(#names, DROP_LINES) do
-			GameTooltip_AddHighlightLine(tooltip, names[index], false)
-		end
-		if #names > DROP_LINES then
-			GameTooltip_AddColoredLine(tooltip, L["and %d more"]:format(#names - DROP_LINES), GRAY_FONT_COLOR, false)
-		end
-		AddKindLines(tooltip, own, "drop", detailed, false, true)
-	else
-		AddKindLines(tooltip, entries, "drop", detailed, false, true)
-	end
-	GameTooltip_AddColoredLine(tooltip, DropEvidence(scope), GRAY_FONT_COLOR, false)
+	AddKindLines(tooltip, own, "drop", true)
 end
 
-function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
+function AddKindLines(tooltip, entries, kind, plain)
 	if kind == "drop" and not plain then
-		return AddDropLines(tooltip, entries, detailed, withHeader)
+		return AddDropLines(tooltip, entries)
 	end
 	local listed = 0
 	for _, observation in ipairs(entries) do
@@ -876,22 +897,12 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 				break
 			end
 			local name = ns.SourceLabel(observation)
-			local mapID, x, y = ns.SourcePosition(observation)
-			local mapInfo = mapID and C_Map.GetMapInfo(mapID)
-			local where = ns.PlaceName(observation, mapInfo)
-			if detailed and mapInfo and x then
-				where = ("%s %.1f, %.1f"):format(where, x * COORDINATE_SCALE, y * COORDINATE_SCALE)
-			end
-			-- Under a drop's own header the kind is said once.
-			local left = withHeader and ns.KindText(kind, name) or name
-			GameTooltip_AddColoredDoubleLine(tooltip, left, where, HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+			local mapID = ns.SourcePosition(observation)
+			ns.AddSourceLine(tooltip, ns.KindText(kind, name), ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)))
 			local questNPC = observation.quest and ns.QuestNPC(observation)
 			local questNPCName = questNPC and ns.NPCName(questNPC)
 			if questNPCName then
 				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false)
-			end
-			if detailed then
-				AddDetailLines(tooltip, observation)
 			end
 		end
 	end
@@ -905,35 +916,58 @@ function AddKindLines(tooltip, entries, kind, detailed, withHeader, plain)
 end
 
 
-function ns.UnknownSourceText()
-	return MarkText("unknown", SOURCE_LABEL .. " " .. HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(UNKNOWN))
+-- The source line of a recipe with no source whose item the seed names as tradable: a copy that does not bind on pickup
+-- may be on any auction house. nil otherwise, and for a self-found character, whom the game keeps out of every auction house.
+function ns.AnyAuctionText(recipeID)
+	for _, itemID in ipairs(recipeID and ns.GetRecipeItems(recipeID) or {}) do
+		if ns.seed.tradable[itemID] then
+			if C_PlayerInfo.IsSelfFoundActive() then return nil end
+			return ns.KeyText(BUTTON_LAG_AUCTIONHOUSE), CLUB_FINDER_ANY_FLAG
+		end
+	end
+	return nil
+end
+
+-- Whether ns.AddSourceLines adds a line, so a caller adds no blank line before none.
+function ns.HasSourceLines(recipeInfo)
+	if recipeInfo.lockReason then return true end
+	local entries = ns.GetSources(recipeInfo)
+	if ns.OtherFactionOnly(entries) then
+		if ns.AuctionRows(entries) then return true end
+		entries = nil
+	end
+	if entries and entries[1] then return true end
+	return ns.AnyAuctionText(recipeInfo.recipeID) ~= nil
 end
 
 -- appended: the tooltip already holds the game's tooltip for what the recipe makes,
 -- so other addons' lines are in it and the title is not set again.
-function ns.AddSourceLines(tooltip, recipeInfo, detailed, appended)
+function ns.AddSourceLines(tooltip, recipeInfo, appended)
 	if not appended then
 		GameTooltip_SetTitle(tooltip, recipeInfo.name)
 	end
 	if recipeInfo.lockReason then
-		GameTooltip_AddDisabledLine(tooltip, MarkText("locked", recipeInfo.lockReason))
+		GameTooltip_AddDisabledLine(tooltip, recipeInfo.lockReason)
 	end
 	local entries = ns.GetSources(recipeInfo)
 	-- The other faction's vendors are never listed: the auction house line stands for them.
 	if ns.OtherFactionOnly(entries) then
-		local line = ns.AuctionLine(entries)
-		if line then
-			GameTooltip_AddColoredDoubleLine(tooltip, line, "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+		local rows = ns.AuctionRows(entries)
+		if rows then
+			for _, row in ipairs(rows) do
+				if not row.pinOnly then ns.AddSourceLine(tooltip, row.label, row.place) end
+			end
 			return
 		end
 		entries = nil
 	end
 	if not entries then
-		GameTooltip_AddNormalLine(tooltip, ns.UnknownSourceText())
+		local auction, where = ns.AnyAuctionText(recipeInfo.recipeID)
+		if auction then ns.AddSourceLine(tooltip, auction, where) end
 		return
 	end
 	for _, kind in ipairs(ns.sourceOrder) do
-		AddKindLines(tooltip, entries, kind, detailed, true)
+		AddKindLines(tooltip, entries, kind)
 	end
 end
 

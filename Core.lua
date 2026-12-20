@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 26
+local SCHEMA = 29
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -16,7 +16,6 @@ ns.VERSION = (C_AddOns.GetAddOnMetadata(addonName, "Version") or ""):match("^%S+
 ns.LEVEL = toolkit.SOURCE_LEVEL
 
 -- Below Self Found: not offered, so a character saved on it loads on Self Found.
-local LEVEL_SOLO = toolkit.SOURCE_LEVEL.SOLO
 
 -- This character's number on the account, which keys what is kept per character.
 -- Never a GUID, and never in a shared row or an export, so the saved file names no character.
@@ -55,6 +54,8 @@ local defaults = {
 	-- Trainers whose learned services were read to the end: [npcID] = { line = skill line,
 	-- revs = { [character number] = that character's unsourced count when it was read } }
 	learnedReads = {},
+	-- Auctioneers this player opened: [npcID] = { faction = the game's reading or false, map, x, y, area, seen }
+	auctioneers = {},
 	-- Known recipes with no trainer source: [character number][skill line] = { rev = count, ids = { [recipeID] = true } }
 	unsourcedKnown = {},
 -- recipeFacts: per-build facts from recipe tooltips, rebuilt on a new game build.
@@ -489,10 +490,23 @@ migrations[25] = migrations[19]
 -- Schema 26 reads every trainer once more, for the known rank its step shows.
 migrations[26] = function(db) db.learnedReads = {} end
 
+-- Schema 27 adds the auctioneers. The defaults make them; the step keeps the order.
+migrations[27] = function(db) db.auctioneers = db.auctioneers or {} end
+
+-- Schema 29 drops the first choice and moves every beta save to Friends, the account's start options too. Schema 28 was a
+-- working build's narrower step, so a save stamped 28 still takes this one.
+migrations[29] = function(db) if db.newCharacter then db.newCharacter.sourceLevel = nil end end
+
+local function StartOnFriends(options)
+	options.sourceLevel = ns.LEVEL.FRIENDS
+	options.levelPicked = nil
+end
+
 -- Each character's own table comes up to the schema on that character's login.
 local characterMigrations = {
 	[22] = function(character) character.fromBefore = nil end,
 	[23] = FoldAlerts,
+	[29] = StartOnFriends,
 }
 
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
@@ -504,19 +518,13 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		defaults = defaults, legacy = function(saved) return saved.sources and 1 end,
 		character = addonName .. "CharDB", characterDefaults = optionDefaults, characterMigrations = characterMigrations,
 		unreadable = ns.voice.savedRepaired, newer = ns.voice.savedNewer })
+	local newInstall = firstLoad and next(db.newCharacter or {}) == nil
 	if firstLoad then
 		for key, value in pairs(db.newCharacter or {}) do options[key] = value end
 	end
-	-- Solo Self Found is not offered: a character saved on it is on Self Found.
-	if options.sourceLevel == LEVEL_SOLO then options.sourceLevel = ns.LEVEL.SELF end
-	-- Only a new character of a new install chooses in the panel.
-	if options.levelPicked == nil then
-		options.levelPicked = not (firstLoad and next(db.newCharacter or {}) == nil)
-		if not options.levelPicked then options.sourceLevel = ns.LEVEL.SELF end
-	end
 	-- A character from before the alert levels keeps the window
 	-- lines it had; a new install starts on sources alone.
-	if options.alertLevel == nil then options.alertLevel = options.levelPicked and ns.ALERT.SIGHTINGS or ns.ALERT.SOURCES end
+	if options.alertLevel == nil then options.alertLevel = newInstall and ns.ALERT.SOURCES or ns.ALERT.SIGHTINGS end
 	-- A newer seed can take over saved links and waiting items, so each load drops the ones it covers.
 	local seeded = ns.seed and ns.seed.taught or {}
 	for itemID, recipeID in pairs(db.itemRecipe) do

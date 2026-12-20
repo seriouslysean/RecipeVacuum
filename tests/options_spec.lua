@@ -67,23 +67,42 @@ describe("options per character", function()
 		assert(account.met.recipes[101] == 3, "a recipe met at Public stays saved")
 	end)
 
-	-- Fails if a new install takes in other players' finds before its player chose, or asks a player who already had options.
-	it("a new install waits on Self Found until its player chooses, and a player with options is not asked", function()
+	-- Fails if a new install does not start on Friends with alerts at Sources, or a character from before the alert levels
+	-- loses the window lines it had or stays off Friends.
+	it("a new install starts on Friends with alerts at Sources, and an older character keeps its alerts", function()
 		local fresh = login(nil, nil)
-		assert(fresh.options.levelPicked == false and fresh.options.sourceLevel == 1, "a new install waits on Self Found")
-		local kept = login(RecipeVacuumDB, { schema = 15, sourceLevel = 2 })
-		assert(kept.options.levelPicked == true and kept.options.sourceLevel == 2, "a character with options is not asked")
-		assert(login(oldAccount(), nil).options.levelPicked == true, "an account with options to start from is not asked")
+		assert(fresh.options.sourceLevel == 2 and fresh.options.alertLevel == fresh.ALERT.SOURCES,
+			"a new install starts on Friends with alerts at Sources")
+		local kept = login(RecipeVacuumDB, { schema = 15, sourceLevel = 1 })
+		assert(kept.options.sourceLevel == 2 and kept.options.alertLevel == kept.ALERT.SIGHTINGS,
+			"a character from before the alert levels moves to Friends and keeps its window lines")
+	end)
+
+	-- Fails if a beta save stays off Friends, the flag stays, or a new character copies the account's old Self Found.
+	it("schema 29 moves every saved character and the account's start options to Friends", function()
+		local wrong = {}
+		for _, case in ipairs({ { name = "never chose", levelPicked = false }, { name = "chose Self Found", levelPicked = true } }) do
+			local options = login({ schema = 27 }, { schema = 27, character = 1, sourceLevel = 1, alertLevel = 1,
+				levelPicked = case.levelPicked }).options
+			if options.sourceLevel ~= 2 or options.levelPicked ~= nil or options.schema ~= 29 then
+				wrong[#wrong + 1] = case.name
+			end
+		end
+		local stamped = login({ schema = 28, newCharacter = { sourceLevel = 1 } }, { schema = 28, character = 1, sourceLevel = 1, alertLevel = 1 })
+		if stamped.options.sourceLevel ~= 2 or stamped.db.newCharacter.sourceLevel ~= nil then wrong[#wrong + 1] = "a save stamped 28" end
+		local fresh = login({ schema = 27, newCharacter = { sourceLevel = 1, alertLevel = 1 } }, nil).options
+		if fresh.sourceLevel ~= 2 or fresh.alertLevel ~= 1 then wrong[#wrong + 1] = "new character on an old account" end
+		assert(#wrong == 0, "upgraded wrong " .. table.concat(wrong, "; "))
 	end)
 
 	-- Fails if a character saved on Solo Self Found, which is not offered, loads on it, or an account from before the marks
 	-- stops at a step that wrote them.
-	it("a character saved on Solo Self Found loads on Self Found", function()
+	it("a character saved on Solo Self Found loads on Friends", function()
 		local account = { schema = 16, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} },
 			met = { recipes = { [202] = 1 }, items = {} } }
 		local old = login(account, { schema = 16, sourceLevel = 0 })
-		assert(old.options.sourceLevel == 1, "Solo Self Found is not offered, so a character saved on it is on Self Found")
-		assert(old.db.schema == 26 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
+		assert(old.options.sourceLevel == 2, "Solo Self Found is not offered, so a character saved on it moves to Friends")
+		assert(old.db.schema == 29 and old.db.metBy == nil and account.found.recipes[101][1].by == nil,
 			"the steps that wrote the marks stopped the upgrade, or a mark survived it")
 	end)
 
@@ -91,7 +110,7 @@ describe("options per character", function()
 	it("a character table behind the account loses fromBefore on its own login", function()
 		local account = { schema = 22, found = { recipes = { [101] = { { kind = "vendor", npc = 5 } } }, items = {} } }
 		local later = login(account, { schema = 21, character = 2, sourceLevel = 1, fromBefore = true })
-		assert(later.options.fromBefore == nil and later.options.schema == 26, "the character kept fromBefore")
+		assert(later.options.fromBefore == nil and later.options.schema == 29, "the character kept fromBefore")
 		assert(account.found.recipes[101][1].npc == 5, "the account's finds changed on a character's login")
 	end)
 
@@ -103,7 +122,7 @@ describe("options per character", function()
 			{ name = "off", saved = { announceNewFinds = false, alertLevel = 3 }, level = 0 },
 			{ name = "on, at Everything", saved = { announceNewFinds = true, alertLevel = 3 }, level = 3 },
 		}) do
-			local saved = { schema = 22, character = 1, sourceLevel = 2, levelPicked = true }
+			local saved = { schema = 22, character = 1, sourceLevel = 2 }
 			for key, value in pairs(case.saved) do saved[key] = value end
 			local options = login(account, saved).options
 			if options.alertLevel ~= case.level or options.announceNewFinds ~= nil then wrong[#wrong + 1] = case.name end
@@ -113,15 +132,15 @@ describe("options per character", function()
 	end)
 
 	-- Fails if a character save the kit set aside, which loads as a first run, is not one: it would skip the account's start
-	-- options, and on a new install the first choice.
+	-- options, and on a new install Friends with alerts at Sources.
 	it("a character save that is not a table starts as a new character", function()
 		ClientG.DEFAULT_CHAT_FRAME = { AddMessage = function() end } -- the kit says the repair
 		local wrong = {}
 		for _, case in ipairs({
 			{ name = "on an account with start options", account = { schema = 22, newCharacter = { sourceLevel = 2, alertLevel = 0 } },
-				check = function(options) return options.alertLevel == 0 and options.levelPicked == true end },
+				check = function(options) return options.alertLevel == 0 end },
 			{ name = "on a new install", account = nil,
-				check = function(options) return options.levelPicked == false and options.sourceLevel == 1 end },
+				check = function(options) return options.sourceLevel == 2 and options.alertLevel == 1 end },
 		}) do
 			local ns = login(case.account, "damaged")
 			if not case.check(ns.options) then wrong[#wrong + 1] = case.name end

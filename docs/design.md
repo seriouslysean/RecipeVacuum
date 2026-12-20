@@ -35,7 +35,7 @@ Build on a departure only once approved.
 - Move a position saved on a continent to its zone, also at `PLAYER_LOGIN`: Odd Child was saved on map 1415, 1 of 83.
 - Set jump overrides only out of combat and clear them on `PLAYER_REGEN_DISABLED`: a stale one shows the blocked-action message in combat.
 - Mark, clear or refresh nothing in combat: `SecureHelper.lua:25-27` refuses overrides and `RefreshButtonGroups`.
-- Make no frame under `ProfessionsFrame` in combat: Blizzard's post-hook on `CreateFrame` refreshes the navigated window the given parent leads up to, shown or not (`Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260-262`, `GetParentPanelInfo` at :1032, `UpdateParent` at :1799), and combat refuses the refresh with the blocked-action message (`SecureHelper.lua:182`), seen from another addon's frame on the loot window. Make the panel, its toggle and the first choice at `PLAYER_REGEN_ENABLED`, the panel away until then.
+- Make no frame under `ProfessionsFrame` in combat: Blizzard's post-hook on `CreateFrame` refreshes the navigated window the given parent leads up to, shown or not (`Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260-262`, `GetParentPanelInfo` at :1032, `UpdateParent` at :1799), and combat refuses the refresh with the blocked-action message (`SecureHelper.lua:182`), seen from another addon's frame on the loot window. Make the panel and its toggle at `PLAYER_REGEN_ENABLED`, the panel away until then.
 - Make what combat can need (list rows, the details' frames, the stick's hint) under `UIParent` or the list's hidden holder, then move it in: the hook reads only the parent given, nothing hooks `SetParent`, and `GamepadScrollBarHintMixin:SetOwner` moves the game's own hint the same way (`ScrollBarHint.lua`). Have Blizzard read the window's buttons again after a move, out of combat.
 - Ask for that read once the panel's frames are all made, not after each move: one read takes 4 to 11 ms (Deck, 71346, 2026-12-12).
 - Seen clean (Deck, 71139, 2026-11-30): 43 presses down 64 rows, over a hundred moves, 25 entries, 35 round trips.
@@ -81,7 +81,7 @@ Build on a departure only once approved.
 - Show the template's close button with an `onCloseCallback` that returns false, as the window's output log does (`ScrollingFlatPanel.lua`): `HideUIPanel` never runs.
 - Keep the panel closed for the character once closed, and read no list while closed.
 - Bring a closed panel back by the toggle alone: it shows with the crafting page, so it is there whenever the panel can be.
-- Lead up from the list's first frame to the filter arrow and on to the panel's close button, and from the choice's first card to the close button.
+- Lead up from the list's first frame to the filter arrow and on to the panel's close button.
 
 ### Toggle
 
@@ -114,10 +114,19 @@ Build on a departure only once approved.
 
 - Add sources in `TooltipDataProcessor.AddTooltipPostCall`: lines added after the first build vanished on an uncached item (Mac, 71139, 2026-12-01).
 - Give each source one double line, as Blizzard's appearance tooltip lists its sources (`Blizzard_FrameXMLUtil/CollectionsUtil.lua:327,354`).
-- Put the kind in gold with a colon before the name, then the place on the right, both in white.
+- Draw every source line as key, value and note: the key in gold with `HEADER_COLON`, the value in white, the note on the right in white (`ns.AddSourceLine`).
+- Use the kind as the key and the source's name as the value. Use one place name as the note.
+- Put a colon after the key when a name or a list follows it. Put none when the value sits on the right, as an item's slot line.
 - Use the same lines in Map Pin's tooltip and list of places.
-- Set no kind headings, marks or indents in these lines. Blizzard's tooltips use none.
-- Give drops one gold heading for their place, then the names under it.
+- Set no marks or indents in these lines. Blizzard's tooltips use none. Keep marks on the list rows and the filter list.
+- Show no coordinates. Map Pin holds the exact spot.
+- Name a place by one name: the dungeon, else the explored area, else the zone (`ns.PlaceName`). The area is the town or subzone the player knows.
+- Give the creature drops one keyed line ("Drops").
+- Put a source's extras on a gray line under it, as the quest giver's name.
+- Show no skill requirement. The details' requirement line shows it.
+- Keep the quest giver's name on a gray line under its quest.
+- Ask for a quest's title when the client has none (`C_QuestLog.RequestLoadQuestByID`). Show `UNKNOWN` until it arrives.
+- Show a specialization lock as the disabled line alone.
 - Show no cost. The price kept is the finder's after a reputation discount.
 
 ### Details
@@ -146,11 +155,11 @@ Build on a departure only once approved.
 
 - Draw the spell book's settings arrow (`Blizzard_PlayerSpells/Camelot/SpellBook/Blizzard_SpellBookTemplates.xml:63`, `SpellBookSettingsDropdownTemplate`) on our own Button, never a `DropdownButton` ("Gamepad"): 15 by 16, `common-dropdown-a-button` at its atlas size, the same atlas as an `ADD` highlight at 0.4 (`Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:2336`, `UIPanelArrowDropdownButtonTemplate`), the icon nudged 1, -1 while pressed (`UIPanelIconDropdownButtonMixin`).
 - Sit it right of the discovery bar, 5 px off as the spell book's search box sits left of its arrow (`Blizzard_SpellBookTemplates.xml:74`), its middle 4 px under the bar frame's middle as the link button sits beside the window's rank bar (`Blizzard_ProfessionsCrafting.xml:356-360`): the bar's visible body spans about 17.5 px with its middle 13 px under the frame's top, not the fill's middle at 12, and the toggle on the link button's offsets sits centred on the window's bar (Deck, 80c02dc, 2026-12-08). Draw the arrow art 2 px under its button's middle: its visible box sits 2 px above the texture's middle, its shadow below (same screenshot), as Blizzard draws the shadowed arrow 2 px low (`Blizzard_Menu/Mainline/MenuTemplates.xml:41-52`, `WowStyle1ArrowDropdownTemplate`). The spell book's 4 px drop against the frame showed the arrow off the bar's line (Mac, 82bee3c, 2026-12-08), and the fill's middle showed its visible box 3 px above the bar's visible middle (Deck, 80c02dc, 2026-12-08). Under the close button.
-- Open the boxes under the arrow, its top left at the arrow's bottom left, as a `DropdownButton` anchors its menu (`Blizzard_Menu/DropdownButton.xml`), clamped to the screen as Blizzard's menus are (`Blizzard_Menu/Menu.lua:1567`), with the dropdown's open and close sounds (`DropdownButton.lua:315,321`). Map Pin's list draws, scrolls and closes it ("Map Pin's list of places"): one list at a time, closed by Escape, a press outside, the arrow again, a recipe picked, the first choice, the panel hidden, and the event before combat. In combat the arrow opens nothing.
+- Open the boxes under the arrow, its top left at the arrow's bottom left, as a `DropdownButton` anchors its menu (`Blizzard_Menu/DropdownButton.xml`), clamped to the screen as Blizzard's menus are (`Blizzard_Menu/Menu.lua:1567`), with the dropdown's open and close sounds (`DropdownButton.lua:315,321`). Map Pin's list draws, scrolls and closes it ("Map Pin's list of places"): one list at a time, closed by Escape, a press outside, the arrow again, a recipe picked, the panel hidden, and the event before combat. In combat the arrow opens nothing.
 - Size the list to its widest label's whole text, measured unbounded (`GetUnboundedStringWidth`): a label laid out in a narrower entry reports only the part it shows. A list that scrolls adds the bar and its gap. No wider than the screen, so the clamp holds it on screen.
 - Draw each box in the loaded family's menu checkbox (`Blizzard_Menu/Mainline/MenuVariants.lua:11`, a tick over the square; `Cata/MenuVariants.lua:16-18`, one texture swapped), read from the same state constants as the list's art.
 - List, each ticked to show: Available, Unavailable and Already Known in the trainer's filter words and colors (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265`, `AVAILABLE`, `UNAVAILABLE`, `USED`), in its order. Then a section of Blizzard's menus, a divider and the `SOURCES` title (`Blizzard_Menu/MenuVariants.lua:22-29`, `CreateDivider`; `MenuTemplates.lua:294-303`, `CreateTitle`), neither a cursor stop, and the sources in the order the Professions window's Sources filter lists them, by source index (`Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272`, `BATTLE_PET_SOURCE_1` to `_4`): Drop, Quest, Vendor, then Trainer where Profession stands, then the other faction's name (`FACTION_HORDE` or `FACTION_ALLIANCE`) for a recipe only its vendors sell, then `UNKNOWN` for a recipe with no source. Taking Profession's place for Trainer is our mapping: no source index names a trainer. All start ticked but Already Known, as the trainer's filter starts with used services hidden. Set no 8-entry cap on this list: Blizzard's filter menus set no scroll mode, so it scrolls only when the screen has no room.
-- Show each source box's row mark (`ns.sourceTypes`, the unknown mark for Unknown) at full strength at the entry's right, centred in one column as wide as the widest mark, so marks of different widths share a centre line, and every label at the checkbox's usual place, as the minimap's tracking menu draws a checkbox's icon beside entries without one (`Blizzard_Minimap/Mainline/Minimap.lua:784-818`, `CreateCheckboxWithIcon`; the label's right at the icon's left). The reach boxes have no mark, so their labels line up with the source boxes' by sharing that place. The list's width adds the column and an 8 px gap, set by eye, to a marked label.
+- Show each source box's row mark (`ns.sourceTypes`) at full strength at the entry's right, centred in one column as wide as the widest mark, so marks of different widths share a centre line, and every label at the checkbox's usual place, as the minimap's tracking menu draws a checkbox's icon beside entries without one (`Blizzard_Minimap/Mainline/Minimap.lua:784-818`, `CreateCheckboxWithIcon`; the label's right at the icon's left). The reach boxes and Unknown have no mark, so their labels line up with the source boxes' by sharing that place. The list's width adds the column and an 8 px gap, set by eye, to a marked label.
 - Count a recipe available when the row draws it in reach: not disabled, not locked to another specialization, its skill met (`InReach` in `List.lua`, the row's color and arrow too).
 - Read each listed recipe's specialization lock in the sliced read (`Unlearned.lua`, `Summarize`), where its cost, a schematic and the made item's tooltip for a recipe with a specialization line, falls within the read's slices. Filter on the lock read last and read none: the filters run for every recipe in one call, and a skill event clears the read locks, so reading there would put a tooltip read per such recipe in one frame. The one exception is a recipe whose made item loaded but whose tooltip came back without lines: no load is left to answer it, so the filters ask it again at each draw until it answers.
 - A lock whose made item loads later moves its recipe to its reach box: the load asks the panel to draw again while one reach box alone is ticked, once on the next frame however many items load in this one (`ns.LocksRead`).
@@ -186,10 +195,10 @@ Build on a departure only once approved.
 - List the bands the seed's rank spells or the records know, so no band past the profession's last rank gets one.
 - Show a band with a rank row even when it holds no recipe, and hide the row with its band when closed. The closed band's count is of its recipes only. A picked rank stays picked, its details up, while its band is closed, as a picked recipe does.
 - Name the row as the trainer names a service: the rank spell's name, its rank in parentheses after it (`Blizzard_TrainerUI.lua:683-686`, `PARENS_TEMPLATE`); the band's title until the spell's data loads, while the spell gives no rank, or with no rank spell known.
-- Draw it as a recipe row: its marks are the types of what was recorded for the rank (a trainer, a rank book's own sources, which are its vendors when sold, a quest), the other faction's left out, else the unknown mark. No skill-up arrow, craftable count or lock: a rank is no craft.
+- Draw it as a recipe row: its marks are the types of what was recorded for the rank (a trainer, a rank book's own sources, which are its vendors when sold, a quest), the other faction's left out, else none. No skill-up arrow, craftable count or lock: a rank is no craft.
 - Make it a stop like any row, for the mouse and the gamepad, kept as the last pick and the way back, by the key `-band`: recipe IDs are spell IDs, all positive, so the key never equals one, and a profession has one rank a band.
 - Never open the list on it while it holds a recipe; with only rank rows, choose the first not reached, and a reached one only when no other shows. The trainer chooses its step first when it can be learned (`Blizzard_TrainerUI.lua:402-404`); here the recipe is the default, so a band's first row does not take the pick from the recipes under it.
-- Fill its details with no made item and no reagents: the rank's spell icon, its name, and its sources on Map Pin as a recipe's, its combat rules included. Under the requirement line, where a recipe's reagents start, show the rank spell's description (`C_Spell.GetSpellDescription`) once its data loads, in white as Blizzard adds a spell's description to a tooltip (`Blizzard_PVPUI/Mainline/Blizzard_PVPUI.lua:2624`), as a trainer's details put a service's description under its requirements. The requirement line says `ITEM_SPELL_KNOWN` for a reached rank, as the trainer does for a used service (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:673-678`). For one not reached it shows what the rank requires, as the trainer's line does (`Blizzard_TrainerUI.lua:618-645`): the skill in a recipe's own form (`ITEM_MIN_SKILL`, white or red as a recipe's), then the trainer's level (`TRAINER_REQ_LEVEL`, `TRAINER_REQ_LEVEL_RED` while the character is below it) after `PLAYER_LIST_DELIMITER`, or after `REQUIRES_LABEL` with no skill. The skill and level are kept from a trainer that offered the rank (`GetTrainerServiceSkillReq`, the level from `GetTrainerServiceInfo`); with no trainer level, the level is the rank spell's own (`C_Spell.GetSpellLevelLearned`, `Blizzard_APIDocumentationGenerated/SpellDocumentation.lua:433`) when above 1. No client call gives the skill without a trainer open, and the seed's tables carry neither, so a rank no trainer offered shows the level alone, or nothing. With no source it also says the source is unknown, in the tooltip's own words; a rank never shows only its name. The details list no sources: they are on Map Pin and the row's marks.
+- Fill its details with no made item and no reagents: the rank's spell icon, its name, and its sources on Map Pin as a recipe's, its combat rules included. Under the requirement line, where a recipe's reagents start, show the rank spell's description (`C_Spell.GetSpellDescription`) once its data loads, in white as Blizzard adds a spell's description to a tooltip (`Blizzard_PVPUI/Mainline/Blizzard_PVPUI.lua:2624`), as a trainer's details put a service's description under its requirements. The requirement line says `ITEM_SPELL_KNOWN` for a reached rank, as the trainer does for a used service (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:673-678`). For one not reached it shows what the rank requires, as the trainer's line does (`Blizzard_TrainerUI.lua:618-645`): the skill in a recipe's own form (`ITEM_MIN_SKILL`, white or red as a recipe's), then the trainer's level (`TRAINER_REQ_LEVEL`, `TRAINER_REQ_LEVEL_RED` while the character is below it) after `PLAYER_LIST_DELIMITER`, or after `REQUIRES_LABEL` with no skill. The skill and level are kept from a trainer that offered the rank (`GetTrainerServiceSkillReq`, the level from `GetTrainerServiceInfo`); with no trainer level, the level is the rank spell's own (`C_Spell.GetSpellLevelLearned`, `Blizzard_APIDocumentationGenerated/SpellDocumentation.lua:433`) when above 1. No client call gives the skill without a trainer open, and the seed's tables carry neither, so a rank no trainer offered shows the level alone, or nothing. Add no line for a rank with no source. The details list no sources: they are on Map Pin and the row's marks.
 - Show it with an empty search or one its name matches. Pass it through Skill Up and First Craft: both read a recipe's difficulty and first craft, which a rank has not.
 - Leave it out of the discovery bar's count, the chat lines and the finds: it is not a recipe, and ranks are not shared.
 - Read a profession's rank rows when the list is laid out and keep them apart for Already Known on and off, each with the cap it was built from, until that cap no longer holds (a page cap moves no cap of the skill event's), a cap changes, a rank is recorded, a source or an NPC's faction changes, or a rank's spell loads (`ns.RanksChanged`); a skill point alone keeps them.
@@ -205,12 +214,6 @@ Build on a departure only once approved.
 - Treat a specialization as picked once any made item meets one: the line carries no ID.
 - Test unmet against the tooltip's red, `ffff2020`, not `RED_FONT_COLOR`.
 - Cache tooltip facts per game build: without it a cold build took 29.7 ms against 8.9 (71091, 2026-11-25).
-
-## First choice
-
-- Draw two preset cards, Friends first and starred: a third control read as three choices.
-- Draw no glow at part or full strength, no rectangular focus glow, no halo on Friends and no side-by-side cards (Deck, 2026-11-29).
-- After a pick, set the cursor on the list, then clear the target: the game left it drawn where the card was (Deck, 2026-11-29).
 
 ## Trainers
 
@@ -245,7 +248,8 @@ Build on a departure only once approved.
 ## Sources
 
 - Offer Self Found and Friends, and Public once shipped finds exist.
-- Offer no Solo Self Found, and keep no mark of which character found or came across a recipe: a character saved on it loads on Self Found.
+- Start every character on Friends. Switch to Self Found in the options to avoid spoilers.
+- Offer no Solo Self Found, and keep no mark of which character found or came across a recipe.
 - Show a place or faction only a friend read only while friends' finds show.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
@@ -254,18 +258,27 @@ Build on a departure only once approved.
 - Count an NPC of the other faction as no source in the list, the chat counts and the ranks.
 - Keep their vendor when the recipe has no other source and its item can be traded, as a copy can still come from another player.
 - Leave out an item bound when picked up, bound to a quest or an account, or not in the seed.
-- Never list the vendor. Show one white line in its place, in the list's and Map Pin's tooltips.
+- Never list the vendor.
 - Mark the row with the faction's crest, under its own filter box, not as a vendor's. The auction house may hold any tradable recipe, so it is no source of its own.
-- Start the line with the faction's crest, as Blizzard's quest tooltips do (`Blizzard_FrameXMLUtil/Mainline/QuestUtils.lua:557`).
-- Show one source line in its place: the faction's crest, "Auction:", then Blackwater Auction House. The name is the `AuctionHouse` table's (1.60.1.71427), where Blizzard's translations are too. No API gives it.
-- Leave the place blank until auctioneers are recorded.
-- Show an unknown source for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
-- Set no pin for it, and announce no find of it. A friend's counts in "Signal received!" with the rest.
+- Show one source line in its place. Its key is "Auction House" (`BUTTON_LAG_AUCTIONHOUSE`), with `FACTION_NEUTRAL` on the right, where other lines put the place. The game shows no name for a house.
+- Put no crest in the line.
+- Record each auctioneer the player opens (`AUCTION_HOUSE_SHOW`), with the faction the game reads for it. Keep them on this account only.
+- Put each zone with an auctioneer of neither player faction on Map Pin's list of places, named by its town, never as a source line. Pin that zone's lowest NPC ID. The lowest ID gives the same auctioneer whatever the order of visits.
+- Read a Blackwater auctioneer's faction as none: Booty Bay's gave no faction, Stormwind's gave Alliance (Mac, 1.60.1.71427, c694513, 2026-12-16). No API names the open house.
+- Show no Auction House line for a self-found character (`C_PlayerInfo.IsSelfFoundActive`). The game keeps them out of auction houses.
+- Show a recipe with no source as one source line when the seed names its item tradable. Its key is `BUTTON_LAG_AUCTIONHOUSE`, with `CLUB_FINDER_ANY_FLAG` on the right, where other lines put the place. A copy that does not bind on pickup may be on any auction house.
+- Show no mark, town, pin or coin with it.
+- Show no source line for any other recipe with no source.
+- Pin only its auctioneer, never the vendor. Announce no find of it. A friend's counts in "Signal received!" with the rest.
 - Drop it once the player has a source of their own.
 
 ### Drops
 
-- Label one creature "Drop", 2 or more in one place "Zone Drop", 3 or more zones "World Drop": the thresholds are our own.
+- Key the line "Drop:". Use the creature's name as the value, "Several" for 2 to 4 creature types, "Many" for 5 or more. The thresholds are our own.
+- Put the narrowest place that holds every sighting on the right: the area or dungeon, the zone, the continent, else `WORLD`.
+- Add a gray note once the place widens: "Seen in 3 areas", "Seen in 4 zones", "Seen in 6 zones on 2 continents".
+- Put each spot a drop was seen at on Map Pin's list. One spot is the drop line's own pin.
+- Keep fishing and container drops on lines of their own.
 - List a dungeon-only drop only when none of the same recipe names its creature there.
 - List a roll kept by zone only when none of the same recipe names its creature on that map, in the roll's area or, with no area read, in any.
 
@@ -288,8 +301,6 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A linked recipe item the seed lacks is recorded but not counted: any player can meet it, and it matters on a report.
 - A save with an old `sources` table and no schema number loads as schema 1; one with no schema number and no `sources` loads as current, so the steps it missed do not run. No shape names the schema such a save stopped at, and guessing one below 16 would run schema 16 again and empty `unsourcedKnown` and `learnedReads`, so every trainer is read again. Every save the addon writes carries its number: only a hand-edited or damaged save meets it, and it matters once a report shows one.
 - Alts' lists and counts grow account-wide: players with several characters meet it, and it matters on a report.
-- Friends' drop counts do not add up across layers, so the first layer's count shows: players at the Friends level meet it, and it matters on a report.
-- Translators cannot reorder the drop evidence line's three counts, and it matters once a translation needs it.
 - AceComm buffers a multipart message before our checks: anyone who sends to our prefixes can reach it, and it matters on a measured cost.
 - Options rows on Blizzard's pooled settings list may leave hidden buttons: switching between toolkit pages many times reaches it, and it matters on measured growth.
 - Learning a recipe from the bags showed a blocked-action popup once (`cairn:h57tf`): it matters if it comes back, when the log names the function.
@@ -324,7 +335,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - On the Deck under the Gamepad UI, with the list open, untick a box and tick it again: does the Reset Filters entry come at the list's end and go, the cursor staying on the box? Walk the list: does the cursor pass over the divider and the Sources title without stopping?
 - On the Deck under the Gamepad UI, press A on a lower row, walk up to the arrow and press down: does the cursor land on the row it left, or on the first row in view after a scroll or a filter change, never in the details?
 - Start a fight with the window open under the Gamepad UI, and watch for a blocked-action message (clean with the mouse on the Mac, ffeda45).
-- Under the Gamepad UI, in combat: open a profession for the first time this session, open a closed panel for a new character's first choice, and pick a recipe with more than 8 reagents. Does any show a blocked-action message, does the panel come once combat ends, and do the reagents moved in during combat reach the d-pad after it?
+- Under the Gamepad UI, in combat: open a profession for the first time this session and pick a recipe with more than 8 reagents. Does any show a blocked-action message, does the panel come once combat ends, and do the reagents moved in during combat reach the d-pad after it?
 - Press Recipe Vacuum's entry in the addon menu with the mouse: does the options page open with no blocked-action line?
 - Click the map link in one of our chat lines, with the mouse and under the Gamepad UI: does the map open with navigation left clean?
 - With the mouse, click the toggle right of the link button twice, then the X and the toggle: does the panel hide and show with the window left open, the toggle's square following hover and press and its lighter hover border held while the panel is open?
@@ -335,7 +346,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Close the panel and reload: does it stay closed, until the toggle opens it?
 - On the Deck under the Gamepad UI, with a rank not reached (`/recipevacuum mockranks` adds some): does the d-pad stop on the rank row like a recipe row, scroll it into view, lead right to the details and back to it, and does entering the panel after a pick of it land on it? Close its band and open it again: does the cursor stay clean, with no blocked-action message?
 - On the Deck, take a screenshot of a band with a rank row, and of one holding only its rank row: does the row read as a list row under its heading, its mark in line with the recipe rows' marks?
-- On the Mac, hover and click a rank row: does its tooltip show the rank spell with its sources, and do its details show the rank's icon, name and sources with Map Pin setting the pin? With nothing recorded, does the requirement line say the source is unknown? Does the rank spell's description show under it, and wrap inside the details? Visit a trainer offering the next rank, then open the profession: does the rank's line read as the trainer's, skill and level, in red while unmet? Before any visit, does `C_Spell.GetSpellLevelLearned` give the rank's level (a level line alone), or nothing?
+- On the Mac, hover and click a rank row: does its tooltip show the rank spell with its sources, and do its details show the rank's icon, name and sources with Map Pin setting the pin? With nothing recorded, does it show no source line and no mark? Does the rank spell's description show under it, and wrap inside the details? Visit a trainer offering the next rank, then open the profession: does the rank's line read as the trainer's, skill and level, in red while unmet? Before any visit, does `C_Spell.GetSpellLevelLearned` give the rank's level (a level line alone), or nothing?
 - On the Mac, tick Already Known: do the ranks reached show first under their bands in the learned recipes' color, Apprentice's included, with their sources in the details and on Map Pin, and go again with the box off?
 - Open a profession with a rank row before any pick: does the list open on its first recipe? Reload with the window open: does the rank's name show, not the skill range, once its spell loads?
 
@@ -362,7 +373,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Tooltips and windows
 
 - Hover a recipe with another tooltip addon on: do its sources show, once?
-- Hover a recipe only the other faction sells: does the crest sit level with the vendor's name, and is Map Pin greyed?
+- Hover a recipe only the other faction sells: does the one line read "Auction House" with Neutral on the right, and does Map Pin list each neutral town visited?
 - Open the guild bank, to see whether a `guild bank read` line follows when its items arrive.
 - Open and close the auction house, bank, trade, mail and bags: does each give a `window opened` and a `window closed` line?
 

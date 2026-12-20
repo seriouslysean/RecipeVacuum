@@ -59,7 +59,7 @@ describe("simulation", function()
 		issecretvalue = function() return false end
 		Enum = { TooltipDataType = { Item = 0, Spell = 1 }, ItemClass = { Recipe = 9 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
 		  ItemRecipeSubclass = { Tailoring = TAILORING_PATTERN },
-		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {} }
+		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {}, UIMapType = { Continent = 2 } }
 		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end,
 			GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end }
 		IsInInstance = function() return place.instance ~= nil, place.instance and "party" or "none" end
@@ -68,7 +68,7 @@ describe("simulation", function()
 		CreateVector2D = function(x, y) return { x = x, y = y } end
 		GetRealZoneText = function(id) return id and "Instance" .. id or "Zone text" end -- with no ID, the zone the player is in
 		C_Map.GetAreaInfo = function(id) return "Area" .. id end
-		BATTLE_PET_SOURCE_1, TRANSMOG_SOURCE_4 = "Drop", "World Drop"
+		BATTLE_PET_SOURCE_1, TRANSMOG_SOURCE_4, WORLD = "Drop", "World Drop", "World"
 		strcmputf8i = strcmputf8i or function(a, b) return a < b and -1 or (a > b and 1 or 0) end
 		function tostringall(...) local out = {} for i = 1, select("#", ...) do out[i] = tostring((select(i, ...))) end return unpack(out) end
 		function strjoin(sep, ...) return table.concat({ ... }, sep) end
@@ -84,9 +84,10 @@ describe("simulation", function()
 			tooltipPostCalls[kind] = earlier and function(...) earlier(...); fn(...) end or fn
 		end }
 		C_Spell = { GetSpellName = function() return "Fishing" end }
-		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end }
+		C_QuestLog = { GetTitleForQuestID = function(id) return "Quest Title " .. id end, RequestLoadQuestByID = function() end }
 		UnitFactionGroup = function() return "Alliance", "Alliance" end
 		FACTION_HORDE, FACTION_ALLIANCE = "Horde", "Alliance"
+		BUTTON_LAG_AUCTIONHOUSE, CLUB_FINDER_ANY_FLAG, FACTION_NEUTRAL, UNKNOWN = "Auction House", "Any", "Neutral", UNKNOWN or "Unknown"
 		UnitGUID = function(unit) return target[unit] end
 		UnitClass, UnitRace = function() return "Warrior", "WARRIOR", 1 end, function() return "Gnome", "Gnome", 7 end
 		UnitLevel = function() return 1 end
@@ -154,7 +155,6 @@ describe("simulation", function()
 		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
 		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		  if not ns.options.levelPicked then ns.options.sourceLevel, ns.options.levelPicked = ns.LEVEL.FRIENDS, true end -- the player chose Friends
 		  return ns
 		end
 		function count(layer) local r, i = 0, 0 for _, l in pairs(layer.recipes) do r = r + #l end for _, l in pairs(layer.items) do i = i + #l end return r, i end
@@ -162,19 +162,61 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 26", function()
+	it("schema is 29", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 26, "schema is 26")
+		assert(db.schema == 29, "schema is 29")
 	end)
-	-- Fails if a drop's heading ends without its colon, or a zone drop's, which names its place, gets a second one.
-	it("a drop's heading ends with one colon", function()
-		local world, zone = a.DropHeading({ scope = "world" }), a.DropHeading({ scope = "zone", place = { kind = "map", id = 1429 } })
-		assert(world:sub(-1) == ":" and select(2, world:gsub(":", "")) == 1, "world drop heading " .. world)
-		assert(zone:sub(-7) == "Map1429" and select(2, zone:gsub(":", "")) == 1, "zone drop heading " .. zone)
+	-- Fails if the creature side does not read the name, then Several, then Many, by creature types alone.
+	it("a drop's creature side widens from its name to Several to Many", function()
+		for _, case in ipairs({ { types = 1, want = "Drop: NPC1" }, { types = 2, want = "Drop: Several" },
+			{ types = 4, want = "Drop: Several" }, { types = 5, want = "Drop: Many" } }) do
+			local entries = {}
+			for npc = 1, case.types do entries[#entries + 1] = { kind = "drop", npc = npc, map = 1429, area = 41 } end
+			db.npcs[1] = db.npcs[1] or { name = "NPC1", positions = {} }
+			local label = a.PlainText(a.KindText("drop", a.DropScope(entries).label))
+			assert(label == case.want, case.types .. " types: " .. label)
+		end
+	end)
+	-- Fails if the place side is not the narrowest place holding every sighting, if it widens with the creature count,
+	-- or if a widened place has no note saying how many places it stands for. Fails with a Lua error if a sighting saved with no
+	-- map asks the client for a nil map.
+	it("a drop's place side is the narrowest that holds every sighting, with a note once it widens", function()
+		local maps = { [11] = { name = "Elwynn", parentMapID = 1 }, [12] = { name = "Westfall", parentMapID = 1 },
+			[21] = { name = "Durotar", parentMapID = 2 }, [1] = { mapID = 1, name = "Eastern Kingdoms", mapType = 2 },
+			[2] = { mapID = 2, name = "Kalimdor", mapType = 2 }, [31] = { name = "Deadmines map", parentMapID = 12 } }
+		local getMapInfo = C_Map.GetMapInfo
+		C_Map.GetMapInfo = function(id) assert(id ~= nil, "C_Map.GetMapInfo takes no nil map") return maps[id] end
+		local ok, err = pcall(function()
+			for _, case in ipairs({
+				{ name = "one area", seen = { { 11, 41 }, { 11, 41 } }, place = "Area41" },
+				{ name = "one dungeon", seen = { { nil, nil, 36 }, { nil, nil, 36 } }, place = "Instance36" },
+				{ name = "areas of one zone", seen = { { 11, 41 }, { 11, 42 }, { 11, 43 } }, place = "Elwynn", note = "Seen in 3 areas" },
+				{ name = "zones of one continent", seen = { { 11, 41 }, { 12, 50 } }, place = "Eastern Kingdoms", note = "Seen in 2 zones" },
+				{ name = "two continents", seen = { { 11, 41 }, { 12, 50 }, { 21, 60 } }, place = "World", note = "Seen in 3 zones on 2 continents" },
+				{ name = "a sighting with no area", seen = { { 11, 41 }, { 11 } }, place = "Elwynn" },
+				{ name = "a dungeon roll whose dungeon a kill placed", seen = { { nil, nil, 36 }, { 31, nil, 36 }, { 12, 50 } },
+					place = "Eastern Kingdoms", note = "Seen in 2 zones" },
+				{ name = "a dungeon roll no kill placed", seen = { { nil, nil, 37 }, { 12, 50 } }, place = "World", note = "Seen in 2 zones" },
+				{ name = "a sighting where the game gave no map", seen = { {}, {} }, place = "World" },
+				{ name = "a sighting with no map beside a placed one", seen = { {}, { 12, 50 } }, place = "World", note = "Seen in 2 zones" },
+			}) do
+				for _, npc in ipairs({ 1, 2 }) do -- one creature type or two: the place is the same
+					local entries = {}
+					for _, spot in ipairs(case.seen) do
+						entries[#entries + 1] = { kind = "drop", npc = npc == 1 and 1 or #entries + 1, map = spot[1], area = spot[2], instance = spot[3] }
+					end
+					local scope = a.DropScope(entries)
+					assert(scope.place == case.place and scope.note == case.note,
+						case.name .. ": " .. tostring(scope.place) .. " | " .. tostring(scope.note))
+				end
+			end
+		end)
+		C_Map.GetMapInfo = getMapInfo
+		assert(ok, err)
 	end)
 	it("trainerNames dropped", function()
 		assert(db.found.trainerNames == nil and db.shared.trainerNames == nil, "trainerNames dropped")
@@ -799,7 +841,8 @@ describe("simulation", function()
 		fire("START_LOOT_ROLL", 11)
 		place.area = 40
 		Send()
-		local mine, theirs = a.DropScope(db.found.items[3320]).times, friend.DropScope(friend.db.shared.items[3320]).times
+		local function Kills(list) local kills = 0 for _, seen in ipairs(list) do kills = kills + (seen.count or 1) end return kills end
+		local mine, theirs = Kills(db.found.items[3320]), Kills(friend.db.shared.items[3320])
 		assert(mine == 2 and theirs == 2, ("the player counts %d, the friend %d"):format(mine, theirs))
 		assert(#messages == heard, "the second roll was announced: " .. tostring(messages[#messages]))
 	end)
@@ -851,8 +894,9 @@ describe("simulation", function()
 	it("SourceInfo quest", function() assert(info(q[1]) == "Quest Title 1199", "SourceInfo quest") end)
 	-- Fails if Map Pin's line names a quest by its title while the NPC pinned can be named, a hidden NPC's quest by
 	-- anything but its title, or keeps the title once the NPC's name arrives after the row was drawn; if the pin is not
-	-- at the named NPC; or if the details row stops naming the quest by its title.
-	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title", function()
+	-- at the named NPC; if the details row stops naming the quest by its title; or if Map Pin's tooltip loses the giver's
+	-- gray line the recipe's tooltip shows under the quest (docs/design.md, "Tooltips").
+	it("Map Pin names a quest's NPC, its title when no name can be shown, and the row keeps the title and the giver's line", function()
 		load("RecipePanel.lua", a)
 		local point
 		C_Map.CanSetUserWaypointOnMap = function() return true end
@@ -862,6 +906,8 @@ describe("simulation", function()
 		db.npcs[61003] = { positions = { [1429] = { x = 0.4, y = 0.6, seen = now } } } -- read with its name hidden
 		db.found.recipes[9901] = { q[1], { kind = "quest", quest = 1204, npc = 61003, seen = now } }
 		local rows = a.SourceRows({ recipeID = 9901 })
+		assert(rows[1].note == "Argent Guard Manados" and rows[2].note == nil,
+			"giver lines " .. tostring(rows[1].note) .. ", " .. tostring(rows[2].note))
 		for _, case in ipairs({
 			{ row = 1, x = 0.5, y = 0.25, said = "Coordinates locked! Argent Guard Manados triangulated in Map1429! Map Pin deployed!" },
 			{ row = 2, x = 0.4, y = 0.6, said = "Coordinates locked! Quest Title 1204 triangulated in Map1429! Map Pin deployed!" },
@@ -1106,11 +1152,13 @@ describe("simulation", function()
 				and a2.ReadSpecialization(3) == true and a2.GetRecipeLock(1) == "Requires Goblin Engineer" and itemReads == 2,
 				"kept facts spare the lookups")
 		end)
+		-- Also fails if a recipe with no source gets a mark.
 		it("a locked recipe gets the lock mark first, left of the source marks", function()
 			local marks = {}
-			local n = a.GetMarks({ lockReason = "x" }, marks)
-			assert(n == 2 and marks[1] == "locked" and marks[2] == "unknown",
+			local n = a.GetMarks({ lockReason = "x", sourceTypes = { vendor = true } }, marks)
+			assert(n == 2 and marks[1] == "locked" and marks[2] == "vendor",
 				"a locked recipe gets the lock mark first, left of the source marks")
+			assert(a.GetMarks({}, marks) == 0, "a recipe with no source gets the mark " .. tostring(marks[1]))
 		end)
 	end)
 
@@ -1349,15 +1397,15 @@ describe("simulation", function()
 			kill("Creature-0-1-0-1-900-A", 42)
 			assert(#d.db.found.items[2000] == 2, "the same creature in another subzone is a separate sighting")
 		end)
-		it("one creature is a single-creature drop", function()
-			local single = d.DropScope(d.db.found.items[2000])
-			assert(single.scope == "single" and single.times == 3 and single.creatures == 1 and single.places == 1,
-				"one creature is a single-creature drop")
+		it("one creature in two subzones is its name in their zone", function()
+			local scope = d.DropScope(d.db.found.items[2000])
+			assert(scope.label ~= "Several" and scope.place == "Map1429",
+				"one creature in two subzones is its name in their zone")
 		end)
-		it("two creatures in one zone is a zone drop", function()
+		it("two creatures in one zone are Several", function()
 			kill("Creature-0-1-0-1-901-B", 41)
-			local zone = d.DropScope(d.db.found.items[2000])
-			assert(zone.scope == "zone" and zone.place.kind == "map" and zone.place.id == 1429, "two creatures in one zone is a zone drop")
+			local scope = d.DropScope(d.db.found.items[2000])
+			assert(scope.label == "Several" and scope.place == "Map1429", "two creatures in one zone are Several")
 		end)
 		it("a dungeon drop keeps the dungeon, not the subzone", function()
 			kill("Creature-0-1-0-1-902-C", nil, 36)
@@ -1608,6 +1656,77 @@ describe("simulation", function()
 			C_TooltipInfo.GetHyperlink, C_Timer.NewTimer = function() end, realTimer
 			assert(held and during == nil and run.NPCName(943) == "Fight 943", ("held %s, during %s, after %s"):format(tostring(held),
 				tostring(during), tostring(run.NPCName(943))))
+		end)
+		-- Fails if an auctioneer is not kept with the faction the game reads, is kept with Track Personal Finds off, if an
+		-- auctioneer of the player's own faction becomes an auction row, if a zone's row does not pin its lowest NPC ID
+		-- whatever the order of visits, if zones are not one row each in place order, or if no visit loses the placeless row.
+		-- Also fails if the tooltip's one line is not "Auction House", no colon, with Neutral on the right, if a town is a
+		-- source line, if the other faction's own house is a town, or if Map Pin's places are not the towns in order.
+		it("an auctioneer of no faction of the player's is kept, and its zone's lowest ID is the auction row's pin", function()
+			local run = bootRun()
+			local visit
+			for _, f in ipairs(frames) do if f.events.AUCTION_HOUSE_SHOW then visit = f end end
+			local saved = { faction = UnitFactionGroup, best = C_Map.GetBestMapForUnit, spot = C_Map.GetPlayerMapPosition,
+				markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap, info = C_PlayerInfo, other = run.OtherFactionOnly }
+			local npcFaction, zone, spot
+			UnitFactionGroup = function(unit) if unit == "npc" then return npcFaction end return "Alliance", "Alliance" end
+			C_Map.GetBestMapForUnit = function() return zone end
+			C_Map.GetPlayerMapPosition = function() return { GetXY = function() return spot, 0.25 end } end
+			CreateAtlasMarkup = function(atlas) return "<" .. tostring(atlas) .. ">" end
+			C_Map.CanSetUserWaypointOnMap = function() return true end
+			C_PlayerInfo = { IsSelfFoundActive = function() return false end }
+			run.OtherFactionOnly = function() return true end
+			run.db.npcs[4577] = { positions = {}, faction = "Horde" }
+			place.area = 35
+			local function open(npcID, faction, mapID, x)
+				npcFaction, zone, spot = faction, mapID, x
+				target.npc = "Creature-0-1-0-1-" .. npcID .. "-A"
+				visit.script(visit, "AUCTION_HOUSE_SHOW")
+				target.npc = nil
+			end
+			local ok, err = pcall(function()
+				open(8720, nil, 1434, 0.3)
+				open(8719, "Neutral", 1434, 0.2)
+				open(8670, "Alliance", 1434, 0.1)
+				open(3410, "Horde", 1454, 0.9)
+				place.area = nil
+				open(9856, nil, 1446, 0.6)
+				local kept = run.db.auctioneers
+				assert(kept[8720].faction == false and kept[8719].faction == "Neutral" and kept[8670].faction == "Alliance"
+					and kept[8720].area == 35, "the game's faction reading or the area is not kept")
+				run.options.selfFound = false
+				open(9999, nil, 1434, 0.4)
+				assert(kept[9999] == nil, "an auctioneer is kept with Track Personal Finds off")
+				run.options.selfFound = true
+				local auctionRows = run.AuctionRows({ { npc = 4577 } })
+				local neutral = "Auction House"
+				assert(auctionRows[1].label == neutral and auctionRows[1].place == FACTION_NEUTRAL and auctionRows[1].target == nil
+					and not auctionRows[1].pinOnly, "the first row is not the Neutral line: " .. tostring(auctionRows[1].label))
+				local shown = {}
+				for index = 2, #auctionRows do
+					local row = auctionRows[index]
+					shown[#shown + 1] = ("%s@%s"):format(tostring(row.town), tostring(row.target and row.target.x))
+					assert(row.pinOnly and row.label == "Auction House (" .. row.town .. ")" and row.target.place == row.town,
+						"a town is not a pin-only place: " .. row.label)
+				end
+				assert(table.concat(shown, ",") == "Area35@0.2,Map1446@0.6", "towns: " .. table.concat(shown, ","))
+				local lines = {}
+				local saveLine = GameTooltip_AddColoredDoubleLine
+				GameTooltip_AddColoredDoubleLine = function(_, left, right) lines[#lines + 1] = left .. "|" .. right end
+				local tipOk, tipErr = pcall(run.AddSourceLines, GameTooltip, { recipeID = 1, name = "x" }, true)
+				GameTooltip_AddColoredDoubleLine = saveLine
+				assert(tipOk, tipErr)
+				assert(#lines == 1 and lines[1] == neutral .. "|" .. FACTION_NEUTRAL,
+					"the tooltip is not one Neutral line: " .. table.concat(lines, " / "))
+				for npcID in pairs(kept) do kept[npcID] = nil end
+				auctionRows = run.AuctionRows({ { npc = 4577 } })
+				assert(#auctionRows == 1 and auctionRows[1].label == neutral and auctionRows[1].target == nil,
+					"no visit loses the Neutral line")
+			end)
+			UnitFactionGroup, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = saved.faction, saved.best, saved.spot
+			CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap, C_PlayerInfo, run.OtherFactionOnly = saved.markup, saved.pin, saved.info, saved.other
+			place.area = nil
+			assert(ok, err)
 		end)
 		-- The report a player reads after the noise.
 		local function Report(message) return message and message:match("whirs and rattles%. (.-)$") end
@@ -1970,10 +2089,6 @@ describe("simulation", function()
 			assert(Lines(said) == "1 recipe heard from your group! | Analysis complete! 1 source identified in Instance36! | "
 				.. "Signal received! 1 source siphoned from friends!", "said " .. Lines(said))
 		end)
-		it("three zones is a world drop", function()
-			local world = d.DropScope({ { kind = "drop", npc = 1, map = 1 }, { kind = "drop", npc = 2, map = 2 }, { kind = "drop", npc = 3, map = 3 } })
-			assert(world.scope == "world" and world.places == 3, "three zones is a world drop")
-		end)
 		it("a shared drop carries its subzone, its own spot and its count", function()
 			local sent = d.share:Since(0, math.huge)
 			local wired
@@ -2112,23 +2227,27 @@ describe("simulation", function()
 	end)
 	-- Fails if a recipe only the other faction sells has no source while a copy can be traded, or has one when none can; if
 	-- that vendor stays beside a source of the player's own; if the vendor is listed or offered on Map Pin; or if the player's
-	-- own source, found later, no longer counts as the recipe's first. Also fails if the auction house's line, after that
-	-- faction's crest, is missing in its place, or shows for any other recipe or a self-found character.
-	it("the other faction's vendor is one crested auction house line for a tradable recipe with no other source", function()
+	-- own source, found later, no longer counts as the recipe's first. Also fails if the "Auction House" line, with
+	-- Neutral on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
+	-- holds a mark.
+	it("the other faction's vendor is one Auction House line, Neutral on the right, for a tradable recipe with no other source", function()
 		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
 		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
 		C_Map.CanSetUserWaypointOnMap = function() return true end
 		load("RecipePanel.lua", b)
-		local NOTE = "<questlog-questtypeicon-horde> " .. NORMAL_FONT_COLOR:WrapTextInColorCode("Auction" .. HEADER_COLON) .. " Blackwater Auction House"
-		local selfFound, noted, named = false, 0, 0
+		local NOTE = "Auction House"
+		local selfFound, noted, named, marked, lines = false, 0, 0, 0, {}
 		local client = { tip = { "GameTooltip_SetTitle", "GameTooltip_AddNormalLine", "GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine",
-			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture }
+			"GameTooltip_AddHighlightLine" }, info = C_PlayerInfo, texture = C_Texture, gray = GRAY_FONT_COLOR }
+		GRAY_FONT_COLOR = GRAY_FONT_COLOR or { name = "gray" }
 		for _, name in ipairs(client.tip) do
 			client[name] = G[name] or false
-			G[name] = function(_, text)
-				if text == NOTE then noted = noted + 1 end
+			G[name] = function(_, text, right, color)
+				if text == NOTE and right == FACTION_NEUTRAL then noted = noted + 1 end
+				if name ~= "GameTooltip_SetTitle" then lines[#lines + 1] = { text = text, right = right, color = color } end
 				if type(text) == "string" and text:find("Millie", 1, true) then named = named + 1 end
+				if type(text) == "string" and (text:find("<", 1, true) or text:find("|T", 1, true) or text:find("|A", 1, true)) then marked = marked + 1 end
 			end
 		end
 		C_PlayerInfo = { IsSelfFoundActive = function() return selfFound end }
@@ -2147,7 +2266,8 @@ describe("simulation", function()
 			assert(#sources == (case.shown and 1 or 0) and (not case.shown or sources[1].npc == case.shown), case.name)
 			if case.shown == RIVAL then
 				local pinRows = b.SourceRows({ recipeID = RECIPE })
-				assert(#pinRows == 1 and pinRows[1].label == NOTE and not pinRows[1].target, "Map Pin offers the other faction's vendor, or no auction house line")
+				assert(#pinRows == 1 and pinRows[1].label == NOTE and pinRows[1].place == FACTION_NEUTRAL and not pinRows[1].target,
+					"Map Pin offers the other faction's vendor, or no auction house line")
 				-- Fails if the row carries the vendor's mark and box, not the other faction's.
 				local summary = { recipeID = RECIPE }
 				b.SummarizeSources(summary)
@@ -2155,7 +2275,7 @@ describe("simulation", function()
 				selfFound, noted, named = true, 0, 0
 				b.SummarizeSources(summary)
 				assert(summary.sourceTypes == nil, "a self-found character's row is marked with a source its tooltip does not name")
-				b.AddSourceLines({}, { recipeID = RECIPE }, true)
+				b.AddSourceLines({}, { recipeID = RECIPE })
 				assert(noted == 0 and named == 0 and #b.SourceRows({ recipeID = RECIPE }) == 0,
 					"a self-found character is sent to the auction house, or shown the vendor")
 				selfFound = false
@@ -2164,17 +2284,121 @@ describe("simulation", function()
 				b.db.met.items[TRADED] = nil
 			end
 			noted, named = 0, 0
-			if case.shown then b.AddSourceLines({}, { recipeID = RECIPE }, true) end
+			if case.shown then b.AddSourceLines({}, { recipeID = RECIPE }) end
 			local auctionRows = b.SourceRows({ recipeID = RECIPE })
 			local want = case.shown == RIVAL
-			assert(noted == (want and 1 or 0) and (auctionRows[1] ~= nil and auctionRows[1].label == NOTE) == want, case.name .. ": the auction house's line")
+			assert(noted == (want and 1 or 0) and (auctionRows[1] ~= nil and auctionRows[1].label == NOTE and auctionRows[1].place == FACTION_NEUTRAL) == want, case.name .. ": the auction house's line")
 			assert(named == 0, case.name .. ": the other faction's vendor is listed")
+			assert(marked == 0, case.name .. ": a source line holds a mark")
 			b.db.recipeItems[RECIPE], b.db.found.items[case.item] = nil, nil
 		end
+		-- Fails if a recipe with no source shows an Unknown line; if one that can be traded has no "Auction House" source line,
+		-- a gold key with no colon and Any on the right, in the tooltip and on Map Pin; or if one that binds on pickup, or a
+		-- self-found character's, has any source line.
+		local gold = NORMAL_FONT_COLOR.WrapTextInColorCode
+		NORMAL_FONT_COLOR.WrapTextInColorCode = function(_, text) return "{gold " .. text .. "}" end
+		local ANY = "{gold Auction House}"
+		for _, case in ipairs({ { name = "tradable", item = TRADED, any = true }, { name = "bound", item = BOUND },
+			{ name = "self-found", item = TRADED, selfFound = true } }) do
+			b.db.recipeItems[RECIPE] = { case.item }
+			selfFound, lines, marked = case.selfFound or false, {}, 0
+			b.AddSourceLines({}, { recipeID = RECIPE })
+			local pinRows = b.SourceRows({ recipeID = RECIPE })
+			local line, row = lines[1], pinRows[1]
+			assert(b.HasSourceLines({ recipeID = RECIPE }) == (case.any or false), case.name .. ": HasSourceLines disagrees with the lines")
+			assert(#lines == (case.any and 1 or 0) and (not case.any or line.text == ANY and line.right == "Any" and line.color == HIGHLIGHT_FONT_COLOR)
+				and marked == 0, ("%s: %d lines, the first %s"):format(case.name, #lines, tostring(line and line.text)))
+			assert(#pinRows == (case.any and 1 or 0) and (not case.any or row.label == ANY and row.place == "Any" and row.target == nil),
+				("%s: %d Map Pin rows, the first %s"):format(case.name, #pinRows, tostring(row and row.label)))
+			b.db.recipeItems[RECIPE] = nil
+		end
+		NORMAL_FONT_COLOR.WrapTextInColorCode = gold
+		selfFound = false
 		for _, name in ipairs(client.tip) do G[name] = client[name] or nil end
-		C_PlayerInfo, C_Texture = client.info, client.texture
+		C_PlayerInfo, C_Texture, GRAY_FONT_COLOR = client.info, client.texture, client.gray
 		b.db.npcs[RIVAL].positions = {}
 		b.seed, CreateAtlasMarkup, C_Map.CanSetUserWaypointOnMap = saved.seed, saved.markup, saved.pin
+	end)
+	-- Fails if a place is named by two names, by anything but its area before its zone, or a dungeon by anything but its own.
+	it("a place is one name: the dungeon, else the area, else the zone", function()
+		for _, case in ipairs({
+			{ name = "dungeon", observation = { instance = 36, area = 35 }, map = 1429, want = "Instance36" },
+			{ name = "area", observation = { area = 35 }, map = 1429, want = "Area35" },
+			{ name = "zone", observation = {}, map = 1429, want = "Map1429" },
+			{ name = "no map", observation = {}, want = UNKNOWN },
+		}) do
+			local shown = b.PlaceName(case.observation, case.map and C_Map.GetMapInfo(case.map))
+			assert(shown == case.want, case.name .. ": " .. tostring(shown))
+		end
+	end)
+	-- Fails if a tooltip's source line is not the kind keyed before the name with the place on the right, shows map
+	-- coordinates, or adds the trainer's skill requirement, which the details show.
+	it("a source line is key, value and place, with no coordinates and no requirement line", function()
+		local TRAINER, RECIPE = 7001, 9702
+		local saved = { tip = GameTooltip_AddColoredDoubleLine, line = GameTooltip_AddColoredLine, professions = Professions,
+			skill = ITEM_MIN_SKILL, red = RED_FONT_COLOR, gray = GRAY_FONT_COLOR }
+		local doubles, lines, skill = {}, {}, 0
+		GameTooltip_AddColoredDoubleLine = function(_, left, right) doubles[#doubles + 1] = { left, right } end
+		GameTooltip_AddColoredLine = function(_, text, color) lines[#lines + 1] = { text, color } end
+		Professions = { GetProfessionInfo = function() return { professionName = "Tailoring", skillLevel = skill } end }
+		ITEM_MIN_SKILL, RED_FONT_COLOR, GRAY_FONT_COLOR = "Requires %s (%d)", { name = "red" }, { name = "gray" }
+		b.db.npcs[TRAINER] = { name = "Trainer Name", positions = { [1429] = { x = 0.123, y = 0.456, seen = now } } }
+		b.db.found.recipes[RECIPE] = { { kind = "trainer", npc = TRAINER, seen = now, area = 35, skill = 125 } }
+		local ok, err = pcall(function()
+			for _, case in ipairs({ { skill = 100, color = RED_FONT_COLOR }, { skill = 125, color = GRAY_FONT_COLOR } }) do
+				doubles, lines, skill = {}, {}, case.skill
+				b.AddSourceLines({}, { recipeID = RECIPE }, true)
+				assert(#doubles == 1 and doubles[1][1] == "Trainer: Trainer Name" and doubles[1][2] == "Area35",
+					"source line " .. tostring(doubles[1] and doubles[1][1]) .. " | " .. tostring(doubles[1] and doubles[1][2]))
+				assert(#lines == 0, case.skill .. ": requirement line " .. tostring(lines[1] and lines[1][1]))
+			end
+		end)
+		b.db.npcs[TRAINER], b.db.found.recipes[RECIPE] = nil, nil
+		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, Professions = saved.tip, saved.line, saved.professions
+		ITEM_MIN_SKILL, RED_FONT_COLOR, GRAY_FONT_COLOR = saved.skill, saved.red, saved.gray
+		assert(ok, err)
+	end)
+	-- Fails if a drop seen in two zones is not one line with their continent and a note, or its spots are not each a
+	-- place on Map Pin's list; or if one spot is not the drop line's own pin, with no note.
+	it("a drop is one line, widened to the place holding every spot, and each spot is a place on Map Pin", function()
+		local NPC, RECIPE = 7101, 9703
+		local maps = { [11] = { name = "Elwynn", parentMapID = 1 }, [12] = { name = "Westfall", parentMapID = 1 },
+			[1] = { mapID = 1, name = "Eastern Kingdoms", mapType = 2 } }
+		local saved = { tip = GameTooltip_AddColoredDoubleLine, line = GameTooltip_AddColoredLine, map = C_Map.GetMapInfo,
+			pin = C_Map.CanSetUserWaypointOnMap }
+		local doubles, lines = {}, {}
+		GameTooltip_AddColoredDoubleLine = function(_, left, right) doubles[#doubles + 1] = { b.PlainText(left), right } end
+		GameTooltip_AddColoredLine = function(_, text) lines[#lines + 1] = text end
+		C_Map.GetMapInfo, C_Map.CanSetUserWaypointOnMap = function(id) return maps[id] end, function() return true end
+		b.db.npcs[NPC] = { name = "Kam Deepfury", positions = {} }
+		b.db.found.recipes[RECIPE] = { { kind = "drop", npc = NPC, map = 11, area = 41, x = 0.1, y = 0.2, seen = now },
+			{ kind = "drop", npc = NPC, map = 12, area = 50, x = 0.3, y = 0.4, seen = now } }
+		local ok, err = pcall(function()
+			b.AddSourceLines({}, { recipeID = RECIPE }, true)
+			assert(#doubles == 1 and doubles[1][1] == "Drop: Kam Deepfury" and doubles[1][2] == "Eastern Kingdoms"
+				and #lines == 1 and lines[1] == "Seen in 2 zones", "two zones: " .. tostring(doubles[1] and doubles[1][2]) .. " | " .. tostring(lines[1]))
+			local dropRows = b.SourceRows({ recipeID = RECIPE })
+			assert(#dropRows == 3 and dropRows[1].note == "Seen in 2 zones" and not dropRows[1].target
+				and dropRows[2].pinOnly and dropRows[2].target and dropRows[3].pinOnly and dropRows[3].target, "two spots are two places on the list")
+			table.remove(b.db.found.recipes[RECIPE])
+			dropRows = b.SourceRows({ recipeID = RECIPE })
+			assert(#dropRows == 1 and dropRows[1].target and dropRows[1].place == "Area41" and not dropRows[1].note, "one spot is the line's own pin")
+		end)
+		b.db.npcs[NPC], b.db.found.recipes[RECIPE] = nil, nil
+		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine = saved.tip, saved.line
+		C_Map.GetMapInfo, C_Map.CanSetUserWaypointOnMap = saved.map, saved.pin
+		assert(ok, err)
+	end)
+	-- Fails if a quest whose title the client has not loaded shows its number, or is asked for more than once.
+	it("a quest's title not yet loaded reads Unknown and is asked for once", function()
+		local saved, asked = C_QuestLog, 0
+		C_QuestLog = { GetTitleForQuestID = function() return nil end, RequestLoadQuestByID = function() asked = asked + 1 end }
+		local ok, err = pcall(function()
+			local first, second = b.SourceInfo({ kind = "quest", quest = 4161 }), b.SourceInfo({ kind = "quest", quest = 4161 })
+			assert(first == UNKNOWN and second == UNKNOWN and asked == 1, tostring(first) .. " asked " .. asked)
+		end)
+		C_QuestLog = saved
+		assert(ok, err)
 	end)
 	-- A received recipe item links to the recipe its tooltip data names once loaded. Fails if a link is made early, from anything but that ID, or for an item that teaches nothing.
 	local RED_LINEN_BAG = 501
@@ -2321,7 +2545,7 @@ describe("simulation", function()
 		end
 		for _, layers in ipairs({ { { dungeon }, { creature } }, { { creature }, { dungeon } }, { { creature, dungeon }, nil } }) do
 			local sources = listed(layers[1], layers[2])
-			assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1, "both present show the creature's drop")
+			assert(#sources == 1 and sources[1] == creature, "both present show the creature's drop")
 		end
 		local alone = listed({ dungeon }, nil)
 		assert(#alone == 1 and alone[1] == dungeon, "the dungeon-only drop shows alone")
@@ -2348,8 +2572,7 @@ describe("simulation", function()
 			for _, layers in ipairs({ { { zone }, { creature } }, { { creature }, { zone } }, { { zone, creature } }, { { creature, zone } } }) do
 				local found, shared = layers[1], layers[2]
 				local sources = listed(found, shared)
-				assert(#sources == 1 and sources[1] == creature and m.DropScope(sources).times == 1,
-					case.name .. ": both present show the creature's drop")
+				assert(#sources == 1 and sources[1] == creature, case.name .. ": both present show the creature's drop")
 				assert(#found + (shared and #shared or 0) == 2 and m.db.found.items[3400] == found, case.name .. ": the saved tables are unchanged")
 			end
 		end
@@ -2924,7 +3147,7 @@ describe("simulation", function()
 		end
 		local realCreateFrame
 		-- The panel's files, in the order the TOC loads them: the loader fails if the TOC puts them in another.
-		local PANEL_FILES = { "Choice.lua", "Ranks.lua", "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
+		local PANEL_FILES = { "Ranks.lua", "Navigation.lua", "List.lua", "Details.lua", "Panel.lua" }
 		local function LoadPanelFiles(ns)
 			local order = {}
 			for line in io.lines(repo .. "/RecipeVacuum.toc") do
@@ -3153,7 +3376,6 @@ describe("simulation", function()
 			pns.PinNavFrame = function(control) return control end
 			pns.db.found.recipes[101] = { { kind = "trainer", count = 1, skill = 30 } }
 			pns.db.met.recipes[102] = pns.LEVEL.FRIENDS
-			pns.db.met.recipes[103] = pns.LEVEL.PUBLIC
 			PROFESSIONS_NO_JOURNAL_ENTRIES = "There are no results with your current filters."
 			pns.toolkit = setmetatable({ Trace = function(self, _, event, ...) traces[#traces + 1] = self.LogLine(event, ...) end }, { __index = pns.toolkit })
 			-- A tester build is a working build's code under a TOC stamp (Troubleshooting.lua sets ns.tester); the game's navigation lets a spec count
@@ -3283,12 +3505,12 @@ describe("simulation", function()
 			pns.GetUnlearnedRecipes, pns.IsListed = categories, isListed
 			assert(ok, err)
 		end)
-		-- Fails if recipes with no source and never come across, or come across beyond the level, are listed: 518 rows for Blacksmithing.
-		it("lists only recipes with a known source or come across within the level", function()
+		-- Fails if recipes with no source and never come across are listed: 518 rows for Blacksmithing.
+		it("lists only recipes with a known source or come across", function()
 			init(300)
 			Flush()
 			local names = Names()
-			assert(#names == 2 and names[1] == "Plans: Near" and names[2] == "Plans: Sourced", "lists only recipes with a known source or come across within the level")
+			assert(#names == 2 and names[1] == "Plans: Near" and names[2] == "Plans: Sourced", "lists only recipes with a known source or come across")
 		end)
 		-- Fails if a recipe lands in the wrong rank band, the lowest of two sources is not taken, or any band starts closed: every band
 		-- starts open, as Blizzard's categories do.
@@ -3399,6 +3621,38 @@ describe("simulation", function()
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			assert(pinned and pinned.target.x == 0.75 and pinned.target.y == 0.125,
 				"Map Pin is on " .. tostring(pinned and pinned.target.x) .. ", " .. tostring(pinned and pinned.target.y))
+		end)
+		-- Fails if a pin-only row, an auction house's town, is a source line on Map Pin's tooltip, or is missing from its places.
+		it("Map Pin lists the towns and keeps the Neutral line its one source", function()
+			local sourceRows, details = pns.SourceRows, pns.panel.Details
+			local function Town(name, x)
+				local label = "Auction House (" .. name .. ")"
+				return { label = label, town = name, pinOnly = true, target = { label = label, place = name, mapID = 1434, x = x, y = 0.5 } }
+			end
+			pns.SourceRows = function() return { { label = "Auction House", place = "Neutral" }, Town("Booty Bay", 0.2), Town("Everlook", 0.6) } end
+			local ok, err = pcall(function()
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				local more = details.Pins.mapMore
+				assert(#more.sources == 1 and more.sources[1].label == "Auction House" and more.sources[1].place == "Neutral",
+					("%d sources, the first %s"):format(#more.sources, tostring(more.sources[1] and more.sources[1].label)))
+				assert(#more.places == 2 and more.places[1].pinOnly and more.places[2].pinOnly, #more.places .. " places")
+				-- Fails if one town's button tooltip does not name the town.
+				pns.SourceRows = function() return { { label = "Auction House", place = "Neutral" }, Town("Booty Bay", 0.2) } end
+				details:Fill(pns.panel.selected, pns.panel.profession)
+				local said, addLine, own, tip = {}, GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip
+				GameTooltip_AddColoredDoubleLine = function(_, left) said[#said + 1] = left end
+				local blank, normal = GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine
+				pns.OwnTooltip, GameTooltip = function() end, { Show = function() end }
+				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = function() end, function() end
+				local tipOk, tipErr = pcall(details.Pins.ShowTooltip, details.Pins, details.Pins.mapButton)
+				GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip = addLine, own, tip
+				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = blank, normal
+				assert(tipOk, tipErr)
+				assert(table.concat(said, "/") == "Auction House/Auction House (Booty Bay)", "said: " .. table.concat(said, "/"))
+			end)
+			pns.SourceRows = sourceRows
+			details:Fill(pns.panel.selected, pns.panel.profession)
+			assert(ok, err)
 		end)
 		-- Map Pin's list of places scrolls past Blizzard's menu cap (Details.lua, DROP_SCROLL_EXTENT) and never past the screen.
 		describe("Map Pin's list of places", function()
@@ -3814,6 +4068,25 @@ describe("simulation", function()
 				assert(ok, err)
 			end)
 		end)
+		-- Fails if a recipe whose category the game does not answer for is left out of the list.
+		it("a recipe whose category the game cannot read stays listed", function()
+			local getInfo = C_TradeSkillUI.GetCategoryInfo
+			local function Listed()
+				pns.ClearUnlearnedCache()
+				local listed = 0
+				for _, category in ipairs(pns.GetUnlearnedRecipes({ professionID = 164 }) or {}) do listed = listed + #category.recipes end
+				return listed
+			end
+			local ok, err = pcall(function()
+				local readable = Listed()
+				C_TradeSkillUI.GetCategoryInfo = function() return nil end
+				local unreadable = Listed()
+				assert(readable > 0 and unreadable == readable, ("%d recipes listed, %d with no category read"):format(readable, unreadable))
+			end)
+			C_TradeSkillUI.GetCategoryInfo = getInfo
+			pns.ClearUnlearnedCache()
+			assert(ok, err)
+		end)
 		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
 		it("a skill change is read again until every candidate answers", function()
 			local answer = C_TradeSkillUI.GetRecipeInfo
@@ -4091,35 +4364,17 @@ describe("simulation", function()
 			Flush()
 			assert(panel:IsShown(), "the panel is open for the specs after")
 		end)
-		-- Fails if a closed panel opened in combat for a new character's first choice makes the choice under the window, or
-		-- shows the panel with no choice in it; or if the choice is not made and shown once combat ends.
-		it("a closed panel opened in combat for the first choice shows it once combat ends", function()
-			wipe(blocked)
-			local panel = pns.panel
-			local saved = { NORMAL_FONT_COLOR, pns.options.levelPicked }
-			NORMAL_FONT_COLOR = NORMAL_FONT_COLOR or { r = 1, g = 1, b = 1 }
-			panel.GetWidth, panel.GetHeight = function() return 300 end, function() return 600 end
-			local ok, err = pcall(function()
-				assert(not panel.choice, "no choice made yet")
-				panel.onCloseCallback(panel.CloseButton)
-				pns.options.levelPicked = false
-				InCombatLockdown = function() return true end
-				GameTooltip = { GetOwner = function() end } -- the press asks whose tooltip is up
-				panel.Toggle.scripts.OnClick(panel.Toggle)
-				GameTooltip = nil
-				Flush()
-				assert(#blocked == 0 and not panel.choice and not panel:IsShown(), "frames made under the window in combat: " .. table.concat(blocked, ", "))
-				InCombatLockdown = function() return false end
-				CombatEnds()
-				assert(panel.choice and panel.choice:IsShown() and panel:IsShown(), "the choice shows once combat ends")
-			end)
-			InCombatLockdown = function() return false end
-			NORMAL_FONT_COLOR, pns.options.levelPicked = saved[1], saved[2]
-			panel.GetWidth, panel.GetHeight = nil, nil
-			panel.Request()
-			Flush()
-			assert(ok, err)
-			assert(panel:IsShown() and not panel.choice:IsShown(), "the list is back for the specs after")
+		-- Fails if the cursor landing on a forbidden button (a trade window's, say) has any method but IsForbidden called on
+		-- it, which errors in the client (game.md, clean paths), or leaves the panel's zone where the cursor was.
+		it("the cursor on a forbidden button counts as outside the panel and is asked nothing else", function()
+			local nav, saved = pns.panel.Nav, SmartNavigation
+			local forbidden = setmetatable({ IsForbidden = function() return true end },
+				{ __index = function(_, key) error("asked a forbidden button for " .. key) end })
+			SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = forbidden }
+			nav.zone = "list"
+			local ok, err = pcall(nav.Evaluate, nav)
+			SmartNavigation = saved
+			assert(ok and nav.zone == "outside", "zone " .. tostring(nav.zone) .. ": " .. tostring(err))
 		end)
 		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into
@@ -4324,7 +4579,7 @@ describe("simulation", function()
 			Flush()
 			assert(tops[1] == 0, "a new recipe scrolls the details back to the top")
 		end)
-		-- Fails if the panel goes away with nothing found (a new install's first choice left a hole where it had been), or if the
+		-- Fails if the panel goes away with nothing found, or if the
 		-- empty list says the wrong thing: nothing found yet is a heading and what to do, a search that matches nothing is flat.
 		it("stays up with nothing found and says why an empty list is empty", function()
 			local panel, empty
@@ -4373,15 +4628,15 @@ describe("simulation", function()
 			local foundBefore, metBefore, levelBefore = pns.db.found.recipes, pns.db.met.recipes, pns.options.sourceLevel
 			local ok, err = pcall(function()
 				pns.db.found.recipes = { [101] = { { kind = "trainer", count = 1, skill = 30 } } }
-				pns.db.met.recipes = { [102] = pns.LEVEL.FRIENDS, [103] = pns.LEVEL.PUBLIC }
-				-- Six unlearned candidates in the skill line; 101 is known, 102 heard from friends, 103 in public chat.
+				-- Six unlearned candidates in the skill line; 101 is known, 102 and later 103 heard from friends.
+				local early, late = { [102] = pns.LEVEL.FRIENDS }, { [102] = pns.LEVEL.FRIENDS, [103] = pns.LEVEL.FRIENDS }
 				local cases = {
-					{ name = "nothing learned", level = pns.LEVEL.SELF, learned = {}, text = "1 Unlearned" },
-					{ name = "some learned", level = pns.LEVEL.FRIENDS, learned = { 901 }, text = "2 Unlearned", share = 1 / 3 },
-					{ name = "learned recipes at any level", level = pns.LEVEL.PUBLIC, learned = { 901, 902, 903, 904, 905, 906 }, text = "3 Unlearned", share = 6 / 9 },
+					{ name = "nothing learned", level = pns.LEVEL.SELF, met = early, learned = {}, text = "1 Unlearned" },
+					{ name = "some learned", level = pns.LEVEL.FRIENDS, met = early, learned = { 901 }, text = "2 Unlearned", share = 1 / 3 },
+					{ name = "more heard and learned", level = pns.LEVEL.FRIENDS, met = late, learned = { 901, 902, 903, 904, 905, 906 }, text = "3 Unlearned", share = 6 / 9 },
 				}
 				for _, case in ipairs(cases) do
-					pns.options.sourceLevel = case.level
+					pns.options.sourceLevel, pns.db.met.recipes = case.level, case.met
 					learnedIDs = {}
 					for _, id in ipairs(case.learned) do learnedIDs[id] = true end
 					Relearned()
@@ -4395,7 +4650,7 @@ describe("simulation", function()
 					end
 				end
 				-- A recipe learned after the bar was drawn: the count drops by one and the fill rises (NEW_RECIPE_LEARNED clears the read).
-				pns.options.sourceLevel = pns.LEVEL.PUBLIC
+				pns.options.sourceLevel = pns.LEVEL.FRIENDS
 				learnedIDs = {}
 				Relearned()
 				local was = bar.text.text
@@ -4616,7 +4871,7 @@ describe("simulation", function()
 				local want = "available,unavailable,learned,divider,title:Sources,drop,quest,vendor,trainer,faction,unknown"
 				assert(table.concat(slots, ",") == want, "the list's slots: " .. table.concat(slots, ","))
 			end)
-			-- Fails if a source box does not show the mark its rows carry (the unknown mark for Unknown), or a reach box shows one; or if
+			-- Fails if a source box does not show the mark its rows carry, or a reach box or Unknown shows one; or if
 			-- the marks, of different widths, are not centred on one line in a column of the widest mark's width at the entries' right.
 			it("each source box shows its rows' mark, the reach boxes none, centred in one column", function()
 				local wrong = {}
@@ -4634,7 +4889,7 @@ describe("simulation", function()
 				for _, entry in ipairs(Open()) do
 					local key, texture = entry.filter.key, entry.Mark.Texture
 					local kind = pns.sourceTypes[key]
-					local want = kind and (kind.atlas or kind.texture) or (key == "unknown" and "common-search-magnifyingglass") or nil
+					local want = kind and (kind.atlas or kind.texture) or nil
 					local shown = texture:IsShown() and (rawget(texture, "atlas") or rawget(texture, "file")) or nil
 					if shown ~= want then wrong[#wrong + 1] = ("%s: %s"):format(key, tostring(shown)) end
 				end
@@ -4769,8 +5024,7 @@ describe("simulation", function()
 			-- is a jump of ours while closed; if a jump of ours leads into the open list or out of it (it keeps the cursor and
 			-- Blizzard's search walks it, Details.lua, ns.MakeDropList); if the cursor in it counts as elsewhere; if Escape, a press
 			-- outside, the arrow again or the event before combat leaves the list open or the cursor on a hidden entry instead of
-			-- the arrow; if the arrow opens it in combat; if, with the bar hidden as the first choice hides it, up from the first
-			-- item no longer reaches the close button; if the arrow is a way into the panel from outside, nearer the window than
+			-- the arrow; if the arrow opens it in combat; if the arrow is a way into the panel from outside, nearer the window than
 			-- the list's entry; or if the reset entry is not last once a box changes.
 			it("the arrow is one stop between the list's first item and the close button, and its list keeps the cursor and gives it back", function()
 				local kept = { SMART_NAV_INPUT_DIRECTION, SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection,
@@ -4914,16 +5168,6 @@ describe("simulation", function()
 						assert(game.currentButton == arrow, case.name .. ": the cursor is not back on the arrow")
 						assert(not Jump(arrow, DOWN) and Jump(first, UP) == arrow, case.name .. ": the jumps did not go back to the closed arrow's")
 					end
-					-- The game's IsShown is the arrow's own flag; only IsVisible reads the bar the first choice hides.
-					local discovery = pns.panel.DiscoveryBar
-					arrow.IsShown = function(own) return rawget(own, "shown") ~= false end
-					discovery:Hide()
-					nav:Sync()
-					local hidden = Jump(first, UP) == close and not Jump(arrow, UP)
-					discovery:Show()
-					arrow.IsShown = nil
-					nav:Sync()
-					assert(hidden, "with the bar hidden, up from the first item is not the close button")
 				end)
 				InCombatLockdown = function() return false end
 				filters:Close()
@@ -5229,9 +5473,9 @@ describe("simulation", function()
 				Relist(20)
 				assert(ok, err)
 			end)
-			-- Fails if one list stays open under the other, if a recipe picked leaves the filter list open over the details it
-			-- changes, or if the first choice leaves it open with the bar it hangs from hidden.
-			it("one list at a time, and a pick or the first choice closes the filter list", function()
+			-- Fails if one list stays open under the other, or if a recipe picked leaves the filter list open over the details it
+			-- changes.
+			it("one list at a time, and a pick closes the filter list", function()
 				local filters, pins, sourceRows = Filters(), pns.panel.Details.Pins, pns.SourceRows
 				local ok, err = pcall(function()
 					pns.SourceRows = function()
@@ -5248,11 +5492,6 @@ describe("simulation", function()
 					for _, item in ipairs(pns.panel.List.items) do if item.recipe and item.recipe ~= pns.panel.selected then recipe = item.recipe end end
 					pns.panel:SelectRecipe(recipe)
 					assert(not filters.open and not filters.menu:IsShown(), "a pick leaves the filter list open")
-					Open()
-					pns.panel:ShowChoice(true)
-					local closed = not filters.open and not filters.menu:IsShown()
-					pns.panel:ShowChoice(false)
-					assert(closed, "the first choice leaves the filter list open")
 				end)
 				pns.SourceRows = sourceRows
 				filters:Close()
@@ -5402,6 +5641,22 @@ describe("simulation", function()
 				SmartNavigation = realNav
 				list.toggled = {}
 				Reread()
+				assert(ok, err)
+			end)
+			-- Fails if the details keep a pin whose name changed: a creature's name read after the row was drawn never reached Map Pin.
+			it("a pin whose name arrives later redraws the details", function()
+				local realRows, label = pns.SourceRows, "Unknown (Area41)"
+				pns.SourceRows = function()
+					return { { label = "Drop: Several", place = "Map1429", target = { label = label, mapID = 1429, x = 0.1, y = 0.2 } } }
+				end
+				local ok, err = pcall(function()
+					local recipe = { recipeID = 9704, name = "x", isRank = true }
+					local _, keyBefore = pns.DetailsMixin.Data({}, recipe, { skillLevel = 0 })
+					label = "Kam Deepfury (Area41)"
+					local _, keyAfter = pns.DetailsMixin.Data({}, recipe, { skillLevel = 0 })
+					assert(keyBefore ~= keyAfter, "the key did not change with the pin's name")
+				end)
+				pns.SourceRows = realRows
 				assert(ok, err)
 			end)
 			-- Fails if Map Pin's tooltip leaves out a row with no place, such as the auction house's, keeps it for the next recipe,
@@ -5925,7 +6180,7 @@ describe("simulation", function()
 					assert((Heading(4) ~= nil) == (tContains(case.ranks, 4) and true or false), ("cap %d: band 4's heading"):format(case.cap))
 					if case.ranks[1] then
 						local next = case.ranks[1]
-						assert(Marks(RankRow(next)) == "unknown", ("cap %d: a rank with no record shows %s"):format(case.cap, Marks(RankRow(next))))
+						assert(Marks(RankRow(next)) == "", ("cap %d: a rank with no record shows %s"):format(case.cap, Marks(RankRow(next))))
 						assert(pns.NoteTrainerRank(TRAINER), ("cap %d: the trainer's rank is not recorded"):format(case.cap))
 						Flush()
 						assert(Marks(RankRow(next)) == "trainer", ("cap %d: the trainer recorded at it shows %s"):format(case.cap, Marks(RankRow(next))))
@@ -5957,18 +6212,18 @@ describe("simulation", function()
 				init(300)
 				Flush()
 			end)
-			-- Fails if a rank row's mark is not the type of what was recorded for it (a trainer, a book's own sellers, a quest), the unknown
-			-- mark with nothing recorded or only the other faction's, if an NPC's faction learned later leaves its mark, or if it shows a
+			-- Fails if a rank row's mark is not the type of what was recorded for it (a trainer, a book's own sellers, a quest), or if it
+			-- has one with nothing recorded or only the other faction's, if an NPC's faction learned later leaves its mark, or if it shows a
 			-- recipe's skill-up arrow or craftable count.
-			it("a rank row carries its sources' marks, else the unknown mark, and no arrow or count", function()
+			it("a rank row carries its sources' marks, else none, and no arrow or count", function()
 				local function Sources(npcs, items, quests) return { [75] = { npcs = npcs or {}, items = items or {}, quests = quests or {} } } end
 				local cases = {
 					{ name = "a trainer", ranks = Sources({ [TRAINER] = 1 }), marks = "trainer" },
 					{ name = "a book a vendor sells", ranks = Sources(nil, { [BOOK] = 1 }), marks = "vendor" },
 					{ name = "a quest", ranks = Sources(nil, nil, { [QUEST] = TRAINER }), marks = "quest" },
 					{ name = "a trainer and a book", ranks = Sources({ [TRAINER] = 1 }, { [BOOK] = 1 }), marks = "trainer,vendor" },
-					{ name = "the other faction's trainer", ranks = Sources({ [RIVAL] = 1 }), marks = "unknown" },
-					{ name = "nothing recorded", marks = "unknown" },
+					{ name = "the other faction's trainer", ranks = Sources({ [RIVAL] = 1 }), marks = "" },
+					{ name = "nothing recorded", marks = "" },
 				}
 				for _, case in ipairs(cases) do
 					Records(case.ranks)
@@ -5990,7 +6245,7 @@ describe("simulation", function()
 				Flush()
 				assert(not Listed(), "a trainer found to be the other faction's is still the recipe's source")
 				pns.db.found.recipes[KEYS[2]] = known
-				assert(Marks(RankRow(2)) == "unknown", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
+				assert(Marks(RankRow(2)) == "", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
 				pns.db.npcs[TRAINER].faction = nil
 				Records(nil)
 			end)
@@ -6133,7 +6388,7 @@ describe("simulation", function()
 				local unsourced = RankRow(3)
 				unsourced.scripts.OnClick(unsourced, "LeftButton")
 				Flush()
-				assert(details.Sub:IsShown() and details.Sub.text == pns.UnknownSourceText(), "a rank with no source says " .. tostring(details.Sub.text))
+				assert(not details.Sub:IsShown(), "a rank with no source says " .. tostring(details.Sub.text))
 				row = RankRow(2)
 				row.scripts.OnClick(row, "LeftButton")
 				Flush()
@@ -6174,16 +6429,14 @@ describe("simulation", function()
 			end)
 			-- Fails if a rank's details show only its name (Deck, 2026-12-08: a reached Engineering rank with a trainer showed its
 			-- name alone): if its spell's description is not under it once loaded, or shows before; if a reached rank does not say
-			-- so as the trainer's used service does; if one with no source does not say so, or one with a source does; or if any
-			-- shows only its name.
+			-- so as the trainer's used service does; if one with no source shows a source line; or if any shows only its name.
 			it("a rank's details show its spell's description, what the records hold and never only its name", function()
 				local details = pns.panel.Details
 				local trainer = { [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } }
 				local cases = {
 					{ name = "a rank with a trainer", cap = 75, band = 2, records = trainer, description = "Teaches Journeyman" },
 					{ name = "its spell still loading", cap = 75, band = 2, records = trainer, loading = 3100, description = "Teaches Journeyman" },
-					{ name = "a rank with no source", cap = 75, band = 3, description = "Teaches Expert", sub = "unknown" },
-					{ name = "no source and no description", cap = 75, band = 3, empty = 3538, sub = "unknown" },
+					{ name = "a rank with no source", cap = 75, band = 3, description = "Teaches Expert" },
 					{ name = "a reached rank with a trainer", cap = 150, band = 2, learned = true, records = trainer, description = "Teaches Journeyman",
 						sub = "Already known" },
 					{ name = "a reached rank whose trainer gave requirements", cap = 150, band = 2, learned = true, description = "Teaches Journeyman",
@@ -6202,7 +6455,6 @@ describe("simulation", function()
 					for _, case in ipairs(cases) do
 						Cap(case.cap)
 						pns.options.listFilters = case.learned and { learned = true } or nil
-						if case.empty then descriptions[case.empty] = "" end
 						if case.loading then uncached[case.loading] = true end
 						UnitLevel = function() return case.level or 1 end
 						learnedAt[3100] = case.learnedAt
@@ -6224,10 +6476,8 @@ describe("simulation", function()
 						local described = details.Description:IsShown() and details.Description.text or nil
 						if described ~= case.description then wrong[#wrong + 1] = ("%s: description %s"):format(case.name, tostring(described)) end
 						local sub = details.Sub:IsShown() and details.Sub.text or nil
-						local want = case.sub == "unknown" and pns.UnknownSourceText() or case.sub
-						if sub ~= want then wrong[#wrong + 1] = ("%s: requirement line %s"):format(case.name, tostring(sub)) end
+						if sub ~= case.sub then wrong[#wrong + 1] = ("%s: requirement line %s"):format(case.name, tostring(sub)) end
 						if not (described or sub) then wrong[#wrong + 1] = case.name .. ": only its name" end
-						if case.empty then descriptions[case.empty] = nil end
 					end
 				end)
 				pns.options.listFilters = nil
@@ -6322,7 +6572,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 26 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 29 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
@@ -6395,7 +6645,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 26 },
+			{ "the schema is current", c.db.schema == 29 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))
@@ -6426,7 +6676,7 @@ describe("simulation", function()
 		local c = boot(nil)
 		local stub, nop = c.PerfMs, function() end
 		-- The panel's files are not loaded here; the working build hooks their steps at load.
-		c.PanelMixin, c.ListMixin = { Update = nop, ShowChoice = nop }, { ShowEmpty = nop }
+		c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
 		c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
 		load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
 		local cleans = c.PerfMs ~= stub -- the release tree drops the file's debug block, and the cleanup with it
