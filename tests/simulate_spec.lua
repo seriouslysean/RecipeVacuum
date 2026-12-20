@@ -629,6 +629,22 @@ describe("simulation", function()
 			visit(1247)
 			assert(lacking == 0 and toggles == 1, ("none without the profession, one with it (%d, %d)"):format(lacking, toggles))
 		end)
+		-- Fails if a service bought just after the learned-service read ends is missed: that update looked like our own.
+		it("a service the trainer lists just after the read is kept in the same visit", function()
+			target.npc = "Creature-0-1-0-1-1290-ZZZZ"
+			show("TRAINER_SHOW")
+			assert(#timers == 1, "the read is in its settling moment")
+			local kept = services
+			services = { { name = "Recipe Z", type = "available", category = "Recipes", spell = 9002 } }
+			toggles = 0
+			show("TRAINER_UPDATE"); settle()
+			show("TRAINER_CLOSED")
+			services = kept
+			local found = RecipeVacuumDB.found.recipes[9002]
+			RecipeVacuumDB.found.recipes[9002] = nil
+			assert(found and found[1].kind == "trainer" and found[1].npc == 1290, "the new service was not kept")
+			assert(toggles == 0, "the filter was turned again in the same visit")
+		end)
 		-- Fails if a complete read that finds no learned rows is not kept as done, so every visit toggles the filter (the Deck: 3 passes, 2 visits).
 		it("a read that finds no learned rows is done: a later visit reads nothing", function()
 			toggles = 0
@@ -2694,6 +2710,17 @@ describe("simulation", function()
 			local hovered = { recipeID = 6002 }
 			h.SummarizeSources(hovered)
 			assert(h.db.met.recipes[6002] == 1 and h.IsListed(hovered), "hovering a recipe item lists it at Self Found")
+		end)
+		-- Fails if a recipe item whose data has not loaded is kept only in memory, so a logout loses the sighting.
+		it("a recipe item seen before its data loads is saved and waits for its recipe", function()
+			local hover = tooltipPostCalls[Enum.TooltipDataType.Item]
+			local taught = h.GetTaughtRecipe
+			h.GetTaughtRecipe = function() return nil end
+			hover({}, { id = 2003 })
+			h.GetTaughtRecipe = taught
+			local sighted, waiting = h.db.met.items[2003], h.db.pendingItems[2003]
+			h.db.met.items[2003], h.db.pendingItems[2003] = nil, nil
+			assert(sighted == 1 and waiting ~= nil, "the sighting is not in the save")
 		end)
 		-- Fails if closing the auction house after two new recipes of the character's professions does not say one line with 2,
 		-- if a recipe already seen or one of another profession is counted, if nothing new says anything, or if a hover with no window open says anything.
