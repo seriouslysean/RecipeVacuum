@@ -352,6 +352,9 @@ local function NoteSeenItem(itemID, loadAnswered, silent)
 			Note("recipes", recipeID, window)
 		end
 	else
+		-- Kept as a chat link's is, or a logout before its data loads would lose the sighting.
+		Note("items", itemID)
+		ns.db.pendingItems[itemID] = ns.db.pendingItems[itemID] or {}
 		itemAttempts[itemID] = (itemAttempts[itemID] or 0) + 1
 		if itemAttempts[itemID] >= ns.MAX_ITEM_ATTEMPTS then
 			ns.toolkit:Trace(ns.module, "item skipped", "id", itemID, "attempts", itemAttempts[itemID], "reason", "no_answer")

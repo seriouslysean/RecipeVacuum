@@ -201,6 +201,7 @@ local QueueLearned
 -- Our own filter change fires TRAINER_UPDATE; those are counted and not taken for the player's change.
 local LEARNED_SETTLE = 0.5 -- seconds
 local ownWindow, ownUpdates
+local ScanAgain
 
 local function CachedSpell(npcID, name)
 	local byName = ns.db.trainerSpells[npcID]
@@ -498,7 +499,12 @@ local function EndLearned(job, reason)
 		if ownTimer then ownTimer:Cancel() end
 		local timer
 		timer = C_Timer.NewTimer(LEARNED_SETTLE, function()
-			if ownTimer == timer then EndOwnWindow("settled") end
+			if ownTimer == timer then
+				local late = ownUpdates > job.updatesAtEnd
+				EndOwnWindow("settled")
+				-- A purchase in this moment looks like our own late update, so either is read once more.
+				if late then ScanAgain() end
+			end
 			ns.toolkit:Trace(ns.module, "trainer settled", "npc", job.npc.npcID, unpack(SelectionPairs()))
 		end)
 		ownTimer = timer
@@ -724,7 +730,8 @@ function QueueLearned(npc, hadRecipes, line, unproven)
 		end
 		ns.toolkit:Trace(ns.module, "trainer read again", "npc", npc.npcID, "new_unsourced", rev - seen, "line", read.line or line)
 	end
-	if read then learned[npc.npcID] = nil end -- a re-ask is a fresh read
+	-- A re-ask is a fresh read, once a visit: each one rebuilds the trainer's window.
+	if read and not (learned[npc.npcID] and learned[npc.npcID].visit == visitSerial) then learned[npc.npcID] = nil end
 	learnedQueued = npc.npcID
 	RunNextFrame(function() LearnedStep(npc, hadRecipes, line, unproven) end)
 end
@@ -893,6 +900,10 @@ local function Scan()
 	--@end-debug@
 	FinishScan(count, npc, changed)
 	return ready
+end
+
+function ScanAgain()
+	if record == RecordTrainer and not timer then timer = C_Timer.NewTimer(SCAN_DELAY, Scan) end
 end
 
 local function OnVisitEvent(event, itemID)
