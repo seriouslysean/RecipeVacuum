@@ -135,6 +135,37 @@ HIGHLIGHT_FONT_COLOR = NORMAL_FONT_COLOR
 RED_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cffff2020" .. text .. "|r" end }
 GRAY_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cff808080" .. text .. "|r" end }
 LIGHTGRAY_FONT_COLOR = { r = 0.75, g = 0.75, b = 0.75 }
+-- Gamepad key names, which addon code builds binding keys from: a stub would drop out of a joined string.
+-- Blizzard_SharedXML/Shared/GamepadConstants.lua.
+GAMEPAD_MOD_LEFT = "SHIFT"
+GAMEPAD_MOD_RIGHT = "CTRL"
+GAMEPAD_MOD_LEFT_AND_RIGHT = "CTRL-SHIFT"
+GAMEPAD_FACE_RIGHT = "PAD2"
+GAMEPAD_FACE_BOTTOM = "PAD1"
+GAMEPAD_FACE_LEFT = "PAD3"
+GAMEPAD_FACE_TOP = "PAD4"
+GAMEPAD_DPAD = "DIRPAD"
+GAMEPAD_DPAD_HORIZONTAL = "DIRPADHORIZONTAL"
+GAMEPAD_DPAD_VERTICAL = "DIRPADVERTICAL"
+GAMEPAD_DPAD_RIGHT = "PADDRIGHT"
+GAMEPAD_DPAD_BOTTOM = "PADDDOWN"
+GAMEPAD_DPAD_LEFT = "PADDLEFT"
+GAMEPAD_DPAD_TOP = "PADDUP"
+GAMEPAD_SHOULDER_LEFT = "PADLSHOULDER"
+GAMEPAD_SHOULDER_RIGHT = "PADRSHOULDER"
+GAMEPAD_TRIGGER_LEFT = "PADLTRIGGER"
+GAMEPAD_TRIGGER_RIGHT = "PADRTRIGGER"
+GAMEPAD_STICK_LEFT = "PADLSTICKAXIS"
+GAMEPAD_STICK_RIGHT = "PADRSTICKAXIS"
+GAMEPAD_STICK_LEFT_PRESS = "PADLSTICK"
+GAMEPAD_STICK_RIGHT_PRESS = "PADRSTICK"
+GAMEPAD_STICK_RIGHT_VERTICAL = "<right-stick-vertical>"
+GAMEPAD_STICK_RIGHT_HORIZONTAL = "<right-stick-horizontal>"
+GAMEPAD_MENU_LEFT = "PADBACK"
+GAMEPAD_MENU_RIGHT = "PADFORWARD"
+GAMEPAD_MENU_CENTER = "CENTERBUTTON"
+GAMEPAD_PROMPT_DIVIDER_SLASH = "SLASH"
+GAMEPAD_PROMPT_DIVIDER_PLUS = "PLUS"
 -- Class colors are color objects in the client, so addon code may call their methods.
 -- Enum fields whose values code computes with (bit.band fails on a stub); every other field stays a stub. Values:
 -- Blizzard_APIDocumentationGenerated/SoftTargetConstantsDocumentation.lua.
