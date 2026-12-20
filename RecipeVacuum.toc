@@ -10,9 +10,9 @@
 ## SavedVariables: RecipeVacuumDB
 ## SavedVariablesPerCharacter: RecipeVacuumCharDB
 ## IconTexture: Interface\AddOns\RecipeVacuum\Art\Icon
-## AddonCompartmentFunc: RecipeVacuum_OnAddonCompartmentClick
-## AddonCompartmentFuncOnEnter: RecipeVacuum_OnAddonCompartmentEnter
-## AddonCompartmentFuncOnLeave: RecipeVacuum_OnAddonCompartmentLeave
+## AddonCompartmentFunc: JigBoltgripToolkit_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: JigBoltgripToolkit_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: JigBoltgripToolkit_OnAddonCompartmentLeave
 
 Libs\LibStub\LibStub.lua
 Libs\AceLocale-3.0\AceLocale-3.0.lua

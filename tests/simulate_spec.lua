@@ -1963,7 +1963,7 @@ describe("simulation", function()
 			fakeLookups()
 			local run, event = bootRun(saved)
 			run.options.alertLevel = run.ALERT.SOURCES
-			NUM_BAG_SLOTS, IsAnyBagOpen = 1, function() return false end
+			NUM_BAG_SLOTS = 1
 			load("Heard.lua", run)
 			local heard, mark, t = frames[#frames], #messages, { event = event }
 			t.heard = function(...) heard.script(heard, ...) end
@@ -2618,7 +2618,6 @@ describe("simulation", function()
 		it("links are noticed with how near they arrived", function()
 			h = boot(nil)
 			NUM_BAG_SLOTS = 1
-			IsAnyBagOpen = function() return false end
 			known = C_TradeSkillUI
 			C_TradeSkillUI = { GetTradeSkillLineForRecipe = function(id) return id == 5555 and 202 or nil end }
 			load("Heard.lua", h)
@@ -2708,7 +2707,9 @@ describe("simulation", function()
 				h.options.alertLevel = h.ALERT.ALL
 				h.db.met.recipes[7000], h.db.met.recipes[7001], h.db.met.recipes[7002], h.db.met.recipes[7003] = nil, nil, nil, nil
 				bagsOpen = false
-				IsAnyBagOpen = function() return bagsOpen end
+				-- Asked first from addon code, IsAnyBagOpen taints the Gamepad UI's bindings (toolkit docs/game.md, D20).
+				IsAnyBagOpen = function() error("IsAnyBagOpen asked") end
+				ContainerFrameCombinedBags = { IsShown = function() return bagsOpen end, HookScript = function() end }
 				GetProfessions = function() return 1 end
 				GetProfessionInfo = function() return "Engineering", 0, 1, 75, 0, 0, 202 end
 				C_TradeSkillUI.GetTradeSkillLineForRecipe = function(id) return id == 7002 and 333 or 202 end
