@@ -13,9 +13,9 @@ Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recip
 
 ![The panel beside the profession window, with a mouse](docs/media/1-panel-mouse.png)
 ![The panel beside the profession window, on a gamepad](docs/media/2-panel-gamepad.png)
-![Where a recipe comes from](docs/media/4-where-it-comes-from.png)
-![The map pin](docs/media/5-map-pin.png)
-![The chat alert](docs/media/6-chat-alert.png)
+![Where a recipe comes from](docs/media/3-where-it-comes-from.png)
+![The map pin](docs/media/4-map-pin.png)
+![The chat alert](docs/media/5-chat-alert.png)
 
 </details>
 
