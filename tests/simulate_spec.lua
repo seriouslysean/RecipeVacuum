@@ -4259,6 +4259,11 @@ describe("simulation", function()
 				end)
 				Finds("its skill", function() found.recipes[103][1].skill = 5 pns.Touch("recipes", 103) end)
 				Finds("its NPC is the other faction's", function() assert(pns.NoteNPCFaction(7001, "Horde")) end)
+				npcs[7001].faction, npcs[7001].factionUnverified = "Horde", true
+				found.recipes[103][1].faction = "Alliance" -- this side dealt with them, so a friend's word does not count
+				pns.Touch("recipes", 103)
+				pns.FindsChanged()
+				Finds("a friend's word of the faction is confirmed", function() assert(pns.NoteNPCFaction(7001, "Horde")) end)
 				Finds("the source is dropped", function() found.recipes[103] = nil pns.Touch("recipes", 103) end)
 				Finds("a recipe come across", function() met[104] = pns.LEVEL.SELF pns.Touch("recipes", 104) end)
 			end)

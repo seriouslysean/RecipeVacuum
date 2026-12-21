@@ -162,8 +162,9 @@ function ns.NoteNPCFaction(npcID, faction, fromPeer, seen)
 		if not unverified or seen < learned or (seen == learned and faction <= held) then return false end
 	end
 	npc.faction, npc.factionUnverified, npc.factionSeen = faction, fromPeer, fromPeer and seen or nil
+	-- It decides which of the NPC's sources are shown, a friend's word of it confirmed too; the caller asks once, at its end.
+	ns.Touch("npcs", npcID)
 	if held == faction then return not fromPeer and unverified == true end
-	ns.Touch("npcs", npcID) -- the faction decides which of its sources are shown; the caller asks once, at its end
 	return true
 end
 
