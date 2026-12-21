@@ -1,47 +1,11 @@
--- Development commands and their log, all in debug blocks. A tagged build keeps them as a tester build,
--- whose log keeps only listed lines (docs/dev.md, "Working build").
+-- Development commands, probes and the watch behind the working build's log. Only a checkout or a test copy loads this file
+-- (docs/dev.md, "Working build").
 local addonName, ns = ...
-
---@debug@
 
 local UseScan -- defined below
 local toolkit = ns.toolkit
+local log = ns.module.log
 local LV = toolkit.LogValue -- a logfmt value
-
--- Each timed step as a "step" line of its own, since the log's stamp is whole seconds: start_ms on one clock for the
--- session, and frame_ms, the same for every step of one frame. Steps nest, so an outer step holds the inner ones' time.
--- Written on the next frame, so no step is charged for the writing.
-local STEP_MS, STEPS_AN_OPENING, STEPS_A_SESSION = 0.5, 100, 600
-local clockStart, firstFrame = debugprofilestop(), GetTime()
-local steps, openingSteps, sessionSteps = {}, 0, 0
-
-local function ByStart(left, right) return left.start < right.start end
-
-local function WriteSteps()
-	local held = steps
-	steps = {}
-	table.sort(held, ByStart)
-	for _, step in ipairs(held) do
-		toolkit:Trace(ns.module, "step", "name", step.name, "start_ms", step.start, "ms", step.ms, "frame_ms", step.frame, "capped", step.capped)
-	end
-end
-
-local function NoteStep(name, ms)
-	if ns.module.tester or ms < STEP_MS or openingSteps >= STEPS_AN_OPENING or sessionSteps >= STEPS_A_SESSION then return end
-	openingSteps, sessionSteps = openingSteps + 1, sessionSteps + 1
-	if #steps == 0 then RunNextFrame(WriteSteps) end
-	steps[#steps + 1] = { name = name, ms = ms, start = debugprofilestop() - ms - clockStart, frame = (GetTime() - firstFrame) * 1000,
-		capped = (openingSteps == STEPS_AN_OPENING or sessionSteps == STEPS_A_SESSION) or nil }
-end
-
-function ns.PerfMs(name, ms)
-	NoteStep(name, ms)
-	toolkit:TimeMs(ns.module, name, ms)
-end
-
-function ns.Perf(name, started)
-	ns.PerfMs(name, debugprofilestop() - started)
-end
 
 local function PerfLines()
 	return toolkit:TimingLines(ns.module)
@@ -51,7 +15,7 @@ end
 local openStarted, openMs
 toolkit:EventFrame(ns.module, {
 	TRADE_SKILL_SHOW = function()
-		openStarted, openMs, openingSteps = debugprofilestop(), nil, 0
+		openStarted, openMs = debugprofilestop(), nil
 	end,
 	TRADE_SKILL_CLOSE = function()
 		openStarted = nil
@@ -61,22 +25,33 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	hooksecurefunc(ProfessionsFrame.CraftingPage, "Init", function()
 		if openStarted and C_TradeSkillUI.IsTradeSkillReady() then
 			openMs, openStarted = debugprofilestop() - openStarted, nil
-			ns.PerfMs("profession window open", openMs)
+			toolkit:TimeMs(ns.module, "profession window open", openMs)
 		end
 	end)
 end)
 
--- The log lines live in this addon's saved data (devLog, devLogRun, devLogKind, watch).
--- A troubleshooting answer goes in as text; facts go through toolkit:Trace with their own keys.
+-- A troubleshooting answer goes in as text; facts go in lines with their own keys.
 local function Append(text)
-	toolkit:Trace(ns.module, "command output", "text", text)
+	log.working("command output", "text", text)
 end
 
 -- Watch lines go to the log only, so chat stays clear.
 local logOnly
 
 local LOG_TAG = ns.module.title .. ": "
-local voice = ns.voice
+
+-- What the commands say.
+local SCAN_BUSY = "Scan in progress! Stand clear!"
+local SCAN_START = "Scanners engaged! Sweeping %s schemata!" -- profession
+local SCAN_DONE = "Analysis complete! %d of %d unlearned %s recipes traced to their recipe items in %.1f s!"
+local SCAN_NO_WINDOW = "Scan aborted! No profession window detected!"
+local SCAN_BAD_COUNT = "Scan aborted! Item count exceeds tolerances!"
+local SCAN_FAILED = "Scan aborted! Malfunction: %s!" -- the error
+local PERF_WINDOW = "Diagnostics complete! Profession window ready in %s!" -- time or "no sample"
+local PERF_SCAN = "Last scan logged! %s in %.1f s: item walk %.0f ms over %.1f s for %d IDs!"
+local PERF_REQUESTS = "Item requests logged! %d sent, %d answered in %.1f s! Report built in %.1f ms!"
+local PERF_NO_SCAN = "No scan on record!"
+local NO_SAMPLE = "no sample"
 
 local function Say(line, ...)
 	line = select("#", ...) > 0 and line:format(...) or line
@@ -88,7 +63,7 @@ end
 -- the player's own line for new finds is the release one.
 local function WatchFound(count)
 	if count > 0 then
-		toolkit:Trace(ns.module, "watch found", "recipes", count)
+		log.working("watch found", "recipes", count)
 	end
 end
 
@@ -173,22 +148,23 @@ end
 function ns.DevRoll(rollID, link)
 	local recipe = Readable(link) and IsRecipeItem(link) ~= nil
 	if recipe or NewShape("roll", LinkKind(link), InstanceID(), HasMap()) then
-		toolkit:Trace(ns.module, "roll shape", "link", LinkKind(link), "recipe", recipe, "has_map", HasMap(),
+		log.working("roll shape", "link", LinkKind(link), "recipe", recipe, "has_map", HasMap(),
 			"info", Types(GetLootRollItemInfo(rollID)), Where())
 	end
 end
 
--- Group loot measurement: it goes, with its merge into the watch below and its testerWatch and testerKeep entries,
--- once a log answers these (docs/design.md, "Not seen or measured").
+-- Group loot measurement: it goes, with its merge into the watch below, once a log answers these
+-- (docs/design.md, "Not seen or measured").
 -- question group loot: can another player's corpse loot be told from a container, chest or lockbox?
 -- question opening seen: does an opening line show another player opening a container, chest or lockbox?
 -- question loot rules: which loot methods does the client offer, and which does a dungeon group run on?
 -- question creature name: does a dungeon creature with no name take one from its encounter, or by ID once outside (Record.lua)?
--- Name measurements in Record.lua: each goes, with its code and testerKeep entry, once a log answers it
+-- Name measurements: each goes, with its code here and in Record.lua, once a log answers it
 -- (docs/design.md, "Loot, quests and vendors").
 -- question name lookups: does TOOLTIP_DATA_UPDATE come while a creature's lookup by ID waits, so it could replace the timer?
 -- question object name: does UnitName("softinteract") name a looted object whose GUID matches the loot source?
 -- question quest giver: is a quest with a recipe reward given or finished by an object?
+-- question loot window skipped: can a second body's window open before the first one closes, so its loot is not read?
 local groupLoot = {} -- watch handlers, run before the watch's own for the same event
 local OTHER_LOOT_FORMATS = { "LOOT_ITEM_MULTIPLE", "LOOT_ITEM", "LOOT_ITEM_WHILE_PLAYER_INELIGIBLE", "LOOT_ITEM_PUSHED_MULTIPLE",
 	"LOOT_ITEM_PUSHED", "LOOT_ITEM_BONUS_ROLL_MULTIPLE", "LOOT_ITEM_BONUS_ROLL" }
@@ -231,7 +207,7 @@ local function ReadLootRules()
 			if C_PartyInfo.IsLootMethodAvailable(value) then offered[#offered + 1] = value end
 		end
 		table.sort(offered)
-		toolkit:Trace(ns.module, "loot rules", "method", method, "threshold", threshold, "offered", (table.concat(offered, ",")))
+		log.working("loot rules", "method", method, "threshold", threshold, "offered", (table.concat(offered, ",")))
 	end
 	return method, threshold
 end
@@ -256,9 +232,9 @@ local function GroupLoot(text, looter, itemID, recipe)
 	local reason = not instance and "not_instance" or not LOOT_FORMATS[format] and "format" or looterKind ~= "Player" and "looter_unknown"
 		or rolled and "rolled" or "instance"
 	-- A recipe's line is always written; other loot once a session for each shape.
-	ns.Perf("group loot reads", started)
+	toolkit:TimeMs(ns.module, "group loot reads", debugprofilestop() - started)
 	if not (recipe or NewShape("group loot", instance, reason, format, looterKind, rolled, method, threshold)) then return end
-	toolkit:Trace(ns.module, "group loot", "item", itemID, "recipe", recipe, "instance", instance or "-", "in_instance", (IsInInstance()) and true or false,
+	log.working("group loot", "item", itemID, "recipe", recipe, "instance", instance or "-", "in_instance", (IsInInstance()) and true or false,
 		"would_record", recipe and reason == "instance", "reason", reason, "format", format, "looter", looterKind,
 		"after_roll", rolled, "roll_s", SecondsSince(rolledAt[itemID]),
 		"after_encounter", encounterAt ~= nil and GetTime() - encounterAt < GROUP_LOOT_WINDOW, "encounter_s", SecondsSince(encounterAt),
@@ -293,7 +269,7 @@ groupLoot.CHAT_MSG_OPENING = function(text)
 	openingAt = GetTime()
 	if openings >= OPENINGS_LOGGED then return end
 	openings = openings + 1
-	toolkit:Trace(ns.module, "opening seen", "readable", Readable(text), "in_instance", (IsInInstance()) and true or false, "loot_open", lootOpen)
+	log.working("opening seen", "readable", Readable(text), "in_instance", (IsInInstance()) and true or false, "loot_open", lootOpen)
 end
 -- One entry per loot window (both loot events can arrive for one),
 -- with the last spell target, which names gathered and chest objects.
@@ -310,7 +286,6 @@ local handlers = {
 	-- player's, or one whose looter the client hides, in the world or a dungeon.
 	-- Another player's plain loot shows nowhere else; no name is logged.
 	CHAT_MSG_LOOT = function(text, ...)
-		if ns.tester then return end
 		local looter = select(11, ...) -- the looter's GUID, the event's twelfth value
 		local link = Readable(text) and text:match("|H.-|h.-|h") or nil
 		local itemID = link and IsRecipeItem(link)
@@ -318,7 +293,7 @@ local handlers = {
 		local recipe = itemID ~= nil
 		-- A recipe's line is always logged, as its slot and roll are; any other only when its kind is new.
 		if not (recipe or NewShape("chat", who, LinkKind(Readable(text) and (link or "") or text), InstanceID(), HasMap())) then return end
-		toolkit:Trace(ns.module, "loot chat", "who", who, "link", link and LinkKind(link) or Readable(text) and "none" or "secret",
+		log.working("loot chat", "who", who, "link", link and LinkKind(link) or Readable(text) and "none" or "secret",
 			"recipe", recipe, "values", Types(text, ...), "has_map", HasMap(), "instance", (InstanceID()))
 	end,
 	LOOT_READY = function(...)
@@ -335,11 +310,11 @@ local handlers = {
 			local container = type(source) == "string" and Readable(source)
 				and source:find("^Item%-") and C_Item.GetItemIDByGUID and C_Item.GetItemIDByGUID(source)
 			-- A recipe's slot is always logged whole; any other slot only when its shape is new this session.
-			if recipe and not ns.tester then
-				toolkit:Trace(ns.module, "loot slot", "n", slot, "type", Describe(GetLootSlotType(slot)),
+			if recipe then
+				log.working("loot slot", "n", slot, "type", Describe(GetLootSlotType(slot)),
 					"link", Describe(link), "sources", DescribeAll(GetLootSourceInfo(slot)), "container_item", container or nil)
-			elseif not recipe and NewShape("slot", Describe(GetLootSlotType(slot)), LinkKind(link), SourceKinds(GetLootSourceInfo(slot)), InstanceID()) then
-				toolkit:Trace(ns.module, "loot shape", "type", Describe(GetLootSlotType(slot)), "link", LinkKind(link),
+			elseif NewShape("slot", Describe(GetLootSlotType(slot)), LinkKind(link), SourceKinds(GetLootSourceInfo(slot)), InstanceID()) then
+				log.working("loot shape", "type", Describe(GetLootSlotType(slot)), "link", LinkKind(link),
 					"source_kinds", SourceKinds(GetLootSourceInfo(slot)), "sources", Types(GetLootSourceInfo(slot)),
 					"info", Types(GetLootSlotInfo(slot)), "container", container ~= nil and container ~= false, "instance", (InstanceID()))
 			end
@@ -351,7 +326,7 @@ local handlers = {
 			local _, sourceID = toolkit.GUID(source)
 			local rank = Readable(targetGUID) and Readable(source) and targetGUID == source and UnitClassification("target") or "unknown"
 			if NewShape("source", sourceKind, instance, instance and sourceID or rank, IsFishingLoot()) then
-				toolkit:Trace(ns.module, "loot source", "kind", sourceKind, "id", sourceID, "rank", rank,
+				log.working("loot source", "kind", sourceKind, "id", sourceID, "rank", rank,
 					"target_state", targetGUID == nil and "none" or Readable(targetGUID) and "readable" or "secret",
 					"container_item", container or nil, "fishing", IsFishingLoot(), "has_map", HasMap(), "instance", instance)
 			end
@@ -362,13 +337,12 @@ local handlers = {
 				corpsesNamed[creature] = true -- once a session for each kind of creature
 				local tooltip = C_TooltipInfo.GetHyperlink("unit:" .. source)
 				local text = tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines[1].leftText
-				toolkit:Trace(ns.module, "loot name", "id", creature, "name_state", (TextState(text)))
+				log.working("loot name", "id", creature, "name_state", (TextState(text)))
 			end
 		end
-		-- A tester build keeps neither this line nor a slot's, so it does not write them.
 		local targetKind = toolkit.GUID(UnitGUID("target")) or "none"
-		if not ns.tester and (recipes > 0 or NewShape("window", IsFishingLoot(), targetKind, InstanceID(), C_Map.GetBestMapForUnit("player") ~= nil)) then
-			toolkit:Trace(ns.module, "loot", "args", DescribeAll(...), "cast_target", Describe(castTarget), "fishing", IsFishingLoot(),
+		if recipes > 0 or NewShape("window", IsFishingLoot(), targetKind, InstanceID(), HasMap()) then
+			log.working("loot", "args", DescribeAll(...), "cast_target", Describe(castTarget), "fishing", IsFishingLoot(),
 				"target", Describe(UnitGUID("target")), Where())
 		end
 		WatchFound(recipes)
@@ -379,24 +353,24 @@ handlers.LOOT_OPENED = handlers.LOOT_READY
 -- handle is logged in case it matches something later.
 handlers.START_LOOT_ROLL = function(rollID, rollTime, lootHandle)
 	local link = GetLootRollItemLink(rollID)
-	toolkit:Trace(ns.module, "roll", "id", rollID, "item", Describe(link), "handle", Describe(lootHandle), "time", rollTime,
+	log.working("roll", "id", rollID, "item", Describe(link), "handle", Describe(lootHandle), "time", rollTime,
 		"target", Describe(UnitGUID("target")), Where())
 	WatchFound(Readable(link) and IsRecipeItem(link) and 1 or 0)
 end
 -- Whether a boss's loot names the boss for everyone in the group. Nothing about the players is logged.
 handlers.ENCOUNTER_END = function(encounterID, encounterName, difficultyID, groupSize, success, units)
-	toolkit:Trace(ns.module, "boss end", "encounter", Describe(encounterID), "name_state", TextState(encounterName), "difficulty", Describe(difficultyID),
+	log.working("boss end", "encounter", Describe(encounterID), "name_state", TextState(encounterName), "difficulty", Describe(difficultyID),
 		"group", Describe(groupSize), "success", Describe(success), "units", type(units) == "table" and #units or nil, Where())
 end
 handlers.BOSS_KILL = function(encounterID, encounterName)
-	toolkit:Trace(ns.module, "boss kill", "encounter", Describe(encounterID), "name_state", TextState(encounterName), Where())
+	log.working("boss kill", "encounter", Describe(encounterID), "name_state", TextState(encounterName), Where())
 end
 -- looter: whether the event's looter reads as the player, which the pairing in Record.lua depends on; never the name.
 handlers.ENCOUNTER_LOOT_RECEIVED = function(encounterID, itemID, _, _, looter)
 	local own = UnitName("player")
 	local whose = not (Readable(looter) and Readable(own)) and "hidden"
 		or (looter == own or tostring(looter):match("^[^-]+") == own) and "mine" or "other"
-	toolkit:Trace(ns.module, "boss loot", "encounter", Describe(encounterID), "item", Describe(itemID),
+	log.working("boss loot", "encounter", Describe(encounterID), "item", Describe(itemID),
 		"recipe", Readable(itemID) and IsRecipeItem(itemID) and true or false, "looter", whose,
 		"looter_form", Readable(looter) and (tostring(looter):find("-", 1, true) and "with_realm" or tostring(looter):find(" ", 1, true) and "with_space" or "plain") or "-", Where())
 end
@@ -404,7 +378,7 @@ handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 	local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListKey)
 	local encounter, key, item = Describe(encounterID), Describe(lootListKey), (Describe(drop and drop.itemHyperlink))
 	if not NewShape("loot history", encounter, key, item) then return end
-	toolkit:Trace(ns.module, "loot history", "encounter", encounter, "key", key, "item", item)
+	log.working("loot history", "encounter", encounter, "key", key, "item", item)
 end
 -- Vendors and trainers are recorded on window open, so the
 -- watch logs the visit once per NPC a session: who and how many items or services.
@@ -428,7 +402,7 @@ handlers.MERCHANT_SHOW = function()
 	if NewVisit("vendor") then
 		table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
 		for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
-		toolkit:Trace(ns.module, "vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
+		log.working("vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
 			"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
 	end
 	WatchFound(recipes)
@@ -440,12 +414,12 @@ handlers.GOSSIP_SHOW = function()
 	for _, option in ipairs(C_GossipInfo.GetOptions()) do
 		table.insert(options, Describe(option.name))
 	end
-	toolkit:Trace(ns.module, "gossip", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
+	log.working("gossip", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
 		"quests", C_GossipInfo.GetNumAvailableQuests(), "options", #options > 0 and table.concat(options, "; ") or "none", Where())
 end
 handlers.TRAINER_SHOW = function()
 	if not NewVisit("trainer open") then return end
-	toolkit:Trace(ns.module, "trainer open", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
+	log.working("trainer open", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
 		"faction", (UnitFactionGroup("npc")), "profession_trainer", IsTradeskillTrainer() and true or false,
 		"services", GetNumTrainerServices(), Where())
 end
@@ -454,46 +428,102 @@ for event, handler in pairs(groupLoot) do
 	handlers[event] = own and function(...) handler(...) return own(...) end or handler
 end
 
--- What a tester build answers: drops and bosses with their place,
--- what a list holds and costs. Nothing about whom the player talks to.
-ns.module.testerFacts = { place = true, position = true }
-ns.tester = toolkit.IsTester(ns.module)
-ns.module.testerWatch = { LOOT_READY = true, LOOT_OPENED = true, LOOT_CLOSED = true, START_LOOT_ROLL = true, ENCOUNTER_END = true, CHAT_MSG_LOOT = true, UNIT_DIED = true, CHAT_MSG_OPENING = true,
-	BOSS_KILL = true, ENCOUNTER_LOOT_RECEIVED = true, LOOT_HISTORY_UPDATE_DROP = true }
-ns.module.testerKeep = {}
-for _, event in ipairs({ "drop kept", "drop skipped", "roll read", "creature name", "dungeon names", "dungeon line", "name lookups", "object name", "group loot", "loot rules", "opening seen", "loot name", "boss end", "boss kill", "boss loot", "loot history", "loot shape", "roll shape", "loot source",
-	"item late", "items never answered", "window closed", "window waits", "recipes read", "list shown", "guild bank read", "bank read", "map opened", "sources capped", "share alert" }) do
-	ns.module.testerKeep[event] = true
+-- Whether the soft-interact unit names an object while it is looted; the loot path names one only by its opening cast's
+-- target (question "object name"). Nothing here is saved or shown.
+local OBJECT_NAMES_LOGGED = 30 -- lines a session
+local OPEN_CAST_SECONDS = 6 -- as Record.lua's
+local objectNames, castHiddenAt = 0, nil
+toolkit:EventFrame(ns.module, {
+	UNIT_SPELLCAST_SENT = function(unit, target)
+		if unit == "player" and not Readable(target) then castHiddenAt = GetTime() end
+	end,
+})
+local function NameState(value)
+	if Readable(value) then return value ~= "" and "readable" or "empty" end
+	return Describe(value) == "<secret>" and "hidden" or "empty"
+end
+function ns.ProbeObjectName(id, guid, lootName)
+	if objectNames >= OBJECT_NAMES_LOGGED then return end
+	objectNames = objectNames + 1
+	local softGUID, softName = UnitGUID("softinteract"), (UnitName("softinteract"))
+	local loot = lootName and "readable" or castHiddenAt and GetTime() - castHiddenAt <= OPEN_CAST_SECONDS and "hidden" or "empty"
+	local soft = Readable(softGUID) and (softGUID == guid and "match" or "other") or NameState(softGUID) == "hidden" and "hidden" or "none"
+	local softState, same = NameState(softName), "-"
+	if loot == "readable" and softState == "readable" then same = lootName == softName end
+	log.working("object name", "id", id, "loot_name", loot, "soft_guid", soft, "soft_name", softState, "same", same,
+		"instance", (InstanceID()))
 end
 
--- Their lines go to the log only, and the toolkit reports an error as a malfunction.
-local function WatchHandlers()
-	local wrapped = {}
-	for event, handler in pairs(handlers) do
-		wrapped[event] = function(...)
-			logOnly = true
-			local ok, problem = pcall(handler, ...)
-			logOnly = nil
-			if not ok then error(Describe(problem), 0) end
-		end
+-- Whether a quest with a recipe reward is given or finished by anything but a creature, an object above all: such a
+-- quest is said by its title (docs/design.md, "Known gaps"). Names and GUIDs are never logged, only the GUID's type.
+local questGivers = {} -- [questID] = true once logged this session
+function ns.ProbeQuestGiver(event, questID, guid, unitType, giverItem)
+	if unitType == "Creature" or questGivers[questID] then return end
+	questGivers[questID] = true
+	local name = UnitName("questnpc")
+	log.working("quest giver", "event", event, "type", unitType or (Describe(guid) == "<secret>" and "hidden" or "none"),
+		"name_readable", Readable(name) and name ~= "", "giver_item", giverItem ~= nil, "instance", (InstanceID()))
+end
+
+-- Written only when it changes: each details draw calls it, most with the same controls.
+function ns.NoteMapControls(pins, data)
+	local button, more = pins.mapButton, pins.mapMore
+	local function Changed(...)
+		local key = strjoin("|", tostringall(...))
+		if key == pins.mapControlsLine then return end
+		pins.mapControlsLine = key
+		log.working("map controls", ...)
 	end
-	return wrapped
+	Changed("sources", #data.sources, "places", #data.places, "button_shown", button:IsShown(),
+		"button_visible", button:IsVisible(), "more_shown", more:IsShown(), "detail_visible", pins.details:IsVisible(),
+		"top", button:GetTop(), "bottom", button:GetBottom(), "alpha", button:GetEffectiveAlpha(),
+		"more_visible", more:IsVisible(), "more_left", more:GetLeft(), "more_top", more:GetTop(), "more_width", more:GetWidth(),
+		"more_height", more:GetHeight(), "more_alpha", more:GetEffectiveAlpha(), "more_level", more:GetFrameLevel(),
+		"button_level", button:GetFrameLevel(), "more_atlas", more.Background:GetAtlas(),
+		"more_text_shown", more:GetFontString() and more:GetFontString():IsShown())
+end
+
+-- Where the cursor goes when it leaves the made item. After a d-pad move the outgoing callbacks name the direction; any
+-- other move is named "other" a frame after the made item is deselected.
+function ns.WatchMadeItem(nav, output)
+	local noted = false
+	if not (SmartNavigation_RegisterOutgoingDirNavCallback and SMART_NAV_INPUT_DIRECTION) or InCombatLockdown() then return end
+	local function Left(dir)
+		local to = SmartNavigation.currentButton
+		log.working("made left", "dir", dir, "to", to and (to.navKind or to.index) or "none")
+	end
+	for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do
+		SmartNavigation_RegisterOutgoingDirNavCallback(output, direction, function()
+			noted = true
+			Left(name)
+		end)
+	end
+	output.OnSmartNavDeselect = function()
+		nav:Left()
+		noted = false
+		RunNextFrame(function() if not noted then Left("other") end end)
+	end
+end
+
+-- Read by Core.lua as the log starts. Their lines go to the log only, and the toolkit reports an error as a malfunction.
+ns.workingEvents = {}
+for event, handler in pairs(handlers) do
+	ns.workingEvents[event] = function(...)
+		logOnly = true
+		local ok, problem = pcall(handler, ...)
+		logOnly = nil
+		if not ok then error(Describe(problem), 0) end
+	end
 end
 
 -- Called by Core once saved data is loaded; an ADDON_LOADED callback here could run before it.
 -- A scan from this game build is used from the session start, ahead of the seed.
-local function UseKeptScan()
+function ns.UseKeptScan()
 	local scan = ns.db.devScan
 	if scan and scan.teaches and scan.build == select(2, GetBuildInfo()) then
 		UseScan(scan)
 	end
 end
-
-function ns.StartWorkingLog()
-	UseKeptScan()
-	toolkit:StartLog(ns.module, ns.db, WatchHandlers())
-end
-
 
 -- Seeding scan: every recipe item and the recipe it teaches (docs/dev.md, "Seeding").
 local SCAN_FRAME_MS = 4 -- ms of work per frame
@@ -540,10 +570,10 @@ local function Report(scan)
 			none = none + 1
 		end
 	end
-	toolkit:Trace(ns.module, "scan items", "recipe_items", #scan.items, "teach", known, "teach_none", none,
+	log.working("scan items", "recipe_items", #scan.items, "teach", known, "teach_none", none,
 		"unanswered", #scan.items - known - none)
 	if not (ProfessionsFrame and ProfessionsFrame:IsShown()) then
-		Say(voice.scanNoWindow)
+		Say(SCAN_NO_WINDOW)
 		return
 	end
 	local profession = Professions.GetProfessionInfo()
@@ -559,11 +589,11 @@ local function Report(scan)
 			end
 		end
 	end
-	toolkit:Trace(ns.module, "scan profession", "name", profession.professionName or "?", "unlearned", unlearned,
+	log.working("scan profession", "name", profession.professionName or "?", "unlearned", unlearned,
 		"with_item", withItem, "without_item", #without)
 	table.sort(without, function(a, b) return a[1] < b[1] end)
 	for index = 1, math.min(#without, MISSING_LINES) do
-		toolkit:Trace(ns.module, "scan no item", "id", without[index][1], "name", without[index][2])
+		log.working("scan no item", "id", without[index][1], "name", without[index][2])
 	end
 	-- Used at once as this session's layer, so the list redraws with the items it found.
 	UseScan(scan)
@@ -571,7 +601,7 @@ local function Report(scan)
 	local timing = Timing(scan)
 	timing.reportMs, timing.totalSeconds = debugprofilestop() - reportStart, GetTime() - scanStarted
 	timing.profession = profession.professionName
-	Say(voice.scanDone, withItem, unlearned, profession.professionName or UNKNOWN, timing.totalSeconds)
+	Say(SCAN_DONE, withItem, unlearned, profession.professionName or UNKNOWN, timing.totalSeconds)
 end
 
 -- An item is asked once per build.
@@ -601,11 +631,11 @@ local function ReadTaught(scan)
 			if scan.teaches[itemID] == nil then scan.teaches[itemID] = NO_ANSWER end
 		end
 		timing.answered, timing.loadSeconds = answered, GetTime() - started
-		toolkit:Trace(ns.module, "scan load", "asked", #pending, "answered", answered, "seconds", timing.loadSeconds)
+		log.working("scan load", "asked", #pending, "answered", answered, "seconds", timing.loadSeconds)
 		local ok, problem = pcall(Report, scan)
 		if not ok then
 			scanning = nil
-			Say(voice.scanFailed, Describe(problem))
+			Say(SCAN_FAILED, Describe(problem))
 		end
 	end
 	local ticker
@@ -662,15 +692,15 @@ local function WalkItems()
 		ticker:Cancel()
 		if not ok then
 			scanning = nil
-			Say(voice.scanFailed, Describe(done))
+			Say(SCAN_FAILED, Describe(done))
 			return
 		end
-		toolkit:Trace(ns.module, "scan walk", "ids", id, "items", existing, "highest", lastItem, "recipe_items", #found,
+		log.working("scan walk", "ids", id, "items", existing, "highest", lastItem, "recipe_items", #found,
 			"work_ms", cpu, "seconds", GetTime() - started)
 		-- Loading costs a server request per item, so start only when the count is believable.
 		if #found == 0 or #found > ITEM_LIMIT then
 			scanning = nil
-			Say(voice.scanBadCount)
+			Say(SCAN_BAD_COUNT)
 			return
 		end
 		ns.db.devScan = { build = select(2, GetBuildInfo()), items = found, teaches = {},
@@ -683,14 +713,14 @@ end
 -- build, so a second profession asks the server nothing.
 local function Scan()
 	if scanning then
-		Say(voice.scanBusy)
+		Say(SCAN_BUSY)
 		return
 	end
 	if not (ProfessionsFrame and ProfessionsFrame:IsShown()) then
-		Say(voice.scanNoWindow)
+		Say(SCAN_NO_WINDOW)
 		return
 	end
-	Say(voice.scanStart, Professions.GetProfessionInfo().professionName or UNKNOWN)
+	Say(SCAN_START, Professions.GetProfessionInfo().professionName or UNKNOWN)
 	scanning, scanStarted = true, GetTime()
 	local scan = ns.db.devScan
 	if scan and scan.build == select(2, GetBuildInfo()) and scan.items and scan.teaches then
@@ -840,19 +870,19 @@ table.insert(troubleshooting, { "nofacts", "Drop the recipe facts cache for a ti
 end, quiet = true })
 table.insert(troubleshooting, { "perf", "Show how long the window and its lookups took", function()
 	local function Ms(value)
-		return value and ("%.1f ms"):format(value) or voice.noSample
+		return value and ("%.1f ms"):format(value) or NO_SAMPLE
 	end
 	for _, line in ipairs(PerfLines()) do
 		Append(line)
 	end
-	Say(voice.perfWindow, Ms(openMs))
+	Say(PERF_WINDOW, Ms(openMs))
 	local timing = ns.db.devScan and ns.db.devScan.timing
 	if timing and timing.totalSeconds then
-		Say(voice.perfScan, timing.profession or UNKNOWN, timing.totalSeconds, timing.walkMs or 0,
+		Say(PERF_SCAN, timing.profession or UNKNOWN, timing.totalSeconds, timing.walkMs or 0,
 			timing.walkSeconds or 0, timing.walkedIDs or 0)
-		Say(voice.perfRequests, timing.asked or 0, timing.answered or 0, timing.loadSeconds or 0, timing.reportMs or 0)
+		Say(PERF_REQUESTS, timing.asked or 0, timing.answered or 0, timing.loadSeconds or 0, timing.reportMs or 0)
 	else
-		Say(voice.perfNoScan)
+		Say(PERF_NO_SCAN)
 	end
 end })
 -- Layout measuring: Blizzard's profession window and our panel, each element relative to its pane's
@@ -965,6 +995,24 @@ local function RegionBy(frame, atlas)
 	end
 end
 
+-- Our frames to measure beside Blizzard's.
+local function PanelParts()
+	local panel = ns.panel
+	local detail = panel and panel.Details
+	local pins = detail and detail.Pins
+	local area = panel and panel.List
+	local frames = area and area.frames or {}
+	local order, rows, headings = {}, {}, {}
+	for index in pairs(frames) do order[#order + 1] = index end
+	table.sort(order)
+	for _, index in ipairs(order) do
+		local list = frames[index].isRow and rows or headings
+		list[#list + 1] = frames[index]
+	end
+	return { panel = panel, listArea = area, scroll = area and area.scroll, detailScroll = detail and detail.scroll, rankBar = panel and panel.DiscoveryBar, detail = detail, rows = rows, headings = headings,
+		reagentRows = detail and detail.reagentRows, mapButton = pins and pins.mapButton or nil, mapMore = pins and pins.mapMore or nil }
+end
+
 local function LayoutRecord(parts, view)
 	local page = ProfessionsFrame.CraftingPage
 	local form, list, window = page.SchematicForm, page.RecipeList, ProfessionsFrame
@@ -972,7 +1020,7 @@ local function LayoutRecord(parts, view)
 	local function Pair(pane, measure, blizzard, ours)
 		record.pairs[#record.pairs + 1] = { pane = pane, measure = measure, blizzard = blizzard, ours = ours }
 		for side, values in pairs({ blizzard = blizzard, ours = ours }) do
-			if values.missing and not view then toolkit:Trace(ns.module, "layout missing", "measure", measure, "side", side, "pane", pane) end
+			if values.missing and not view then log.working("layout missing", "measure", measure, "side", side, "pane", pane) end
 		end
 	end
 	local function Both(pane, measure, blizzardPane, blizzardRegion, oursPane, oursRegion)
@@ -1096,7 +1144,7 @@ end
 
 -- nil with the reason when the two are not both on screen with a recipe selected.
 local function RecordLayout(view)
-	local parts = ns.DevPanelParts()
+	local parts = PanelParts()
 	local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
 	-- The details are measured only while a recipe is selected in ours; the rest is measured either way.
 	-- The overview tab's section edges, so our list and details can split where its bottom row starts.
@@ -1110,11 +1158,11 @@ local function RecordLayout(view)
 			if region then found = found + 1 end
 			local scale = region and region:GetEffectiveScale()
 			local top, bottom = region and region:GetTop(), region and region:GetBottom()
-			toolkit:Trace(ns.module, "layout edge", "name", "blizzard overview " .. key, "top", top and top * scale,
+			log.working("layout edge", "name", "blizzard overview " .. key, "top", top and top * scale,
 				"bottom", bottom and bottom * scale)
 		end
 		local scale = ProfessionsFrame:GetEffectiveScale()
-		toolkit:Trace(ns.module, "layout edge", "name", "blizzard window", "top", ProfessionsFrame:GetTop() * scale,
+		log.working("layout edge", "name", "blizzard window", "top", ProfessionsFrame:GetTop() * scale,
 			"bottom", ProfessionsFrame:GetBottom() * scale)
 		return { pairs = {}, profession = "overview", overview = found }
 	end
@@ -1143,7 +1191,7 @@ local function RecordLayout(view)
 			left = left and left * scale, right = right and right * scale }
 		-- A record taken by itself writes one line in all (below); the typed command also traces each edge.
 		if not view then
-			toolkit:Trace(ns.module, "layout edge", "name", name, "top", top and top * scale, "bottom", bottom and bottom * scale,
+			log.working("layout edge", "name", name, "top", top and top * scale, "bottom", bottom and bottom * scale,
 				"left", left and left * scale, "right", right and right * scale)
 		end
 	end
@@ -1168,7 +1216,7 @@ local function RecordLayout(view)
 	local x, y
 	if pin and pin:IsVisible() and not view then
 		x, y = pin:GetCenter()
-		if not x then toolkit:Trace(ns.module, "layout pin unplaced", "points", (pin:GetNumPoints())) end
+		if not x then log.working("layout pin unplaced", "points", (pin:GetNumPoints())) end
 	end
 	if x then
 		local function Walk(frame)
@@ -1176,7 +1224,7 @@ local function RecordLayout(view)
 				if kid ~= pin and kid:IsVisible() then
 					local left, right, top, bottom = kid:GetLeft(), kid:GetRight(), kid:GetTop(), kid:GetBottom()
 					if left and right and top and bottom and x >= left and x <= right and y >= bottom and y <= top then
-						toolkit:Trace(ns.module, "layout pin cover", "type", kid:GetObjectType(), "level", kid:GetFrameLevel(),
+						log.working("layout pin cover", "type", kid:GetObjectType(), "level", kid:GetFrameLevel(),
 							"strata", kid:GetFrameStrata(), "pin_level", pin:GetFrameLevel(), "pin_strata", pin:GetFrameStrata(),
 							"parent_is_panel", kid:GetParent() == parts.panel, "debug", (kid:GetDebugName()))
 					end
@@ -1187,7 +1235,7 @@ local function RecordLayout(view)
 		Walk(parts.panel)
 		for _, region in ipairs({ pin:GetRegions() }) do
 			local isTexture = region:GetObjectType() == "Texture"
-			toolkit:Trace(ns.module, "layout pin region", "type", region:GetObjectType(), "shown", region:IsShown(),
+			log.working("layout pin region", "type", region:GetObjectType(), "shown", region:IsShown(),
 				"alpha", region:GetAlpha(), "layer", (region:GetDrawLayer()), "width", region:GetWidth(), "height", region:GetHeight(),
 				"atlas", isTexture and region:GetAtlas() or nil, "texture", isTexture and region:GetTexture() or nil,
 				"text", not isTexture and region.GetText and region:GetText() or nil)
@@ -1263,8 +1311,8 @@ local function RecordLayout(view)
 	local key = view and ("view / " .. view) or (record.profession .. " / " .. record.recipe)
 	ns.db.devLayout[key] = record
 	local ms = debugprofilestop() - started
-	ns.PerfMs("layout record", ms)
-	toolkit:Trace(ns.module, "layout recorded", "view", view, "ms", ms, "measures", #record.pairs + #record.edges)
+	toolkit:TimeMs(ns.module, "layout record", ms)
+	log.working("layout recorded", "view", view, "ms", ms, "measures", #record.pairs + #record.edges)
 	return record
 end
 
@@ -1277,9 +1325,8 @@ table.insert(troubleshooting, { "layout", "Record Blizzard's profession window a
 	ns.toolkit:Debug(("layout recorded measures=%d profession=%s next=reload"):format(#record.pairs, LV(record.profession)))
 end, quiet = true })
 
--- The working build also records the layout by itself, once a session for each view named here,
--- a frame after it is fully drawn. A tester build runs none of it (ns.tester is the TOC's
--- `X-Toolkit-Build: tester`, stamped on every tag). Each view's `ready` only reads the panel.
+-- The layout is also recorded by itself, once a session for each view named here, a frame after it is fully drawn. Each
+-- view's `ready` only reads the panel.
 local function PanelPart(key)
 	local panel = ns.panel
 	return panel and panel:IsShown() and panel[key]
@@ -1300,33 +1347,30 @@ local LAYOUT_VIEWS = {
 		return detail and detail.Pins.placeMenu and detail.Pins.placeMenu:IsShown() or false
 	end },
 }
-if not ns.tester then
-	-- The game's own refusal of a move it cannot trust (EnsureIsSecure), logged
-	-- with what the cursor was on, so a Deck run shows whether a move onto one of
-	-- the window's frames was refused. A tester's log has the kit's own "interface
-	-- blocked" line for the same message, so a tester build hooks nothing here.
-	if DisplayInterfaceActionBlockedMessage then
-		local lastBlocked = -math.huge
-		hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
-			-- One refused move repeats the message up to 385 times in three seconds (Deck, 71346): a line for each burst.
-			local quiet = GetTime() - lastBlocked
-			lastBlocked = GetTime()
-			if quiet < 1 then return end
-			local cursor, panel = SmartNavigation and SmartNavigation.currentButton, ns.panel
-			ns.toolkit:Trace(ns.module, "action blocked", "index", cursor and cursor.index or 0, "recipe", cursor and cursor.recipe and cursor.recipe.recipeID or 0,
-				"frames", panel and panel.List.made or 0, "first", panel and panel.List.low or 1, "last", panel and panel.List.high or 0)
-		end)
-	end
-	local check = ns.NewViewRecorder(LAYOUT_VIEWS, function(view)
-		return not InCombatLockdown() and RecordLayout(view) ~= nil
-	end, function() return not (ns.tester or InCombatLockdown()) end, RunNextFrame, function(view, tries) -- combat is a wait, not a failed try
-		ns.toolkit:Trace(ns.module, "layout gave up", "view", view, "tries", tries)
+-- The game's own refusal of a move it cannot trust (EnsureIsSecure), logged
+-- with what the cursor was on, so a Deck run shows whether a move onto one of
+-- the window's frames was refused.
+if DisplayInterfaceActionBlockedMessage then
+	local lastBlocked = -math.huge
+	hooksecurefunc("DisplayInterfaceActionBlockedMessage", function()
+		-- One refused move repeats the message up to 385 times in three seconds (Deck, 71346): a line for each burst.
+		local quiet = GetTime() - lastBlocked
+		lastBlocked = GetTime()
+		if quiet < 1 then return end
+		local cursor, panel = SmartNavigation and SmartNavigation.currentButton, ns.panel
+		log.working("action blocked", "index", cursor and cursor.index or 0, "recipe", cursor and cursor.recipe and cursor.recipe.recipeID or 0,
+			"frames", panel and panel.List.made or 0, "first", panel and panel.List.low or 1, "last", panel and panel.List.high or 0)
 	end)
-	-- After each step that can finish a view.
-	for _, hook in ipairs({ { ns.PanelMixin, "Update" }, { ns.ListMixin, "ShowEmpty" },
-		{ ns.DetailsMixin, "Fill" }, { ns.PinsMixin, "Update" } }) do
-		hooksecurefunc(hook[1], hook[2], check)
-	end
+end
+local check = ns.NewViewRecorder(LAYOUT_VIEWS, function(view)
+	return not InCombatLockdown() and RecordLayout(view) ~= nil
+end, function() return not InCombatLockdown() end, RunNextFrame, function(view, tries) -- combat is a wait, not a failed try
+	log.working("layout gave up", "view", view, "tries", tries)
+end)
+-- After each step that can finish a view.
+for _, hook in ipairs({ { ns.PanelMixin, "Update" }, { ns.ListMixin, "ShowEmpty" },
+	{ ns.DetailsMixin, "Fill" }, { ns.PinsMixin, "Update" } }) do
+	hooksecurefunc(hook[1], hook[2], check)
 end
 table.insert(troubleshooting, { "scan", "Find the recipe items for the open profession's recipes", Scan, quiet = true })
 
@@ -1342,6 +1386,5 @@ end
 -- so the gap between the two is that read, plus any other addon's files in between.
 local filesDone = debugprofilestop()
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
-	ns.PerfMs("saved variables load", debugprofilestop() - filesDone)
+	toolkit:TimeMs(ns.module, "saved variables load", debugprofilestop() - filesDone)
 end)
---@end-debug@

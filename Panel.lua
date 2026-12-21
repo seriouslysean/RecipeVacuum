@@ -1,5 +1,6 @@
 local addonName, ns = ...
 local L = ns.L
+local log = ns.module.log
 local FRAME_INSET, CONTENT_TOP, PANEL_WIDTH = ns.layout.FRAME_INSET, ns.layout.CONTENT_TOP, ns.layout.PANEL_WIDTH
 
 -- The player-facing list of unlearned recipes: a panel of our own beside the Professions window,
@@ -79,7 +80,7 @@ local SECTION_DIVIDER, SECTION_DIVIDER_HEIGHT = "Interface\\Common\\UI-TooltipDi
 
 -- Any box away from its default: only those are saved (List.lua, ns.SetListFilter).
 local function FiltersChanged()
-	return ns.options ~= nil and ns.options.listFilters ~= nil
+	return ns.character ~= nil and ns.character.listFilters ~= nil
 end
 
 -- The list's slots: each filter, before a section's first filter its divider and title (List.lua, LIST_FILTERS), and
@@ -106,7 +107,7 @@ local waitingInit = false -- that page's info, when it came in combat
 
 -- Closed stays closed for this character until the player opens it again (docs/data.md, "Layers").
 local function Closed()
-	return ns.options ~= nil and ns.options.panelClosed == true
+	return ns.character ~= nil and ns.character.panelClosed == true
 end
 
 -- ANCHOR_RIGHT would clamp the tooltip over the panel at the screen's edge,
@@ -214,9 +215,9 @@ end
 -- WowDropdownFilterBehaviorMixin:OnLoad): saved, the list rebuilt once and the open list closed. Not in combat, as the arrow.
 function FiltersMixin:Reset()
 	if InCombatLockdown() or not FiltersChanged() then return end
-	ns.options.listFilters = nil
+	ns.character.listFilters = nil
 	PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-	ns.toolkit:Trace(ns.module, "filters reset")
+	log.beta("filters reset")
 	self:Close()
 	self:UpdateReset()
 	self.panel.Request()
@@ -239,7 +240,7 @@ function FiltersMixin:MakeEntry()
 		ns.SetListFilter(pressed.filter, on)
 		ns.SetDropCheck(pressed, on)
 		PlaySound(on and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF) -- MenuVariants.lua
-		ns.toolkit:Trace(ns.module, "filter toggled", "filter", pressed.filter.key, "on", on)
+		log.beta("filter toggled", "filter", pressed.filter.key, "on", on)
 		-- The reset entry comes or goes with the first change or the last undone.
 		if #filters.slots ~= #FilterSlots() then filters:Update() else filters:UpdateReset() end
 		filters.panel.Request()
@@ -348,7 +349,7 @@ function ns.PanelMixin:SelectRecipe(recipeInfo)
 	if self.profession then self.lastPick[self.profession.professionID] = recipeInfo.recipeID end
 	self.Details.Pins:Close()
 	self.Filters:Close()
-	ns.toolkit:Trace(ns.module, "recipe selected", "id", recipeInfo.recipeID)
+	log.working("recipe selected", "id", recipeInfo.recipeID)
 	for _, frame in pairs(self.List.frames) do
 		if frame.recipe then frame:SetSelected(frame.recipe.recipeID == recipeInfo.recipeID) end
 	end
@@ -386,7 +387,7 @@ function ns.PanelMixin:HoldBack(reason)
 		bar.text:SetText("")
 	end
 	self:ShowDetails() -- no recipe is chosen yet, so the details close
-	ns.toolkit:Trace(ns.module, "profession open", "id", self.profession.professionID, "list", "waiting", "reason", reason)
+	log.working("profession open", "id", self.profession.professionID, "list", "waiting", "reason", reason)
 end
 
 -- What was drawn no longer stands: the next update draws again whatever its inputs. Asked while drawing, by a part whose
@@ -420,22 +421,18 @@ function ns.PanelMixin:Update()
 	if not (self.wanted and self.profession) or Closed() then return end
 	-- Learned recipes are read only while Already Known is ticked.
 	local withLearned = ns.ListFilter("learned")
-	--@debug@
 	local stage = debugprofilestop()
-	--@end-debug@
 	-- The discovery bar counts the unlearned recipes listed alone, so no filter moves it.
 	local list, complete, learned, unlearned = ns.GetListedRecipes(self.profession, withLearned)
-	--@debug@
-	ns.PerfMs("panel update list", debugprofilestop() - stage)
+	ns.toolkit:Time(ns.module, "panel update list", stage)
 	stage = debugprofilestop()
-	--@end-debug@
 	-- Not ready: the client's list update comes back through the events below.
 	-- Until then the last profession's rows and count must not stay on screen to be chosen.
 	if not list then
 		-- Kept up while its recipes are read again (a learned recipe or an option clears the summaries), so a craft
 		-- never blanks it; the read's end refreshes the same content in place.
 		if self.built == self.profession.professionID and self.shownSignature and self.List.scroll.revealed then
-			ns.toolkit:Trace(ns.module, "list kept", "id", self.profession.professionID, "reason", "reread")
+			log.working("list kept", "id", self.profession.professionID, "reason", "reread")
 			return
 		end
 		self.List.scroll:SetAlpha(0)
@@ -483,10 +480,8 @@ function ns.PanelMixin:Update()
 	self.DiscoveryBar:UpdateDiscovery(unlearned, learned)
 	self:ReconcileSelection(found, ranks)
 	local newItems, signature, rowCount, headingCount, height = self.List:LayOut(found, search, ranks)
-	--@debug@
-	ns.PerfMs("panel update layout", debugprofilestop() - stage)
+	ns.toolkit:Time(ns.module, "panel update layout", stage)
 	stage = debugprofilestop()
-	--@end-debug@
 	-- A recipe is always chosen while the list has one, as the window opens on one: the last one chosen
 	-- in this profession, else the first. The details then never open or close under the cursor. A rank row
 	-- is chosen only as the last pick, or when the list holds nothing else, a rank not reached before one reached
@@ -511,9 +506,7 @@ function ns.PanelMixin:Update()
 	self.drawn[1] = self.selected and self.selected.recipeID -- the pick this draw made or dropped
 	self.Nav:Hold()
 	self:ShowDetails()
-	--@debug@
-	ns.PerfMs("panel update details", debugprofilestop() - stage)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "panel update details", stage)
 	local area = self.List
 	area.items = newItems
 	if signature == self.shownSignature then
@@ -532,15 +525,11 @@ function ns.PanelMixin:Update()
 		self.built = self.profession.professionID
 		self.heldBack = false
 	end
-	--@debug@
 	stage = debugprofilestop()
-	--@end-debug@
 	area:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
 	self.Nav:Unhold()
 	self.settled = not self.unsure
-	--@debug@
-	ns.Perf("panel update rebuild", stage)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "panel update rebuild", stage)
 end
 
 -- Another window beside Professions takes the center slot, or one before it (the world map)
@@ -638,8 +627,8 @@ end
 
 -- A closed panel does no list work; opening it reads the list afresh.
 function ns.PanelMixin:SetOpen(open)
-	ns.options.panelClosed = not open or nil
-	ns.toolkit:Trace(ns.module, "panel toggled", "open", open)
+	ns.character.panelClosed = not open or nil
+	log.beta("panel toggled", "open", open)
 	self:UpdateVisibility()
 	if open then self.Request() end
 end
@@ -648,16 +637,11 @@ function ns.PanelMixin:Hidden()
 	self.Nav:CursorGone()
 	self.Details.Pins:Dismiss()
 	self.Filters:Dismiss()
-	--@debug@
-	local started = debugprofilestop()
-	--@end-debug@
 	self.Nav:Clear()
 	-- A list already unseen here runs no OnHide as it is hidden, and its OnHide's order against this is not seen.
 	ns.ReleaseDropLists()
-	--@debug@
-	ns.Perf("panel hidden", started)
-	--@end-debug@
 end
+ns.PanelMixin.Hidden = ns.toolkit:Timed(ns.module, "panel hidden", ns.PanelMixin.Hidden)
 
 function ns.PanelMixin:RequestAndNav()
 	self.Request()
@@ -869,7 +853,7 @@ local function OnInit(_, info)
 		-- holds the panel back, so they do not close and reopen.
 		panel.selected = false
 		panel.Details:Invalidate()
-		ns.toolkit:Trace(ns.module, "profession changed", "id", info.professionID, "details", "kept")
+		log.working("profession changed", "id", info.professionID, "details", "kept")
 	end
 	-- Only this character's own professions have recipes to learn, and only while their page is up:
 	-- the window also runs Init with the overview showing.
@@ -966,22 +950,3 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 		panel.Request()
 	end)
 end)
-
---@debug@
--- The layout command measures our frames beside Blizzard's.
-function ns.DevPanelParts()
-	local detail = panel and panel.Details
-	local pins = detail and detail.Pins
-	local area = panel and panel.List
-	local frames = area and area.frames or {}
-	local order, rows, headings = {}, {}, {}
-	for index in pairs(frames) do order[#order + 1] = index end
-	table.sort(order)
-	for _, index in ipairs(order) do
-		local list = frames[index].isRow and rows or headings
-		list[#list + 1] = frames[index]
-	end
-	return { panel = panel, listArea = area, scroll = area and area.scroll, detailScroll = detail and detail.scroll, rankBar = panel and panel.DiscoveryBar, detail = detail, rows = rows, headings = headings,
-		reagentRows = detail and detail.reagentRows, mapButton = pins and pins.mapButton or nil, mapMore = pins and pins.mapMore or nil }
-end
---@end-debug@

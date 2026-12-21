@@ -1,4 +1,5 @@
 local _, ns = ...
+local log = ns.module.log
 
 -- Right from a row goes to the details and left from the details back to the row, through
 -- Blizzard's jump overrides, which hold only out of combat (docs/design.md, "Gamepad").
@@ -115,11 +116,6 @@ end
 function ns.NavigationMixin:NoteListFocus(frame)
 	self.lastFocused = frame.index
 	if frame.recipe then self.rowFocused = true end
-	if SmartNavigation and SmartNavigation.currentButton == frame then
-		local list = self.panel.List
-		ns.toolkit:Trace(ns.module, "cursor on item", "index", frame.index, "recipe", frame.recipe and frame.recipe.recipeID or 0,
-			"band", frame.band or 0, "of", #list.items, "first", list.low, "last", list.high, "frames", list.made)
-	end
 	local back = self:BackFrame()
 	if back and self.panel.Details:IsShown() and NavAvailable() and not InCombatLockdown() then self:PointBack(back) end
 end
@@ -205,6 +201,7 @@ function ns.NavigationMixin:ApplyIgnore()
 	end
 	self.marked, self.keep, self.ms = marked, keep and keep.index or ((headings or not anyRow) and "heading" or "none"), debugprofilestop() - started
 end
+ns.NavigationMixin.ApplyIgnore = ns.toolkit:Timed(ns.module, "nav ignore", ns.NavigationMixin.ApplyIgnore)
 
 -- Blizzard's IsButtonValid counts a button in its scroll frame by its middle.
 local function InView(frame, top, bottom)
@@ -278,7 +275,7 @@ function ns.NavigationMixin:StickFor(zone)
 	if focused then
 		if lists[zone] ~= focused or current == want then return end
 		local ok = pcall(SmartNavigation.SetScrollFrameForFrame, SmartNavigation, focused, want)
-		ns.toolkit:Trace(ns.module, "stick scroll", "frame", zone, "ok", ok)
+		log.working("stick scroll", "frame", zone, "ok", ok)
 		self.stickAt = ok and zone or false
 		self:Hints()
 		return
@@ -303,7 +300,7 @@ function ns.NavigationMixin:StickFor(zone)
 		want, label = self.saved, "restored"
 	end
 	local ok = pcall(SmartNavigation.SetScrollFrameForFrame, SmartNavigation, info.frame, want)
-	ns.toolkit:Trace(ns.module, "stick scroll", "frame", label, "ok", ok)
+	log.working("stick scroll", "frame", label, "ok", ok)
 	self.stickAt = ok and label ~= "restored" and label or false
 	self:Hints()
 end
@@ -325,7 +322,7 @@ function ns.NavigationMixin:Evaluate()
 	self:ApplyIgnore()
 	self:StickFor(zone)
 	if zone == "outside" and self.marked then
-		ns.toolkit:Trace(ns.module, "panel left", "return", self.keep, "marked", self.marked, "ms", self.ms)
+		log.working("panel left", "return", self.keep, "marked", self.marked, "ms", self.ms)
 	end
 end
 
@@ -343,7 +340,7 @@ function ns.NavigationMixin:Entered(frame)
 	self:StickFor(self.zone)
 	if from == "outside" and self.zone ~= "outside" then
 		local at = kind or frame.index
-		ns.toolkit:Trace(ns.module, "panel entered", "from", from, "to", at, "landed", at, "by", "search")
+		log.working("panel entered", "from", from, "to", at, "landed", at, "by", "search")
 	end
 end
 
@@ -356,7 +353,7 @@ end
 
 -- The craft prompt has no button context (docs/design.md, "Focus glow").
 function ns.NavigationMixin:CraftStarted()
-	if self.zone ~= "outside" then ns.toolkit:Trace(ns.module, "craft started", "cursor", "panel", "zone", self.zone) end
+	if self.zone ~= "outside" then log.working("craft started", "cursor", "panel", "zone", self.zone) end
 end
 
 function ns.NavigationMixin:CombatStarted()
@@ -560,26 +557,15 @@ function ns.NavigationMixin:Sync()
 		local refreshStart = debugprofilestop()
 		SmartNavigation:RefreshButtonGroups()
 		self.refreshMs = self.refreshMs + debugprofilestop() - refreshStart
-		--@debug@
-		ns.Perf("nav buttons read", refreshStart)
-		--@end-debug@
+		ns.toolkit:Time(ns.module, "nav buttons read", refreshStart)
 	end
 	if not self.panel:IsShown() then
 		self:Clear()
 		self:StickFor(self.zone)
 		return
 	end
-	--@debug@
-	local ignoreStarted = debugprofilestop()
-	--@end-debug@
 	self:ApplyIgnore()
 	self:StickFor(self.zone) -- catches up after combat
-	--@debug@
-	ns.Perf("nav ignore", ignoreStarted)
-	--@end-debug@
-	--@debug@
-	local navStarted = debugprofilestop()
-	--@end-debug@
 	self.run = self.run + 1
 	self:Collect()
 	for frame, directions in pairs(self.set) do
@@ -591,10 +577,8 @@ function ns.NavigationMixin:Sync()
 			end
 		end
 	end
-	--@debug@
-	ns.Perf("panel nav sync whole", navStarted)
-	--@end-debug@
 end
+ns.NavigationMixin.Sync = ns.toolkit:Timed(ns.module, "nav sync", ns.NavigationMixin.Sync)
 
 -- The panel's own FrameGlow, from PortraitFrameTemplate, shows while the Professions window's does,
 -- so the two read as one window in focus. Blizzard's is only read, by hooks that replace nothing.
@@ -604,7 +588,7 @@ function ns.NavigationMixin:Glow(by)
 	local shown = theirs:IsShown() and self.panel:IsShown()
 	if ours:IsShown() == shown then return end
 	ours:SetShown(shown)
-	ns.toolkit:Trace(ns.module, "glow", "shown", shown, "by", by)
+	log.working("glow", "shown", shown, "by", by)
 	self:Hints()
 end
 
@@ -627,36 +611,6 @@ function ns.NavigationMixin:Hints()
 		if hint then hint:SetShown(on and true or false) end
 	end
 end
-
---@debug@
-
--- Where the cursor goes when it leaves the made item. After a d-pad move the outgoing
--- callbacks name the direction; any other move is named "other" a frame after the made
--- item is deselected. A tester build registers nothing, so its gamepad path is the
--- release's. ns.tester is set after this file loads, so it is read at call time.
-function ns.NavigationMixin:WatchMadeItem(output)
-	if ns.tester then return end
-	self.madeNoted = false
-	if SmartNavigation_RegisterOutgoingDirNavCallback and SMART_NAV_INPUT_DIRECTION and not InCombatLockdown() then
-		for name, direction in pairs(SMART_NAV_INPUT_DIRECTION) do
-			SmartNavigation_RegisterOutgoingDirNavCallback(output, direction, function()
-				self.madeNoted = true
-				local to = SmartNavigation.currentButton
-				ns.toolkit:Trace(ns.module, "made left", "dir", name, "to", to and (to.navKind or to.index) or "none")
-			end)
-		end
-		output.OnSmartNavDeselect = function()
-			self:Left()
-			self.madeNoted = false
-			RunNextFrame(function()
-				if self.madeNoted then return end
-				local to = SmartNavigation.currentButton
-				ns.toolkit:Trace(ns.module, "made left", "dir", "other", "to", to and (to.navKind or to.index) or "none")
-			end)
-		end
-	end
-end
---@end-debug@
 
 -- Called by SelectButton on a button of ours.
 ns.NavStopMixin = {}

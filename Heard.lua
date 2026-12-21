@@ -1,4 +1,5 @@
 local _, ns = ...
+local log = ns.module.log
 
 -- Only the recipe and its level are kept, never who or which channel.
 local LEVEL = ns.LEVEL
@@ -56,7 +57,7 @@ local function Say(window, waited)
 	counts[window] = nil
 	local announce = ns.options.alertLevel >= (CHAT_LEVEL[window] or ns.ALERT.SIGHTINGS)
 	if count > 0 or waited then
-		ns.toolkit:Trace(ns.module, "window closed", "window", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
+		log.working("window closed", "window", window, "counted", count, "said", count == 0 and "no_new" or announce and "yes" or "alerts_off")
 	end
 	if count > 0 and announce then
 		ns.toolkit:Say(ns.module, SEEN_LINES[window], count)
@@ -72,12 +73,12 @@ local function EndClosing(window, token)
 	closing[window] = nil
 	if openWindows[window] then
 		-- Its ids stay, for the load results to credit to the open window.
-		ns.toolkit:Trace(ns.module, "window reopened", "window", window, "unanswered", (Unanswered(window)))
+		if log.WORKING then log.working("window reopened", "window", window, "unanswered", (Unanswered(window))) end
 		return
 	end
 	local unanswered = Unanswered(window)
 	if unanswered > 0 then
-		ns.toolkit:Trace(ns.module, "window waits", "window", window, "unanswered", unanswered)
+		log.working("window waits", "window", window, "unanswered", unanswered)
 	end
 	for itemID, owner in pairs(deferred) do
 		if owner == window then
@@ -101,13 +102,13 @@ local function OpenWindow(window)
 		openWindows[window] = true
 		if window ~= BAGS then table.insert(openOrder, window) end
 	else
-		ns.toolkit:Trace(ns.module, "window opened", "window", window, "again", "true")
+		log.working("window opened", "window", window, "again", "true")
 	end
 end
 
 local function CloseWindow(window)
 	if not openWindows[window] then
-		ns.toolkit:Trace(ns.module, "window closed", "window", window, "was_open", "false")
+		log.working("window closed", "window", window, "was_open", "false")
 		return
 	end
 	openWindows[window] = nil
@@ -119,7 +120,7 @@ local function CloseWindow(window)
 		closeToken = closeToken + 1
 		local token = closeToken
 		closing[window] = token
-		ns.toolkit:Trace(ns.module, "window closed", "window", window, "waits", "items_loading")
+		log.working("window closed", "window", window, "waits", "items_loading")
 		C_Timer.After(DEFERRED_WAIT, function() EndClosing(window, token) end)
 		return
 	end
@@ -197,17 +198,17 @@ local function Note(bucket, id, window)
 	if bucket == "recipes" then
 		window = window or Target()
 		if not window then
-			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "no_window")
+			log.working("recipe seen", "id", id, "counted", "false", "reason", "no_window")
 		elseif window == LATE then
-			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "answered_late")
+			log.working("recipe seen", "id", id, "counted", "false", "reason", "answered_late")
 		elseif SourceKnown(id) then
 			-- Its source line already said it: a recipe bought from a vendor lands in the bags right after.
-			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "source_known")
+			log.working("recipe seen", "id", id, "counted", "false", "reason", "source_known")
 		elseif ns.HasProfession(id) then
 			counts[window] = (counts[window] or 0) + 1
-			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "window", window)
+			log.working("recipe seen", "id", id, "window", window)
 		else
-			ns.toolkit:Trace(ns.module, "recipe seen", "id", id, "counted", "false", "reason", "other_profession")
+			log.working("recipe seen", "id", id, "counted", "false", "reason", "other_profession")
 		end
 	end
 	QueueRefresh()
@@ -284,9 +285,7 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 		at = at + 1
 		if debugprofilestop() - stepStart >= SHOWN_STEP_MS then break end
 	end
-	--@debug@
-	ns.PerfMs("heard shown profession step", debugprofilestop() - stepStart)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "heard shown profession step", stepStart)
 	if at <= count then
 		RunNextFrame(function() ReadShownStep(run, ids, at, started, learned, missing) end)
 	else
@@ -303,7 +302,7 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 				shownPending, gaveUp = nil, true
 			end
 		end
-		ns.toolkit:Trace(ns.module, "shown profession", "recipes", count, "learned", learned, "missing", missing, "next", gaveUp and "given_up" or missing > 0 and "reread" or "done", "ms", debugprofilestop() - started)
+		log.working("shown profession", "recipes", count, "learned", learned, "missing", missing, "next", gaveUp and "given_up" or missing > 0 and "reread" or "done", "ms", debugprofilestop() - started)
 		if shownPending and shownAgain then QueueShown() end
 	end
 end
@@ -373,7 +372,7 @@ local function NoteSeenItem(itemID, loadAnswered, silent)
 		ns.db.pendingItems[itemID] = ns.db.pendingItems[itemID] or {}
 		itemAttempts[itemID] = (itemAttempts[itemID] or 0) + 1
 		if itemAttempts[itemID] >= ns.MAX_ITEM_ATTEMPTS then
-			ns.toolkit:Trace(ns.module, "item skipped", "id", itemID, "attempts", itemAttempts[itemID], "reason", "no_answer")
+			log.beta("item skipped", "id", itemID, "attempts", itemAttempts[itemID], "reason", "no_answer")
 		end
 		if window then
 			deferred[itemID] = window -- read again when its data loads, for the window that saw it
@@ -415,7 +414,7 @@ local function ReadBank()
 			end
 		end
 	end
-	ns.toolkit:Trace(ns.module, "bank read", "containers", #containers, "items", items, "recipe_items", recipes)
+	log.working("bank read", "containers", #containers, "items", items, "recipe_items", recipes)
 end
 
 -- The tab on screen, read as its items arrive. The client holds a tab only once the window asks for it,
@@ -432,7 +431,7 @@ local function ReadGuildBank()
 			if NoteSeenItem(itemID) then recipes = recipes + 1 end
 		end
 	end
-	ns.toolkit:Trace(ns.module, "guild bank read", "tab", tab, "items", items, "recipe_items", recipes)
+	log.working("guild bank read", "tab", tab, "items", items, "recipe_items", recipes)
 end
 
 -- Moving a stack or opening a tab sends several changes: one read answers them all, and a window that closes first is read
@@ -489,9 +488,7 @@ local function ReadBrowseStep(walk, whole)
 		walk.at = walk.at + 1
 		if not whole and debugprofilestop() - started >= BROWSE_STEP_MS then break end
 	end
-	--@debug@
-	ns.PerfMs("heard browse step", debugprofilestop() - started)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "heard browse step", started)
 	if walk.at <= #results then
 		RunNextFrame(function() ReadBrowseStep(walk) end)
 	else
@@ -520,11 +517,11 @@ local handlers = {
 		local unasked = not window and itemAttempts[itemID] ~= nil and not itemsDone[itemID]
 		if loaded and late[itemID] and not window then
 			-- How long past its window's line the item answered: the measure for DEFERRED_WAIT.
-			ns.toolkit:Trace(ns.module, "item late", "id", itemID, "after_s", GetTime() - late[itemID])
+			log.working("item late", "id", itemID, "after_s", GetTime() - late[itemID])
 			late[itemID] = nil
 			NoteSeenItem(itemID, true, true)
 		elseif loaded and (window or unasked) then
-			if unasked then ns.toolkit:Trace(ns.module, "item late", "id", itemID, "reread", "true") end
+			if unasked then log.working("item late", "id", itemID, "reread", "true") end
 			NoteSeenItem(itemID, true, unasked)
 		elseif window then
 			deferred[itemID] = nil -- never answers
@@ -535,7 +532,7 @@ local handlers = {
 	end,
 	NEW_RECIPE_LEARNED = function(recipeID)
 		if type(recipeID) == "number" and ns.NoteKnown(recipeID) then
-			ns.toolkit:Trace(ns.module, "recipe learned", "id", recipeID)
+			log.working("recipe learned", "id", recipeID)
 		end
 	end,
 	BAG_UPDATE_DELAYED = ReadBags,
@@ -546,7 +543,7 @@ local handlers = {
 		for _, since in pairs(late) do
 			count, longest = count + 1, math.max(longest, GetTime() - since)
 		end
-		if count > 0 then ns.toolkit:Trace(ns.module, "items never answered", "count", count, "longest_wait_s", longest) end
+		if count > 0 then log.working("items never answered", "count", count, "longest_wait_s", longest) end
 	end,
 	PLAYER_ENTERING_WORLD = function()
 		HookBagFrames()

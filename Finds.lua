@@ -1,5 +1,6 @@
 local _, ns = ...
 local L = ns.L
+local log = ns.module.log
 local wire = ns.toolkit.wire
 
 -- Recipe Vacuum's row shape for the toolkit's share: what a row says, what makes it valid,
@@ -216,7 +217,7 @@ function ns.SayShared()
 	news.sources, news.traced, news.batches = 0, 0, 0
 	-- Friends' finds the list does not show are kept without a word.
 	if sources == 0 or ns.options.alertLevel == ns.ALERT.OFF or not ns.toolkit.TakesFriends(ns.options) then return end
-	ns.toolkit:Trace(ns.module, "share alert", "sources", sources, "traced", traced, "batches", batches)
+	log.working("share alert", "sources", sources, "traced", traced, "batches", batches)
 	local voice = ns.voice
 	if traced > 0 then
 		ns.toolkit:Say(ns.module, traced == 1 and sources > 1 and voice.sharedLocatedOne or voice.sharedLocated, sources, traced)
@@ -350,7 +351,7 @@ local function MergeFinds(rows, reporter)
 		end
 		changed = changed or before
 	end
-	if capped > 0 then ns.toolkit:Trace(ns.module, "sources capped", "rows", capped, "limit", MAX_SHARED_SOURCES) end
+	if capped > 0 then log.beta("sources capped", "rows", capped, "limit", MAX_SHARED_SOURCES) end
 	if sources > 0 then
 		news.sources, news.traced, news.batches = news.sources + sources, news.traced + traced, news.batches + 1
 	end

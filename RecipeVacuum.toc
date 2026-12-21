@@ -40,5 +40,7 @@ List.lua
 Details.lua
 Panel.lua
 
+#@debug@
 LayoutViews.lua
 Troubleshooting.lua
+#@end-debug@

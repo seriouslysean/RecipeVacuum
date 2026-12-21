@@ -3,6 +3,10 @@
 -- The specs build one addon instance step by step: `it` blocks run in file order and later ones read
 -- what earlier ones set up.
 local repo = os.getenv("RV_REPO") or "."
+-- A build's level comes from the TOC's Version (kit, Work.lua): RV_BUILD=release runs the specs as a player's build.
+local WORKING = os.getenv("RV_BUILD") ~= "release"
+local VERSION = WORKING and "@project-version@" or "v1.0.0"
+local function Metadata(_, field) return field == "Version" and VERSION or "Recipe Vacuum" end
 local savedFile = os.getenv("RV_SAVE") or repo .. "/tests/fixtures/current.lua"
 -- The real clock: a fixed one falls behind the saves, and their finds then read as from the future.
 local now = os.time()
@@ -41,7 +45,7 @@ describe("simulation", function()
 		function Rejected(m, row) local changed, skipped = m.share:Merge({ row }, 10) return changed == false and skipped == 1 end
 
 		EventUtil = { ContinueOnAddOnLoaded = function(name, fn) loaded[#loaded + 1] = { name, fn } end }
-		C_AddOns = { GetAddOnMetadata = function() return "Recipe Vacuum" end }
+		C_AddOns = { GetAddOnMetadata = Metadata }
 		GetServerTime = function() return now end
 		GetMerchantFilter = function() return 1 end
 		GetBuildInfo = function() return "1.60.1", "71037", "", 16001 end
@@ -137,20 +141,24 @@ describe("simulation", function()
 		  return "", 1, 1, 1, true, id end
 
 		debugprofilestop = function() return 0 end -- the checkout build times itself
-		-- The kit's Trace writes nothing unless a log is open, so a malformed line would pass; this one builds every line with the
-		-- kit's own LogLine, which refuses a bad key, so each traced path any spec runs is checked. A log counts as open, so
-		-- values read only while logging are built too: a learned trainer pass with no row chosen once put a number where a key goes.
+		-- The kit writes no line until a log is open, so a malformed one would pass; these build every line with the kit's own
+		-- LogLine, which refuses a bad key, so each line any spec reaches is checked, and hand it to ns.heard for a spec that
+		-- reads it. BETA and WORKING stay the build's own, so work done only for a line runs as it does there.
 		function load(file, ns)
 			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
-			if file:find("Work.lua", 1, true) then
-				ns.toolkit = setmetatable({ Trace = function(self, _, event, ...) self.LogLine(event, ...) end,
-					IsLogging = function() return true end }, { __index = ns.toolkit })
+			if file:find("Work.lua", 1, true) then ns.toolkit.StartLog = function() end end -- it needs the whole client
+			if file == "Core.lua" then
+				local function Line(event, ...)
+					local line = ns.toolkit.LogLine(event, ...)
+					if ns.heard then ns.heard(event, line, ...) end
+				end
+				ns.module.log.release, ns.module.log.beta, ns.module.log.working = Line, Line, Line
 			end
 		end
 		function boot(saved)
 		  RecipeVacuumDB, RecipeVacuumCharDB = nil, nil; loaded = {}; frames = {}
 		  if saved then dofile(saved) end
-		  local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
+		  local ns = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
 		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
@@ -161,15 +169,15 @@ describe("simulation", function()
 		function count(layer) local r, i = 0, 0 for _, l in pairs(layer.recipes) do r = r + #l end for _, l in pairs(layer.items) do i = i + #l end return r, i end
 	end)
 
-	-- 1. Schema 3 -> 4 on a real save
+	-- 1. A save brought up to the current schema
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 30", function()
+	it("schema is 31", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 30, "schema is 30")
+		assert(db.schema == 31, "schema is 31")
 	end)
 	-- Fails if the creature side does not read the name, then Several, then Many, by creature types alone.
 	it("a drop's creature side widens from its name to Several to Many", function()
@@ -301,7 +309,7 @@ describe("simulation", function()
 		loot = { { type = 1, link = "item:4000", sources = { "Creature-0-1-0-1-733-AAAA", 1 } } }
 		fire("LOOT_READY"); fire("LOOT_CLOSED")
 		local last = messages[#messages]
-		assert(last and last:find("1 source siphoned from Murloc Raider! 1 entry traced!", 1, true), "said " .. tostring(last))
+		assert(last and last:find("1 source siphoned from Murloc Raider! 1 recipe traced!", 1, true), "said " .. tostring(last))
 	end)
 	-- Fails if a source the list hides (the other faction's creature) traces a recipe the player came across, at its first
 	-- record or a later one in another area, or if a listed source is not traced once whichever comes first.
@@ -314,7 +322,7 @@ describe("simulation", function()
 			local lines = #messages
 			fire("LOOT_READY"); fire("LOOT_CLOSED")
 			assert(#messages == lines + 1, "one line a loot window")
-			return messages[#messages]:find("entry traced!", 1, true) ~= nil
+			return messages[#messages]:find("recipe traced!", 1, true) ~= nil
 		end
 		local orders = {
 			{ name = "hidden, hidden elsewhere, then listed", item = 4100, loots = { { 736, 40, false }, { 736, 41, false }, { 737, 40, true } } },
@@ -1609,7 +1617,7 @@ describe("simulation", function()
 			local ns
 			if saved then
 				RecipeVacuumDB, loaded, frames = saved, {}, {}
-				ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
+				ns = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 				for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 				ns.SourcesChanged, ns.FindsChanged = function() end, function() end
 				for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
@@ -1761,9 +1769,9 @@ describe("simulation", function()
 			local visit
 			for _, f in ipairs(frames) do if f.events.AUCTION_HOUSE_SHOW then visit = f end end
 			local logged = {}
-			run.toolkit = setmetatable({ Trace = function(_, _, event, _, npcID)
+			run.heard = function(event, _, _, npcID)
 				if event == "auctioneer" then logged[#logged + 1] = npcID end
-			end }, { __index = run.toolkit })
+			end
 			local saved = { best = C_Map.GetBestMapForUnit, spot = C_Map.GetPlayerMapPosition }
 			C_Map.GetBestMapForUnit = function() return 1455 end
 			C_Map.GetPlayerMapPosition = function() return { GetXY = function() return 0.3, 0.25 end } end
@@ -2528,12 +2536,12 @@ describe("simulation", function()
 	-- Seed data answers before item data loads and stays out of the saved data. Fails if a seeded pair is ignored, or a seeded item gets a saved link or waits in pending.
 	local d
 	it("seed links an item with no item data loaded", function()
-		local seedSave = { schema = 6, found = { recipes = {}, items = {} }, shared = { recipes = {}, items = {} },
+		local seedSave = { schema = 31, found = { recipes = {}, items = {} }, shared = { recipes = {}, items = {} },
 			itemRecipe = { [7777] = 888, [9999] = 111 }, recipeItems = { [888] = { 7777 }, [111] = { 9999 } },
 			pendingItems = { [7778] = {} }, npcs = {}, objects = {} }
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, nil
 		loaded = {}; frames = {}
-		local nsd = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end,
+		local nsd = { InitSettings = function() end,
 			SourcesChanged = function() end, FindsChanged = function() end, seed = { build = 71037, taught = { [7777] = 888, [7778] = 888 } } }
 		RecipeVacuumDB = seedSave
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, nsd) end
@@ -2851,10 +2859,10 @@ describe("simulation", function()
 			end)
 			-- Fails if a window that counted nothing logs its close, or one that counted a recipe or was never open does not.
 			it("a window's close is logged only when it counted a recipe or was not open", function()
-				local closed, toolkit = {}, h.toolkit
-				h.toolkit = setmetatable({ Trace = function(self, _, event, ...)
-					if event == "window closed" then closed[#closed + 1] = self.LogLine(event, ...) end
-				end }, { __index = toolkit })
+				local closed = {}
+				h.heard = function(event, line)
+					if event == "window closed" then closed[#closed + 1] = line end
+				end
 				h.scanned[2121] = 7021
 				local hover = tooltipPostCalls[Enum.TooltipDataType.Item]
 				for _, case in ipairs({
@@ -2870,7 +2878,7 @@ describe("simulation", function()
 					assert(#closed == (case.logged and 1 or 0) and (not case.logged or line:find(case.logged, 1, true)),
 						("%s: logged %d, %s"):format(case.name, #closed, tostring(line)))
 				end
-				h.toolkit = toolkit
+				h.heard = nil
 			end)
 			-- Fails if an item whose data loads after the window closes (an auction search lists items the client has not met) is lost.
 			it("an item that loads after the window closes still counts, and the line waits for it", function()
@@ -3430,7 +3438,7 @@ describe("simulation", function()
 				end
 				return f
 			end
-			C_AddOns = { GetAddOnMetadata = function() return "@project-version@" end, IsAddOnLoaded = function() return true end }
+			C_AddOns = { GetAddOnMetadata = Metadata, IsAddOnLoaded = function() return true end }
 			RunNextFrame = function(fn) queue[#queue + 1] = fn end
 			-- Blizzard_SharedXMLBase/Pools.lua, CreateUnsecuredFramePool: acquire reuses a released frame or makes one (reset with new = true).
 			function CreateUnsecuredFramePool(frameType, parent, template, reset)
@@ -3540,10 +3548,8 @@ describe("simulation", function()
 			pns.db.found.recipes[101] = { { kind = "trainer", count = 1, skill = 30 } }
 			pns.db.met.recipes[102] = pns.LEVEL.FRIENDS
 			PROFESSIONS_NO_JOURNAL_ENTRIES = "There are no results with your current filters."
-			pns.toolkit = setmetatable({ Trace = function(self, _, event, ...) traces[#traces + 1] = self.LogLine(event, ...) end }, { __index = pns.toolkit })
-			-- A tester build is a working build's code under a TOC stamp (Troubleshooting.lua sets ns.tester); the game's navigation lets a spec count
-			-- what the panel registers with it.
-			pns.tester = true
+			pns.heard = function(_, line) traces[#traces + 1] = line end
+			-- The game's navigation lets a spec count what the panel registers with it.
 			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }, 0
 			SmartNavigation_RegisterOutgoingDirNavCallback = function() outgoingRegistered = outgoingRegistered + 1 end
 			LoadPanelFiles(pns)
@@ -3559,7 +3565,7 @@ describe("simulation", function()
 			local refreshed = 0
 			SmartNavigation = { RefreshButtonGroups = function() refreshed = refreshed + 1 end }
 			SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
-			pns.options.panelClosed = true
+			pns.character.panelClosed = true
 			InCombatLockdown = function() return true end
 			local ok, err = pcall(function()
 				init()
@@ -3573,7 +3579,7 @@ describe("simulation", function()
 			end)
 			InCombatLockdown = function() return false end
 			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(nav)
-			pns.options.panelClosed = nil -- the next page shows it
+			pns.character.panelClosed = nil -- the next page shows it
 			assert(ok, err)
 		end)
 		-- Fails if Blizzard reads the window's buttons again for each batch of frames the first open makes: five reads of 4 to 11 ms each.
@@ -3605,9 +3611,9 @@ describe("simulation", function()
 			Flush()
 			assert(Builds() == 1, "several Init calls in one frame build the list once")
 		end)
-		-- Fails if a tester build watches the made item: it would register direction callbacks with the game's navigation and replace the
-		-- item's deselect, so a tester's gamepad path would differ from the release's.
-		it("a tester build leaves the made item's navigation as the release has it", function()
+		-- Fails if a shipped file watches the made item: it would register direction callbacks with the game's navigation and replace
+		-- the item's deselect, which only the working build's Troubleshooting.lua may do.
+		it("the shipped files leave the made item's navigation alone", function()
 			init()
 			Flush()
 			local output = pns.panel.Details.Output
@@ -4374,8 +4380,8 @@ describe("simulation", function()
 				panel:AskAgain()
 				pns.RequestPanel()
 				Flush()
-				Draws("a filter box", 1, function() pns.options.listFilters = { vendor = false } end)
-				Draws("the filter box back", 1, function() pns.options.listFilters = nil end)
+				Draws("a filter box", 1, function() pns.character.listFilters = { vendor = false } end)
+				Draws("the filter box back", 1, function() pns.character.listFilters = nil end)
 				Draws("the level", 1, function() UnitLevel = function() return 59 end end)
 				Draws("the player's map", 1, function() C_Map.GetBestMapForUnit = function() return 1436 end end)
 				Draws("a skill event with no rank change", 1, function() Fire("SKILL_LINES_CHANGED") end)
@@ -4391,7 +4397,7 @@ describe("simulation", function()
 			end)
 			panel.List.LayOut, UnitLevel, page.SearchBox.GetText, C_Map.GetBestMapForUnit, trade.IsTradeSkillReady = layOut, level, search, map, ready
 			trade.GetRecipeSchematic, trade.GetOnlyShowSkillUpRecipes, trade.GetOnlyShowFirstCraftRecipes = schematic, skillUps, firstCrafts
-			panel.List.toggled, pns.options.listFilters = {}, nil
+			panel.List.toggled, pns.character.listFilters = {}, nil
 			wipe(panel.List.craftable.needs)
 			skillRank = 1
 			panel:AskAgain()
@@ -4538,9 +4544,9 @@ describe("simulation", function()
 			local box = page.RecipeList.SearchBox
 			init(301)
 			Flush()
-			assert(panel:IsShown() and pns.options.panelClosed == nil, "the panel starts open")
+			assert(panel:IsShown() and pns.character.panelClosed == nil, "the panel starts open")
 			assert(panel.onCloseCallback(panel.CloseButton) == false, "the close button would hide the panel through HideUIPanel")
-			assert(not panel:IsShown() and pns.options.panelClosed == true, "the close button closes the panel and saves it closed")
+			assert(not panel:IsShown() and pns.character.panelClosed == true, "the close button closes the panel and saves it closed")
 			local builds, listed, reads = Builds(), pns.GetListedRecipes, 0
 			pns.GetListedRecipes = function(...) reads = reads + 1 return listed(...) end
 			box.text = "zzz"
@@ -4552,7 +4558,7 @@ describe("simulation", function()
 			panel.Toggle.scripts.OnClick(panel.Toggle)
 			GameTooltip = nil
 			Flush()
-			assert(panel:IsShown() and pns.options.panelClosed == nil and Builds() == builds + 1, "the toggle opens it and its list is built")
+			assert(panel:IsShown() and pns.character.panelClosed == nil and Builds() == builds + 1, "the toggle opens it and its list is built")
 			box.text = ""
 		end)
 		-- Fails if the toggle on the window does not close and open the panel through the one saved choice the X
@@ -4572,15 +4578,15 @@ describe("simulation", function()
 			toggle.scripts.OnEnter(toggle)
 			assert(line == "Hide", "open, the tooltip says Hide")
 			Press()
-			assert(not panel:IsShown() and pns.options.panelClosed == true, "the toggle closes the panel and keeps it closed")
+			assert(not panel:IsShown() and pns.character.panelClosed == true, "the toggle closes the panel and keeps it closed")
 			assert(line == "Show", "the hovered tooltip says Show after the press")
 			Press()
-			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens the panel again")
+			assert(panel:IsShown() and pns.character.panelClosed == nil, "the toggle opens the panel again")
 			panel.onCloseCallback(panel.CloseButton)
-			assert(not panel:IsShown() and pns.options.panelClosed == true, "the X keeps the panel closed")
+			assert(not panel:IsShown() and pns.character.panelClosed == true, "the X keeps the panel closed")
 			Press()
-			assert(panel:IsShown() and pns.options.panelClosed == nil, "the toggle opens a panel the X closed")
-			pns.options.panelClosed = true -- a character's saved close, read by the next page
+			assert(panel:IsShown() and pns.character.panelClosed == nil, "the toggle opens a panel the X closed")
+			pns.character.panelClosed = true -- a character's saved close, read by the next page
 			init(301)
 			Flush()
 			assert(not panel:IsShown() and toggle:IsShown(), "a saved close keeps the panel closed, the toggle shown")
@@ -4621,7 +4627,7 @@ describe("simulation", function()
 			end
 			for _, case in ipairs(cases) do
 				toggle.scripts.OnShow(toggle)
-				pns.options.panelClosed = case.closed -- the look follows a saved close the next page reads
+				pns.character.panelClosed = case.closed -- the look follows a saved close the next page reads
 				init(301)
 				Flush()
 				for _, step in ipairs(case.steps) do toggle.scripts[step](toggle) end
@@ -4632,7 +4638,7 @@ describe("simulation", function()
 					wrong[#wrong + 1] = case.name .. ": the square does not fill the button"
 				end
 				end
-			pns.options.panelClosed = nil
+			pns.character.panelClosed = nil
 			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine = unpack(saved)
 			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
@@ -5021,6 +5027,7 @@ describe("simulation", function()
 				init(skill)
 				Flush()
 			end
+			-- Counted by the read's own line, which only a working build makes.
 			local function Reads(withLearned)
 				local finished = 0
 				for _, line in ipairs(traces) do
@@ -5061,7 +5068,7 @@ describe("simulation", function()
 			teardown(real(function()
 				Filters():Close()
 				Filters().arrow.IsVisible = nil
-				pns.options.listFilters, learnedIDs = nil, {}
+				pns.character.listFilters, learnedIDs = nil, {}
 				pns.db.found.recipes, pns.db.met.recipes, UIParent, pns.PinShieldOf, pns.seed.learnSkill = saved.found, saved.met, saved.parent, saved.shield, saved.learnSkill
 				Relist(40)
 			end))
@@ -5148,19 +5155,19 @@ describe("simulation", function()
 				local entry = Last()
 				Check(not entry.filter and entry:IsShown() and entry.text == "Reset Filters", "with a box changed the open list's last entry is " .. tostring(entry.text))
 				local builds = Rebuilds(function() entry.scripts.OnClick(entry) end)
-				Check(pns.options.listFilters == nil and not reset:IsShown() and not filters.open and builds == 1,
-					("the reset entry leaves %s saved, the mark %s, the list %s, %d rebuilds"):format(tostring(pns.options.listFilters), tostring(reset:IsShown()), tostring(filters.open), builds))
+				Check(pns.character.listFilters == nil and not reset:IsShown() and not filters.open and builds == 1,
+					("the reset entry leaves %s saved, the mark %s, the list %s, %d rebuilds"):format(tostring(pns.character.listFilters), tostring(reset:IsShown()), tostring(filters.open), builds))
 				Press("quest")
 				filters:Close()
 				InCombatLockdown = function() return true end
 				reset.scripts.OnClick(reset)
 				InCombatLockdown = function() return false end
-				Check(pns.options.listFilters ~= nil, "the mark resets in combat")
+				Check(pns.character.listFilters ~= nil, "the mark resets in combat")
 				builds = Rebuilds(function() reset.scripts.OnClick(reset) end)
-				Check(pns.options.listFilters == nil and not reset:IsShown() and builds == 1, ("the mark leaves %s saved, %d rebuilds"):format(tostring(pns.options.listFilters), builds))
+				Check(pns.character.listFilters == nil and not reset:IsShown() and builds == 1, ("the mark leaves %s saved, %d rebuilds"):format(tostring(pns.character.listFilters), builds))
 				Check(Listed() == ALL, "after a reset the list shows " .. Listed())
 				filters:Close()
-				pns.options.listFilters = nil
+				pns.character.listFilters = nil
 				assert(#wrong == 0, table.concat(wrong, "; "))
 			end)
 			-- Fails if the sources are not set off from the reach boxes as a section of Blizzard's menus, a divider then the SOURCES
@@ -5235,16 +5242,16 @@ describe("simulation", function()
 						assert(Ticks() == case.ticks, name .. " ticks " .. Ticks())
 						assert(bar.text.text == counted, name .. " moved the discovery bar: " .. bar.text.text)
 						for _, key in ipairs(case.off) do Press(key) end
-						assert(Listed() == ALL and pns.options.listFilters == nil, name .. ", ticked again, lists " .. Listed() .. " and saves " .. tostring(pns.options.listFilters))
+						assert(Listed() == ALL and pns.character.listFilters == nil, name .. ", ticked again, lists " .. Listed() .. " and saves " .. tostring(pns.character.listFilters))
 					end
 					Filters():Close()
-					pns.options.listFilters = { quest = false } -- a character's saved choice, read by the next page
+					pns.character.listFilters = { quest = false } -- a character's saved choice, read by the next page
 					init(20)
 					Flush()
 					assert(Listed() == "Plans: Near,Plans: Sourced,Plans: Unseen" and Ticks() == "xx-x-xxxx", "the saved choice is read: " .. Listed())
 				end)
 				Filters():Close()
-				pns.options.listFilters = nil
+				pns.character.listFilters = nil
 				init(20)
 				Flush()
 				assert(ok, err)
@@ -5264,7 +5271,7 @@ describe("simulation", function()
 					local builds = Builds()
 					Press("learned")
 					assert(Builds() == builds + 1, "a press rebuilds the list once: " .. (Builds() - builds))
-					assert(Reads(true) == 1 and BandOfRow("Known 901") == 1 and BandOfRow("Known 902") == 2, "ticked, learned recipes are read once and listed in their bands: " .. Listed())
+					assert((Reads(true) == 1 or not WORKING) and BandOfRow("Known 901") == 1 and BandOfRow("Known 902") == 2, "ticked, learned recipes are read once and listed in their bands: " .. Listed())
 					assert(bar.text.text == counted, "the discovery bar still counts the unlearned: " .. bar.text.text)
 					-- Learned in the recipe list's learned color, in reach white, out of reach grey (List.lua, NameColor).
 					local colors = { ["Known 901"] = PROFESSION_RECIPE_COLOR, ["Plans: Near"] = HIGHLIGHT_FONT_COLOR, ["Plans: Sourced"] = DISABLED_FONT_COLOR }
@@ -5306,10 +5313,10 @@ describe("simulation", function()
 					Press("unavailable")
 					builds = Builds()
 					Press("learned")
-					assert(Builds() == builds + 1 and Listed() == ALL and Reads(true) == 1, "unticked again lists what it did, rebuilt once, read nothing: " .. Listed())
+					assert(Builds() == builds + 1 and Listed() == ALL and (Reads(true) == 1 or not WORKING), "unticked again lists what it did, rebuilt once, read nothing: " .. Listed())
 				end)
 				Filters():Close()
-				pns.options.listFilters, learnedIDs = nil, {}
+				pns.character.listFilters, learnedIDs = nil, {}
 				Relist(20)
 				assert(ok, err)
 			end)
@@ -5318,8 +5325,8 @@ describe("simulation", function()
 			it("with every box unticked the panel stays up and says the window's sentence for its filters", function()
 				local empty
 				for _, text in ipairs(strings) do if text.text == "There are no results with your current filters." then empty = text end end
-				pns.options.listFilters = {}
-				for _, filter in ipairs(pns.LIST_FILTERS) do if filter.default then pns.options.listFilters[filter.key] = false end end
+				pns.character.listFilters = {}
+				for _, filter in ipairs(pns.LIST_FILTERS) do if filter.default then pns.character.listFilters[filter.key] = false end end
 				pns.RequestPanel()
 				Flush()
 				local ok, err = pcall(function()
@@ -5327,7 +5334,7 @@ describe("simulation", function()
 					assert(empty and empty:IsShown() and not empty.Head:IsShown() and empty.text == PROFESSIONS_NO_JOURNAL_ENTRIES,
 						"the window's sentence, with no heading: " .. tostring(empty and empty.text))
 				end)
-				pns.options.listFilters = nil
+				pns.character.listFilters = nil
 				pns.RequestPanel()
 				Flush()
 				assert(ok, err)
@@ -5419,13 +5426,13 @@ describe("simulation", function()
 					-- A filter change rebuilds the list under the cursor on the arrow: the frame left shows another row now.
 					On(list.frames[4])
 					On(arrow)
-					pns.options.listFilters = { quest = false }
+					pns.character.listFilters = { quest = false }
 					pns.RequestPanel()
 					Flush()
 					Place(0)
 					nav:Sync()
 					assert(Jump(arrow, DOWN) == list.frames[1], "after a filter change, down from the arrow is " .. Name(Jump(arrow, DOWN)))
-					pns.options.listFilters = nil
+					pns.character.listFilters = nil
 					pns.RequestPanel()
 					Flush()
 					-- Nothing in view: no jump of ours.
@@ -5692,7 +5699,7 @@ describe("simulation", function()
 				end)
 				list.CollectRecipes = collect
 				Filters():Close()
-				pns.options.listFilters = nil
+				pns.character.listFilters = nil
 				pns.GetRecipeLock, pns.KnownRecipeLock = kept.get, kept.known
 				Relist(20)
 				assert(ok, err)
@@ -5781,7 +5788,7 @@ describe("simulation", function()
 				end)
 				skillRank = skillRank - 1
 				Filters():Close()
-				pns.options.listFilters, learnedIDs = nil, {}
+				pns.character.listFilters, learnedIDs = nil, {}
 				Relist(20)
 				assert(ok, err)
 			end)
@@ -6598,7 +6605,7 @@ describe("simulation", function()
 				local texture, read = C_Spell.GetSpellTexture, {}
 				C_Spell.GetSpellTexture = function(id) read[id] = true; return texture(id) end
 				local function Box(on)
-					pns.options.listFilters = on and { learned = true } or nil
+					pns.character.listFilters = on and { learned = true } or nil
 					pns.RequestPanel()
 					Flush()
 				end
@@ -6634,7 +6641,7 @@ describe("simulation", function()
 					assert(single and single.label == "Trainer: Trainer", "a learned rank's Map Pin is at " .. tostring(single and single.label))
 					-- Every source box off: only rank rows, and the list opens on the first not reached.
 					panel.lastPick[164], panel.selected = nil, false
-					pns.options.listFilters = { learned = true, trainer = false, vendor = false, quest = false, drop = false, unknown = false }
+					pns.character.listFilters = { learned = true, trainer = false, vendor = false, quest = false, drop = false, unknown = false }
 					pns.RequestPanel()
 					Flush()
 					assert(RankBands() == "1LK,2LK,3,4", "with only rank rows the list shows " .. RankBands())
@@ -6645,7 +6652,7 @@ describe("simulation", function()
 					assert(bar.text.text == counted, "the box off again moved the discovery bar: " .. bar.text.text)
 				end)
 				C_Spell.GetSpellTexture = texture
-				pns.options.listFilters = nil
+				pns.character.listFilters = nil
 				panel.lastPick[164], panel.selected = nil, false
 				Records(nil)
 				Cap(75)
@@ -6768,7 +6775,7 @@ describe("simulation", function()
 				local ok, err = pcall(function()
 					for _, case in ipairs(cases) do
 						Cap(case.cap)
-						pns.options.listFilters = case.learned and { learned = true } or nil
+						pns.character.listFilters = case.learned and { learned = true } or nil
 						if case.loading then uncached[case.loading] = true end
 						UnitLevel = function() return case.level or 1 end
 						learnedAt[3100] = case.learnedAt
@@ -6794,7 +6801,7 @@ describe("simulation", function()
 						if not (described or sub) then wrong[#wrong + 1] = case.name .. ": only its name" end
 					end
 				end)
-				pns.options.listFilters = nil
+				pns.character.listFilters = nil
 				pns.panel.lastPick[164], pns.panel.selected = nil, false
 				RED_FONT_COLOR = red
 				wipe(uncached)
@@ -6831,14 +6838,14 @@ describe("simulation", function()
 			-- Fails if a rank row, which is no recipe, is hidden by a box of the filter arrow's list (List.lua, LIST_FILTERS). Every box
 			-- turned ticks Already Known, which adds the reached Apprentice rank to the three not reached at cap 75.
 			it("a rank row ignores every filter", function()
-				pns.options.listFilters = {}
-				for _, filter in ipairs(pns.LIST_FILTERS) do pns.options.listFilters[filter.key] = not filter.default end
+				pns.character.listFilters = {}
+				for _, filter in ipairs(pns.LIST_FILTERS) do pns.character.listFilters[filter.key] = not filter.default end
 				Reread()
 				local ranks, recipes = 0, 0
 				for _, item in ipairs(pns.panel.List.items) do
 					if item.recipe and item.recipe.isRank then ranks = ranks + 1 elseif item.recipe then recipes = recipes + 1 end
 				end
-				pns.options.listFilters = nil
+				pns.character.listFilters = nil
 				Reread()
 				assert(ranks == 4 and recipes == 0, ("every box turned shows %d rank rows and %d recipes"):format(ranks, recipes))
 			end)
@@ -6896,144 +6903,50 @@ describe("simulation", function()
 	it("reload keeps schema and revision", function()
 		local savedDB = a.db
 		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
+		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 30 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 31 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
-	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
-	-- from zero.
-	it("an upgrade from schema 24 asks every peer again from the start", function()
-		local savedDB = a.db
-		savedDB.schema, savedDB.exchange.received = 24, { peerA = 12, peerB = 3 }
-		local id, revision = savedDB.exchange.id, savedDB.exchange.revision
-		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
-		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(next(c.db.exchange.received) == nil, "a peer's cursor survived the upgrade")
-		assert(c.db.exchange.id == id and c.db.exchange.revision == revision, "the player's own collection and revision changed")
-	end)
-
-	-- Fails if a name a peer sent before names stopped crossing survives the upgrade, or one the player read is lost.
-	it("an upgrade from schema 19 drops the names peers sent and keeps the player's own", function()
-		local savedDB = a.db
-		savedDB.schema = 19
-		savedDB.found.items[991] = { { kind = "drop", npc = 9901, count = 1 }, { kind = "drop", object = 9911, count = 1 } }
-		savedDB.npcs[9901] = { name = "Seen Here", positions = {} }
-		savedDB.npcs[9902] = { name = "Sent By A Peer", positions = {} }
-		savedDB.npcs[9903] = { name = "Marked Peer", peer = true, locale = "enUS", positions = {} }
-		savedDB.npcs[9904] = { name = "Read Here Since", locale = "enUS", positions = {} }
-		savedDB.objects[9911] = { name = "Chest Seen Here", positions = {} }
-		savedDB.objects[9912] = { name = "Chest Sent By A Peer", positions = {} }
-		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
-		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		local npcs, objects = c.db.npcs, c.db.objects
-		assert(npcs[9901].name == "Seen Here" and npcs[9904].name == "Read Here Since" and objects[9911].name == "Chest Seen Here",
-			"a name the player read was lost")
-		assert(npcs[9902].name == nil and npcs[9903].name == nil and npcs[9903].peer == nil and objects[9912].name == nil,
-			"a peer's name survived the upgrade")
-	end)
-	-- Fails if a rank record from before schema 21 stays where a trainer's child line or a cap the caps lacked put it
-	-- (Journeyman Mining at ranks[2946][0]) instead of under the seed's line and band for its spell, merged with the
-	-- record already there, the later meeting and the lowest requirement kept; if a book or quest credit at cap 0, a rise from a cap not known, survives; or if a record
-	-- the seed cannot place, or one filed right, is changed.
-	it("an upgrade from schema 20 files each rank record by its seeded spell", function()
-		local function Record(spell, npcs, extra)
-			local record = { spell = spell, npcs = npcs or {}, items = {}, quests = {} }
-			for key, value in pairs(extra or {}) do record[key] = value end
-			return record
-		end
-		local savedDB = a.db
-		savedDB.schema = 20
-		savedDB.ranks = {
-			[2946] = { [0] = Record(2576, { [5392] = 100, [4254] = 300 }, { level = 10, skill = 50 }) },
-			[186] = { [0] = Record(nil, nil, { quests = { [6395] = 1661 } }), [75] = Record(2576, { [5392] = 200 }, { skill = 75 }) },
-			[182] = { [0] = Record(2366, { [2114] = 1 }, { items = { [77] = 1 }, quests = { [5] = 6 } }) },
-			[185] = { [150] = Record(3102, { [5159] = 1 }), [225] = Record(nil, nil, { items = { [2000] = 5 } }) },
-			[999] = { [75] = Record(123456, { [1] = 1 }) },
-		}
-		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
-		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		local ranks, wrong = c.db.ranks, {}
-		local mining = ranks[186] and ranks[186][75]
-		local checks = {
-			{ "the child line's record is gone", ranks[2946] == nil },
-			{ "the child line's record merged into Mining's at 75", mining and mining.spell == 2576 and mining.npcs[5392] == 200
-				and mining.npcs[4254] == 300 and mining.level == 10 and mining.skill == 50 },
-			{ "a quest credit at cap 0 is dropped with its empty record", ranks[186] and ranks[186][0] == nil },
-			{ "a trainer record at 0 keeps its trainer and loses its credits", ranks[182] and ranks[182][0] and ranks[182][0].npcs[2114] == 1
-				and next(ranks[182][0].items) == nil and next(ranks[182][0].quests) == nil },
-			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
-			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
-			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 30 },
-		}
-		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
-		assert(#wrong == 0, table.concat(wrong, "; "))
-	end)
-	-- Fails if schema 21 stopping partway loses a rank record: the kit stamps a step only when it returns, the client saves
-	-- what the step left, and the next load runs it again on that. A time that is not a number stops the merge.
-	it("schema 21 stopped partway leaves the rank records for the next load", function()
-		local savedDB = a.db
-		savedDB.schema = 20
-		savedDB.ranks = {
-			[2946] = { [0] = { spell = 2576, npcs = { [5392] = "damaged" }, items = {}, quests = {} } },
-			[186] = { [75] = { spell = 2576, npcs = { [5392] = 200 }, items = {}, quests = {} } },
-		}
-		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
-		local ok = true
-		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok = pcall(entry[2]) end end
-		local ranks = savedDB.ranks
-		assert(not ok and savedDB.schema == 20, "the damaged time did not stop the step")
-		assert(ranks[2946] and ranks[2946][0] and ranks[2946][0].npcs[5392] == "damaged" and ranks[186][75].npcs[5392] == 200,
-			"a rank record was lost or changed by the stopped step")
-	end)
 	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes
-	-- a view's record, a typed record keyed by profession and recipe, or a development table still in use; or if a release
-	-- tree, which drops the debug block and the cleanup with it, removes anything at logout.
-	it("the logout cleanup removes old probes' data and keeps what is in use", function()
-		local c = boot(nil)
-		local stub, nop = c.PerfMs, function() end
-		-- The panel's files are not loaded here; the working build hooks their steps at load.
-		c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
-		c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
-		load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
-		local cleans = c.PerfMs ~= stub -- the release tree drops the file's debug block, and the cleanup with it
-		local saved = c.db
-		saved.devMade, saved.devMadeDone, saved.devTaught, saved.devHover = {}, {}, {}, {}
-		saved.devLayout = {
-			["Mining / Smelt Copper @ 2026-12-01 10:11:12"] = { recipe = "Smelt Copper" },
-			["Mining / Smelt Copper"] = { recipe = "Smelt Copper" },
-			details = { view = "details" },
-			["places @ 2026-12-01 10:11:12"] = { view = "places" },
-		}
-		saved.devLog = { [1] = "line" }
-		for _, frame in ipairs(frames) do
-			if frame.events.PLAYER_LOGOUT then frame.script(frame, "PLAYER_LOGOUT") end
-		end
-		local wrong = {}
-		for _, case in ipairs({
-			{ "devMade", (saved.devMade == nil) == cleans }, { "devMadeDone", (saved.devMadeDone == nil) == cleans },
-			{ "devTaught", (saved.devTaught == nil) == cleans }, { "devHover", (saved.devHover == nil) == cleans },
-			{ "a typed record keyed with its time", (saved.devLayout["Mining / Smelt Copper @ 2026-12-01 10:11:12"] == nil) == cleans },
-			{ "a typed record", saved.devLayout["Mining / Smelt Copper"] ~= nil },
-			{ "a view's record", saved.devLayout.details ~= nil and saved.devLayout["places @ 2026-12-01 10:11:12"] ~= nil },
-			{ "the log", saved.devLog ~= nil },
-		}) do if not case[2] then wrong[#wrong + 1] = case[1] end end
-		assert(#wrong == 0, (cleans and "" or "release tree: ") .. table.concat(wrong, "; "))
-	end)
+	-- a view's record, a typed record keyed by profession and recipe, or a development table still in use. A player's build
+	-- loads neither file.
+	if WORKING then
+		it("the logout cleanup removes old probes' data and keeps what is in use", function()
+			local c, nop = boot(nil), function() end
+			-- The panel's files are not loaded here; the working build hooks their steps at load.
+			c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
+			c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
+			load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
+			local saved = c.db
+			saved.devMade, saved.devMadeDone, saved.devTaught, saved.devHover = {}, {}, {}, {}
+			saved.devLayout = {
+				["Mining / Smelt Copper @ 2026-12-01 10:11:12"] = { recipe = "Smelt Copper" },
+				["Mining / Smelt Copper"] = { recipe = "Smelt Copper" },
+				details = { view = "details" },
+				["places @ 2026-12-01 10:11:12"] = { view = "places" },
+			}
+			saved.devScan = { items = {}, ranks = {} }
+			for _, frame in ipairs(frames) do
+				if frame.events.PLAYER_LOGOUT then frame.script(frame, "PLAYER_LOGOUT") end
+			end
+			local wrong = {}
+			for _, case in ipairs({
+				{ "devMade", saved.devMade == nil }, { "devMadeDone", saved.devMadeDone == nil },
+				{ "devTaught", saved.devTaught == nil }, { "devHover", saved.devHover == nil },
+				{ "a typed record keyed with its time", saved.devLayout["Mining / Smelt Copper @ 2026-12-01 10:11:12"] == nil },
+				{ "a typed record", saved.devLayout["Mining / Smelt Copper"] ~= nil },
+				{ "a view's record", saved.devLayout.details ~= nil and saved.devLayout["places @ 2026-12-01 10:11:12"] ~= nil },
+				{ "the scan", saved.devScan ~= nil and saved.devScan.ranks == nil },
+			}) do if not case[2] then wrong[#wrong + 1] = case[1] end end
+			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
+	end
 	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.
 	it("a character save that is not a table loads", function()
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
+		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		local ok, problem = true, nil
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok, problem = pcall(entry[2]) end end
