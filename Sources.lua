@@ -48,10 +48,15 @@ end
 
 local OTHER_FACTION = { Alliance = "Horde", Horde = "Alliance" }
 
+-- A quest read only at its turn-in has no giver, so its finisher speaks for it.
+function ns.SourceNPC(observation)
+	return observation.npc or observation.finisher
+end
+
 -- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
 -- Their vendor alone is shown when nothing else is (OtherFactionVendors).
 function ns.IsOtherFactionNPC(observation)
-	local npc, faction = ns.GetNPC(observation.npc), UnitFactionGroup("player")
+	local npc, faction = ns.GetNPC(ns.SourceNPC(observation)), UnitFactionGroup("player")
 	-- A peer's word of the NPC's faction counts only while friends' finds show, and never against a character of this
 	-- faction who dealt with them.
 	if npc and npc.factionUnverified and (observation.faction == faction or not ns.toolkit.TakesFriends(ns.options)) then return false end
