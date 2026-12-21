@@ -1333,7 +1333,23 @@ local function FinderPairs()
 	end
 end
 
+--@debug@
+-- Whether a second body's window can open before the first one closes, which lootRead would skip; once a session.
+local lootWindow, lootSkipSaid
+local function NoteLootWindow()
+	local first = Visible((GetLootSourceInfo(1)))
+	if lootRead and first and lootWindow and first ~= lootWindow and not lootSkipSaid then
+		lootSkipSaid = true
+		ns.toolkit:Trace(ns.module, "loot window skipped", "slots", (GetNumLootItems()))
+	end
+	if not lootRead then lootWindow = first end
+end
+--@end-debug@
+
 local function ReadLoot()
+	--@debug@
+	NoteLootWindow()
+	--@end-debug@
 	if lootRead or not ns.db or not ns.options.selfFound then
 		return
 	end

@@ -253,6 +253,8 @@ end
 -- The walk is sliced like the unlearned read, at least one recipe a frame.
 local shownPending
 local shownRun = 0 -- a newer profession shown ends the walk of an older one
+local shownWalking, shownAgain = false, false -- a list update during a walk asks for one more pass at its end
+local QueueShown
 local SHOWN_STEP_MS = 2
 -- Full passes whose missing count did not shrink. TRADE_SKILL_LIST_UPDATE repeats every few seconds,
 -- so at ns.MAX_ITEM_ATTEMPTS the walk ends, as an item that never answers does.
@@ -267,7 +269,10 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 	while at <= count do
 		-- The window closed or switched, or its data is reloading:
 		-- shownPending is still set, so the next update walks again.
-		if not C_TradeSkillUI.IsTradeSkillReady() then return end
+		if not C_TradeSkillUI.IsTradeSkillReady() then
+			shownWalking = false
+			return
+		end
 		local recipeInfo = C_TradeSkillUI.GetRecipeInfo(ids[at])
 		-- A table without its name is not loaded yet: not an answer.
 		if not (recipeInfo and recipeInfo.name) then
@@ -285,6 +290,7 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 	if at <= count then
 		RunNextFrame(function() ReadShownStep(run, ids, at, started, learned, missing) end)
 	else
+		shownWalking = false
 		-- Ids the list gained after the snapshot are not read yet either.
 		missing = missing + math.max(0, #C_TradeSkillUI.GetAllRecipeIDs() - count)
 		local gaveUp = false
@@ -298,6 +304,7 @@ local function ReadShownStep(run, ids, at, started, learned, missing)
 			end
 		end
 		ns.toolkit:Trace(ns.module, "shown profession", "recipes", count, "learned", learned, "missing", missing, "next", gaveUp and "given_up" or missing > 0 and "reread" or "done", "ms", debugprofilestop() - started)
+		if shownPending and shownAgain then QueueShown() end
 	end
 end
 
@@ -311,15 +318,23 @@ local function ReadShownProfession()
 		shownPending = nil
 		return
 	end
+	if shownWalking then
+		shownAgain = true
+		return
+	end
+	shownWalking, shownAgain = true, false
 	shownRun = shownRun + 1
 	ReadShownStep(shownRun, C_TradeSkillUI.GetAllRecipeIDs(), 1, debugprofilestop(), 0, 0)
 end
 
+-- The show, the source change and the list update can all come in one frame.
+QueueShown = ns.toolkit:Coalesce(ns.module, ReadShownProfession, nil, "shown profession")
+
 -- A profession window opened or switched to another's list: walk it from the start.
 local function ShownProfessionOpened()
 	shownPending, shownStalls, shownLastMissing = true, 0, nil
-	shownRun = shownRun + 1
-	ReadShownProfession()
+	shownRun, shownWalking = shownRun + 1, false
+	QueueShown()
 end
 
 -- A recipe item seen in the bags or on any item tooltip is met at Self Found, but says nothing of
@@ -545,7 +560,7 @@ local handlers = {
 	BAG_CLOSED = QueueBagSync,
 	TRADE_SKILL_SHOW = ShownProfessionOpened,
 	TRADE_SKILL_DATA_SOURCE_CHANGED = ShownProfessionOpened,
-	TRADE_SKILL_LIST_UPDATE = ReadShownProfession,
+	TRADE_SKILL_LIST_UPDATE = QueueShown,
 }
 -- A link in any chat is something the player saw, so every channel counts at Self Found.
 -- Loot lines include the player's own loot, which the recorder already saves with its source.

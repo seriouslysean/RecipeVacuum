@@ -97,5 +97,3 @@ L["Seen in %d areas"] = true
 L["Seen in %d zones"] = true
 L["Seen in %d zones on %d continents"] = true
 L["and %d more"] = true
-
--- Chat (Core.lua)

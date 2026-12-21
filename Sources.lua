@@ -641,34 +641,7 @@ local LOAD_TIMEOUT = 10
 local awaitedItems, linkAttempts = {}, {}
 local LINK_LOG_MS = 1 -- an item read at least this slow gets a trace line
 
--- Saved positions on a continent move to their zone at login, when the map data is there,
--- so reads stop converting them.
-local function RepairPositions(positions)
-	local moves = {} -- a new key added during pairs() is undefined in Lua, so the moves wait for the walk to end
-	for mapID, position in pairs(positions or {}) do
-		local zoneID, x, y = ns.ZonePosition(mapID, position.x, position.y)
-		if zoneID ~= mapID then moves[#moves + 1] = { mapID, zoneID, { x = x, y = y, seen = position.seen, unverified = position.unverified } } end
-	end
-	for _, move in ipairs(moves) do
-		local from, to, position = move[1], move[2], move[3]
-		positions[from] = nil
-		local held = positions[to]
-		local newer = not held or (position.seen or 0) >= (held.seen or 0)
-		if held and position.unverified ~= held.unverified then newer = not position.unverified end
-		if newer then positions[to] = position end
-	end
-	return #moves
-end
-
-local function RepairSaved(db)
-	local moved = 0
-	for _, owner in pairs(db.npcs) do moved = moved + RepairPositions(owner.positions) end
-	for _, owner in pairs(db.objects) do moved = moved + RepairPositions(owner.positions) end
-	if moved > 0 then ns.toolkit:Trace(ns.module, "positions repaired", "moved", moved) end
-end
-
 ns.toolkit:EventFrame(ns.module, {
-	PLAYER_LOGIN = function() RepairSaved(ns.db) end,
 	QUEST_DATA_LOAD_RESULT = function(questID, success)
 		if awaitedQuests[questID] then
 			awaitedQuests[questID] = nil
@@ -685,7 +658,7 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 })
 
-local seededItems
+local seededItems -- [recipeID] = its one item, or a list once it has several or is asked for
 local joinedItems = {}
 
 function ns.ResetRecipeItems()
@@ -698,16 +671,21 @@ function ns.GetRecipeItems(recipeID)
 		seededItems = {}
 		for _, source in ipairs({ ns.seed and ns.seed.taught or {}, ns.scanned or {} }) do
 			for itemID, taughtID in pairs(source) do
-				seededItems[taughtID] = seededItems[taughtID] or {}
-				if not tContains(seededItems[taughtID], itemID) then
-					table.insert(seededItems[taughtID], itemID)
+				local held = seededItems[taughtID]
+				if not held then
+					seededItems[taughtID] = itemID
+				elseif type(held) == "table" then
+					if not tContains(held, itemID) then table.insert(held, itemID) end
+				elseif held ~= itemID then
+					seededItems[taughtID] = { held, itemID }
 				end
 			end
 		end
 		for _, items in pairs(seededItems) do
-			table.sort(items)
+			if type(items) == "table" then table.sort(items) end
 		end
 	end
+	if type(seededItems[recipeID]) == "number" then seededItems[recipeID] = { seededItems[recipeID] } end
 	local seeded, saved = seededItems[recipeID], ns.db.recipeItems[recipeID]
 	if not (seeded and saved) then
 		return seeded or saved
@@ -1067,8 +1045,7 @@ local professions = {}
 local function Profession(recipeID)
 	local profession = professions[recipeID]
 	if profession == nil then
-		local line, _, parent = C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID)
-		profession = parent or line or false
+		profession = ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID)) or false
 		professions[recipeID] = profession
 	end
 	return profession

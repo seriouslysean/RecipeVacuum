@@ -343,6 +343,7 @@ function FiltersMixin:Dismiss()
 end
 
 function ns.PanelMixin:SelectRecipe(recipeInfo)
+	self.Nav:Hold()
 	self.selected = recipeInfo
 	if self.profession then self.lastPick[self.profession.professionID] = recipeInfo.recipeID end
 	self.Details.Pins:Close()
@@ -353,6 +354,7 @@ function ns.PanelMixin:SelectRecipe(recipeInfo)
 	end
 	self:ShowDetails()
 	self.Nav:Sync() -- the details may be unchanged while the row to go back to is not
+	self.Nav:Unhold()
 end
 
 -- A selected recipe or rank that left the list is cleared; one still there, its band closed or not, becomes the
@@ -380,8 +382,6 @@ function ns.PanelMixin:HoldBack(reason)
 	-- An empty list's words and bar stay until the next list is
 	-- ready, so going from one empty list to another redraws nothing.
 	if not list.empty:IsShown() then
-		list.empty:Hide()
-		list.empty.Head:Hide()
 		bar.Fill:Hide()
 		bar.text:SetText("")
 	end
@@ -432,7 +432,7 @@ function ns.PanelMixin:Update()
 	-- Not ready: the client's list update comes back through the events below.
 	-- Until then the last profession's rows and count must not stay on screen to be chosen.
 	if not list then
-		-- Kept up while its recipes are read again (a craft's skill rise clears the summaries), so a craft
+		-- Kept up while its recipes are read again (a learned recipe or an option clears the summaries), so a craft
 		-- never blanks it; the read's end refreshes the same content in place.
 		if self.built == self.profession.professionID and self.shownSignature and self.List.scroll.revealed then
 			ns.toolkit:Trace(ns.module, "list kept", "id", self.profession.professionID, "reason", "reread")
@@ -509,6 +509,7 @@ function ns.PanelMixin:Update()
 		self.selected = last or first or firstRank or firstReached or false
 	end
 	self.drawn[1] = self.selected and self.selected.recipeID -- the pick this draw made or dropped
+	self.Nav:Hold()
 	self:ShowDetails()
 	--@debug@
 	ns.PerfMs("panel update details", debugprofilestop() - stage)
@@ -518,6 +519,7 @@ function ns.PanelMixin:Update()
 	if signature == self.shownSignature then
 		area:Refresh()
 		area:Fill(frameStart)
+		self.Nav:Unhold()
 		self.settled = not self.unsure
 		return
 	end
@@ -534,6 +536,7 @@ function ns.PanelMixin:Update()
 	stage = debugprofilestop()
 	--@end-debug@
 	area:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
+	self.Nav:Unhold()
 	self.settled = not self.unsure
 	--@debug@
 	ns.Perf("panel update rebuild", stage)

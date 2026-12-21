@@ -29,7 +29,8 @@ function ns.NavigationMixin:Init(parent)
 	self.at = false -- the stop the cursor is on, as it last entered one of ours
 	self.arrowFrom = false -- the list stop the cursor left for the arrow: { frame, recipe, band }; a pooled frame may show another row
 	self.RunSync = function() self:Sync() end
-	self.RunEvaluate = function() self:Evaluate() end
+	self.held, self.owed = false, false -- while a redraw runs (Hold), and whether a part of it asked for its jumps
+	self.Left = ns.toolkit:Coalesce(ns.module, function() self:Evaluate() end, nil, "nav evaluate") -- a stop lost the cursor
 end
 
 -- Nothing navigation-related is set or cleared in combat; a change waits for PLAYER_REGEN_ENABLED.
@@ -346,10 +347,6 @@ function ns.NavigationMixin:Entered(frame)
 	end
 end
 
-function ns.NavigationMixin:Left()
-	RunNextFrame(self.RunEvaluate)
-end
-
 -- Once holding is let go nothing puts the stick back, so it is put back first; combat keeps it
 -- held until the Sync after combat.
 function ns.NavigationMixin:CursorGone()
@@ -530,9 +527,24 @@ function ns.NavigationMixin:HoldOnScroll(scroll, hold)
 	end
 end
 
+-- Each part of a redraw asks for its jumps; held, they are collected once, at its end and in its frame, so no press comes
+-- between. A hold an error left behind ends with the next redraw.
+function ns.NavigationMixin:Hold()
+	self.held, self.owed = true, false
+end
+
+function ns.NavigationMixin:Unhold()
+	self.held = false
+	if self.owed then self:Sync() end
+end
+
 -- Only the jumps that changed are set or cleared: each is a
 -- secure write, and a list of 64 rows needs about 200.
 function ns.NavigationMixin:Sync()
+	if self.held then
+		self.owed = true
+		return
+	end
 	if not NavAvailable() or self:Deferred() then return end
 	self.pending = false
 	-- Blizzard keeps a window's buttons until asked to look again, and only newly made frames are
