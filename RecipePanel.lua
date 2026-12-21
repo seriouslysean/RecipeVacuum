@@ -141,8 +141,10 @@ local function MakeShield(control)
 		if down and control:IsEnabled() then control:SetButtonState("PUSHED") end
 	end)
 	shield:SetScript("PostClick", function(_, _, down)
-		log.beta("map opened", "down", down, "shown", WorldMapFrame and WorldMapFrame:IsShown(),
-			"map", WorldMapFrame and WorldMapFrame:GetMapID(), "ms", debugprofilestop() - (shield.started or debugprofilestop()))
+		if log.BETA then
+			log.beta("map opened", "down", down, "shown", WorldMapFrame and WorldMapFrame:IsShown(),
+				"map", WorldMapFrame and WorldMapFrame:GetMapID(), "ms", debugprofilestop() - (shield.started or debugprofilestop()))
+		end
 		if down then
 			-- The map opens on the press, and Blizzard can close the profession window with it (seen
 			-- under the Gamepad UI and on a narrow screen), so the pin is set at once. The mouse

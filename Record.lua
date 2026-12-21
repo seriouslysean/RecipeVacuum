@@ -233,7 +233,7 @@ local function ReadServiceSpell(npcID, name, skill, index)
 	else
 		trainerMisses[key] = (trainerMisses[key] or 0) + 1
 		if trainerMisses[key] >= ns.MAX_ITEM_ATTEMPTS then
-			log.beta("trainer service skipped", "service", name, "npc", npcID, "misses", trainerMisses[key], "reason", "no_spell")
+			log.beta("trainer service skipped", "service", index, "npc", npcID, "misses", trainerMisses[key], "reason", "no_spell")
 		end
 	end
 	return spellID, ms, true
