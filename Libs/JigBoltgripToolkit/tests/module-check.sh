@@ -25,27 +25,7 @@ classes() {
 
 syntax() { ours | tr '\n' '\0' | xargs -0 "$luac" -p; }
 
-# The release build: the addon as packaged, with --@debug@ blocks dropped, so every shipped file must
-# still compile and the specs run against it. The TOC and its XML come as they are, since specs load the
-# addon through the TOC; the specs themselves never ship, so they are copied unchanged.
-stripped=$(mktemp -d) || exit 1
-trap 'rm -rf "$stripped"' EXIT
-release_build() {
-	local file
-	cp -R Libs .busted "$stripped/" || return 1
-	for file in $(git ls-files '*.toc' '*.xml' 'tests/*' | grep -v '^Libs/'); do
-		mkdir -p "$stripped/$(dirname "$file")"
-		cp "$file" "$stripped/$file" || return 1
-	done
-	for file in $(ours); do
-		[[ $file == tests/* ]] && continue
-		mkdir -p "$stripped/$(dirname "$file")"
-		awk '/--@debug@/{skip=1} !skip{print} /--@end-debug@/{skip=0}' "$file" >"$stripped/$file"
-		"$luac" -p "$stripped/$file" || return 1
-	done
-}
-
-shell() { shellcheck scripts/check && shfmt -d scripts/check; }
+shell() { git ls-files -z scripts | xargs -0 shellcheck && git ls-files -z scripts | xargs -0 shfmt -d; }
 # The client reads Bindings.xml by name, outside the TOC, so no other step parses it.
 xml() {
 	local files
@@ -58,7 +38,6 @@ xml() {
 specs() {
 	if compgen -G "tests/*_spec.lua" >/dev/null; then busted --lua="$lua"; else echo "no specs yet"; fi
 }
-release_specs() { (cd "$stripped" && specs); }
 
 step "syntax (Lua 5.1)" syntax
 step "shell (ShellCheck, shfmt)" shell
@@ -70,12 +49,10 @@ step "conformance" env -u JBT_CLASS "$lua" Libs/JigBoltgripToolkit/tests/conform
 for class in $(classes); do
 	step "conformance as a $class" env JBT_CLASS="$class" "$lua" Libs/JigBoltgripToolkit/tests/conformance.lua .
 done
-# As the packager ships it: the debug blocks in place, the TOC stamped.
+# As the packager ships a tag: without the TOC's debug block, at a beta's version and at a release's.
 for build in beta release; do
 	step "conformance as a $build" env -u JBT_CLASS JBT_BUILD="$build" "$lua" Libs/JigBoltgripToolkit/tests/conformance.lua .
 done
-step "release build compiles" release_build
 step "specs" specs
-step "specs, release build" release_specs
 
 exit $failed

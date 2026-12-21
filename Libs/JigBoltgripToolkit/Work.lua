@@ -1,4 +1,4 @@
--- Everything a module's own code calls: saved data, voice, options pages, commands, events, timing and the working-build log.
+-- Everything a module's own code calls: saved data, voice, options pages, commands, events, timing and the log.
 -- Sharing is in Share.lua. Each addon loads this file into its own namespace at the version it shipped with, and gets ns.toolkit.
 -- What must exist once per session is in JigBoltgripToolkit.lua, called only through `core`.
 local _, ns = ...
@@ -15,10 +15,8 @@ do
 		"Prints these commands in your chat window, with what each one does.",
 		"Commands", "Type these in chat, or run them here. /%s help lists them all.", "Run",
 		"Find it in Options, then %s, %s, %s.",
-		"Open the options", "Saved data is from a newer version of %s; it was left unchanged.",
-		"Saved data for %s could not be read; it was set aside and started again.",
-		"Self Found", "Short range.", "Medium range.",
-		"Also tracks what your party, guild and friends find.", "Boltgrip's %s %s.",
+		"Open the options", "%s is out of date. Update it to use your saved data.", "Your %s data has been reset.",
+		"Self Found", "Boltgrip's %s %s.",
 	}) do
 		english[text] = true
 	end
@@ -183,6 +181,28 @@ function work.GUID(guid)
 	return kind, tonumber(id)
 end
 
+-- What a build logs, read once from the TOC's Version. A tag that names an alpha or a beta is a beta, the packager's own rule
+-- for a pre-release (BigWigsMods/packager release.sh, file_type), and any other tag is a release. The packager's token unfilled,
+-- as in a checkout, and the commit a copy is stamped with (tests/deploy.sh) are a working build.
+local function LevelOf(addon)
+	local version = C_AddOns.GetAddOnMetadata(addon, "Version")
+	version = type(version) == "string" and version:lower() or ""
+	if not version:find("^v?%d+%.%d") then return "working" end
+	return (version:find("alpha", 1, true) or version:find("beta", 1, true)) and "beta" or "release"
+end
+
+-- module.log.release, .beta and .working each write a line, ("event", key, value, ...), in a build of that level or a fuller
+-- one: a release keeps the least and a working build everything. Below its level a call does nothing. BETA and WORKING are
+-- for work done only for a line: if log.WORKING then log.working("bars read", "count", Count()) end.
+local function Nothing() end
+local function SetLevel(module)
+	local level = LevelOf(module.addon)
+	local function Write(event, ...) work:Write(module, event, ...) end
+	module.tester, module.release = level ~= "working" or nil, level == "release" or nil
+	module.log = { release = Write, beta = module.release and Nothing or Write, working = module.tester and Nothing or Write,
+		BETA = not module.release, WORKING = not module.tester }
+end
+
 -- A module's record exists from file load, so every file can name the module to the kit before the Settings
 -- category does (RegisterModule fills it in later). command is the slash word, the addon's name in lower case unless given.
 function work:NewModule(addonName, class, command)
@@ -190,6 +210,7 @@ function work:NewModule(addonName, class, command)
 	if not module then
 		module = { addon = addonName, title = C_AddOns.GetAddOnMetadata(addonName, "Title"),
 			notes = C_AddOns.GetAddOnMetadata(addonName, "Notes") }
+		SetLevel(module)
 		self.records[addonName] = module
 	end
 	module.class = class or module.class
@@ -216,105 +237,75 @@ local function FillDefaults(db, defaults)
 	end
 end
 
--- The most the kit takes in one piece: decompressed bytes accepted before CBOR decoding, and the longest string a repaired save
--- keeps of what it held.
+-- The most the kit takes in one piece: decompressed bytes accepted before CBOR decoding.
 work.EXPANDED_LIMIT = 65536
 
--- The saved variable as a table to use, and nil or why it is not the saved one as it stands: a newer build's ("newer") is left
--- as it is and the module runs on an empty copy; a value that is not a table ("unreadable") is repaired by LoadSaved.
-local function UsableSave(globalName, current)
+-- The saved variable as a table to use, and why it is not the saved one: a newer build's ("newer"), one from before the
+-- oldest shape the steps reach ("old") or not a table ("unreadable").
+local function UsableSave(globalName, spec)
 	local saved = _G[globalName]
-	if saved ~= nil and type(saved) ~= "table" then return {}, "unreadable" end
-	local result = saved or {}
-	if type(result.schema) == "number" and result.schema > current then return {}, "newer" end
-	return result, nil
+	if saved == nil then return {} end
+	if type(saved) ~= "table" then return {}, "unreadable" end
+	if next(saved) == nil then return saved end
+	-- A save with no number was made before the kit kept one. It counts as current unless the module says how far back it reads.
+	local schema = type(saved.schema) == "number" and saved.schema or spec.oldest and 0 or spec.schema
+	if schema > spec.schema then return {}, "newer" end
+	if schema < (spec.oldest or 0) then return {}, "old" end
+	return saved
 end
 
--- A fresh table for a saved variable that was not a table, holding what it was under setAside, so the module runs as on a first
--- run and the old value can still be read from the file. Only a plain value is kept, a string up to work.EXPANDED_LIMIT bytes.
-local function Repaired(globalName)
-	local old, kept = _G[globalName], nil
-	if type(old) == "number" or type(old) == "boolean" then kept = old end
-	if type(old) == "string" then kept = old:sub(1, work.EXPANDED_LIMIT) end
-	local repaired = { setAside = kept }
-	_G[globalName] = repaired
-	return repaired
+local function IsBehind(target, spec)
+	return target ~= nil and target.schema ~= nil and target.schema < spec.schema
 end
 
--- The player's line for a held or repaired save: a module's voiced line ({ noise, report }) in its voice, a string printed
--- plain (the form released kits take, docs/setup.md), anything else, a table without both strings included, the kit's own line,
--- so the load goes on.
+-- The player's line for a save that was not used: a module's voiced line ({ noise, report }) in its voice, else the kit's.
 local function TellSave(module, line, fallback)
-	local voiced = type(line) == "table" and type(line.noise) == "string" and line.noise ~= "" and type(line.report) == "string"
-		and line.report ~= ""
-	if voiced then return work:Say(module, line) end
-	work:Print(type(line) == "string" and line or fallback:format(module.title))
+	if line then return work:Say(module, line) end
+	work:Print(fallback:format(module.title))
 end
 
--- Each table runs the steps above its own schema number, so a character table is brought up on its own login, whatever the
--- account's table has already done.
-local function Upgrade(target, steps, from, to, ...)
-	for step = from + 1, to do
+-- Each table runs the steps above its own number, so a character's is brought up on its own login, whatever the account's
+-- has already done.
+local function Upgrade(target, steps, schema, ...)
+	for step = (target.schema or schema) + 1, schema do
 		if steps and steps[step] then steps[step](target, ...) end
 		target.schema = step
 	end
-	target.schema = to
+	target.schema = schema
 end
 
+-- The account's saved table, and the character's when spec.character names one.
+-- spec: schema, the number of the shape now; oldest, the lowest number still read, below which a save starts fresh (without it
+-- nothing does); migrations and characterMigrations, a step for each number above it; defaults and characterDefaults; newer and
+-- fresh, the module's own lines for a save that was not used.
 function work:LoadSaved(module, globalName, spec)
-	local db, held = UsableSave(globalName, spec.schema)
-	local characterDb, characterHeld
-	if spec.character then
-		characterDb, characterHeld = UsableSave(spec.character, spec.schema)
-	end
-	-- Both saved variables are written together or not at all: a step, a stamp or a default written into one while the other
-	-- is left alone would pair data of two builds. Either one newer leaves both as they are, the other even when it is not a
-	-- table, and the module runs on empty copies, which it does not share: their collection would be new each session, and
-	-- every peer would be asked for everything again. The log has not started yet; StartLog writes the held line.
-	if held == "newer" or characterHeld == "newer" then
-		module.savedHeld, module.savedRepaired = "newer", nil
-		db, characterDb = {}, characterDb and {}
-		FillDefaults(db, spec.defaults)
-		db.schema = spec.schema
-		if characterDb then
-			FillDefaults(characterDb, spec.characterDefaults)
-			characterDb.schema = spec.schema
-		end
-		module.saved, module.characterSaved = db, characterDb
-		TellSave(module, spec.newer, L["Saved data is from a newer version of %s; it was left unchanged."])
-		return db, characterDb
-	end
-	module.savedHeld = nil
-	-- A value that is not a table is set aside in a fresh table, which then loads as a first run's does, stamped current so
-	-- no step runs on it; the player is told at this login only, as the next finds a table.
-	local repaired = {}
-	if held == "unreadable" then
-		db = Repaired(globalName)
-		db.schema = spec.schema
-		repaired[#repaired + 1] = "account"
-	end
-	if characterHeld == "unreadable" then
-		characterDb = Repaired(spec.character)
-		characterDb.schema = spec.schema
-		repaired[#repaired + 1] = "character"
-	end
-	module.savedRepaired = #repaired > 0 and table.concat(repaired, ",") or nil
+	local db, why = UsableSave(globalName, spec)
+	local characterDb, characterWhy
+	if spec.character then characterDb, characterWhy = UsableSave(spec.character, spec) end
+	-- A newer build's save is left as it is, so going back to that build finds everything. Both tables are written together or
+	-- not at all, since one left alone would pair data of two builds: the module runs on empty copies, which it does not share.
+	-- The log has not started yet; StartLog writes the line.
+	module.savedHeld = (why == "newer" or characterWhy == "newer") and "newer" or nil
+	if module.savedHeld then db, characterDb = {}, characterDb and {} end
+	-- The steps work on copies of both, since the account's may move data out of the character's, so one that fails leaves both
+	-- saves whole for the next login.
+	if IsBehind(db, spec) or IsBehind(characterDb, spec) then db, characterDb = CopyDefault(db), characterDb and CopyDefault(characterDb) end
 	module.saved, module.characterSaved = db, characterDb
-	_G[globalName] = db
-	if characterDb then _G[spec.character] = characterDb end
-	-- Told before any step, so a step that fails cannot leave the repair untold: the next login finds a table.
-	if module.savedRepaired then
-		TellSave(module, spec.unreadable, L["Saved data for %s could not be read; it was set aside and started again."])
+	if module.savedHeld then
+		TellSave(module, spec.newer, L["%s is out of date. Update it to use your saved data."])
+	elseif why or characterWhy then
+		module.log.release("saved fresh", "account", why, "character", characterWhy)
+		TellSave(module, spec.fresh, L["Your %s data has been reset."])
 	end
-	local version = type(db.schema) == "number" and db.schema or (spec.legacy and spec.legacy(db)) or spec.schema
-	-- A character table with no number is taken as current: it was made before the number was kept, and no step ran
-	-- for it.
-	local characterVersion = characterDb and (type(characterDb.schema) == "number" and characterDb.schema or spec.schema)
-	-- The account's steps get the character table too, as the first character's login runs them (once, for the account).
-	Upgrade(db, spec.migrations, version, spec.schema, characterDb)
-	if characterDb then Upgrade(characterDb, spec.characterMigrations, characterVersion, spec.schema) end
+	-- The account's steps get the character's table too, as the first character's login runs them, once for the account.
+	Upgrade(db, spec.migrations, spec.schema, characterDb)
+	if characterDb then Upgrade(characterDb, spec.characterMigrations, spec.schema) end
 	FillDefaults(db, spec.defaults)
 	if characterDb then FillDefaults(characterDb, spec.characterDefaults) end
+	if not module.savedHeld then
+		_G[globalName] = db
+		if characterDb then _G[spec.character] = characterDb end
+	end
 	return db, characterDb
 end
 
@@ -323,6 +314,7 @@ function work:RegisterModule(addonName, class)
 	local module = self.records[addonName] or { addon = addonName }
 	module.title, module.notes = C_AddOns.GetAddOnMetadata(addonName, "Title"), C_AddOns.GetAddOnMetadata(addonName, "Notes")
 	module.class = class or module.class
+	if not module.log then SetLevel(module) end
 	module = core:RegisterModule(module)
 	-- The core's addon menu handler opens the page through this, since the core calls only its own code.
 	module.openOptions = function() work:OpenOptions(module) end
@@ -339,63 +331,6 @@ function work:OpenOptions(module)
 	else
 		Settings.OpenToCategory(module.category:GetID())
 	end
-end
-
--- A tester build's log keeps only these and the module's own lines: a beta's listed in module.testerKeep, a release's in
--- module.releaseKeep, which a beta keeps too. A share line not listed is left out, so a new one cannot fill a player's log
--- unasked: one sync's routine lines filled the 4,000 (2,212 in 24 minutes from 3 peers; decision 0101 names the logs).
-local RELEASE_KEEP = { input = true, ["handler error"] = true, state = true, character = true, ["saved held"] = true,
-	["saved repaired"] = true }
--- The share's session counts, its failures (what went wrong, rare in a working sync) and the lines that say why sharing did
--- nothing: the switches, chat, the client's restrictions and the prefixes it took. And a validation on either side that resets
--- a cursor, the only line that says it went back to 0, the first from each sender (Resets).
--- A refusal a peer can repeat at will (a row, a whisper, an unasked batch refused) is written the first time for each reason,
--- then counted on the session line (Ignored).
-local SHARE_RELEASE = { "session", "request dropped", "request capped", "no answer", "gave up", "send failed", "not sent",
-	"batch rejected", "rows skipped", "reply missing", "wait dropped", "whisper paused", "lockdown",
-	"disconnected", "connected", "chat", "restrictions", "prefixes", "validation", "validated", "request ignored",
-	"validation ignored", "row rejected" }
--- A beta's too: each request answered, a send that took more than one message or failed, and the other lines written once a
--- session.
-local SHARE_BETA = { "request", "data sent", "loaded", "generation kept", "counter reset", "arrival shape", "own id",
-	"arrival lookups" }
-local TESTER_KEEP = {}
-for event in pairs(RELEASE_KEEP) do TESTER_KEEP[event] = true end
-for _, event in ipairs(SHARE_RELEASE) do RELEASE_KEEP["share " .. event], TESTER_KEEP["share " .. event] = true, true end
-for _, event in ipairs(SHARE_BETA) do TESTER_KEEP["share " .. event] = true end
-
--- A fact a tester build's log takes only when the module asks for it (module.testerFacts): "place", the map and area on the
--- session and zone lines; "position", the spot on the module's own lines.
--- A release takes none.
-local function Fact(module, name)
-	return not module.release and module.testerFacts ~= nil and module.testerFacts[name] == true
-end
-
-function work.IsTester(module)
-	return C_AddOns.GetAddOnMetadata(module.addon, "X-Toolkit-Build") == "tester"
-end
-
--- A tester build is a beta when its version, the tag, holds "alpha" or "beta" in any case: the packager's rule for a
--- pre-release (BigWigsMods/packager release.sh, file_type). Any other, a missing version included, is a release, which keeps
--- less. A working build's stamp is never read here: the tester stamp is the gate.
-function work.IsRelease(module)
-	if not work.IsTester(module) then return false end
-	local version = C_AddOns.GetAddOnMetadata(module.addon, "Version")
-	version = type(version) == "string" and version:lower() or ""
-	return not (version:find("alpha", 1, true) or version:find("beta", 1, true))
-end
-
--- Whether a list a module may leave out names the event.
-local function Listed(list, event)
-	return list ~= nil and list[event] ~= nil and list[event] ~= false
-end
-
--- A release keeps less than a beta, never something a beta lacks: a beta keeps the release's lists too.
-local function Kept(module, event)
-	if not module.tester then return true end
-	if Listed(RELEASE_KEEP, event) or Listed(module.releaseKeep, event) then return true end
-	if module.release then return false end
-	return Listed(TESTER_KEEP, event) or (event == "zone" and Fact(module, "place")) or Listed(module.testerKeep, event)
 end
 
 -- This character's number on the account. The number is kept in the character's own saved table and the account's keeps
@@ -429,7 +364,7 @@ end
 
 -- The player's own characters as me-1, me-2; other players as peer-1, peer-2, this session only. Real names are not kept.
 function work:CharacterLabel(module)
-	if not module.tester then return UnitName("player") or "?" end
+	if module.log.WORKING then return UnitName("player") or "?" end
 	local number = self:Character(module)
 	return number and "me-" .. number or "me"
 end
@@ -449,7 +384,7 @@ local function Labelled(...)
 	local count, list = select("#", ...), { ... }
 	for index = 1, count, 2 do
 		local key, value = list[index], list[index + 1]
-		if (key == "name" or key == "target") and type(value) == "string" and value ~= "-" then list[index + 1] = PeerLabel(value) end
+		if (key == "name" or key == "target") and type(value) == "string" and core.Readable(value) and value ~= "-" then list[index + 1] = PeerLabel(value) end
 	end
 	return unpack(list, 1, count)
 end
@@ -469,33 +404,28 @@ local function ZoneLine()
 		"subzone", GetSubZoneText() or "", "instance_type", kind, "instance_id", work.Describe((select(8, GetInstanceInfo())))
 end
 
--- Context every log keeps while watching: the zone, the input in use, and each screenshot, the player's way to mark
--- a moment.
--- Each game event's line: its event name, then the function giving its pairs, called only for a line that is kept.
-local CONTEXT_EVENTS = {
-	ZONE_CHANGED_NEW_AREA = { "zone", ZoneLine },
-	ZONE_CHANGED = { "zone", ZoneLine },
-	ZONE_CHANGED_INDOORS = { "zone", ZoneLine },
-	GAME_PAD_ACTIVE_CHANGED = { "input", function(isActive) return "device", isActive and "gamepad" or "mouse_keyboard" end },
-	SCREENSHOT_SUCCEEDED = { "screenshot", function() return "file", "WoWScrnShot_" .. date("%m%d%y_%H%M%S") end },
+-- What every log hears of the game around the module, by level: the input in use, the zone, and each screenshot, the player's
+-- way to mark a moment.
+local CONTEXT = {
+	release = {
+		GAME_PAD_ACTIVE_CHANGED = function(log, isActive) log.release("input", "device", isActive and "gamepad" or "mouse_keyboard") end,
+	},
+	beta = {
+		SCREENSHOT_SUCCEEDED = function(log) log.beta("screenshot", "file", "WoWScrnShot_" .. date("%m%d%y_%H%M%S")) end,
+	},
 }
-
--- The zone for a session or watch line: always in a working build, in a tester build only for a module that takes the place.
-local function LinePlace(module)
-	if module.tester and not Fact(module, "place") then return end
-	return ZoneLine()
+for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
+	CONTEXT.beta[event] = function(log) log.beta("zone", ZoneLine()) end
 end
 
--- Where the player stands, as pairs, so every module says it one way; a tester build gives each fact only to a module
--- that takes it (module.testerFacts).
+-- Where the player stands, as pairs, so every module says it one way. A release's log says only whether it is an instance.
 function work:Place(module)
-	local tester = work.IsTester(module)
 	local pairsList = {}
-	local mapID = (not tester or Fact(module, "place")) and C_Map.GetBestMapForUnit("player") or nil
+	local mapID = module.log.BETA and C_Map.GetBestMapForUnit("player")
 	if mapID then
-		pairsList[#pairsList + 1], pairsList[#pairsList + 2] = "map", mapID
-		local position = (not tester or Fact(module, "position")) and C_Map.GetPlayerMapPosition(mapID, "player")
-		if position then pairsList[#pairsList + 1], pairsList[#pairsList + 2] = "pos", ("%.3f,%.3f"):format(position:GetXY()) end
+		pairsList[1], pairsList[2] = "map", mapID
+		local position = C_Map.GetPlayerMapPosition(mapID, "player")
+		if position then pairsList[3], pairsList[4] = "pos", ("%.3f,%.3f"):format(position:GetXY()) end
 	end
 	pairsList[#pairsList + 1], pairsList[#pairsList + 2] = "instance", (IsInInstance()) and true or false
 	return unpack(pairsList)
@@ -512,139 +442,93 @@ local function LogCharacter(module)
 	core:Log(module, line)
 end
 
--- The game's own CPU measurement, read as Blizzard's AddonList.lua (GetAddonMetricPercent) reads it.
-local function ProfilerLine(addon)
-	if not (C_AddOnProfiler and C_AddOnProfiler.IsEnabled()) then return nil end
-	local metric = Enum.AddOnProfilerMetric
+-- The game's own CPU measurement, read as Blizzard's AddonList.lua (GetAddonMetricPercent) reads it. Its counts run on through
+-- a reload, so the ones at the log's start are taken off.
+local COUNTS = { { "over_1ms", "CountTimeOver1Ms" }, { "over_5ms", "CountTimeOver5Ms" }, { "over_10ms", "CountTimeOver10Ms" },
+	{ "over_50ms", "CountTimeOver50Ms" }, { "over_100ms", "CountTimeOver100Ms" } }
+local countsAtStart = {}
+local function ProfilerCounts(addon)
+	local counts = {}
+	if C_AddOnProfiler and C_AddOnProfiler.IsEnabled() then
+		for _, count in ipairs(COUNTS) do
+			local metric = Enum.AddOnProfilerMetric[count[2]]
+			counts[count[1]] = metric and C_AddOnProfiler.GetAddOnMetric(addon, metric)
+		end
+	end
+	return counts
+end
+
+local function LogProfiler(module)
+	if not (C_AddOnProfiler and C_AddOnProfiler.IsEnabled()) then return end
+	local addon, metric = module.addon, Enum.AddOnProfilerMetric
 	local function Share(which)
 		local app, overall = C_AddOnProfiler.GetApplicationMetric(which), C_AddOnProfiler.GetOverallMetric(which)
 		local own = C_AddOnProfiler.GetAddOnMetric(addon, which)
 		local total = app - overall + own
 		return total > 0 and own / total * 100 or 0
 	end
-	return core.LogLine("cpu", "avg_ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.SessionAverageTime),
+	local facts = { "avg_ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.SessionAverageTime),
 		"share_pct", Share(metric.SessionAverageTime), "recent_pct", Share(metric.RecentAverageTime),
-		"peak_ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.PeakTime),
-		"over_1ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver1Ms),
-		"over_5ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver5Ms),
-		"over_10ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver10Ms),
-		"over_50ms", metric.CountTimeOver50Ms and C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver50Ms) or nil,
-		"over_100ms", metric.CountTimeOver100Ms and C_AddOnProfiler.GetAddOnMetric(addon, metric.CountTimeOver100Ms) or nil)
+		"peak_ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.PeakTime) }
+	local now, start = ProfilerCounts(addon), countsAtStart[addon] or {}
+	for _, count in ipairs(COUNTS) do
+		local name = count[1]
+		if now[name] then facts[#facts + 1], facts[#facts + 2] = name, now[name] - (start[name] or 0) end
+	end
+	module.log.release("cpu", unpack(facts))
 end
 
-local function DeviceLine()
+-- The machine, as pairs for the session line.
+local function Device()
 	local width, height = GetPhysicalScreenSize()
 	local pad = C_GamePad and C_GamePad.IsEnabled()
-	return core.LogLine("device", "locale", GetLocale(), "screen", ("%sx%s"):format(tostring(width), tostring(height)),
+	return "locale", GetLocale(), "screen", ("%sx%s"):format(tostring(width), tostring(height)),
 		"ui_scale", UIParent and UIParent:GetEffectiveScale(), "gamepad", pad and "on" or "off",
-		"pad_device", pad and C_GamePad.GetActiveDeviceID() or nil)
+		"pad_device", pad and C_GamePad.GetActiveDeviceID() or nil
 end
 
--- Memory as Blizzard's AddOns list reads it (AddonList.lua: UpdateAddOnMemoryUsage, then GetAddOnMemoryUsage), at logout,
--- and in a working build MEMORY_SETTLE_SECONDS after login and every MEMORY_EVERY_SECONDS outside a fight too, so a
--- session's growth shows. The reading walks every addon in one frame, so a tester build takes none in play
--- (docs/decisions/0118, 0130).
-local MEMORY_SETTLE_SECONDS = 10
-local MEMORY_EVERY_SECONDS = 600
--- A walk this recent serves every module's tick, so each round makes one walk however many modules tick.
-local MEMORY_SHARED_SECONDS = 60
-local memoryAtLogin = {}
-
-local function OwnMemory(addon)
-	return GetAddOnMemoryUsage and GetAddOnMemoryUsage(addon) or nil
-end
-
-local function TimedMemoryWalk(module, fresh)
-	local started = debugprofilestop()
-	-- Only the module that made the walk times it: the others' calls cost nothing.
-	if core:UpdateMemory(fresh) then
-		local ms = debugprofilestop() - started
-		work:TimeMs(module, "memory reading", ms)
-		work:FrameWork(module, "memory reading", ms)
-	end
-end
-
-local function MemoryLine(addon)
-	local now, start = OwnMemory(addon), memoryAtLogin[addon]
-	if not now then return nil end
-	return core.LogLine("memory", "own_kb", math.floor(now + 0.5), "login_kb", start and math.floor(start + 0.5),
-		"login_after_s", start and MEMORY_SETTLE_SECONDS, "growth_kb", start and math.floor(now - start + 0.5),
+-- Memory as Blizzard's AddOns list reads it (AddonList.lua: UpdateAddOnMemoryUsage, then GetAddOnMemoryUsage). The reading walks
+-- every addon in one frame, 41 ms on the Deck, so only a working build takes it, as the player leaves.
+local function LogMemory(module)
+	if not (UpdateAddOnMemoryUsage and GetAddOnMemoryUsage) then return end
+	core:UpdateMemory()
+	module.log.working("memory", "own_kb", math.floor(GetAddOnMemoryUsage(module.addon) + 0.5),
 		"all_lua_mb", collectgarbage("count") / 1024)
 end
 
--- A fight's frames are where a stutter costs most, so a round that falls in one is skipped.
-local function SampleMemoryInPlay(module)
-	if InCombatLockdown() then return end
-	TimedMemoryWalk(module, MEMORY_SHARED_SECONDS)
-	local line = MemoryLine(module.addon)
-	if line then core:Log(module, line) end
-end
-
-local function SampleMemoryAtLogin(module)
-	if UpdateAddOnMemoryUsage and not module.tester then
-		TimedMemoryWalk(module)
-		memoryAtLogin[module.addon] = OwnMemory(module.addon)
-		C_Timer.NewTicker(MEMORY_EVERY_SECONDS, function() SampleMemoryInPlay(module) end)
+local function WriteClosing(module)
+	if module.log.WORKING then
+		work:FlushEvents(module)
+		core:LogLines(module, work:TimingLines(module))
+		LogMemory(module)
 	end
-	-- The game's profiler runs on through a reload, so this reading less the session header's is the login's work.
-	local cpu = ProfilerLine(module.addon)
-	if cpu then core:Log(module, cpu) end
+	LogProfiler(module)
 end
 
-local function WriteTimings(module)
-	work:FlushEvents(module)
-	-- A zone held at logout has nothing of the session after it.
-	core:DropContext(module)
-	core:UpdateMemory()
-	-- A release keeps the CPU and memory lines but no timings, which are the beta's to measure.
-	local lines = module.release and {} or work:TimingLines(module)
-	local cpu, memory = ProfilerLine(module.addon), MemoryLine(module.addon)
-	if #lines == 0 and not cpu and not memory then return end
-	local version, build = GetBuildInfo()
-	core:Log(module, "")
-	core:Log(module, date("%Y-%m-%d %H:%M:%S ") .. core.LogLine("perf session", "client", version, "build", build,
-		"character", work:CharacterLabel(module), "level", UnitLevel("player") or 0), true)
-	if cpu then core:Log(module, cpu) end
-	if memory then core:Log(module, memory) end
-	for _, line in ipairs(lines) do
-		core:Log(module, line)
-	end
-end
-
--- One frame per module for its watch and its logout lines: the context lines every log keeps, then the handlers the module
--- listed. A module's frame writes to its own log only.
+-- One frame per module for its log: the context lines every log keeps, the handlers the module listed and the closing lines.
 local watchHandlers, watchFrames = {}, {}
 
--- A tester build holds the zone until a line it places follows; a working build writes every context line as it comes.
-local function LogContext(module, event, ...)
-	if module.tester then return core:LogContext(module, core.LogLine(event, ...), event == "zone") end
-	core:Log(module, core.LogLine(event, ...))
-end
-
 local function WatchEvent(module, event, ...)
-	if event == "PLAYER_LOGOUT" then return WriteTimings(module) end
-	local context = CONTEXT_EVENTS[event]
-	if context and Kept(module, context[1]) then LogContext(module, context[1], context[2](...)) end
+	if event == "PLAYER_LOGOUT" then return WriteClosing(module) end
 	if event == "PLAYER_ENTERING_WORLD" then
 		LogCharacter(module)
 		core:LogState(module)
 	end
-	local handler = watchHandlers[module.addon][event]
-	if handler then
+	for _, handler in ipairs(watchHandlers[module.addon][event] or {}) do
 		-- Timed like an event frame's handlers, so a slow frame can name the log's own work.
 		local started = debugprofilestop()
 		local ok, problem = pcall(handler, ...)
-		work:FrameWork(module, "log " .. event, debugprofilestop() - started)
+		work:FrameWork(module, "log " .. event, started)
 		if not ok then
 			if module.tester then problem = core.Scrub(tostring(problem)) end
-			local line = core.LogLine("handler error", "event", event, "message", problem)
-			core:Log(module, line)
+			module.log.release("handler error", "event", event, "message", problem)
 			core:LogState(module)
 			if not module.tester then core:Debug(core.LogLine("handler error", "event", event, "message", problem, "module", module.title)) end
 		end
 	end
 end
 
+-- handlers: { release = { EVENT = function }, beta = ..., working = ... }. A level the build does not reach is not listened for.
 local function WatchFrame(module, handlers)
 	local frame = watchFrames[module.addon]
 	if not frame then
@@ -652,84 +536,74 @@ local function WatchFrame(module, handlers)
 		watchFrames[module.addon] = frame
 		frame:SetScript("OnEvent", function(_, event, ...) WatchEvent(module, event, ...) end)
 	end
-	watchHandlers[module.addon] = handlers
-	frame:UnregisterAllEvents()
-	for event in pairs(handlers) do frame:RegisterEvent(event) end
-	for event, context in pairs(CONTEXT_EVENTS) do
-		if Kept(module, context[1]) then frame:RegisterEvent(event) end
+	local log, byEvent = module.log, {}
+	local function Add(events, wrap)
+		for event, handler in pairs(events or {}) do
+			byEvent[event] = byEvent[event] or {}
+			table.insert(byEvent[event], wrap and function(...) handler(log, ...) end or handler)
+		end
 	end
+	for level in pairs(handlers) do
+		assert(type(log[level]) == "function", ("StartLog: %q is not release, beta or working"):format(tostring(level)))
+	end
+	for _, level in ipairs({ "release", "beta", "working" }) do
+		if log[level] ~= Nothing then
+			Add(CONTEXT[level], true)
+			Add(handlers[level])
+		end
+	end
+	watchHandlers[module.addon] = byEvent
+	frame:UnregisterAllEvents()
+	for event in pairs(byEvent) do frame:RegisterEvent(event) end
 	frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 	frame:RegisterEvent("PLAYER_LOGOUT")
 end
 
 -- A save is read, and a share loaded, before the log starts, so those lines wait for it. By addon; false once it has started.
-local earlyTraces, EARLY_LINES = {}, 10
+local earlyLines, EARLY_LINES = {}, 10
 
 function work:StartLog(module, saved, handlers)
-	local tester = work.IsTester(module)
-	module.tester, module.release = tester, work.IsRelease(module) or nil
 	local fresh = core:StartLog(module, saved)
 	-- Without its saved table a module keeps no log; a working build must not break over it.
 	if not core:IsLogging(module) then return end
-	handlers = handlers or {}
-	if tester then
-		-- A tester build runs only the handlers the module lists, so nothing is read for a line that is dropped: a release
-		-- those in module.releaseWatch, a beta those and module.testerWatch's.
-		local listed = {}
-		for event, handler in pairs(handlers) do
-			local beta = not module.release and Listed(module.testerWatch, event)
-			if beta or Listed(module.releaseWatch, event) then listed[event] = handler end
-		end
-		handlers = listed
-	else
+	if module.log.WORKING then
 		self:AddWorkingSection(module)
 		if module.workingSection then core:ShowBuilds() end
 	end
-	WatchFrame(module, handlers)
+	WatchFrame(module, handlers or {})
 	self:StartPeakWatch(module)
-	if fresh then
-		EventUtil.ContinueOnPlayerLogin(function()
-			C_Timer.After(MEMORY_SETTLE_SECONDS, function() SampleMemoryAtLogin(module) end)
-		end)
-	end
+	if fresh then countsAtStart[module.addon] = ProfilerCounts(module.addon) end
 	local version, build = GetBuildInfo()
 	local class, race, level = work.CharacterFacts()
-	core:Log(module, "")
-	-- The log's window opens on the run, so the run starts before the lines that say which build and device it is.
-	if fresh then core:StartRun(module) end
-	core:Log(module, date("%Y-%m-%d %H:%M:%S ") .. core.LogLine("session", "client", version, "build", build,
-		"addon", C_AddOns.GetAddOnMetadata(module.addon, "Version") or "?", "character", self:CharacterLabel(module),
-		"level", level, "class", class, "race", race,
-		"build_kind", tester and "tester" or "working", LinePlace(module)), true)
-	core:Log(module, DeviceLine())
-	-- Read before the login's work: after a reload it still holds the session before, logout included.
-	local cpu = ProfilerLine(module.addon)
-	if cpu then core:Log(module, cpu) end
-	local early = earlyTraces[module.addon]
-	earlyTraces[module.addon] = false
-	for _, line in ipairs(early or {}) do self:Trace(module, unpack(line, 1, line.count)) end
+	local facts = { "client", version, "build", build, "addon", C_AddOns.GetAddOnMetadata(module.addon, "Version") or "?",
+		"character", self:CharacterLabel(module), "level", level, "class", class, "race", race,
+		"build_kind", module.log.WORKING and "working" or module.log.BETA and "beta" or "release" }
+	local count = #facts
+	local function Add(...)
+		for index = 1, select("#", ...) do facts[count + index] = (select(index, ...)) end
+		count = count + select("#", ...)
+	end
+	Add(Device())
+	if module.log.BETA then Add(ZoneLine()) end
+	core:Log(module, date("%Y-%m-%d %H:%M:%S ") .. core.LogLine("session", unpack(facts, 1, count)), true)
+	local early = earlyLines[module.addon]
+	earlyLines[module.addon] = false
+	for _, line in ipairs(early or {}) do self:Write(module, unpack(line, 1, line.count)) end
 	-- A held save is a newer build's and is left unwritten, so this line is read in the log's window and never in the file.
-	if module.savedHeld then self:Trace(module, "saved held", "reason", module.savedHeld, "sharing", false) end
-	if module.savedRepaired then self:Trace(module, "saved repaired", "which", module.savedRepaired) end
+	if module.savedHeld then module.log.release("saved held", "reason", module.savedHeld, "sharing", false) end
 end
 
--- Whether the module's log takes a line of this event, for a module to ask before work done only for that line.
-function work:Keeps(module, event)
-	return core:IsLogging(module) and Kept(module, event) or false
-end
-
--- A line for the module's log while it is logging, built only then, and in a tester build only when its list keeps it.
-function work:Trace(module, event, ...)
+-- One line in the module's log, for module.log's three calls.
+function work:Write(module, event, ...)
 	if not core:IsLogging(module) then
-		local early = earlyTraces[module.addon]
+		local early = earlyLines[module.addon]
 		if early == nil then
 			early = {}
-			earlyTraces[module.addon] = early
+			earlyLines[module.addon] = early
 		end
 		if early and #early < EARLY_LINES then early[#early + 1] = { count = select("#", ...) + 1, event, ... } end
 		return
 	end
-	if not Kept(module, event) then return end
 	if module.tester then return core:Log(module, core.LogLine(event, Labelled(...))) end
 	core:Log(module, core.LogLine(event, ...))
 end
@@ -745,41 +619,29 @@ function work.CountList(counts)
 	return table.concat(list, ",")
 end
 
--- Every event a module's frames receive, counted and written as one line every 10 seconds, so the log shows what fired
--- around a problem without each handler tracing it. Every name and count is kept; a line a second filled most of the
--- log (cairn:tppeg). Logout writes what is left.
-local EVENT_SECONDS = 10
+-- How often each event came to a module's frames, one line at logout, in a working build.
 work.eventCounts = {}
 function work:FlushEvents(module)
-	local state = self.eventCounts[module.addon]
-	if not state or not next(state.counts) then return end
-	local list = work.CountList(state.counts)
-	state.counts = {}
-	work:Trace(module, "events", "names", list)
+	local list = work.CountList(self.eventCounts[module.addon] or {})
+	if list then module.log.working("events", "names", list) end
+	self.eventCounts[module.addon] = nil
 end
-function work:CountEvent(module, event)
-	if not core:IsLogging(module) or module.tester then return end
-	local state = self.eventCounts[module.addon]
-	if not state then
-		state = { counts = {} }
-		self.eventCounts[module.addon] = state
+local function CountEvent(module, event)
+	local counts = work.eventCounts[module.addon]
+	if not counts then
+		counts = {}
+		work.eventCounts[module.addon] = counts
 	end
-	state.counts[event] = (state.counts[event] or 0) + 1
-	if not state.flushing then
-		state.flushing = true
-		C_Timer.After(EVENT_SECONDS, function()
-			state.flushing = false
-			work:FlushEvents(module)
-		end)
-	end
+	counts[event] = (counts[event] or 0) + 1
 end
 
--- A module's own work in one frame, in a working build: its event handlers, its coalesced functions and what it reports
--- here. A frame of 5 ms or more is one "slow frame" line naming what ran and its tier, written on the frame after and
--- asked for only when the bar is crossed.
-local SLOW_FRAME_MS, SLOW_FRAME_LINES, SLOW_FRAME_PARTS, LOGIN_SECONDS = 5, 40, 6, 10
+-- A module's own work in one frame, in a working build and a beta: its event handlers, its coalesced functions and what it
+-- times (work:Time). A frame over the bar is one "slow frame" line naming what ran and its tier, written on the frame after.
+-- A working build looks for what to improve and a beta for what a player felt, so a beta's bar is higher and its lines fewer.
+local SLOW_FRAME_PARTS, LOGIN_SECONDS = 6, 10
+local SLOW_FRAME = { working = { ms = 5, lines = 40 }, beta = { ms = 10, lines = 10 } }
 -- Tiers by milliseconds, largest first; they follow the game's profiler buckets.
-local TIERS = { { 100, "freeze" }, { 50, "hitch" }, { 10, "slow" }, { SLOW_FRAME_MS, "watch" } }
+local TIERS = { { 100, "freeze" }, { 50, "hitch" }, { 10, "slow" }, { 5, "watch" } }
 local function Tier(ms)
 	for _, tier in ipairs(TIERS) do
 		if ms >= tier[1] then return tier[2] end
@@ -791,39 +653,50 @@ work.frameWork = {}
 local function FrameState(module)
 	local state = work.frameWork[module.addon]
 	if not state then
-		state = { frame = { total = 0, topMs = 0, parts = {} }, lines = 0, since = GetTime(), seen = 0 }
+		state = { frame = { total = 0, topMs = 0, parts = {}, starts = {}, sizes = {}, count = 0 }, lines = 0, since = GetTime(), seen = 0 }
 		work.frameWork[module.addon] = state
 	end
 	return state
 end
 
-function work:FrameWork(module, name, ms)
-	if not core:IsLogging(module) or module.tester then return end
+-- Work that began at started, from debugprofilestop(), and has just ended.
+function work:FrameWork(module, name, started)
+	if not (module.log.BETA and core:IsLogging(module)) then return end
+	local ms = debugprofilestop() - started
+	local bar = module.log.WORKING and SLOW_FRAME.working or SLOW_FRAME.beta
 	local state = FrameState(module)
 	local now = GetTime()
 	local frame = state.frame
 	if frame.at ~= now then
 		-- A frame whose line is still to be written keeps its sums; any other is used again, so a quiet frame makes no table.
 		if frame.reported then
-			frame = { parts = {} }
+			frame = { parts = {}, starts = {}, sizes = {} }
 			state.frame = frame
 		else
 			for part in pairs(frame.parts) do frame.parts[part] = nil end
 		end
-		frame.at, frame.total, frame.topMs = now, 0, 0
+		frame.at, frame.total, frame.topMs, frame.count = now, 0, 0, 0
 	end
+	-- What began after this did ran inside it, such as an event a call here set off, and is counted already.
+	local own, count, starts, sizes = ms, frame.count, frame.starts, frame.sizes
+	while count > 0 and starts[count] >= started do
+		own, count = own - sizes[count], count - 1
+	end
+	count = count + 1
+	frame.count, starts[count], sizes[count] = count, started, ms
+	own = math.max(own, 0)
 	local before, parts = frame.total, frame.parts
-	frame.total = before + ms
-	local partMs = (parts[name] or 0) + ms
+	frame.total = before + own
+	local partMs = (parts[name] or 0) + own
 	parts[name] = partMs
 	if partMs > frame.topMs then frame.top, frame.topMs = name, partMs end
 	-- The largest frame since the peak watch last looked, so a rise it finds reads beside what the kit timed.
 	if frame.total > state.seen then state.seen, state.seenPart = frame.total, frame.top end
-	if before >= SLOW_FRAME_MS or frame.total < SLOW_FRAME_MS then return end
+	if before >= bar.ms or frame.total < bar.ms then return end
 	-- Login's frames are reported apart from play, so they are marked and do not use up the lines.
 	local login = now - state.since < LOGIN_SECONDS
 	if not login then
-		if state.lines >= SLOW_FRAME_LINES then return end
+		if state.lines >= bar.lines then return end
 		state.lines = state.lines + 1
 	end
 	frame.reported = true
@@ -834,8 +707,8 @@ function work:FrameWork(module, name, ms)
 		table.sort(names, function(left, right) return parts[left] > parts[right] end)
 		local ran = {}
 		for index = 1, math.min(#names, SLOW_FRAME_PARTS) do ran[index] = ("%s:%.1f"):format(names[index], parts[names[index]]) end
-		work:Trace(module, "slow frame", "at", stamp, "work_ms", frame.total, "tier", Tier(frame.total), "ran", table.concat(ran, ","),
-			"login", login or nil, "capped", (not login and state.lines >= SLOW_FRAME_LINES) or nil)
+		module.log.beta("slow frame", "at", stamp, "work_ms", frame.total, "tier", Tier(frame.total), "ran", table.concat(ran, ","),
+			"login", login or nil, "capped", (not login and state.lines >= bar.lines) or nil)
 	end)
 end
 
@@ -858,29 +731,28 @@ function work:LookAtPeak(module)
 	watch.peak = peak
 	if peak < PEAK_WATCH_MS or watch.lines >= PEAK_WATCH_LINES then return end
 	watch.lines = watch.lines + 1
-	self:Trace(module, "peak rose", "to_ms", peak, "tier", Tier(peak), "timed_ms", timed, "timed_part", part,
+	module.log.working("peak rose", "to_ms", peak, "tier", Tier(peak), "timed_ms", timed, "timed_part", part,
 		"login", GetTime() - state.since < LOGIN_SECONDS, "capped", watch.lines >= PEAK_WATCH_LINES or nil)
 end
 
 function work:StartPeakWatch(module)
-	if module.tester or self.peakWatch[module.addon] then return end
+	if module.log.BETA then FrameState(module) end
+	if not module.log.WORKING or self.peakWatch[module.addon] then return end
 	if not (C_AddOnProfiler and C_AddOnProfiler.IsEnabled() and C_Timer.NewTicker) then return end
-	FrameState(module)
 	self.peakWatch[module.addon] = { peak = PeakNow(module.addon), lines = 0 }
 	C_Timer.NewTicker(PEAK_WATCH_SECONDS, function() work:LookAtPeak(module) end)
 end
 
 function work:DispatchEvent(module, handlers, event, ...)
-	self:CountEvent(module, event)
+	if module.log.WORKING then CountEvent(module, event) end
 	local handler = handlers[event]
 	if not handler then return end
-	if not core:IsLogging(module) or module.tester then return handler(...) end
 	local started = debugprofilestop()
 	handler(...) -- an error leaves this frame's sum without the handler's time; it is not caught, so errors read as before
-	self:FrameWork(module, event, debugprofilestop() - started)
+	self:FrameWork(module, event, started)
 end
 
--- The kit sets the frame's one OnEvent, which counts the event for the log and runs handlers[event](...).
+-- The kit sets the frame's one OnEvent, which runs handlers[event](...) and, above a release, times it for the log.
 -- options: unit = { EVENT = "player" }, later = { EVENT = true }.
 function work:EventFrame(module, handlers, options)
 	options = options or {}
@@ -889,16 +761,21 @@ function work:EventFrame(module, handlers, options)
 		local unit = options.unit and options.unit[event]
 		-- A game update that drops an event makes the module slower, not broken (Blizzard_Console.lua guards the same way).
 		if C_EventUtils and C_EventUtils.IsEventValid and not C_EventUtils.IsEventValid(event) then
-			work:Trace(module, "event skipped", "name", event, "reason", "not_a_client_event")
+			module.log.release("event skipped", "event", event, "reason", "not_a_client_event")
 		elseif unit then
 			frame:RegisterUnitEvent(event, unit)
 		elseif not (options.later and options.later[event]) then
 			frame:RegisterEvent(event)
 		end
 	end
-	frame:SetScript("OnEvent", function(_, event, ...)
-		return work:DispatchEvent(module, handlers, event, ...)
-	end)
+	if module.log.BETA then
+		frame:SetScript("OnEvent", function(_, event, ...) work:DispatchEvent(module, handlers, event, ...) end)
+	else
+		frame:SetScript("OnEvent", function(_, event, ...)
+			local handler = handlers[event]
+			if handler then handler(...) end
+		end)
+	end
 	return frame
 end
 
@@ -908,7 +785,6 @@ function work:LoggedCommand(module, action, run, details)
 		if not core:IsLogging(module) then return run(text) end
 		local version, build = GetBuildInfo()
 		local _, faction = UnitFactionGroup("player")
-		core:Log(module, "")
 		core:StartView(module)
 		core:Log(module, date("%Y-%m-%d %H:%M:%S ") .. core.LogLine("command", "name",
 			"/" .. (module.command or module.addon:lower()) .. " " .. action), true)
@@ -926,8 +802,7 @@ end
 work.timings = {}
 
 function work:TimeMs(module, name, ms)
-	-- A release writes no timings, so it keeps none.
-	if module.release then return end
+	if not module.log.WORKING then return end
 	local record = self.timings[module.addon]
 	if not record then
 		record = { order = {} }
@@ -943,9 +818,20 @@ function work:TimeMs(module, name, ms)
 	if ms > entry.max then entry.max = ms end
 end
 
--- Times a call that began at started (from debugprofilestop()).
+-- Times a call that began at started (from debugprofilestop()): for the timings at logout, and for a slow frame's line.
 function work:Time(module, name, started)
 	self:TimeMs(module, name, debugprofilestop() - started)
+	self:FrameWork(module, name, started)
+end
+
+-- call, timed under name as Time does. A release gets call itself back, so timing a hot function costs its players nothing.
+function work:Timed(module, name, call)
+	if not module.log.BETA then return call end
+	local function Done(started, ...)
+		self:Time(module, name, started)
+		return ...
+	end
+	return function(...) return Done(debugprofilestop(), call(...)) end
 end
 
 function work:TimingLines(module)
@@ -965,46 +851,37 @@ end
 -- waiting, with no run, so a later call starts a new burst with a new deadline. The run can come one frame after its
 -- time, and a call in that frame joins it.
 function work:Coalesce(module, fn, delay, name, maxWait)
-	local pending, first, due, epoch = nil, nil, false, 0
+	delay = delay or 0
+	local pending, due, epoch, first, last = false, false, 0, nil, nil
 	local function Run(mine)
 		if mine ~= epoch then return end
-		pending, due = nil, false
-		-- A release keeps no timing.
-		if module.release or not work:IsLogging(module) then return fn() end
+		pending, due = false, false
+		if not module.log.BETA then return fn() end
 		local started = debugprofilestop()
 		fn()
-		local spent = debugprofilestop() - started
-		work:TimeMs(module, name or "coalesced", spent)
-		work:FrameWork(module, "coalesced:" .. (name or "unnamed"), spent)
+		work:TimeMs(module, name or "coalesced", debugprofilestop() - started)
+		work:FrameWork(module, "coalesced:" .. (name or "unnamed"), started)
 	end
-	-- A timer is charged to whoever set off the burst, so it only hands the run to this addon's own frame.
-	local function Due(mine)
-		if mine ~= epoch then return end
-		due = true
-		RunAsOwn(function() Run(mine) end)
+	-- One timer for a burst: when calls have moved the run on, it waits for the rest.
+	local function Wait(seconds, mine)
+		C_Timer.After(seconds, function()
+			if mine ~= epoch then return end
+			local rest = maxWait and math.min(last + delay, first + maxWait) - GetTime() or 0
+			if rest > 0 then return Wait(rest, mine) end
+			due = true
+			-- A timer is charged to whoever set off the burst, so it only hands the run to this addon's own frame.
+			RunAsOwn(function() Run(mine) end)
+		end)
 	end
 	local function Call()
 		if due then return end
-		if maxWait then
-			local now = GetTime()
-			if pending then
-				if now - first >= maxWait then return end
-				pending:Cancel()
-			else
-				first = now
-			end
-			local mine = epoch
-			pending = C_Timer.NewTimer(math.min(delay or 0, first + maxWait - now), function() Due(mine) end)
-		elseif not pending then
-			pending = true
-			local mine = epoch
-			C_Timer.After(delay or 0, function() Due(mine) end)
-		end
+		if maxWait then last = GetTime() end
+		if pending then return end
+		pending, first = true, last
+		Wait(maxWait and math.min(delay, maxWait) or delay, epoch)
 	end
 	local function Cancel()
-		epoch = epoch + 1
-		if type(pending) == "table" then pending:Cancel() end
-		pending, due = nil, false
+		epoch, pending, due = epoch + 1, false, false
 	end
 	return Call, Cancel
 end
@@ -1096,8 +973,8 @@ local function OrderedSections(module, sections)
 	for index, section in ipairs(sections) do
 		local rank = assert(SECTION_PLACES[section.place],
 			("section %q needs a place: lead, sources, features, blizzard or working"):format(tostring(section.heading)))
-		-- Tester and player builds are what players see: a working build's rows stay in working builds.
-		assert(section.place ~= "working" or not work.IsTester(module),
+		-- A working build's rows are not for players.
+		assert(section.place ~= "working" or module.log.WORKING,
 			("section %q: a working section is for working builds only"):format(tostring(section.heading)))
 		-- One lead block at most, and only it goes without a header: a second unheaded block would read as part of the section above.
 		if section.place == "lead" then
@@ -1132,16 +1009,14 @@ local function OrderedSections(module, sections)
 	return ordered
 end
 
--- Source choices are the kit's: names, openings and the friends line, so every module reads the same.
--- The module gives its own whole sentences, since a sentence built around a slotted word cannot be
--- translated well.
+-- Source choices are the kit's: names, order and default, so every module reads the same. The module gives a whole
+-- sentence for each, since a sentence built around a slotted word cannot be translated well.
 
 -- Two levels, both sharing: Self Found shows only the player's own finds, Friends adds what others send (decision 0126).
 work.SOURCE_LEVEL = { SELF = 1, FRIENDS = 2 }
 local SOURCE_CHOICES = {
-	{ value = 1, name = L["Self Found"], opening = L["Short range."], text = function(spec) return spec.self end },
-	{ value = 2, name = FRIENDS, opening = L["Medium range."],
-		text = function(spec) return spec.friends and L["Also tracks what your party, guild and friends find."] end },
+	{ value = 1, name = L["Self Found"], text = "self" },
+	{ value = 2, name = FRIENDS, text = "friends" },
 }
 
 -- Values from here are marked, so BuildOptions can refuse source choices built by hand.
@@ -1149,14 +1024,12 @@ work.sourceChoiceSets = setmetatable({}, { __mode = "k" })
 
 function work:SourceChoices(spec)
 	assert(type(spec.self) == "string", "SourceChoices needs spec.self, the module's sentence for what it tracks alone")
+	assert(spec.friends == nil or type(spec.friends) == "string", "SourceChoices takes spec.friends as the module's sentence")
 	local choices = {}
 	self.sourceChoiceSets[choices] = true
 	for _, choice in ipairs(SOURCE_CHOICES) do
-		local text = choice.text(spec)
-		if text then
-			choices[#choices + 1] = { value = choice.value, label = choice.name,
-				description = spec.openings == false and text or (choice.opening .. " " .. text) }
-		end
+		local text = spec[choice.text]
+		if text then choices[#choices + 1] = { value = choice.value, label = choice.name, description = text } end
 	end
 	return choices
 end
@@ -1298,10 +1171,11 @@ function work:FinishModule(module)
 			module.layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L["Commands"],
 				L["Type these in chat, or run them here. /%s help lists them all."]:format(command.name)))
 			for _, entry in ipairs(rows) do
-				-- The button's click handler gets the button, not typed words: run it as the bare command.
+				-- The button's click handler gets the button, not typed words: run it as the bare command. The tooltip is the chat
+				-- help's line with the period a tooltip ends in.
 				module.layout:AddInitializer(CreateSettingsButtonInitializer(
 					entry.label or ("/" .. command.name .. " " .. entry.action), entry.button or L["Run"], function() entry.run("") end,
-					entry.note and (entry.description .. "\n" .. entry.note) or entry.description, false))
+					entry.description .. "." .. (entry.note and "\n" .. entry.note or ""), false))
 			end
 		end
 	end
@@ -1372,15 +1246,15 @@ function work:RegisterCommands(module, name, entries)
 	end
 	name = (name or module.command or module.addon):lower()
 	module.command = name
-	if work.IsTester(module) then
-		-- Development commands are the developer's own: a tester build has none. What a report needs of a module's
+	if not module.log.WORKING then
+		-- Development commands are the developer's own: a player's build has none. What a report needs of a module's
 		-- state is in its log (LogState).
 		for index = #entries, 1, -1 do
 			if entries[index].troubleshooting then table.remove(entries, index) end
 		end
 	end
 	local share = self.shares[module.addon]
-	if share and not work.IsTester(module) then share:AddCommands(entries) end
+	if share and module.log.WORKING then share:AddCommands(entries) end
 	local hasHelp, hasOptions = false, false
 	for _, entry in ipairs(entries) do
 		hasHelp = hasHelp or entry.action == "help"
