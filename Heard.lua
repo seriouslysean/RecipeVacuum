@@ -448,12 +448,24 @@ end
 -- copy took up to 116 ms (Deck, 71542). Blizzard's page already holds the list, set by the same event, so the next frame
 -- reads that one, a slice a frame.
 local BROWSE_STEP_MS = 2
-local browseWalk -- { results, at }: `results` is read from the page at the first step
+-- [{ results, at }] = true while it runs; `results` is read from the page at the first step. A new search leaves the last
+-- one's walk to end.
+local browseWalks = {}
 
 local function ReadBrowseStep(walk, whole)
-	if browseWalk ~= walk then return end -- a newer list, or read whole at the close
-	local page = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
-	walk.results = walk.results or page and page.browseResults or C_AuctionHouse.GetBrowseResults()
+	if not browseWalks[walk] then return end -- read whole at the close
+	if not walk.results then
+		local page = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
+		local list = page and page.browseResults or C_AuctionHouse.GetBrowseResults()
+		-- The page adds a search's next results to the same list, which a running walk reaches by itself.
+		for other in pairs(browseWalks) do
+			if other.results == list then
+				browseWalks[walk] = nil
+				return
+			end
+		end
+		walk.results = list
+	end
 	local started, results = debugprofilestop(), walk.results
 	while walk.at <= #results do
 		local itemKey = results[walk.at].itemKey
@@ -467,13 +479,13 @@ local function ReadBrowseStep(walk, whole)
 	if walk.at <= #results then
 		RunNextFrame(function() ReadBrowseStep(walk) end)
 	else
-		browseWalk = nil
+		browseWalks[walk] = nil
 	end
 end
 
 local function BrowseResultsUpdated()
 	local walk = { at = 1 }
-	browseWalk = walk
+	browseWalks[walk] = true
 	RunNextFrame(function() ReadBrowseStep(walk) end)
 end
 
@@ -555,7 +567,11 @@ for event, window in pairs(WINDOW_CLOSED) do
 	handlers[event] = function()
 		ReadChangedBank(window)
 		-- What the closing window showed still counts for it.
-		if window == "auction" and browseWalk then ReadBrowseStep(browseWalk, true) end
+		if window == "auction" then
+			local open = {}
+			for walk in pairs(browseWalks) do open[#open + 1] = walk end
+			for _, walk in ipairs(open) do ReadBrowseStep(walk, true) end
+		end
 		CloseWindow(window)
 		QueueBagSync() -- closing the window may have closed the bags with it
 	end
