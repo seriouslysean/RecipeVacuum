@@ -373,6 +373,7 @@ function ns.PanelMixin:HoldBack(reason)
 	local professionID = self.profession.professionID
 	if self.built == professionID or self.heldBack == professionID then return end
 	self.heldBack = professionID
+	self:AskAgain()
 	local list, bar = self.List, self.DiscoveryBar
 	list.scroll:SetAlpha(0)
 	bar.shownKey = false
@@ -386,6 +387,31 @@ function ns.PanelMixin:HoldBack(reason)
 	end
 	self:ShowDetails() -- no recipe is chosen yet, so the details close
 	ns.toolkit:Trace(ns.module, "profession open", "id", self.profession.professionID, "list", "waiting", "reason", reason)
+end
+
+-- What was drawn no longer stands: the next update draws again whatever its inputs. Asked while drawing, by a part whose
+-- data has not loaded, it holds past that draw.
+function ns.PanelMixin:AskAgain()
+	self.settled, self.unsure = false, true
+end
+
+local function FilterBits()
+	local bits = 0
+	for index, filter in ipairs(ns.LIST_FILTERS) do
+		if ns.ListFilter(filter.key) then bits = bits + 2 ^ index end
+	end
+	return bits
+end
+
+-- Every input a full draw reads, compared by value with the last draw's: the page's Init hands a new profession table each
+-- time. The bags and bank are apart (List.lua, Recount). What is not here calls AskAgain.
+function ns.PanelMixin:InputsMoved(...)
+	local drawn, moved = self.drawn, false
+	for index = 1, select("#", ...) do
+		local value = select(index, ...)
+		if drawn[index] ~= value then drawn[index], moved = value, true end
+	end
+	return moved
 end
 
 function ns.PanelMixin:Update()
@@ -414,6 +440,7 @@ function ns.PanelMixin:Update()
 		end
 		self.List.scroll:SetAlpha(0)
 		self:HoldBack("list not ready")
+		self:AskAgain() -- hidden here, so the same list must draw again
 		self.shownSignature = false
 		return
 	end
@@ -431,8 +458,21 @@ function ns.PanelMixin:Update()
 			return
 		end
 	end
+	local profession, page = self.profession, ProfessionsFrame.CraftingPage.RecipeList
+	local bandRanks = ns.BandRanks(profession, withLearned) -- one table until a rank, its source or the cap changes
+	local moved = self:InputsMoved(self.selected and self.selected.recipeID, list, bandRanks, learned, unlearned, complete, profession.professionID, profession.skillLevel, ns.SkillChanges(),
+		UnitLevel("player"), C_Map.GetBestMapForUnit("player"), page.SearchBox:GetText(), C_TradeSkillUI.GetOnlyShowSkillUpRecipes(), C_TradeSkillUI.GetOnlyShowFirstCraftRecipes(),
+		FilterBits(), page:GetHeight(), self:GetHeight())
+	if not moved and self.settled and self:IsShown() then
+		if self.List.countsForgotten then
+			self.List:Recount()
+			self.Details:Recount()
+		end
+		return
+	end
+	self.settled, self.unsure, self.List.countsForgotten = false, false, false
 	local found, search = self.List:CollectRecipes(list)
-	local ranks = self.List:CollectRanks(ns.BandRanks(self.profession, withLearned), search)
+	local ranks = self.List:CollectRanks(bandRanks, search)
 	-- A ready list shows, empty or not: a panel that goes away with nothing found yet reads as broken. A list the
 	-- filters empty says the window's sentence for its own filters.
 	self.nothingFound = #list == 0
@@ -468,6 +508,7 @@ function ns.PanelMixin:Update()
 		end
 		self.selected = last or first or firstRank or firstReached or false
 	end
+	self.drawn[1] = self.selected and self.selected.recipeID -- the pick this draw made or dropped
 	self:ShowDetails()
 	--@debug@
 	ns.PerfMs("panel update details", debugprofilestop() - stage)
@@ -477,6 +518,7 @@ function ns.PanelMixin:Update()
 	if signature == self.shownSignature then
 		area:Refresh()
 		area:Fill(frameStart)
+		self.settled = not self.unsure
 		return
 	end
 	self.shownSignature = signature
@@ -492,6 +534,7 @@ function ns.PanelMixin:Update()
 	stage = debugprofilestop()
 	--@end-debug@
 	area:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
+	self.settled = not self.unsure
 	--@debug@
 	ns.Perf("panel update rebuild", stage)
 	--@end-debug@
@@ -620,6 +663,7 @@ end
 
 function ns.PanelMixin:Shown()
 	self:SetHeight(ProfessionsFrame:GetHeight())
+	self:AskAgain()
 	self.List.placedKey = false -- the window may have changed size
 	self.DiscoveryBar.shownKey = false
 	self:RequestAndNav()
@@ -640,6 +684,7 @@ function ns.PanelMixin:Init()
 	self.waitUntil = false
 	self.waitQueued = false
 	self.heldBack = false -- the profession whose first draw is held back while its list is not ready
+	self.drawn, self.settled, self.unsure = {}, false, false -- the last draw's inputs, and whether it stands (AskAgain)
 	self.shownSignature = false
 	self.lastPick = {} -- the last recipe chosen in each profession this session
 	self.Request = ns.toolkit:Coalesce(ns.module, function() self:Update() end, nil, "panel update")

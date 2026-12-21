@@ -6,16 +6,16 @@ local L = ns.L
 -- positive and -1 is its Favorites header (Blizzard_Professions.lua).
 local MISCELLANEOUS_CATEGORY_ID = -2
 
--- Two stages, each cleared by what changes its inputs: the client's answer (learning a recipe;
--- a rank or cap change only refreshes difficulty) and our source summaries.
--- Window opens and source switches change neither.
-local reads = {} -- stage one, [professionID] = { candidates, learnedRecipes, established, complete, skillChanges, learnedSkillChanges }
+-- Two stages, each cleared by what changes its inputs: the client's answer (learning a recipe) and our source summaries.
+-- Window opens, source switches and skill-ups change neither: a rank or cap change moves only each recipe's difficulty,
+-- asked again as a row draws (ns.FreshDifficulty).
+local reads = {} -- stage one, [professionID] = { candidates, learnedRecipes, established, complete }
 -- Stage two, [professionID] = { categories, learned }: learned is the learned recipes' rows, summarized only
 -- while Already Known is ticked (List.lua, LIST_FILTERS), else false.
 local cache = {} -- of a complete read
 local jobs = {} -- [professionID] = { co, withLearned, slices, ms, worst, stage, stageMs }
 local partial = {} -- [professionID] = the summary of a finished read whose data was incomplete, handed to the next call once
-local listed = {} -- [professionID] = { categories, withLearned, list, learned, unlearned }, built with the read
+local listed = {} -- [professionID] = { categories, withLearned, list, learned, unlearned, locksAt }, built with the read
 -- The first slice shares its frame with the panel's other work, so it stays
 -- well under the 5 ms frame bar. Later frames are the read's own and take more,
 -- which shortens the wait for a first list (docs/design.md, "List").
@@ -55,10 +55,11 @@ ns.toolkit:EventFrame(ns.module, {
 	SKILL_LINES_CHANGED = function()
 		ns.ClearRecipeLocks(true)
 		local snapshot = SkillSnapshot()
+		-- A specialization picked moves no rank: only the rows drawn again find it.
+		if ns.panel then ns.panel:AskAgain() end
 		if snapshot == skillSnapshot then return end
 		skillSnapshot = snapshot
 		skillChanges = skillChanges + 1
-		ForgetSummaries("a rank or cap change")
 	end,
 })
 
@@ -72,6 +73,20 @@ function ns.ForgetSpecialization()
 	wipe(reads)
 	ForgetSummaries("a specialization changed")
 	if ns.RequestPanel then ns.RequestPanel() end
+end
+
+function ns.SkillChanges()
+	return skillChanges
+end
+
+-- Asks for the difficulty again when the skill moved since it was read. False while the client has no answer: the old one
+-- is kept, never blanked, and the next draw asks again.
+function ns.FreshDifficulty(recipeInfo)
+	if recipeInfo.isRank or recipeInfo.skillRead == skillChanges then return true end
+	local fresh = C_TradeSkillUI.GetRecipeInfo(recipeInfo.recipeID)
+	if not (fresh and fresh.name and fresh.relativeDifficulty ~= nil) then return false end
+	recipeInfo.relativeDifficulty, recipeInfo.canSkillUp, recipeInfo.skillRead = fresh.relativeDifficulty, fresh.canSkillUp, skillChanges
+	return true
 end
 
 -- The skill to learn it where known, else the trivial level, the nearest threshold the client gives.
@@ -115,7 +130,7 @@ end
 
 -- The unlearned recipes that pass the show rule, and with Already Known every learned one too, flat in skill-up
 -- order; the learned and unlearned counts for the discovery bar, which the filter never moves.
-local function BuildListed(professionID, categories, learnedRows, learned, withLearned, job)
+local function BuildListed(professionID, categories, learnedRows, learned, withLearned, job, locksAt)
 	local list = {}
 	for _, category in ipairs(categories) do
 		for _, recipeInfo in ipairs(category.recipes) do
@@ -135,7 +150,8 @@ local function BuildListed(professionID, categories, learnedRows, learned, withL
 	-- One step a slice cannot split: the client's Lua cannot yield inside table.sort. Its time is the `sort` stage.
 	Stage(job, "sort")
 	table.sort(list, SortRecipes)
-	local entry = { categories = categories, withLearned = withLearned, list = list, learned = learned, unlearned = unlearned }
+	local entry = { categories = categories, withLearned = withLearned, list = list, learned = learned, unlearned = unlearned,
+		locksAt = locksAt or skillChanges }
 	listed[professionID] = entry
 	return entry
 end
@@ -174,6 +190,7 @@ local function ReadClient(professionID, job)
 				if ns.NoteUnsourced(line, recipeID) then unsourced = unsourced + 1 end
 			end
 			recipeInfo = Professions.GetFirstRecipe(recipeInfo)
+			if recipeInfo then recipeInfo.skillRead = skillChanges end
 			if recipeInfo and recipeInfo.learned then
 				established[recipeInfo.categoryID] = true
 				if not learnedChains[recipeInfo.recipeID] then
@@ -195,31 +212,13 @@ local function ReadClient(professionID, job)
 	end
 	ns.toolkit:Trace(ns.module, "known", "id", professionID, "found", knownCount, "new", knownNew, "no_trainer", unsourced, "line", line)
 	return { candidates = candidates, learnedRecipes = learnedRecipes, established = established, learned = learnedCount,
-		complete = indexComplete and factionsComplete, skillChanges = skillChanges, learnedSkillChanges = skillChanges }
-end
-
--- A rank or cap change moves only each recipe's difficulty and whether it can raise skill.
--- The change is marked read only once every recipe answered: a nil answer (not loaded yet)
--- would keep the old difficulty under the new stamp. True when it did.
-local function RefreshSkill(professionID, recipes, job)
-	local answered = true
-	for _, recipeInfo in ipairs(recipes) do
-		Yield(job)
-		local fresh = C_TradeSkillUI.GetRecipeInfo(recipeInfo.recipeID)
-		-- A table without its name or difficulty is not loaded yet: it must not blank a good difficulty.
-		if fresh and fresh.name and fresh.relativeDifficulty ~= nil then
-			recipeInfo.relativeDifficulty, recipeInfo.canSkillUp = fresh.relativeDifficulty, fresh.canSkillUp
-		else
-			answered = false
-		end
-	end
-	ns.toolkit:Trace(ns.module, "difficulty reread", "id", professionID, "recipes", #recipes, "complete", answered)
-	return answered
+		complete = indexComplete and factionsComplete }
 end
 
 -- Sources first, since one known source keeps its whole category's header. Learned recipes are summarized only
 -- for Already Known: they establish their categories in stage one, and with the filter off nothing reads them.
 local function Summarize(professionID, read, job, withLearned)
+	local locksAt = skillChanges -- a skill-up while this runs has the locks read again (ReadLocks)
 	local established = {}
 	for categoryID in pairs(read.established) do established[categoryID] = true end
 	local seen, rows = {}, {}
@@ -271,7 +270,7 @@ local function Summarize(professionID, read, job, withLearned)
 		end
 	end
 
-	BuildListed(professionID, categories, learnedRows, read.learned, withLearned, job)
+	BuildListed(professionID, categories, learnedRows, read.learned, withLearned, job, locksAt)
 	return { categories = categories, learned = learnedRows }
 end
 
@@ -282,26 +281,14 @@ local function Read(professionID, job, withLearned)
 	local linksComplete = not next(ns.db.pendingItems) or ns.LinkPending(job and function() Yield(job) end)
 	Yield(job)
 	local read = reads[professionID]
-	local skillComplete = true
 	if not read then
 		Stage(job, "client")
 		read = ReadClient(professionID, job)
 		-- An incomplete answer is not kept: names or factions are still loading.
 		if read.complete then reads[professionID] = read end
-	elseif read.skillChanges ~= skillChanges then
-		Stage(job, "difficulty")
-		skillComplete = RefreshSkill(professionID, read.candidates, job)
-		if skillComplete then read.skillChanges = skillChanges end
-	end
-	-- Learned rows draw their skill-up arrows too, so theirs are read again once they are listed. One still loading keeps
-	-- its last arrow and holds nothing back: the unlearned list is whole without it. The stamp stays, so the read after the
-	-- summaries next clear (a skill change, a learned recipe, a new source) asks again.
-	if withLearned and read.learnedSkillChanges ~= skillChanges then
-		Stage(job, "difficulty")
-		if RefreshSkill(professionID, read.learnedRecipes, job) then read.learnedSkillChanges = skillChanges end
 	end
 	Stage(job, "summaries")
-	return Summarize(professionID, read, job, withLearned), read.complete and linksComplete and skillComplete
+	return Summarize(professionID, read, job, withLearned), read.complete and linksComplete
 end
 
 local function StagePairs(job)
@@ -400,6 +387,26 @@ function ns.GetUnlearnedRecipes(professionInfo, withLearned)
 	return nil
 end
 
+-- A skill event can come of a specialization picked, which locks and unlocks recipes. Only a row drawn reads its lock
+-- again, so the rest are read here, a slice a frame.
+local function ReadLocks(entry, at, moved)
+	local started, locksAt = debugprofilestop(), entry.locksAt
+	while at <= #entry.list do
+		local recipeInfo = entry.list[at]
+		if not recipeInfo.learned then
+			local lock = ns.GetRecipeLock(recipeInfo.recipeID)
+			if lock ~= nil and (lock or nil) ~= recipeInfo.lockReason then recipeInfo.lockReason, moved = lock or nil, true end
+		end
+		at = at + 1
+		if debugprofilestop() - started >= LATER_SLICE_MS then break end
+	end
+	if at > #entry.list then
+		if moved then ns.LocksRead() end
+	else
+		RunNextFrame(function() if entry.locksAt == locksAt then ReadLocks(entry, at, moved) end end)
+	end
+end
+
 -- The second result is true once the client's data was complete; the third is how many recipes the character
 -- has learned in it, the fourth how many of the list are unlearned.
 function ns.GetListedRecipes(professionInfo, withLearned)
@@ -412,6 +419,10 @@ function ns.GetListedRecipes(professionInfo, withLearned)
 	local entry = listed[professionID]
 	if not (entry and entry.categories == categories and entry.withLearned == withLearned) then
 		entry = BuildListed(professionID, categories, learnedRows, reads[professionID] and reads[professionID].learned or 0, withLearned)
+	end
+	if entry.locksAt ~= skillChanges then
+		entry.locksAt = skillChanges
+		RunNextFrame(function() ReadLocks(entry, 1) end)
 	end
 	local complete = cache[professionID] ~= nil and cache[professionID].categories == categories
 	return entry.list, complete, entry.learned, entry.unlearned

@@ -112,6 +112,7 @@ end
 -- A lock read once its item loaded (Sources.lua) can move its recipe between Available and Unavailable. The panel's request
 -- runs once on the next frame, however many items load in this one.
 function ns.LocksRead()
+	if ns.panel then ns.panel:AskAgain() end
 	if ns.ListFilter("available") ~= ns.ListFilter("unavailable") and ns.RequestPanel then ns.RequestPanel() end
 end
 
@@ -260,6 +261,7 @@ function ns.HeadingMixin:OnHeadingClick()
 	list.panel.Nav:NoteListFocus(self)
 	local key = list:BandKey(self.band)
 	list.toggled[key] = not list:IsOpen(self.band)
+	list.panel:AskAgain()
 	ns.toolkit:Trace(ns.module, "band toggled", "band", self.band, "open", list.toggled[key] and true or false)
 	list.panel.Request()
 end
@@ -282,9 +284,12 @@ local function InitHeading(heading)
 	heading:Setup()
 end
 
--- A specialization lock, read when the row is drawn; a rank is no craft.
-local function ReadLock(recipeInfo)
-	recipeInfo.lockReason = not recipeInfo.isRank and ns.GetRecipeLock(recipeInfo.recipeID) or nil
+-- A specialization lock and the difficulty, read when the row is drawn; a rank is no craft. Either still loading is asked
+-- again at the panel's next redraw.
+local function ReadCraft(recipeInfo, panel)
+	local lock = not recipeInfo.isRank and ns.GetRecipeLock(recipeInfo.recipeID)
+	recipeInfo.lockReason = lock or nil
+	if lock == nil or not ns.FreshDifficulty(recipeInfo) then panel:AskAgain() end
 end
 
 -- What the row greys and the reach filters split: Available, else Unavailable.
@@ -317,10 +322,10 @@ end
 -- recorded, the unknown box. Learned recipes are in the list only while Already Known is ticked (Panel.lua). The lock is the
 -- one the sliced read or a row drew last, brought up to date from what is read already: this runs for every recipe in one
 -- call, where a lock read is an item's tooltip (docs/design.md, "Filter arrow").
-local function Passes(recipeInfo, on, profession)
+local function Passes(recipeInfo, on, profession, panel)
 	if not recipeInfo.learned and on.available ~= on.unavailable then
 		local lock = ns.KnownRecipeLock(recipeInfo.recipeID)
-		if lock ~= nil then recipeInfo.lockReason = lock or nil end
+		if lock ~= nil then recipeInfo.lockReason = lock or nil else panel:AskAgain() end
 		if not on[InReach(recipeInfo, profession) and "available" or "unavailable"] then return false end
 	elseif not (recipeInfo.learned or on.available) then
 		return false
@@ -348,7 +353,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	--@debug@
 	local part = debugprofilestop()
 	--@end-debug@
-	ReadLock(recipeInfo)
+	ReadCraft(recipeInfo, list.panel)
 	--@debug@
 	ns.Perf("row lock", part)
 	part = debugprofilestop()
@@ -479,6 +484,7 @@ function ns.ListMixin:Init(parent)
 	self.textWidths = { names = {}, counts = {} }
 	-- A recipe's reagents are read once, the count held of each until the bags or bank change.
 	self.craftable = { needs = {}, held = {} }
+	self.countsForgotten = false -- the bags or bank changed since the counts drawn
 	self.RunMoved = function() self:Moved() end
 	self.RunWarmStep = function() self:WarmStep() end
 	self.RunScrollToSelected = function() self:ScrollToSelected() end
@@ -549,7 +555,10 @@ function ns.ListMixin:CraftableCount(recipeID)
 	if not needs then
 		needs = {}
 		local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
-		if not schematic then return 0 end -- not loaded yet: never cached as no reagents
+		if not schematic then -- not loaded yet: never cached as no reagents
+			self.panel:AskAgain()
+			return 0
+		end
 		for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
 			local reagent = slot.reagentType == Enum.CraftingReagentType.Basic and slot.reagents[1]
 			if reagent and reagent.itemID then needs[#needs + 1] = { reagent.itemID, slot.quantityRequired } end
@@ -571,6 +580,19 @@ end
 
 function ns.ListMixin:ForgetCounts()
 	wipe(self.craftable.held)
+	self.countsForgotten = true
+end
+
+-- A bag change moves only counts, as Blizzard's page redraws only its reagents for one (Blizzard_ProfessionsCrafting.lua:314).
+function ns.ListMixin:Recount()
+	self.countsForgotten = false
+	local host = self.panel
+	for _, frame in pairs(self.frames) do
+		local recipeInfo = frame.isRow and frame.recipe
+		if recipeInfo and not recipeInfo.isRank and self:CraftableCount(recipeInfo.recipeID) ~= frame.shownCount then
+			frame:ShowRecipe(recipeInfo, host.selected, host.profession)
+		end
+	end
 end
 
 function ns.ListMixin:ShowEmpty()
@@ -992,10 +1014,11 @@ function ns.ListMixin:CollectRecipes(recipes)
 	for _, filter in ipairs(FILTERS) do on[filter.key] = ns.ListFilter(filter.key) end
 	local profession = self.panel.profession
 	for _, recipeInfo in ipairs(recipes) do
+		if skillUpOnly and not ns.FreshDifficulty(recipeInfo) then self.panel:AskAgain() end
 		if (search == "" or recipeInfo.searchName:find(search, 1, true))
 			and not (skillUpOnly and recipeInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Trivial)
 			and not (firstCraftOnly and not recipeInfo.firstCraft)
-			and Passes(recipeInfo, on, profession) then
+			and Passes(recipeInfo, on, profession, self.panel) then
 			found[#found + 1] = recipeInfo
 		end
 	end
