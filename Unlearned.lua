@@ -55,6 +55,8 @@ ns.toolkit:EventFrame(ns.module, {
 	SKILL_LINES_CHANGED = function()
 		ns.ClearRecipeLocks(true)
 		local snapshot = SkillSnapshot()
+		-- A specialization picked moves no rank: only the rows drawn again find it.
+		if ns.panel then ns.panel:AskAgain() end
 		if snapshot == skillSnapshot then return end
 		skillSnapshot = snapshot
 		skillChanges = skillChanges + 1

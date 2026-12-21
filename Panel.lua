@@ -440,6 +440,7 @@ function ns.PanelMixin:Update()
 		end
 		self.List.scroll:SetAlpha(0)
 		self:HoldBack("list not ready")
+		self:AskAgain() -- hidden here, so the same list must draw again
 		self.shownSignature = false
 		return
 	end
@@ -460,7 +461,7 @@ function ns.PanelMixin:Update()
 	local profession, page = self.profession, ProfessionsFrame.CraftingPage.RecipeList
 	local bandRanks = ns.BandRanks(profession, withLearned) -- one table until a rank, its source or the cap changes
 	local moved = self:InputsMoved(self.selected and self.selected.recipeID, list, bandRanks, learned, unlearned, complete, profession.professionID, profession.skillLevel, ns.SkillChanges(),
-		UnitLevel("player"), page.SearchBox:GetText(), C_TradeSkillUI.GetOnlyShowSkillUpRecipes(), C_TradeSkillUI.GetOnlyShowFirstCraftRecipes(),
+		UnitLevel("player"), C_Map.GetBestMapForUnit("player"), page.SearchBox:GetText(), C_TradeSkillUI.GetOnlyShowSkillUpRecipes(), C_TradeSkillUI.GetOnlyShowFirstCraftRecipes(),
 		FilterBits(), page:GetHeight(), self:GetHeight())
 	if not moved and self.settled and self:IsShown() then
 		if self.List.countsForgotten then

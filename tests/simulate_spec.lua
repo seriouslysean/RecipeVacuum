@@ -4213,7 +4213,7 @@ describe("simulation", function()
 			init(40)
 			Flush()
 			local panel, trade, page = pns.panel, C_TradeSkillUI, ProfessionsFrame.CraftingPage.RecipeList
-			local laid, layOut, level = 0, panel.List.LayOut, UnitLevel
+			local laid, layOut, level, map, ready = 0, panel.List.LayOut, UnitLevel, C_Map.GetBestMapForUnit, trade.IsTradeSkillReady
 			-- The stand-in client loads no reagents, which alone keeps a draw from standing.
 			local schematic, skillUps, firstCrafts, search = trade.GetRecipeSchematic, trade.GetOnlyShowSkillUpRecipes, trade.GetOnlyShowFirstCraftRecipes, page.SearchBox.GetText
 			trade.GetRecipeSchematic = function() return { reagentSlotSchematics = {}, quantityMin = 1, quantityMax = 1 } end
@@ -4253,6 +4253,10 @@ describe("simulation", function()
 				Draws("a filter box", 1, function() pns.options.listFilters = { vendor = false } end)
 				Draws("the filter box back", 1, function() pns.options.listFilters = nil end)
 				Draws("the level", 1, function() UnitLevel = function() return 59 end end)
+				Draws("the player's map", 1, function() C_Map.GetBestMapForUnit = function() return 1436 end end)
+				Draws("a skill event with no rank change", 1, function() Fire("SKILL_LINES_CHANGED") end)
+				Draws("a client not ready", 0, function() trade.IsTradeSkillReady = function() return false end panel.List.scroll.revealed = false end)
+				Draws("the client ready again", 1, function() trade.IsTradeSkillReady = ready end)
 				Draws("Skill Up", 1, function() trade.GetOnlyShowSkillUpRecipes = function() return true end end)
 				Draws("Skill Up off", 1, function() trade.GetOnlyShowSkillUpRecipes = skillUps end)
 				Draws("First Craft", 1, function() trade.GetOnlyShowFirstCraftRecipes = function() return true end end)
@@ -4261,7 +4265,7 @@ describe("simulation", function()
 				Draws("the search cleared", 1, function() page.SearchBox.GetText = search end)
 				Draws("nothing, at the end", 0, function() end)
 			end)
-			panel.List.LayOut, UnitLevel, page.SearchBox.GetText = layOut, level, search
+			panel.List.LayOut, UnitLevel, page.SearchBox.GetText, C_Map.GetBestMapForUnit, trade.IsTradeSkillReady = layOut, level, search, map, ready
 			trade.GetRecipeSchematic, trade.GetOnlyShowSkillUpRecipes, trade.GetOnlyShowFirstCraftRecipes = schematic, skillUps, firstCrafts
 			panel.List.toggled, pns.options.listFilters = {}, nil
 			wipe(panel.List.craftable.needs)
