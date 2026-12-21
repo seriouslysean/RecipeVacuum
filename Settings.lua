@@ -4,15 +4,15 @@ local L = ns.L
 -- Player commands. One table drives the chat help and the Commands rows.
 ns.commands = ns.commands or {}
 table.insert(ns.commands, 1, { action = "export", label = L["Copy Recipe Sources"], button = CALENDAR_COPY_EVENT,
-	description = L["Copy the recipe sources you found"],
-	note = L["Opens a window of every recipe source you found, ready to copy."], run = function()
+	description = L["Copy every recipe source you have found"], run = function()
 	ns.ExportFinds()
 end })
 
 -- The kit's source row.
 function ns.LevelRow()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
-		self = L["Tracks only recipes you see for yourself."], friends = true,
+		self = L["Only track recipes you find yourself."],
+		friends = L["Track recipes you, your party, your guild and your friends find."],
 		shareNote = L["Your finds and their locations are shared with party, guild and friends."],
 		onChange = ns.SourcesChanged })
 end
@@ -34,18 +34,18 @@ function ns.InitSettings()
 		{ heading = L["Recipe Sources"], place = "sources", rows = { ns.LevelRow() } },
 		{ heading = L["Personal Finds"], place = "features", rows = {
 			{ kind = "checkbox", key = "selfFound", label = L["Track Personal Finds"], default = true,
-				tooltip = L["Remembers the trainers, vendors, quests and loot you see, for all your characters."] },
+				tooltip = L["Remember the trainers, vendors, quests and loot you see across your account."] },
 			{ kind = "choice", key = "alertLevel", label = L["Chat Alerts"], default = ns.ALERT.SOURCES,
-				tooltip = L["Controls which recipes get a message in chat."],
+				tooltip = L["Controls which recipes show a message in chat."],
 				values = {
-					{ value = ns.ALERT.OFF, label = NONE, description = L["Never show a message in chat."] },
-					{ value = ns.ALERT.SOURCES, label = L["Sources"], description = L["Show recipes with a new source."] },
+					{ value = ns.ALERT.OFF, label = NONE, description = L["Do not show messages for any recipes."] },
+					{ value = ns.ALERT.SOURCES, label = L["Sources"], description = L["Only show messages for recipes with a new source."] },
 					{ value = ns.ALERT.SIGHTINGS, label = L["Sightings"],
-						description = L["Also show recipes seen in bags, banks, mail, trades and the auction house."] },
-					{ value = ns.ALERT.ALL, label = L["Everything"], description = L["Also show recipes linked in chat."] },
+						description = L["Show messages for new sources, and for recipes seen in bags, banks, mail, trades, auctions and linked professions."] },
+					{ value = ns.ALERT.ALL, label = L["Everything"], description = L["Show messages for all recipes, including those linked in chat."] },
 				} },
 			{ kind = "checkbox", key = "openMap", label = L["Open Map With Pin"], default = true,
-				tooltip = L["Opens the World Map when Map Pin marks a place."], onChange = function() ns.RedrawDetail() end },
+				tooltip = L["Automatically open the World Map when Map Pin marks a place."], onChange = function() ns.RedrawDetail() end },
 		} },
 	})
 	toolkit:RegisterCommands(module, ns.commands)

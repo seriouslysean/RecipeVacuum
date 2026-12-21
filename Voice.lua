@@ -11,20 +11,20 @@ ns.voice = {
 	-- When recipes only seen before have their first source.
 	-- Arguments: count, who gave them, how many of them.
 	intakeLocated = { noise = NOISE,
-		report = L["Extraction complete! %d sources siphoned from %s! %d entries traced!"],
-		reportOne = L["Extraction complete! %d source siphoned from %s! %d entry traced!"] },
+		report = L["Extraction complete! %d sources siphoned from %s! %d recipes traced!"],
+		reportOne = L["Extraction complete! %d source siphoned from %s! %d recipe traced!"] },
 	-- The count picks the first word's number, so the second's needs a line of its own.
 	intakeLocatedOne = { noise = NOISE,
-		report = L["Extraction complete! %d sources siphoned from %s! %d entry traced!"] },
+		report = L["Extraction complete! %d sources siphoned from %s! %d recipe traced!"] },
 	-- The same three, when the slot is a place and not a giver: "from" a giver, "in" a place, as Blizzard's own strings
 	-- say (docs/voice.md, "In and from"). Arguments: count, where[, how many of them].
 	intakeIn = { noise = NOISE, report = L["Extraction complete! %d sources siphoned in %s!"],
 		reportOne = L["Extraction complete! %d source siphoned in %s!"] },
 	intakeInLocated = { noise = NOISE,
-		report = L["Extraction complete! %d sources siphoned in %s! %d entries traced!"],
-		reportOne = L["Extraction complete! %d source siphoned in %s! %d entry traced!"] },
+		report = L["Extraction complete! %d sources siphoned in %s! %d recipes traced!"],
+		reportOne = L["Extraction complete! %d source siphoned in %s! %d recipe traced!"] },
 	intakeInLocatedOne = { noise = NOISE,
-		report = L["Extraction complete! %d sources siphoned in %s! %d entry traced!"] },
+		report = L["Extraction complete! %d sources siphoned in %s! %d recipe traced!"] },
 	-- Other players' finds added sources to the shared layer; said at the next transition.
 	-- Argument: count.
 	shared = { noise = NOISE, report = L["Signal received! %d sources siphoned from friends!"],
@@ -66,27 +66,12 @@ ns.voice = {
 	pinned = { noise = NOISE, report = L["Coordinates locked! %s triangulated in %s! %s deployed!"] },
 	-- The same for a source with no name. Arguments: where, the link.
 	pinnedPlace = { noise = NOISE, report = L["Coordinates locked! %s triangulated! %s deployed!"] },
-	-- A saved variable that was not a table, backed up and started again; said by the kit at the login that repairs it.
-	savedRepaired = { noise = L["sputters and grinds"], report = L["Malfunction detected! Saved entries unreadable! Backed up and starting over!"] },
+	-- Saved finds this version cannot read, started again; said by the kit at the login that finds them.
+	savedFresh = { noise = L["sputters and grinds"], report = L["Malfunction detected! Memory banks unreadable! Your recipe finds have been reset!"] },
 	-- A save from a newer version, left as it is; said by the kit at each login while it is there.
-	savedNewer = { noise = L["clicks rapidly"], report = L["Mismatch detected! Saved entries are calibrated for the latest Recipe Vacuum! Upgrade required!"] },
+	savedNewer = { noise = L["clicks rapidly"], report = L["Mismatch detected! Memory banks tuned to a newer model! Upgrade to resume storing finds!"] },
 	-- Once a session, when a shared find was recorded by a newer release; Chat Alerts does not turn it off.
 	newerRelease = { noise = L["clicks rapidly"], report = L["Newer model detected! Upgrade available!"] },
 	-- Once a session, when combat starts on a recipe whose Map Pin greys out.
-	underFire = { noise = NOISE, report = L["Hostiles detected! Refusing to triangulate under fire!"] },
+	underFire = { noise = NOISE, report = L["Hostile contact detected! Refusing to triangulate under fire!"] },
 }
-
---@debug@
--- The development commands' lines (Troubleshooting.lua).
-ns.voice.scanBusy = "Scan in progress! Stand clear!"
-ns.voice.scanStart = "Scanners engaged! Sweeping %s schemata!" -- profession
-ns.voice.scanDone = "Analysis complete! %d of %d unlearned %s recipes traced to their recipe items in %.1f s!"
-ns.voice.scanNoWindow = "Scan aborted! No profession window detected!"
-ns.voice.scanBadCount = "Scan aborted! Item count exceeds tolerances!"
-ns.voice.scanFailed = "Scan aborted! Malfunction: %s!" -- the error
-ns.voice.perfWindow = "Diagnostics complete! Profession window ready in %s!" -- time or "no sample"
-ns.voice.perfScan = "Last scan logged! %s in %.1f s: item walk %.0f ms over %.1f s for %d IDs!"
-ns.voice.perfRequests = "Item requests logged! %d sent, %d answered in %.1f s! Report built in %.1f ms!"
-ns.voice.perfNoScan = "No scan on record!"
-ns.voice.noSample = "no sample"
---@end-debug@
