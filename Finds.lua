@@ -57,7 +57,7 @@ end
 
 local function WireRow(observation, context)
 	local db = ns.db
-	local named = observation.object and db.objects[observation.object] or db.npcs[observation.npc] or {}
+	local named = observation.object and db.objects[observation.object] or db.npcs[ns.SourceNPC(observation)] or {}
 	local mapID, position = ns.NewestPosition(named.positions, true)
 	if observation.fishing then
 		mapID, position = observation.fishing, { x = observation.x, y = observation.y }
@@ -168,9 +168,11 @@ local MERGED_FIELDS = {
 	giverItem = "gi", map = "m", x = "x", y = "y", area = "a", instance = "di", count = "cn",
 }
 
--- The kinds whose own rows hold a map (Record.lua): a drop's place and a quest's giving. A trainer's or vendor's m is only
--- its NPC's position.
-local HOLDS_MAP = { drop = true, quest = true }
+-- The rows whose own map is kept (Record.lua): a drop's place and a quest's giving. A trainer's, a vendor's or a finisher's
+-- m is only that NPC's position.
+local function HoldsMap(row)
+	return row.k == "drop" or (row.k == "quest" and (row.n ~= nil or row.fn == nil))
+end
 
 -- The toolkit skips the rest.
 local KNOWN_KINDS = { trainer = true, vendor = true, quest = true, drop = true }
@@ -257,9 +259,11 @@ local function MergeFinds(rows, reporter)
 		if not observation and #bucket[id] >= MAX_SHARED_SOURCES then
 			capped = capped + 1
 		else
-			if row.n then
-				changed = ns.NoteNPC(db.npcs, row.n, nil, not row.o and row.m, row.x, row.y, row.s, true) or changed
-				changed = ns.NoteNPCFaction(row.n, row.nf, true, row.s) or changed
+			-- The row's place and faction are its giver's, else its finisher's (WireRow).
+			local npcID = row.n or row.k == "quest" and row.fn or nil
+			if npcID then
+				changed = ns.NoteNPC(db.npcs, npcID, nil, not row.o and row.m, row.x, row.y, row.s, true) or changed
+				changed = ns.NoteNPCFaction(npcID, row.nf, true, row.s) or changed
 			end
 			if row.o then changed = ns.NoteNPC(db.objects, row.o, nil, row.m, row.x, row.y, row.s, true) or changed end
 			local added = false
@@ -283,7 +287,7 @@ local function MergeFinds(rows, reporter)
 			local seen = row.s or 0
 			for name, key in pairs(MERGED_FIELDS) do
 				local incoming = row[key]
-				if incoming ~= nil and name ~= "x" and name ~= "y" and (name ~= "map" or HOLDS_MAP[row.k]) then
+				if incoming ~= nil and name ~= "x" and name ~= "y" and (name ~= "map" or HoldsMap(row)) then
 					local current, learned = observation[name], at[name]
 					-- Equal times: the higher value wins, so every player settles on the same one.
 					local tie = seen == learned and incoming ~= current and tostring(incoming) > tostring(current)

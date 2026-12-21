@@ -1960,6 +1960,25 @@ describe("simulation", function()
 			run.options.sourceLevel = run.LEVEL.FRIENDS
 			assert(run.SourcePosition(own) == 1429 and run.QuestNPC(errand) == 955, "Friends does not show the friend's place")
 		end)
+		-- Fails if a quest read only at its turn-in is a source for the other faction, or reaches a friend with no place or faction;
+		-- or if the finisher's zone is kept as the quest's, which is where it is given.
+		it("a quest known only by its finisher keeps the finisher's faction and place", function()
+			local run = boot(nil)
+			run.db.npcs[956] = { name = "Own Finisher", faction = "Horde", positions = { [1429] = { x = 0.1, y = 0.2, seen = now } } }
+			run.db.npcs[957] = { name = "Own Giver", faction = "Alliance", positions = {} }
+			local errand = { kind = "quest", quest = 77, finisher = 956, seen = now }
+			assert(run.IsOtherFactionNPC(errand), "a Horde finisher's quest is a source for the Alliance")
+			errand.npc = 957
+			assert(not run.IsOtherFactionNPC(errand), "the finisher speaks over the giver")
+			local friend = boot(nil)
+			friend.options.sourceLevel = friend.LEVEL.FRIENDS
+			errand.npc = nil
+			run.MarkFind(errand, "item", 2163)
+			friend.share:Merge(run.share:Since(0, math.huge), 2)
+			local held, got = friend.db.npcs[956], friend.db.shared.items[2163][1]
+			assert(held and held.faction == "Horde" and held.positions[1429] and held.positions[1429].x == 0.1, "the finisher arrived with no place or faction")
+			assert(friend.IsOtherFactionNPC(got) and got.map == nil, "the finisher's zone was kept as the quest's, map " .. tostring(got.map))
+		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
 			local run, event = bootRun()
