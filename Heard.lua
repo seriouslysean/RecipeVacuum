@@ -444,6 +444,51 @@ local function ReadBrowseResults(results)
 	end
 end
 
+-- A wide browse holds thousands of results, and each buy or item looked at sends the whole list again: building our own
+-- copy took up to 116 ms (Deck, 71542). Blizzard's page already holds the list, set by the same event, so the next frame
+-- reads that one, a slice a frame.
+local BROWSE_STEP_MS = 2
+-- [{ results, at }] = true while it runs; `results` is read from the page at the first step. A new search leaves the last
+-- one's walk to end.
+local browseWalks = {}
+
+local function ReadBrowseStep(walk, whole)
+	if not browseWalks[walk] then return end -- read whole at the close
+	if not walk.results then
+		local page = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
+		local list = page and page.browseResults or C_AuctionHouse.GetBrowseResults()
+		-- The page adds a search's next results to the same list, which a running walk reaches by itself.
+		for other in pairs(browseWalks) do
+			if other.results == list then
+				browseWalks[walk] = nil
+				return
+			end
+		end
+		walk.results = list
+	end
+	local started, results = debugprofilestop(), walk.results
+	while walk.at <= #results do
+		local itemKey = results[walk.at].itemKey
+		if itemKey and itemKey.itemID then NoteSeenItem(itemKey.itemID) end
+		walk.at = walk.at + 1
+		if not whole and debugprofilestop() - started >= BROWSE_STEP_MS then break end
+	end
+	--@debug@
+	ns.PerfMs("heard browse step", debugprofilestop() - started)
+	--@end-debug@
+	if walk.at <= #results then
+		RunNextFrame(function() ReadBrowseStep(walk) end)
+	else
+		browseWalks[walk] = nil
+	end
+end
+
+local function BrowseResultsUpdated()
+	local walk = { at = 1 }
+	browseWalks[walk] = true
+	RunNextFrame(function() ReadBrowseStep(walk) end)
+end
+
 -- Only reads the item ID; never touches the tooltip.
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(_, data)
 	local itemID = ns.db and data and data.id
@@ -492,7 +537,7 @@ local handlers = {
 		ReadBags()
 		SayHeard() -- into or out of a dungeon, or through a loading screen
 	end,
-	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() ReadBrowseResults(C_AuctionHouse.GetBrowseResults()) end,
+	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = BrowseResultsUpdated,
 	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = ReadBrowseResults,
 	PLAYERBANKSLOTS_CHANGED = function() BankChanged("bank") end,
 	GUILDBANKBAGSLOTS_CHANGED = function() BankChanged("guildbank") end,
@@ -521,6 +566,12 @@ end
 for event, window in pairs(WINDOW_CLOSED) do
 	handlers[event] = function()
 		ReadChangedBank(window)
+		-- What the closing window showed still counts for it.
+		if window == "auction" then
+			local open = {}
+			for walk in pairs(browseWalks) do open[#open + 1] = walk end
+			for _, walk in ipairs(open) do ReadBrowseStep(walk, true) end
+		end
 		CloseWindow(window)
 		QueueBagSync() -- closing the window may have closed the bags with it
 	end
