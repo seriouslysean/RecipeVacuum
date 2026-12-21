@@ -228,7 +228,7 @@ local function ReadClient(professionID, job)
 	local candidates = {}
 	local playerFaction = ns.PlayerFaction()
 	local indexComplete, factionsComplete = true, true
-	local knownCount, knownNew, unsourced, line = 0, 0, 0, nil
+	local knownCount, knownNew = 0, 0
 	local learnedChains, learnedCount = {}, 0 -- one per recipe chain, as a candidate is, so a rank's versions count once
 	local learnedRecipes = {} -- the chains' first recipes, listed with Already Known
 	Stage(job, "ids")
@@ -251,9 +251,6 @@ local function ReadClient(professionID, job)
 			if recipeInfo.learned then
 				knownCount = knownCount + 1
 				if ns.NoteKnown(recipeID) then knownNew = knownNew + 1 end
-				-- A known recipe with no trainer source makes the profession's done trainers ask once more.
-				line = line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))
-				if ns.NoteUnsourced(line, recipeID) then unsourced = unsourced + 1 end
 			end
 			recipeInfo = Professions.GetFirstRecipe(recipeInfo)
 			if recipeInfo then recipeInfo.skillRead = skillChanges end
@@ -275,7 +272,7 @@ local function ReadClient(professionID, job)
 			end
 		end
 	end
-	ns.toolkit:Trace(ns.module, "known", "id", professionID, "found", knownCount, "new", knownNew, "no_trainer", unsourced, "line", line)
+	ns.toolkit:Trace(ns.module, "known", "id", professionID, "found", knownCount, "new", knownNew)
 	return { candidates = candidates, learnedRecipes = learnedRecipes, learned = learnedCount,
 		complete = indexComplete and factionsComplete }
 end

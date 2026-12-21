@@ -5,7 +5,7 @@ local toolkit = ns.toolkit
 -- "DRUID": the class color the addon's name takes in chat.
 ns.module = toolkit:NewModule(addonName, "DRUID")
 
-local SCHEMA = 29
+local SCHEMA = 30
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -14,13 +14,6 @@ ns.VERSION = (C_AddOns.GetAddOnMetadata(addonName, "Version") or ""):match("^%S+
 
 -- How far the player listens for sources; each level includes the ones before it.
 ns.LEVEL = toolkit.SOURCE_LEVEL
-
--- This character's number on the account, which keys what is kept per character.
--- Never a GUID, and never in a shared row or an export, so the saved file names no character.
-local function Me()
-	return toolkit:Character(ns.module)
-end
-ns.Me = Me
 
 function ns.NewLayer()
 	return { recipes = {}, items = {} }
@@ -47,15 +40,12 @@ local defaults = {
 	itemRecipe = {},       -- [recipe itemID] = recipeID
 	recipeItems = {},      -- [recipeID] = { recipe itemIDs }
 	pendingItems = {},     -- [recipe itemID] = {} until its data loads and names the recipe it teaches
-	-- Read from each trainer service's tooltip once: [trainer npcID][service name] = spellID
+	-- Read from each trainer service's tooltip once: [service name][skill it requires, else 0] = spellID
 	trainerSpells = {},
-	-- Trainers whose learned services were read to the end: [npcID] = { line = skill line,
-	-- revs = { [character number] = that character's unsourced count when it was read } }
+	-- Trainers whose whole list was read, learned services too: [npcID] = true
 	learnedReads = {},
 	-- Auctioneers this player opened: [npcID] = { faction = the game's reading or false, map, x, y, area, seen }
 	auctioneers = {},
-	-- Known recipes with no trainer source: [character number][skill line] = { rev = count, ids = { [recipeID] = true } }
-	unsourcedKnown = {},
 -- recipeFacts: per-build facts from recipe tooltips, rebuilt on a new game build.
 }
 
@@ -501,6 +491,13 @@ migrations[27] = function(db) db.auctioneers = db.auctioneers or {} end
 -- Schema 29 drops the first choice and moves every beta save to Friends, the account's start options too. Schema 28 was a
 -- working build's narrower step, so a save stamped 28 still takes this one.
 migrations[29] = function(db) if db.newCharacter then db.newCharacter.sourceLevel = nil end end
+
+-- Schema 30 keeps a trainer's spells by service name and skill, which the old entries did not hold, so they are read again;
+-- a read trainer was marked with part of its list hidden too, so each is read once more; and what each character knew
+-- without a source goes.
+migrations[30] = function(db)
+	db.trainerSpells, db.learnedReads, db.unsourcedKnown = {}, {}, nil
+end
 
 local function StartOnFriends(options)
 	options.sourceLevel = ns.LEVEL.FRIENDS

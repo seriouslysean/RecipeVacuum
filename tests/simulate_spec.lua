@@ -163,13 +163,13 @@ describe("simulation", function()
 
 	-- 1. Schema 3 -> 4 on a real save
 	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 29", function()
+	it("schema is 30", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 29, "schema is 29")
+		assert(db.schema == 30, "schema is 30")
 	end)
 	-- Fails if the creature side does not read the name, then Several, then Many, by creature types alone.
 	it("a drop's creature side widens from its name to Several to Many", function()
@@ -662,13 +662,41 @@ describe("simulation", function()
 			services[2] = nil
 			assert(firstVisit == 1 and toggles == 2, ("an unfinished read runs once a visit, and again on a later visit (%d, %d)"):format(firstVisit, toggles))
 		end)
-		-- Fails if a done trainer is not read again once the character knows a recipe of its profession with no trainer source.
-		it("a done trainer is read again for a newly known recipe without a trainer source", function()
-			toggles = 0
-			local line = C_TradeSkillUI.GetTradeSkillLineForRecipe(9001) -- the trainer's profession, as its scan read it
-			local noted, again = a.NoteUnsourced(line, 777001), a.NoteUnsourced(line, 777001)
-			visit(1241); visit(1241)
-			assert(noted and not again and toggles == 1, ("a done trainer is read again for a newly known recipe without a trainer source (%d)"):format(toggles))
+		-- Fails if a visit with unavailable services hidden, or one shown only the next rank, marks the trainer read for a
+		-- character who has learned the rest: those recipes never got this trainer.
+		it("a trainer not seen whole is not kept as read", function()
+			local filter, kept, step = GetTrainerServiceTypeFilter, services, GetTrainerServiceStepIndex
+			GetTrainerServiceTypeFilter = function(kind) return kind ~= "unavailable" and filter(kind) end
+			visit(1263)
+			GetTrainerServiceTypeFilter = filter
+			services, GetTrainerServiceStepIndex = { { name = "Apprentice Engineer", type = "available", spell = 4036 } }, function() return 1 end
+			visit(1264)
+			services, GetTrainerServiceStepIndex = kept, step
+			visit(1265)
+			local reads = a.db.learnedReads
+			db.ranks[202] = nil
+			assert(not reads[1263], "kept as read with a type hidden")
+			assert(not reads[1264], "kept as read on its rank alone")
+			assert(reads[1265] == true, "a trainer seen whole was not kept as read")
+		end)
+		-- Fails if a second trainer of the trade reads the tooltips the first already gave, or if services of one name and
+		-- two skills share a spell.
+		it("a service's spell is read once for every trainer, apart by its skill", function()
+			local kept, read, skillReq, asked = services, C_TooltipInfo.GetTrainerService, GetTrainerServiceSkillReq, 0
+			services = { { name = "Recipe S", type = "available", category = "Recipes", spell = 9401, skill = 50 },
+				{ name = "Recipe S", type = "available", category = "Recipes", spell = 9402, skill = 90 } }
+			GetTrainerServiceSkillReq = function(index) return "Engineering", services[index] and services[index].skill end
+			C_TooltipInfo.GetTrainerService = function(index) asked = asked + 1 return read(index) end
+			local ok, err = pcall(function()
+				visit(1261)
+				local first = asked
+				visit(1262)
+				local rows = a.db.found.recipes
+				assert(first == 2 and asked == 2, ("the first trainer read %d tooltips, both %d"):format(first, asked))
+				assert(rows[9401] and #rows[9401] == 2 and rows[9402] and #rows[9402] == 2, "a trainer is missing from a recipe")
+			end)
+			services, C_TooltipInfo.GetTrainerService, GetTrainerServiceSkillReq = kept, read, skillReq
+			assert(ok, err)
 		end)
 		-- Fails if a trainer showing no services at its window's open starts a learned read before any scan.
 		it("a trainer showing no services reads no learned services", function()
@@ -1206,7 +1234,7 @@ describe("simulation", function()
 			end
 			return not tostring(value):find("Player%-%d")
 		end
-		assert(a.db.characters == 1 and clean(a.db), "the saved table holds no character ID")
+		assert(clean(a.db), "the saved table holds no character ID")
 	end)
 	it("merge rows", function()
 		rows = a.share:Since(0, math.huge)
@@ -3505,7 +3533,7 @@ describe("simulation", function()
 			load("Unlearned.lua", pns)
 			pns.GetRecipeFaction = function() return false end -- read from tooltip data
 			pns.GetRecipeLock = function() return false end
-			pns.NoteKnown, pns.NoteUnsourced = function() return false end, function() return false end -- Record.lua
+			pns.NoteKnown = function() return false end -- Heard.lua
 			pns.SourceRows, pns.SortPlaces = function() return {} end, function() end -- nor RecipePanel.lua
 			pns.PinShield, pns.HidePinShields, pns.RestorePinShields = function() end, function() end, function() end
 			pns.PinNavFrame = function(control) return control end
@@ -6871,7 +6899,7 @@ describe("simulation", function()
 		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 29 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 30 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
 	end)
 
 	-- Fails if a build that keeps more from a row keeps the old cursors: rows already passed are only asked for again
@@ -6944,7 +6972,7 @@ describe("simulation", function()
 			{ "a record at the wrong band moves to its own", ranks[185] and ranks[185][150] == nil and ranks[185][75] and ranks[185][75].npcs[5159] == 1 },
 			{ "a book credit above 0 stays", ranks[185] and ranks[185][225] and ranks[185][225].items[2000] == 5 },
 			{ "a spell the seed does not name stays", ranks[999] and ranks[999][75] and ranks[999][75].spell == 123456 },
-			{ "the schema is current", c.db.schema == 29 },
+			{ "the schema is current", c.db.schema == 30 },
 		}
 		for _, check in ipairs(checks) do if not check[2] then wrong[#wrong + 1] = check[1] end end
 		assert(#wrong == 0, table.concat(wrong, "; "))

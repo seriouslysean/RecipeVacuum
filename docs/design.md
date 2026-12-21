@@ -224,7 +224,7 @@ Build on a departure only once approved.
 ## Trainers
 
 - Never hold a filter change across frames: `TRAINER_UPDATE` rebuilds the list, and it flickered (Deck, 2026-11-27).
-- Read learned services once a visit, in one-frame passes, "used" on and off in the same frame.
+- Read learned services once for the account, in one-frame passes, "used" on and off in the same frame.
 - Skip that read when the character lacks the trainer's profession: it can find nothing, and cost 28 to 36 ms (Deck, 3552ced). Leave the trainer unread for a character who has it.
 - Read every learned service in one pass unless their tooltips take over 20 ms (`LEARNED_PASS_MS`). At 4 ms, 18 services took three passes and 120 ms, 10 of it tooltips (Deck, 2026-12-12).
 - Accept a pass over the 5 ms bar: Blizzard's window rebuilds its list at each of its two filter calls, 18 to 47 ms together (Deck, 2026-12-08 to 2026-12-14). A trainer is read once for the account.
