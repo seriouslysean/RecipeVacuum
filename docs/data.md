@@ -91,10 +91,9 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Characters
 
-- A character's number keys `unsourcedKnown` and `learnedReads`; finds and sightings keep no character.
-- The number is the kit's `Character`, kept in `RecipeVacuumCharDB.character`, and the account keeps only the count (`characters`).
+- Finds, sightings and trainer reads keep no character.
 - `RecipeVacuum.lua`, the file a player sends, holds no character GUID, and a spec fails if one is saved.
-- The number is never sent or exported: a shared row carries only `WireRow`'s fields (`Finds.lua`), and an export the same with place and finder unpacked.
+- A shared row carries only `WireRow`'s fields (`Finds.lua`), and an export the same with place and finder unpacked.
 
 ## Finder
 
@@ -109,16 +108,16 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Trainer spells
 
-- `RecipeVacuumDB.trainerSpells[npcID][service name] = spellID`: the spell a service teaches, from its tooltip.
+- `RecipeVacuumDB.trainerSpells[service name][skill] = spellID`: the spell a service teaches, from its tooltip. `skill` is what it requires, 0 for none.
+- One entry serves every trainer: 946 entries held 315 names, and no name had two spells.
 - Kept account-wide as a cache, not a source. Nothing clears it.
 - The name is only the key, in the client's language.
 
 ## Learned reads
 
-- `RecipeVacuumDB.learnedReads[npcID] = { line = skill line, revs = { [character number] = n } }`: a trainer whose learned services were read to the end.
-- `RecipeVacuumDB.unsourcedKnown[character number][skill line] = { rev = n, ids = { [recipeID] = true } }`: known recipes with no trainer source.
-- Read a finished trainer again for a character only when that character's `rev` for the skill line is above its entry in `revs`.
-- Both are local, never sent.
+- `RecipeVacuumDB.learnedReads[npcID] = true`: a trainer whose learned services were read to the end.
+- Never read a finished trainer again: 13 repeat reads found nothing (Deck, 2026-12-21).
+- Local, never sent.
 
 ## Auctioneers
 
@@ -214,3 +213,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 27 | `auctioneers` added: the auction houses this player opened, kept on this account only |
 | 28 | Nothing: a working build's step, taken up by 29 |
 | 29 | `levelPicked` removed and every character moves to Friends as its own table comes up to 29; the account's `newCharacter.sourceLevel` removed |
+| 30 | `trainerSpells` kept by service name and skill, so emptied; `learnedReads` entries become `true`; `unsourcedKnown` removed |

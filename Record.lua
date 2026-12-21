@@ -204,16 +204,16 @@ local LEARNED_SETTLE = 0.5 -- seconds
 local ownWindow, ownUpdates
 local ScanAgain
 
-local function CachedSpell(npcID, name)
-	local byName = ns.db.trainerSpells[npcID]
-	return byName and byName[name]
+local function CachedSpell(name, skill)
+	local bySkill = ns.db.trainerSpells[name]
+	return bySkill and bySkill[skill or 0]
 end
 
 -- Also returns the ms the read took and whether a tooltip was read. A tooltip's id is
--- a spell ID only when its type is Spell. One trainer's services of a name teach the
--- same spell; one that gave no spell is asked again only up to MAX_ITEM_ATTEMPTS.
-local function ReadServiceSpell(npcID, name, index)
-	local spellID = CachedSpell(npcID, name)
+-- a spell ID only when its type is Spell. Services of one name and
+-- skill teach the same spell at every trainer; one that gave no spell is asked again only up to MAX_ITEM_ATTEMPTS.
+local function ReadServiceSpell(npcID, name, skill, index)
+	local spellID = CachedSpell(name, skill)
 	if spellID then return spellID, 0, false end
 	local key = npcID .. ":" .. name
 	if (trainerMisses[key] or 0) >= ns.MAX_ITEM_ATTEMPTS then return nil, 0, false end
@@ -222,12 +222,9 @@ local function ReadServiceSpell(npcID, name, index)
 	local ms = debugprofilestop() - started
 	spellID = tooltip and tooltip.type == Enum.TooltipDataType.Spell and tooltip.id
 	if spellID then
-		local byName = ns.db.trainerSpells[npcID]
-		if not byName then
-			byName = {}
-			ns.db.trainerSpells[npcID] = byName
-		end
-		byName[name] = spellID
+		local bySkill = ns.db.trainerSpells[name] or {}
+		ns.db.trainerSpells[name] = bySkill
+		bySkill[skill or 0] = spellID
 	else
 		trainerMisses[key] = (trainerMisses[key] or 0) + 1
 		if trainerMisses[key] >= ns.MAX_ITEM_ATTEMPTS then
@@ -296,7 +293,7 @@ local function ReadTrainerService(job, index)
 	else
 		local _, skillRank = GetTrainerServiceSkillReq(index)
 		local cost = GetTrainerServiceCost(index)
-		local spellID, tooltipMs = ReadServiceSpell(npc.npcID, name, index)
+		local spellID, tooltipMs = ReadServiceSpell(npc.npcID, name, skillRank, index)
 		job.tooltipMs = job.tooltipMs + tooltipMs
 		if not spellID then
 			Skip(job, "no spell")
@@ -401,36 +398,8 @@ local LEARNED_PASS_MS = 20
 local FRAME_BAR_MS = 5 -- the kit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
 local LEARNED_MAX_PASSES = 300 -- no trainer lists this many services
 local learned = {} -- [npcID] = { attempts, done, visit }, this session only
--- A trainer read to the end is done for the account. Characters differ only in
--- which rows are hidden as learned, so a character asks again only when it knows
--- a recipe of that profession with no trainer source recorded since the read.
-local function CharacterKey() return ns.Me() or 0 end
-
-local function UnsourcedRev(line)
-	local mine = ns.db.unsourcedKnown[CharacterKey()]
-	local byLine = mine and line and mine[line]
-	return byLine and byLine.rev or 0
-end
-
-local function HasTrainerSource(recipeID)
-	for _, observation in ipairs(ns.db.found.recipes[recipeID] or {}) do
-		if observation.kind == "trainer" then return true end
-	end
-	return false
-end
-
--- True when it is new for this character, which makes done trainers of that profession ask once more.
-function ns.NoteUnsourced(line, recipeID)
-	if not line or HasTrainerSource(recipeID) then return false end
-	local key = CharacterKey()
-	local mine = ns.db.unsourcedKnown[key] or {}
-	ns.db.unsourcedKnown[key] = mine
-	local byLine = mine[line] or { rev = 0, ids = {} }
-	mine[line] = byLine
-	if byLine.ids[recipeID] then return false end
-	byLine.ids[recipeID], byLine.rev = true, byLine.rev + 1
-	return true
-end
+-- A trainer read to the end is done for the account: that read and the scan together saw its whole list, whoever is
+-- learned in what (docs/design.md, "Trainers").
 -- A read runs at most once per trainer window shown, so a pass that finds nothing
 -- waits for a later visit instead of toggling the filter again when the scan finishes.
 local visitSerial = 0
@@ -485,10 +454,7 @@ local function EndLearned(job, reason)
 	if reason == "done" then
 		state.done = not job.gap or state.attempts >= ns.MAX_ITEM_ATTEMPTS
 		if not job.gap then
-			local read = ns.db.learnedReads[job.npc.npcID] or { revs = {} }
-			read.line = job.line or read.line
-			read.revs[CharacterKey()] = UnsourcedRev(read.line)
-			ns.db.learnedReads[job.npc.npcID] = read
+			ns.db.learnedReads[job.npc.npcID] = true
 		end
 	elseif reason == "the player shows learned services" then
 		state.done = true -- the window lists them, so the scan reads them
@@ -583,7 +549,8 @@ local function LearnedPass(job)
 		end
 		pending = #rows
 		for _, row in ipairs(rows) do
-			local spellID = CachedSpell(npc.npcID, row.name)
+			local _, skillRank = GetTrainerServiceSkillReq(row.index)
+			local spellID = CachedSpell(row.name, skillRank)
 			if processed > 0 and tipMs >= LEARNED_PASS_MS then
 				left = left + 1
 			else
@@ -592,13 +559,12 @@ local function LearnedPass(job)
 					cached = cached + 1
 				else
 					local read, ms
-					spellID, ms, read = ReadServiceSpell(npc.npcID, row.name, row.index)
+					spellID, ms, read = ReadServiceSpell(npc.npcID, row.name, skillRank, row.index)
 					tipMs = tipMs + ms
 					if read then tooltips = tooltips + 1 end
 				end
 				job.done[row.name] = true
 				if spellID then
-					local _, skillRank = GetTrainerServiceSkillReq(row.index)
 					resolved[#resolved + 1] = { spellID = spellID, skill = skillRank, cost = GetTrainerServiceCost(row.index) }
 				else
 					job.gap = true
@@ -721,18 +687,10 @@ function QueueLearned(npc, hadRecipes, line, unproven)
 		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "no_profession", "line", line)
 		return
 	end
-	local read = ns.db.learnedReads[npc.npcID]
-	if not read and learned[npc.npcID] and learned[npc.npcID].done then return end -- this session's reads ran out on gaps
-	if read then
-		local rev, seen = UnsourcedRev(read.line or line), read.revs[CharacterKey()] or 0
-		if rev <= seen then
-			ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "done", "line", read.line or line, "unsourced_rev", rev, "read_at", seen)
-			return
-		end
-		ns.toolkit:Trace(ns.module, "trainer read again", "npc", npc.npcID, "new_unsourced", rev - seen, "line", read.line or line)
+	if ns.db.learnedReads[npc.npcID] then
+		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "done")
+		return
 	end
-	-- A re-ask is a fresh read, once a visit: each one rebuilds the trainer's window.
-	if read and not (learned[npc.npcID] and learned[npc.npcID].visit == visitSerial) then learned[npc.npcID] = nil end
 	learnedQueued = npc.npcID
 	RunNextFrame(function() LearnedStep(npc, hadRecipes, line, unproven) end)
 end
