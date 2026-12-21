@@ -3193,6 +3193,34 @@ describe("simulation", function()
 			C_TradeSkillUI, RunNextFrame = priorClient, nextFrame
 			assert(ok, err)
 		end)
+		-- Fails if the show, the source change or a list update during a walk starts it over: each recipe was read again from the first.
+		it("a linked profession's events join the walk that is running", function()
+			local priorClient, nextFrame, clockNow = C_TradeSkillUI, RunNextFrame, debugprofilestop
+			local queued, reads, tick = {}, 0, 0
+			RunNextFrame = function(fn) queued[#queued + 1] = fn end
+			debugprofilestop = function() tick = tick + 10 return tick end -- one recipe a frame
+			C_TradeSkillUI = { IsTradeSkillReady = function() return true end, IsTradeSkillLinked = function() return true end,
+			  IsTradeSkillGuild = function() return false end, IsTradeSkillGuildMember = function() return false end,
+			  GetAllRecipeIDs = function() return { 8401, 8402, 8403, 8404 } end, GetTradeSkillLineForRecipe = function() return 202 end,
+			  GetRecipeInfo = function(id) reads = reads + 1 return { recipeID = id, name = "R", learned = true } end }
+			local heard = frames[#frames]
+			local ok, err = pcall(function()
+				for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_DATA_SOURCE_CHANGED", "TRADE_SKILL_LIST_UPDATE" }) do heard.script(heard, event) end
+				local frame = 0
+				while #queued > 0 and frame < 50 do
+					frame = frame + 1
+					local due = queued
+					queued = {}
+					for _, fn in ipairs(due) do fn() end
+					if frame == 2 then heard.script(heard, "TRADE_SKILL_LIST_UPDATE") end
+				end
+				assert(h.db.met.recipes[8404], "the walk did not reach the last recipe")
+				assert(reads == 4, "four recipes were read " .. reads .. " times")
+			end)
+			C_TradeSkillUI, RunNextFrame, debugprofilestop = priorClient, nextFrame, clockNow
+			for _, fn in ipairs(queued) do fn() end
+			assert(ok, err)
+		end)
 		-- Fails if a recipe that never answers keeps every list update walking the whole profession again, forever.
 		it("a linked profession's walk ends after passes that find no more answers", function()
 			local priorClient, nextFrame = C_TradeSkillUI, RunNextFrame
@@ -4341,6 +4369,23 @@ describe("simulation", function()
 			panel:AskAgain()
 			assert(ok, err)
 			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
+		-- Fails if one pick or one redraw collects the gamepad's jumps more than once.
+		it("a pick and a redraw each collect the jumps at most once", function()
+			local nav, collects = pns.panel.Nav, 0
+			local sync = nav.Sync
+			nav.Sync = function(self) if not self.held then collects = collects + 1 end return sync(self) end
+			local ok, err = pcall(function()
+				pns.ClearUnlearnedCache()
+				pns.RequestPanel()
+				Flush()
+				local redraw = collects
+				collects = 0
+				pns.panel:SelectRecipe(pns.GetListedRecipes({ professionID = 164 })[2])
+				assert(redraw <= 1 and collects == 1, ("a redraw collected %d times, a pick %d"):format(redraw, collects))
+			end)
+			nav.Sync = sync
+			assert(ok, err)
 		end)
 		-- Fails if a bag change draws the list again, or leaves a row's craftable count or the details' held count as they were.
 		it("a bag change moves only the counts", function()
@@ -6922,22 +6967,6 @@ describe("simulation", function()
 		assert(not ok and savedDB.schema == 20, "the damaged time did not stop the step")
 		assert(ranks[2946] and ranks[2946][0] and ranks[2946][0].npcs[5392] == "damaged" and ranks[186][75].npcs[5392] == 200,
 			"a rank record was lost or changed by the stopped step")
-	end)
-	-- Fails if a login that moves no position logs the repair, or one that moves a position does not.
-	it("the positions' repair is logged only when it moves one", function()
-		for _, case in ipairs({ { name = "nothing to move", map = 1429, logged = nil }, { name = "one on a continent", map = 1415, logged = "moved=1" } }) do
-			local r, logged = boot(nil), {}
-			r.toolkit = setmetatable({ Trace = function(self, _, event, ...)
-				if event == "positions repaired" then logged[#logged + 1] = self.LogLine(event, ...) end
-			end }, { __index = r.toolkit })
-			r.ZonePosition = function(mapID, x, y) return mapID == 1415 and 1429 or mapID, x, y end -- 1415 is a continent with no zone
-			r.db.npcs[1] = { positions = { [case.map] = { x = 0.5, y = 0.5, seen = 1 } } }
-			local login
-			for _, f in ipairs(frames) do if f.events.PLAYER_LOGIN and f.events.ITEM_DATA_LOAD_RESULT then login = f end end
-			login.script(login, "PLAYER_LOGIN")
-			assert(#logged == (case.logged and 1 or 0) and (not case.logged or logged[1]:find(case.logged, 1, true)),
-				("%s: logged %d, %s"):format(case.name, #logged, tostring(logged[1])))
-		end
 	end)
 	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes
 	-- a view's record, a typed record keyed by profession and recipe, or a development table still in use; or if a release

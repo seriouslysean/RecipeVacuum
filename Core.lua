@@ -15,8 +15,6 @@ ns.VERSION = (C_AddOns.GetAddOnMetadata(addonName, "Version") or ""):match("^%S+
 -- How far the player listens for sources; each level includes the ones before it.
 ns.LEVEL = toolkit.SOURCE_LEVEL
 
--- Below Self Found: not offered, so a character saved on it loads on Self Found.
-
 -- This character's number on the account, which keys what is kept per character.
 -- Never a GUID, and never in a shared row or an export, so the saved file names no character.
 local function Me()

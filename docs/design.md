@@ -32,7 +32,7 @@ Build on a departure only once approved.
 - Raise the secure button to `FULLSCREEN_DIALOG` under the mouse: the window's raised level covered it (Deck, 3300b40).
 - Hide and disable the secure buttons on `PLAYER_REGEN_DISABLED`, place them on `PLAYER_REGEN_ENABLED`: protected frames cannot move or change in combat.
 - Step the panel aside while the profession window leaves the left slot: the map pushed it off screen (kit decision 0077).
-- Move a position saved on a continent to its zone, also at `PLAYER_LOGIN`: Odd Child was saved on map 1415, 1 of 83.
+- Move a position saved on a continent to its zone as it is read: Odd Child was saved on map 1415, 1 of 83.
 - Set jump overrides only out of combat and clear them on `PLAYER_REGEN_DISABLED`: a stale one shows the blocked-action message in combat.
 - Mark, clear or refresh nothing in combat: `SecureHelper.lua:25-27` refuses overrides and `RefreshButtonGroups`.
 - Make no frame under `ProfessionsFrame` in combat: Blizzard's post-hook on `CreateFrame` refreshes the navigated window the given parent leads up to, shown or not (`Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260-262`, `GetParentPanelInfo` at :1032, `UpdateParent` at :1799), and combat refuses the refresh with the blocked-action message (`SecureHelper.lua:182`), seen from another addon's frame on the loot window. Make the panel and its toggle at `PLAYER_REGEN_ENABLED`, the panel away until then.
