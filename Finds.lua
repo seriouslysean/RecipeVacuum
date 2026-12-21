@@ -6,6 +6,7 @@ local wire = ns.toolkit.wire
 -- how it merges. The share keeps the collection ID, its revision counter and the transport.
 
 function ns.MarkFind(observation, ref, id)
+	ns.Touch(ref == "item" and "items" or "recipes", id)
 	ns.share:Mark(observation, { ref = ref, id = id })
 end
 
@@ -244,6 +245,8 @@ local function MergeFinds(rows, reporter)
 	local db, changed, capped = ns.db, false, 0
 	local sources, traced = 0, 0
 	for _, row in ipairs(rows) do
+		local before = changed
+		changed = false
 		Unpack(row)
 		if row.v and row.v ~= checkedVersion then
 			checkedVersion = row.v
@@ -343,7 +346,9 @@ local function MergeFinds(rows, reporter)
 			if row.i and not db.itemRecipe[row.i] and not ns.GetSeededRecipe(row.i) then
 				db.pendingItems[row.i] = db.pendingItems[row.i] or {}
 			end
+			if changed then ns.Touch(which, id) end
 		end
+		changed = changed or before
 	end
 	if capped > 0 then ns.toolkit:Trace(ns.module, "sources capped", "rows", capped, "limit", MAX_SHARED_SOURCES) end
 	if sources > 0 then
@@ -378,6 +383,6 @@ ns.share = ns.toolkit:NewShare(ns.module, {
 	validate = ValidRow,
 	merge = MergeFinds,
 	changed = function()
-		if ns.toolkit.TakesFriends(ns.options) then ns.SourcesChanged() end -- else nothing that came in shows
+		if ns.toolkit.TakesFriends(ns.options) then ns.FindsChanged() end -- else nothing that came in shows
 	end,
 })
