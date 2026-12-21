@@ -4,9 +4,10 @@
 -- A module's own code is Work.lua, and Share.lua in one that shares, loaded into the module's namespace. They call only
 -- the calls declared here (tests/public-api.txt) and never reach into this file's tables.
 
--- The module record's fields this file reads: addon, title, short, workingSection, tester, once, state and stateCVars. It
--- writes category and layout (RegisterModule). A field it reads is part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 155
+-- The module record's fields this file reads: addon, title, short, workingSection, tester (a player's build), release, once,
+-- saved, savedHeld, openOptions, state and stateCVars. It writes category and layout (RegisterModule). A field it reads is
+-- part of the contract between the files.
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 157
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -284,16 +285,17 @@ local WORKING_CVARS = {
 	taintLog = "2",
 }
 
--- The log lives in the module's own saved table, since the library has none. Trimming LOG_TRIM at once means a full
--- log is not shifted on every new line.
-local LOG_LINES, LOG_TRIM = 20000, 1000
+-- A log is kept here while the session runs and goes into the module's own saved table at logout, the only time the game
+-- writes it, as one text for each session: a table entry for each line took over ten times as long to load. A full log
+-- drops LOG_TRIM lines at once, so it is not shifted on every new line, and keeps its first, which says what ran.
+local LOG_SESSIONS, WORKING_LINES, PLAYER_LINES, LOG_TRIM = 20, 20000, 2000, 500
+-- The saved sessions' size, of which a full working one takes half: the game reads it all at every login and reload.
+local LOG_BYTES = 2000000
 local LOG_REFRESH_SECONDS = 0.25
 lib.logs = lib.logs or {}
 lib.logOrder = lib.logOrder or {} -- addon names in the order their logs started, for /boltgrip log
 
-local TESTER_LINES, TESTER_TRIM = 4000, 500
-
--- The library's own context, such as a setting it changed, for every full build's log; a tester's keeps none.
+-- The library's own context, such as a setting it changed, for every working build's log; a player's keeps none.
 function lib:LogAll(event, ...)
 	local line = lib.LogLine(event, ...)
 	for _, addon in ipairs(self.logOrder) do
@@ -386,6 +388,7 @@ end
 -- The player's own name out of free text, such as an error's message, both parts of it (Camelot/NameUtil.lua joins the
 -- surname); other names in it cannot be known.
 local function Scrub(text)
+	if not lib.Readable(text) then return "<secret>" end
 	for _, name in ipairs({ UnitName("player") }) do
 		if lib.Readable(name) and type(name) == "string" and name ~= "" then text = text:gsub(name:gsub("%p", "%%%0"), "me") end
 	end
@@ -404,22 +407,21 @@ end
 
 -- The module an error or block belongs to, from its stack: the game blames whichever module's kit copy ran. Returns the
 -- module (first frame in a module's own file; else the module whose kit copy ran it; else the game's pick) and a tag
--- (docs/game.md, taint blame).
-
-local function BlameFromStack(stack, gameAddon)
+-- (docs/game.md, taint blame). A frame in a Libs folder says nothing of whose fault it is: one addon's copy of a library
+-- serves every addon. An error is the first addon's on its stack; what set off a block can lie further down.
+local function BlameFromStack(stack, gameAddon, isError)
 	local kitVia, other
 	for folder, rest in tostring(stack or ""):gmatch("AddOns[/\\]([^/\\]+)[/\\]([^\n:\"]*)") do
+		local library = rest:find("^Libs[/\\]") ~= nil
 		if lib.logs[folder] then
-			if rest:find("^Libs[/\\]JigBoltgripToolkit") then
-				kitVia = kitVia or folder
-			else
-				return folder, Tag("owner", folder)
-			end
-		elseif not other and not folder:find("^Blizzard_") then
-			other = folder
+			if not library then return folder, Tag("owner", folder) end
+			if rest:find("^Libs[/\\]JigBoltgripToolkit") then kitVia = kitVia or folder end
+		elseif not folder:find("^Blizzard_") then
+			other = other or folder
+			if isError and not library then break end
 		end
 	end
-	if kitVia then return kitVia, Tag("owner", "kit", "copy", kitVia) end
+	if kitVia and not (isError and other) then return kitVia, Tag("owner", "kit", "copy", kitVia) end
 	if gameAddon and lib.logs[gameAddon] then return gameAddon, Tag("owner", gameAddon, "source", "game") end
 	-- No toolkit addon on the stack: name the first other addon there, as a refusal Blizzard's code makes names none.
 	return lib.logOrder[1], Tag("owner", "unknown", "blamed", gameAddon, "stack_addon", other)
@@ -432,12 +434,12 @@ local function ReadableStack(stack)
 end
 
 -- Returns the module whose log took the line, if one did.
-local function LogBlamed(line, stack, gameAddon, extra)
+local function LogBlamed(line, stack, gameAddon, extra, isError)
 	stack = ReadableStack(stack)
-	local owner, tag = BlameFromStack(stack, gameAddon)
+	local owner, tag = BlameFromStack(stack, gameAddon, isError)
 	local log = owner and lib.logs[owner]
 	if log and log.tester then
-		-- A tester's log holds the toolkit's own faults only: nothing from other addons, and only the toolkit's lines of the stack.
+		-- A player's log holds the toolkit's own faults only: nothing from other addons, and only the toolkit's lines of the stack.
 		if tag:find("owner=unknown", 1, true) then return end
 		lib:Log(log.module, Scrub(line) .. tag)
 		for part in tostring(stack or ""):gmatch("[^\n]+") do
@@ -464,8 +466,8 @@ lib.blockBursts = lib.blockBursts or {} -- by the addon the game blamed and the 
 
 -- A new burst, for the caller to report and give its module; nil inside one, whose count goes on. Each call is filed by
 -- its own stack, so another module's fault under the same blame gets its own report.
-local function NewBurst(name, stack, addon, again, ...)
-	local _, tag = BlameFromStack(ReadableStack(stack), addon)
+local function NewBurst(name, stack, addon, isError, again, ...)
+	local _, tag = BlameFromStack(ReadableStack(stack), addon, isError)
 	local key = name .. tag
 	local burst, now = lib.blockBursts[key], GetTime()
 	if not burst or now - burst.at >= BURST_SECONDS then
@@ -483,7 +485,7 @@ end
 -- Methods, so a newer copy's handler replaces an older copy's on the one listener.
 function lib:OnBlocked(event, addon, action)
 	local stack = debugstack(3, STACK_TOP, STACK_BOTTOM)
-	local burst = NewBurst(tostring(addon), stack, addon, "blocked again", "addon", addon, "call", action)
+	local burst = NewBurst(tostring(addon), stack, addon, false, "blocked again", "addon", addon, "call", action)
 	if not burst then return end
 	local line = lib.LogLine("blocked", "event", event, "addon", addon, "call", action)
 	-- The whole walk freezes a frame (decision 0122), so in a fight it waits for the end. The bindings, the ones the known
@@ -565,7 +567,7 @@ function lib:OnInterfaceBlocked(text, stack, heard)
 	if lib.refusalsHooked and not heard then return end
 	-- A blocked call's own event ends in the same function (Blizzard_Game, EventRouting.lua), and OnBlocked has it.
 	if lib.Readable(stack) and stack:find("Blizzard_Game/", 1, true) then return end
-	local burst = NewBurst("interface", stack, nil, "interface blocked again")
+	local burst = NewBurst("interface", stack, nil, false, "interface blocked again")
 	if not burst then return end
 	burst.module = LogBlamed(lib.LogLine("interface blocked", "text", text), stack)
 	C_Timer.After(0, function() lib:WatchTaint("interface_blocked") end)
@@ -574,71 +576,13 @@ end
 function lib:OnLuaError(message, stack)
 	-- An error in an update repeats each frame; a run of one is a full report, then a count each time it doubles.
 	stack = stack or tostring(message)
-	local burst = NewBurst("lua error" .. tostring(message), stack, nil, "lua error again", "message", message)
-	if burst then burst.module = LogBlamed(lib.LogLine("lua error", "message", message), stack) end
-end
-
--- Why a window at an NPC is slow to fill: for a few seconds after one opens, a full build reads each frame's length and
--- what the game's profiler charges to addons, so a wait on the game or its server reads apart from addon work. The frame
--- runs only for those seconds (decision 0125).
-local WINDOW_SECONDS, LONG_FRAME_MS, LONG_FRAME_LINES, LONG_FRAME_ADDONS = 3, 50, 5, 3
-
-local function TopAddOns()
-	local top = {}
-	for index, row in ipairs(C_AddOnProfiler.GetTopKAddOnsForMetric(Enum.AddOnProfilerMetric.LastTime, LONG_FRAME_ADDONS)) do
-		top[index] = ("%s:%.1f"):format(row.addOnName, row.metricValue)
-	end
-	return table.concat(top, ",")
-end
-
-local function EndWindowWatch()
-	local watch = lib.windowWatch
-	if not watch then return end
-	lib.windowWatch = nil
-	lib.windowFrame:Hide()
-	if watch.frames == 0 then return end -- two events opened the one window
-	lib:LogAll("window frames", "window", watch.window, "seconds", watch.seconds, "frames", watch.frames, "long", watch.long,
-		"worst_ms", watch.worst, "addons_ms", watch.addons)
-end
-
-local function OnWindowFrame(_, elapsed)
-	local watch, metric = lib.windowWatch, Enum.AddOnProfilerMetric.LastTime
-	if not watch then return end
-	-- A frame's length is known on the next one, so a call in the frame that opened the window gives the one before it.
-	if watch.opened == GetTime() then return end
-	local ms, addons = elapsed * 1000, C_AddOnProfiler.GetOverallMetric(metric)
-	watch.frames, watch.seconds = watch.frames + 1, watch.seconds + elapsed
-	watch.worst, watch.addons = math.max(watch.worst, ms), watch.addons + addons
-	if ms >= LONG_FRAME_MS then
-		watch.long = watch.long + 1
-		if watch.long <= LONG_FRAME_LINES then
-			-- The profiler's last frame is the one this length is of (docs/game.md).
-			lib:LogAll("long frame", "window", watch.window, "after_s", watch.seconds, "frame_ms", ms,
-				"game_ms", C_AddOnProfiler.GetApplicationMetric(metric), "addons_ms", addons, "top", TopAddOns())
-		end
-	end
-	if watch.seconds >= WINDOW_SECONDS then EndWindowWatch() end
-end
-
-local function WatchWindow(kind)
-	if not (C_AddOnProfiler and C_AddOnProfiler.IsEnabled()) then return end
-	EndWindowWatch()
-	local window = kind
-	for name, value in pairs(Enum.PlayerInteractionType) do
-		if value == kind then window = name end
-	end
-	lib.windowWatch = { window = window, opened = GetTime(), frames = 0, seconds = 0, long = 0, worst = 0, addons = 0 }
-	lib.windowFrame = lib.windowFrame or CreateFrame("Frame")
-	lib.windowFrame:SetScript("OnUpdate", OnWindowFrame)
-	lib.windowFrame:Show()
+	local burst = NewBurst("lua error" .. tostring(message), stack, nil, true, "lua error again", "message", message)
+	if burst then burst.module = LogBlamed(lib.LogLine("lua error", "message", message), stack, nil, nil, true) end
 end
 
 -- The listener's events in a full build, beside the blocks every working build hears.
 local FULL_EVENTS = {
 	GAME_PAD_ACTIVE_CHANGED = function() lib:OnDeviceChanged() end,
-	PLAYER_INTERACTION_MANAGER_FRAME_SHOW = WatchWindow,
-	-- Blizzard opens the trainer from its own event on this client (Blizzard_Game/Camelot/EventRouting.lua).
-	TRAINER_SHOW = function() WatchWindow(Enum.PlayerInteractionType.Trainer) end,
 	PLAYER_REGEN_ENABLED = function()
 		local why = lib.scanAfterFight
 		lib.scanAfterFight = nil
@@ -656,7 +600,7 @@ local FULL_EVENTS = {
 }
 
 local function EnableWorkingBuild(tester)
-	-- A tester build changes none of the player's settings and watches no d-pad.
+	-- A player's build changes none of their settings and watches no d-pad.
 	if not tester then
 		lib.fullBuild = true
 		ApplyWorkingCVars()
@@ -678,7 +622,8 @@ local function EnableWorkingBuild(tester)
 			if lib.fullBuild and WORKING_CVARS[addon] then ApplyWorkingCVars() end -- another addon reverted one
 			return
 		end
-		lib:OnBlocked(event, addon, action)
+		-- An older copy's listener also hears events this one has no use for.
+		if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then lib:OnBlocked(event, addon, action) end
 	end)
 	-- "Interface action failed because of an AddOn" fires no event above (SmartNavigation's EnsureIsSecure), so it is
 	-- logged where Blizzard prints it (ChatFrameUtil.lua). Hooked once, calling methods, so later copies' code runs.
@@ -719,7 +664,7 @@ local function EnableWorkingBuild(tester)
 		if first then lib.padHooked = false end
 		return
 	end
-	-- An older copy that made the listener hooked the d-pad too; only a tester build leaves it for a full one.
+	-- An older copy that made the listener hooked the d-pad too; only a player's build leaves it for a working one.
 	if not (first or lib.padHooked == false) then return end
 	lib.padHooked = true
 	-- The hook only calls the method, so a newer copy's line reaches a hook an older copy made.
@@ -728,11 +673,13 @@ local function EnableWorkingBuild(tester)
 	end)
 end
 
--- One line per d-pad release: where the cursor landed and who tainted its state, since SmartNavigation's
--- HandleNavigationInput calls EnsureIsSecure first and drops a tainted move. A fact at its default (no recipe, a clean
--- cursor) is left out: these lines were 24% of a full working log's bytes (decision 0101).
+-- A line for a d-pad release that found the cursor's state tainted, naming where it landed and who tainted it:
+-- SmartNavigation's HandleNavigationInput calls EnsureIsSecure first and drops such a move. None of 23,873 clean moves
+-- logged on the Deck answered anything, so those are not written.
 function lib:PadMove(nav, isDown, direction)
 	if isDown then return end
+	local secure, by = issecurevariable(nav, "currentButton")
+	if secure then return end
 	if not self.padDirections then
 		self.padDirections = {}
 		for name, value in pairs(SMART_NAV_INPUT_DIRECTION) do self.padDirections[value] = name end
@@ -740,15 +687,8 @@ function lib:PadMove(nav, isDown, direction)
 	local button = nav.currentButton
 	-- The trade window has buttons the game forbids to addons: any other method on one raises an error.
 	local forbidden = button and button:IsForbidden()
-	local data = button and not forbidden and button.GetElementData and button:GetElementData()
-	local recipe = type(data) == "table" and data.recipeInfo and data.recipeInfo.recipeID
-	local secure, by = issecurevariable(nav, "currentButton")
 	local target = forbidden and "forbidden" or button and button.GetDebugName and button:GetDebugName() or "nothing"
-	local facts = { "dir", self.padDirections[direction] or "?", "to", target }
-	if recipe then facts[#facts + 1], facts[#facts + 2] = "recipe", recipe end
-	if not secure then facts[#facts + 1], facts[#facts + 2] = "cursor", "tainted" end
-	if not secure and by ~= nil then facts[#facts + 1], facts[#facts + 2] = "tainted_by", by end
-	self:LogAll("pad move", unpack(facts))
+	self:LogAll("pad move", "dir", self.padDirections[direction] or "?", "to", target, "cursor", "tainted", "tainted_by", by)
 end
 
 -- The game's memory figures are read after one walk of every addon, which costs a frame: however many modules ask, it
@@ -767,8 +707,6 @@ function lib:IsLogging(module)
 	return self.logs[module.addon] ~= nil
 end
 
-local Append
-
 -- The log window drawn again from the lines kept now, when it is open on a log.
 local function RefreshLogWindow()
 	local frame = lib.textFrame
@@ -780,51 +718,19 @@ local function RefreshLogWindow()
 	end
 end
 
--- A dated line already carries its own date, so it is not stamped again. A held context line goes first (LogContext).
-function lib:Log(module, line, dated)
-	local log = self.logs[module.addon]
-	if not log then return end
-	if log.held and line ~= "" then
-		local held = log.held
-		log.held = nil
-		Append(self, log, held)
+local function Append(self, log, entries)
+	local lines = log.lines
+	-- A stack's own lines start with a tab, so each line that does not is one entry.
+	for _, text in ipairs(entries) do lines[#lines + 1] = (text:gsub("\n", "\n\t")) end
+	-- After logout's save (SaveLogs), by a module whose own logout comes later. Each join copies the whole session.
+	if log.savedAt then
+		log.saved.log[log.savedAt] = log.saved.log[log.savedAt] .. "\n" .. table.concat(lines, "\n", #lines - #entries + 1)
 	end
-	Append(self, log, (dated or line == "") and line or date("%H:%M:%S ") .. line)
-end
-
--- A context line (zone, input). Held, it is stamped now and written only just before the module's next line, in place of
--- any held before it, so a zone change with nothing after it writes nothing. Not held, it is written now, after a held one,
--- so the lines stay in time order.
-function lib:LogContext(module, line, held)
-	local log = self.logs[module.addon]
-	if not log then return end
-	local stamped = date("%H:%M:%S ") .. line
-	if held then
-		log.held = stamped
-	else
-		self:Log(module, stamped, true)
-	end
-end
-
--- Drops a held context line that nothing followed: at logout, before the session's closing lines.
-function lib:DropContext(module)
-	local log = self.logs[module.addon]
-	if log then log.held = nil end
-end
-
-Append = function(self, log, text)
-	local lines = log.saved.devLog
-	lines[#lines + 1] = text
-	local most, trim = LOG_LINES, LOG_TRIM
-	if log.tester then most, trim = TESTER_LINES, TESTER_TRIM end
-	if #lines > most then
-		local over = #lines - (most - trim)
-		-- Trimmed in one pass, not by removing the first line again and again.
+	if #lines > (log.tester and PLAYER_LINES or WORKING_LINES) then
+		-- Dropped in one pass, not by removing the second line again and again.
 		local total = #lines
-		for index = 1, total - over do lines[index] = lines[index + over] end
-		for index = total - over + 1, total do lines[index] = nil end
-		log.saved.devLogRun = math.max((log.saved.devLogRun or 1) - over, 1)
-		if log.viewStart then log.viewStart = math.max(log.viewStart - over, 1) end
+		for index = 2, total do lines[index] = lines[index + LOG_TRIM] end
+		if log.viewStart then log.viewStart = math.max(log.viewStart - LOG_TRIM, 1) end
 	end
 	-- An open log window follows on a short delay, however many lines arrive: a rebuild joins every line kept.
 	local frame = self.textFrame
@@ -837,13 +743,61 @@ Append = function(self, log, text)
 	end
 end
 
--- The copy window: the current run, a command's own lines, or with all, everything kept.
+-- A dated line already carries its own date, so it is not stamped again. Older work files write an empty line between runs.
+function lib:Log(module, line, dated)
+	local log = self.logs[module.addon]
+	if not log or line == "" then return end
+	Append(self, log, { dated and line or date("%H:%M:%S ") .. line })
+end
+
+-- Several lines at once, which the save takes in one join.
+function lib:LogLines(module, list)
+	local log, stamp, entries = self.logs[module.addon], date("%H:%M:%S "), {}
+	if not log or #list == 0 then return end
+	for index, line in ipairs(list) do entries[index] = stamp .. line end
+	Append(self, log, entries)
+end
+
+-- Older work files call these three; a line is written as it comes, and a run is a session.
+function lib:LogContext(module, line)
+	self:Log(module, line)
+end
+function lib:DropContext() end
+function lib:StartRun() end
+
+function lib:SaveLogs()
+	for _, addon in ipairs(self.logOrder) do
+		local log = self.logs[addon]
+		local sessions = log.saved.log
+		if #log.lines > 0 and not log.savedAt then
+			sessions[#sessions + 1] = table.concat(log.lines, "\n")
+			local kept, bytes = 1, #sessions[#sessions]
+			while kept < math.min(#sessions, LOG_SESSIONS) and bytes + #sessions[#sessions - kept] <= LOG_BYTES do
+				bytes, kept = bytes + #sessions[#sessions - kept], kept + 1
+			end
+			for _ = 1, #sessions - kept do table.remove(sessions, 1) end
+			log.savedAt = #sessions
+		end
+	end
+end
+
+if not lib.logFrame then
+	lib.logFrame = CreateFrame("Frame")
+	lib.logFrame:SetScript("OnEvent", function() lib:SaveLogs() end)
+	lib.logFrame:RegisterEvent("PLAYER_LOGOUT")
+end
+
+-- What a log's window shows: this session, or a command's own lines, or with all, the saved sessions too.
+local function LogText(log, all)
+	local now = table.concat(log.lines, "\n", all and 1 or math.min(log.viewStart or 1, #log.lines + 1))
+	if not all or #log.saved.log == 0 then return now end
+	return table.concat(log.saved.log, "\n\n") .. "\n\n" .. now
+end
+
 function lib:ShowLog(module, all, refresh)
 	local log = self.logs[module.addon]
 	if not log then return end
-	local lines = log.saved.devLog
-	local first = all and 1 or math.min(log.viewStart or log.saved.devLogRun or 1, #lines + 1)
-	self:ShowText(module.title .. ": Log", table.concat(lines, "\n", first), refresh)
+	self:ShowText(module.title .. ": Log", LogText(log, all), refresh)
 	self.textFrame.log = log
 end
 
@@ -853,9 +807,7 @@ function lib:ShowAllLogs(all, refresh)
 	local sections = {}
 	for _, addon in ipairs(self.logOrder) do
 		local log = self.logs[addon]
-		local lines = log.saved.devLog
-		local first = all and 1 or math.min(log.viewStart or log.saved.devLogRun or 1, #lines + 1)
-		sections[#sections + 1] = log.module.title .. "\n" .. table.concat(lines, "\n", first)
+		sections[#sections + 1] = log.module.title .. "\n" .. LogText(log, all)
 	end
 	self:ShowText(self.title .. ": Log", table.concat(sections, "\n\n"), refresh)
 	self.textFrame.log, self.textFrame.allLines = "all", all
@@ -864,7 +816,7 @@ end
 -- The next lines are the ones a command's view starts from; a trim moves it with the lines.
 function lib:StartView(module)
 	local log = self.logs[module.addon]
-	if log then log.viewStart = #log.saved.devLog + 1 end
+	if log then log.viewStart = #log.lines + 1 end
 end
 
 -- The module's own state as one line: what module.state() returns as pairs, then each game setting named in
@@ -891,8 +843,8 @@ function lib:LogState(module)
 	self:Log(module, line)
 end
 
--- One viewer for every module that started a log. Release builds start none, so it does nothing there and is not listed.
-local WORKING_BUILD_ROWS = {
+-- One viewer for every module that started a log.
+local LOG_ROWS = {
 	"/boltgrip log [all|clear] - Show every addon's log; \"all\" shows everything kept, \"clear\" empties them",
 }
 
@@ -904,8 +856,8 @@ local function KitCommand(name, word)
 	if word == "clear" then
 		for _, addon in ipairs(lib.logOrder) do
 			local log = lib.logs[addon]
-			log.saved.devLog, log.saved.devLogRun = {}, nil
-			log.held, log.viewStart = nil, nil
+			-- The first line stays, since it says which build and session the next ones are from.
+			log.saved.log, log.lines, log.viewStart = {}, { log.lines[1] }, nil
 		end
 		RefreshLogWindow()
 		lib:Print("Logs purged!")
@@ -915,7 +867,7 @@ local function KitCommand(name, word)
 		end
 		lib:ShowAllLogs(word == "all")
 	else
-		lib:Debug(WORKING_BUILD_ROWS[1])
+		lib:Debug(LOG_ROWS[1])
 	end
 	return true
 end
@@ -934,7 +886,31 @@ end
 
 -- Registers the module's log in its saved table. The first call turns on the fault listeners and the toolkit page's
 -- working rows. Returns whether this call started the log; a module with no saved table keeps none.
-local LOG_KINDS = { working = 0, tester = 1, release = 2 }
+local LOG_LEVELS = { release = 1, beta = 2, working = 3 }
+-- Each level keeps less than the one before it: a working build's lines name the character, a beta's hold places. So a build
+-- empties a log that a fuller one wrote.
+local function ReadySave(log)
+	local module, saved = log.module, log.saved
+	local level = not module.tester and "working" or module.release and "release" or "beta"
+	if type(saved.log) ~= "table" or (LOG_LEVELS[saved.logLevel] or 0) > LOG_LEVELS[level] then saved.log = {} end
+	saved.logLevel = level
+	-- The log as a table of lines, up to MINOR 155.
+	saved.devLog, saved.devLogRun, saved.devLogKind, saved.watch = nil, nil, nil, nil
+end
+
+-- An addon that loaded before this copy did started its log on an older one, which wrote each line into the saved table: this
+-- session's, from devLogRun on, become the lines it goes on from.
+for _, log in pairs(lib.logs) do
+	if not log.lines then
+		local old = log.saved.devLog or {}
+		log.lines, log.viewStart = {}, nil
+		for index = log.saved.devLogRun or 1, #old do
+			if type(old[index]) == "string" and old[index] ~= "" then log.lines[#log.lines + 1] = (old[index]:gsub("\n", "\n\t")) end
+		end
+		ReadySave(log)
+	end
+end
+
 function lib:StartLog(module, saved)
 	local tester = module.tester == true
 	EnableWorkingBuild(tester)
@@ -945,7 +921,7 @@ function lib:StartLog(module, saved)
 	local log = self.logs[module.addon]
 	local fresh = log == nil
 	if fresh then
-		log = {}
+		log = { lines = {} }
 		self.logs[module.addon] = log
 		self.logOrder[#self.logOrder + 1] = module.addon
 	end
@@ -954,24 +930,8 @@ function lib:StartLog(module, saved)
 		self.kitRows = true
 		EventUtil.ContinueOnPlayerLogin(AddKitWorkingRows)
 	end
-	-- A hand-edited or damaged save must not stop a working build: every line written indexes the log and trims by its
-	-- run start.
-	if type(saved.devLog) ~= "table" then saved.devLog, saved.devLogRun = {}, nil end
-	if type(saved.devLogRun) ~= "number" then saved.devLogRun = nil end
-	-- Each kind of build keeps less than the one before it: a working build's lines name the character, a beta's may hold
-	-- places. So a build empties a log that a fuller kind wrote; a log with no kind was a working build's.
-	local kind = not tester and "working" or module.release and "release" or "tester"
-	if LOG_KINDS[kind] > (LOG_KINDS[saved.devLogKind] or 0) then saved.devLog, saved.devLogRun = {}, nil end
-	saved.devLogKind = kind
-	-- A log is never switched off, so the switch an older build saved is cleared and nothing reads or writes it again.
-	saved.watch = nil
+	ReadySave(log)
 	return fresh
-end
-
-function lib:StartRun(module)
-	local log = self.logs[module.addon]
-	if not log then return end
-	log.saved.devLogRun = #log.saved.devLog + 1
 end
 
 -- Every once-ever flag a module keeps is listed in its saved table (module.once is that table), so a working build can clear
@@ -1072,11 +1032,11 @@ SlashCmdList.BOLTGRIP = function(message)
 		table.insert(rows, ("/%s - %s"):format(word, lib.commands[word].module.title))
 	end
 	if #lib.logOrder > 0 then
-		for _, row in ipairs(WORKING_BUILD_ROWS) do
+		for _, row in ipairs(LOG_ROWS) do
 			table.insert(rows, row)
 		end
 	end
-	lib:PrintBlock(lib.title .. ": /boltgrip <module> <command>", rows)
+	lib:PrintBlock(lib.title .. ": /boltgrip <name> <command>", rows)
 end
 
 -- The game's addon menu calls the functions a TOC names, with the addon's name first, and runs them insecurely

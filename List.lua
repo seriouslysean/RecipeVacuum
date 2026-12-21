@@ -1,5 +1,6 @@
 local _, ns = ...
 local L = ns.L
+local log = ns.module.log
 
 -- The scroll child has the list's full height, so the bar and the Gamepad UI's centring behave as
 -- with every row present; Buttons exist only near the view (docs/design.md, "Window of frames").
@@ -94,7 +95,7 @@ ns.LIST_FILTERS = FILTERS
 
 -- A choice left unset is the filter's default, so it needs no schema step.
 function ns.ListFilter(key)
-	local chosen = ns.options and ns.options.listFilters and ns.options.listFilters[key]
+	local chosen = ns.character and ns.character.listFilters and ns.character.listFilters[key]
 	if chosen ~= nil then return chosen end
 	for _, filter in ipairs(FILTERS) do
 		if filter.key == key then return filter.default end
@@ -104,9 +105,9 @@ end
 
 -- Only a choice away from its default is saved; with none, nothing is.
 function ns.SetListFilter(filter, on)
-	local saved = ns.options.listFilters or {}
+	local saved = ns.character.listFilters or {}
 	if on == filter.default then saved[filter.key] = nil else saved[filter.key] = on end
-	ns.options.listFilters = next(saved) and saved or nil
+	ns.character.listFilters = next(saved) and saved or nil
 end
 
 -- A lock read once its item loaded (Sources.lua) can move its recipe between Available and Unavailable. The panel's request
@@ -262,7 +263,7 @@ function ns.HeadingMixin:OnHeadingClick()
 	local key = list:BandKey(self.band)
 	list.toggled[key] = not list:IsOpen(self.band)
 	list.panel:AskAgain()
-	ns.toolkit:Trace(ns.module, "band toggled", "band", self.band, "open", list.toggled[key] and true or false)
+	log.working("band toggled", "band", self.band, "open", list.toggled[key] and true or false)
 	list.panel.Request()
 end
 
@@ -350,14 +351,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	self:SetSelected(selected and selected.recipeID == recipeInfo.recipeID)
 	-- A rank row is no craft: no lock, count or arrow (docs/design.md, "Ranks").
 	local isRank = recipeInfo.isRank
-	--@debug@
-	local part = debugprofilestop()
-	--@end-debug@
 	ReadCraft(recipeInfo, list.panel)
-	--@debug@
-	ns.Perf("row lock", part)
-	part = debugprofilestop()
-	--@end-debug@
 	local name = recipeInfo.name
 	if self.shownName ~= name then
 		self.Label:SetText(name)
@@ -394,10 +388,6 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 			self.SkillUps.Text:Hide()
 		end
 	end
-	--@debug@
-	ns.Perf("row text and arrow", part)
-	part = debugprofilestop()
-	--@end-debug@
 	local markCount = ns.GetMarks(recipeInfo, self.markNames)
 	self.markCount = markCount
 	local marksWidth = 0
@@ -413,10 +403,6 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		end
 		if markName then marksWidth = marksWidth + ns.MarkWidth(markName) + (slot > 1 and ROW_PAD or 0) end
 	end
-	--@debug@
-	ns.Perf("row marks", part)
-	part = debugprofilestop()
-	--@end-debug@
 	local widths = list.textWidths
 	local countWidth = 0
 	if count > 0 then
@@ -438,10 +424,8 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.shownWidth = width
 		self.Label:SetWidth(width)
 	end
-	--@debug@
-	ns.Perf("row widths", part)
-	--@end-debug@
 end
+ns.RowMixin.ShowRecipe = ns.toolkit:Timed(ns.module, "list row", ns.RowMixin.ShowRecipe)
 
 function ns.HeadingMixin:ShowBand(item, profession)
 	self.band = item.band
@@ -534,7 +518,7 @@ function ns.ListMixin:Init(parent)
 	self.empty.Head = self:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 	self.empty.Head:SetWidth(EMPTY_WIDTH)
 	self.empty.Head:SetPoint("TOP", scroll, "TOP", 0, -EMPTY_TOP)
-	self.empty.Head:SetText(L["No recipes discovered yet"])
+	self.empty.Head:SetText(L["No recipes found yet"])
 	self.empty.Head:Hide()
 end
 
@@ -603,7 +587,7 @@ function ns.ListMixin:ShowEmpty()
 	empty:ClearAllPoints()
 	if nothing then
 		empty:SetFontObject(GameFontHighlight)
-		empty:SetText(L["Visit a trainer or vendor to discover recipes."])
+		empty:SetText(L["Visit a trainer or vendor to find recipes."])
 		empty:SetPoint("TOP", empty.Head, "BOTTOM", 0, -EMPTY_GAP)
 	else
 		empty:SetFontObject(GameFontNormal)
@@ -620,7 +604,7 @@ function ns.ListMixin:Reveal()
 	scroll.revealed = true
 	self:ShowEmpty()
 	scroll:SetAlpha(1)
-	ns.toolkit:Trace(ns.module, "list visible", "frames", self.made, "ms", self.ms)
+	log.working("list visible", "frames", self.made, "ms", self.ms)
 end
 
 -- The chosen recipe's row in the middle of the view, though no frame is made for it yet.
@@ -632,7 +616,7 @@ function ns.ListMixin:PickOffset()
 	for _, item in ipairs(self.items) do
 		if item.recipe and item.recipe.recipeID == selected.recipeID then
 			local offset = math.max(0, math.min(item.top - (room - ROW_HEIGHT) / 2, self.child:GetHeight() - room))
-			ns.toolkit:Trace(ns.module, "list scroll", "offset", offset, "recipe", selected.recipeID)
+			log.working("list scroll", "offset", offset, "recipe", selected.recipeID)
 			return offset
 		end
 	end
@@ -643,11 +627,9 @@ function ns.ListMixin:Finish()
 	local host, scroll = self.panel, self.scroll
 	self:Warm()
 	self:ShowEmpty() -- a list kept shown through its rebuild skipped Reveal's own check
-	ns.toolkit:Trace(ns.module, "list shown", "id", host.built, "rows", self.recipeCount, "groups", self.bandCount, "ms", self.ms, "passes", self.passes,
+	log.working("list shown", "id", host.built, "rows", self.recipeCount, "groups", self.bandCount, "ms", self.ms, "passes", self.passes,
 		"made", self.madeInFill, "frames", self.made, "active", self.rows:GetNumActive() + self.headings:GetNumActive(), "worst_frame_ms", scroll.worstStepMs, "max_items_frame", scroll.mostStepItems)
-	--@debug@
-	ns.PerfMs("panel build", self.ms)
-	--@end-debug@
+	ns.toolkit:TimeMs(ns.module, "panel build", self.ms) -- its passes, each timed as "list fill"
 end
 
 -- Items are in order of top, and bottoms follow, so a halving search holds.
@@ -710,36 +692,19 @@ end
 function ns.ListMixin:Place(index)
 	local item = self.items[index]
 	local isRow = item.recipe ~= nil
-	--@debug@
-	local part = debugprofilestop()
-	--@end-debug@
 	local frame = self:KeepCursorFrame(index, item) or self:Take(isRow and self.rows or self.headings)
 	self:Adopt(frame)
-	--@debug@
-	ns.Perf("place take", part)
-	part = debugprofilestop()
-	--@end-debug@
 	frame.index = index
 	local child = self.child
 	frame:SetPoint("TOPLEFT", child, "TOPLEFT", isRow and ROW_INDENT or 0, -item.top)
 	frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, -item.top)
 	frame:SetHeight(item.bottom - item.top)
-	--@debug@
-	ns.Perf("place anchor", part)
-	part = debugprofilestop()
-	--@end-debug@
 	local host = self.panel
 	if isRow then frame:ShowRecipe(item.recipe, host.selected, host.profession) else frame:ShowBand(item, host.profession) end
-	--@debug@
-	ns.Perf(isRow and "place row" or "place heading", part)
-	part = debugprofilestop()
-	--@end-debug@
 	frame:Show()
-	--@debug@
-	ns.Perf("place show", part)
-	--@end-debug@
 	self.frames[index] = frame
 end
+ns.ListMixin.Place = ns.toolkit:Timed(ns.module, "list place", ns.ListMixin.Place)
 
 -- Cleared right after, so the window does not open on that button next time.
 -- While an open list holds the cursor (ns.MakeDropList), only its own stops take it.
@@ -754,6 +719,7 @@ function ns.Retarget(target)
 	end
 	return true
 end
+ns.Retarget = ns.toolkit:Timed(ns.module, "list retarget", ns.Retarget)
 
 -- The one the cursor is on stays, hidden but anchored, until the cursor is put on the same item of
 -- the new list: a cursor on an unanchored frame has no place for SmartNavigation to move from.
@@ -773,6 +739,7 @@ function ns.ListMixin:Reset()
 		self.orphan = keep
 	end
 end
+ns.ListMixin.Reset = ns.toolkit:Timed(ns.module, "list reset", ns.ListMixin.Reset)
 
 function ns.ListMixin:Range()
 	local scroll, items = self.scroll, self.items
@@ -838,27 +805,15 @@ function ns.ListMixin:Fill(frameStart)
 		changed = true
 	end
 	if self.wantCursor and frames[want] then
-		--@debug@
-		local part = debugprofilestop()
-		--@end-debug@
 		local moved = ns.Retarget(frames[want])
-		--@debug@
-		ns.Perf("list retarget", part)
-		--@end-debug@
 		if moved then self.wantCursor = false end
-		ns.toolkit:Trace(ns.module, "cursor kept", "index", want, "moved", moved)
+		log.working("cursor kept", "index", want, "moved", moved)
 	end
 	if self.orphan and not self.wantCursor and self.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then self:DropOrphan() end
 	local placeMs = debugprofilestop() - started
-	--@debug@
-	ns.PerfMs("list fill place", placeMs)
-	--@end-debug@
 	local syncStart = debugprofilestop()
 	if changed then nav:Sync() end
 	local syncMs = debugprofilestop() - syncStart
-	--@debug@
-	ns.PerfMs("list fill sync", syncMs)
-	--@end-debug@
 	local ms = debugprofilestop() - started
 	self.ms = self.ms + ms
 	self.passes = self.passes + 1
@@ -874,13 +829,14 @@ function ns.ListMixin:Fill(frameStart)
 		self.moves = self.moves + 1
 		if now - self.tracedAt >= 0.25 then
 			self.tracedAt = now
-			ns.toolkit:Trace(ns.module, "window moved", "offset", offset, "first", low, "last", high, "of", #items, "placed", placed,
+			log.working("window moved", "offset", offset, "first", low, "last", high, "of", #items, "placed", placed,
 				"made", self.made - madeBefore, "released", released, "missing", missing, "moves", self.moves, "frames", self.made, "ms", ms,
 				"place_ms", placeMs, "sync_ms", syncMs, "refresh_ms", nav.refreshMs, "make_ms", self.makeMs, "init_ms", self.initMs)
 			self.moves = 0
 		end
 	end
 end
+ns.ListMixin.Fill = ns.toolkit:Timed(ns.module, "list fill", ns.ListMixin.Fill)
 
 -- Made idle, so no fill or move makes one. The templates load with the first window, so this
 -- follows its first fill.
@@ -914,14 +870,12 @@ function ns.ListMixin:WarmStep()
 		end
 	end
 	for _, entry in ipairs(held) do entry[1]:Release(entry[2]) end
-	--@debug@
-	ns.Perf("list warm", started)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "list warm", started)
 	local more = false
 	for _, kind in ipairs({ { rows, rowsWanted }, { headings, headingsWanted } }) do
 		if kind[1]:GetNumActive() + self:IdleCount(kind[1]) < kind[2] then more = true end
 	end
-	ns.toolkit:Trace(ns.module, "window warm", "made", self.made - madeBefore, "frames", self.made, "ms", debugprofilestop() - started, "make_ms", self.makeMs, "init_ms", self.initMs, "more", more)
+	log.working("window warm", "made", self.made - madeBefore, "frames", self.made, "ms", debugprofilestop() - started, "make_ms", self.makeMs, "init_ms", self.initMs, "more", more)
 	if more then
 		RunNextFrame(self.RunWarmStep)
 	else
@@ -978,13 +932,7 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 	self.ms, self.passes, self.finished, self.madeInFill = 0, 0, false, 0
 	self.settingUp = true
 	self.sameList = sameProfession
-	--@debug@
-	local part = debugprofilestop()
-	--@end-debug@
 	self:Reset()
-	--@debug@
-	ns.Perf("list reset", part)
-	--@end-debug@
 	scroll.worstStepMs, scroll.mostStepItems = 0, 0
 	self.child:SetHeight(math.max(height, 1))
 	self.empty:Hide()
@@ -995,7 +943,7 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 		scroll:SetAlpha(0)
 		scroll.revealed = false
 	end
-	ns.toolkit:Trace(ns.module, "list build", "id", self.panel.profession.professionID, "rows", rowCount, "shown", keepShown and "kept" or "hidden_until_placed")
+	log.working("list build", "id", self.panel.profession.professionID, "rows", rowCount, "shown", keepShown and "kept" or "hidden_until_placed")
 	if not sameProfession then scroll:SetVerticalScroll(self:PickOffset()) end
 	self.settingUp = false
 	self:Fill(frameStart)

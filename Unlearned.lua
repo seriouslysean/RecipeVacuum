@@ -1,5 +1,6 @@
 local _, ns = ...
 local L = ns.L
+local log = ns.module.log
 
 -- Two stages, each cleared by what changes its inputs: the client's answer (learning a recipe) and our source summaries.
 -- Window opens, source switches and skill-ups change neither: a rank or cap change moves only each recipe's difficulty,
@@ -39,7 +40,7 @@ local function ForgetSummaries(reason)
 	wipe(partial)
 	if not clearedFor[reason] then
 		clearedFor[reason] = true
-		ns.toolkit:Trace(ns.module, "summaries cleared", "reason", reason)
+		log.working("summaries cleared", "reason", reason)
 	end
 end
 
@@ -272,7 +273,7 @@ local function ReadClient(professionID, job)
 			end
 		end
 	end
-	ns.toolkit:Trace(ns.module, "known", "id", professionID, "found", knownCount, "new", knownNew)
+	log.working("known", "id", professionID, "found", knownCount, "new", knownNew)
 	return { candidates = candidates, learnedRecipes = learnedRecipes, learned = learnedCount,
 		complete = indexComplete and factionsComplete }
 end
@@ -339,7 +340,7 @@ end
 function ns.CancelReads(reason)
 	if not next(jobs) then return end
 	wipe(jobs)
-	ns.toolkit:Trace(ns.module, "recipe read cancelled", "reason", reason)
+	log.working("recipe read cancelled", "reason", reason)
 end
 
 -- True once finished. A job cleared meanwhile stops without a result.
@@ -352,9 +353,7 @@ local function Slice(professionID, job)
 	local ms = debugprofilestop() - job.sliceStart
 	job.slices, job.ms = job.slices + 1, job.ms + ms
 	if ms > job.worst then job.worst, job.worstStage = ms, job.stage end
-	--@debug@
-	ns.PerfMs("unlearned slice", ms)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "unlearned slice", job.sliceStart)
 	if not ok then
 		jobs[professionID] = nil
 		geterrorhandler()(summary)
@@ -369,8 +368,10 @@ local function Slice(professionID, job)
 	else
 		partial[professionID] = summary
 	end
-	ns.toolkit:Trace(ns.module, "recipes read", "id", professionID, "learned", job.withLearned, "slices", job.slices, "ms", job.ms, "wait_ms", debugprofilestop() - job.started,
-		"worst_slice_ms", job.worst, "worst_stage", job.worstStage, "cached", complete and true or false, unpack(StagePairs(job)))
+	if log.WORKING then
+		log.working("recipes read", "id", professionID, "learned", job.withLearned, "slices", job.slices, "ms", job.ms, "wait_ms", debugprofilestop() - job.started,
+			"worst_slice_ms", job.worst, "worst_stage", job.worstStage, "cached", complete and true or false, unpack(StagePairs(job)))
+	end
 	return true
 end
 

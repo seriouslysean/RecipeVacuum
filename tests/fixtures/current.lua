@@ -1,9 +1,8 @@
--- A made-up saved file at schema 11, so loading it runs migrations 12 onward (tests/simulate_spec.lua). Every name and ID is invented; it holds one
--- source of each recorded kind, a shared find, a rank and the dev fields a working build leaves behind.
+-- A made-up saved file at schema 26, the oldest still read, so loading it runs every migration (tests/simulate_spec.lua, tests/upgrade_spec.lua).
+-- Every name and ID is invented; it holds one source of each recorded kind, a shared find, a rank and the dev fields a working build leaves behind.
 RecipeVacuumDB = {
-	schema = 11,
-	selfFound = true, shareFinds = true, announceNewFinds = true, sourceLevel = 2,
-	watch = true,
+	schema = 26, characters = 1,
+	newCharacter = { sourceLevel = 1, selfFound = true, alertLevel = 2 },
 	met = { recipes = { [3276] = 2 }, items = { [5002] = 3 } },
 	found = {
 		recipes = {
@@ -29,7 +28,8 @@ RecipeVacuumDB = {
 	},
 	objects = {},
 	ranks = { [185] = { [0] = { npcs = { [205] = 1795400500 }, items = {}, quests = {}, spell = 2550 } } },
+	trainerSpells = { ["Test Service"] = 3273 }, learnedReads = { [200] = true }, unsourcedKnown = { [1] = { [3299] = true } },
 	itemRecipe = {}, recipeItems = {}, pendingItems = {},
-	exchange = { id = "1795400000-12345", revision = 4, received = {} },
-	devLog = { "2026-11-25 12:00:00 session: test" }, devLogRun = 1,
+	exchange = { id = "1795400000-12345", revision = 4, received = { peerA = 12 }, reread = 1 },
+	devLog = { "2026-11-25 12:00:00 session: test" }, devLogRun = 1, watch = true,
 }

@@ -1,5 +1,6 @@
 local _, ns = ...
 local L = ns.L
+local log = ns.module.log
 
 -- After finds, whose recipes are already marked (ns.Touch): only those are worked out again. A redraw reads the names
 -- and places a find moves without touching a recipe.
@@ -721,7 +722,7 @@ function ns.LinkPending(yield)
 			local started = debugprofilestop()
 			local recipeID = ns.GetTaughtRecipe(itemID)
 			local ms = debugprofilestop() - started
-			if ms >= LINK_LOG_MS then ns.toolkit:Trace(ns.module, "item linked", "id", itemID, "ms", ms) end
+			if ms >= LINK_LOG_MS then log.working("item linked", "id", itemID, "ms", ms) end
 			if recipeID == nil then
 				linkAttempts[itemID] = (linkAttempts[itemID] or 0) + 1
 				-- Only a requested load answers with an event; cached

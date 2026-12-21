@@ -11,39 +11,35 @@ This is a module of Jig Boltgrip's Toolkit.
 - Follow the toolkit's [rules](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/rules.md).
 - Meet its [quality bar](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/rules.md#part-4-quality-bar) before a release.
 - Add only this module's own rules below.
-- Never change `Libs/JigBoltgripToolkit` here. Change it in the toolkit repository.
+- Never change `Libs/JigBoltgripToolkit` here, and change it in the toolkit repository.
 
 Check.
 
-- Run `scripts/check` before every push. It runs everything CI runs.
-- Turn the hook on once per clone with `git config core.hooksPath .githooks`.
-- Never skip the hook.
+- Run `scripts/check` before every push, which runs everything CI runs.
+- Turn the hook on once per clone with `git config core.hooksPath .githooks`, and never skip it.
 - Copy a build into the game with `scripts/deploy-deck` or `scripts/deploy-mac`, never a link.
 - Give a new script its bit with `git update-index --chmod=+x`.
 
 Build.
 
 - Find Blizzard's form for a job first, from its source.
-- Get a measured reason and approval before a departure.
-- Record a departure in `docs/design.md`, "Departs from Blizzard".
+- Get a measured reason and approval before a departure, and record it in `docs/design.md`, "Departs from Blizzard".
 - Check mouse and keyboard and gamepad in game before a release.
 - Read saved data and the game's data before stating a game fact or asking for one.
 - Put decisions in the toolkit's [docs/decisions](https://github.com/seriouslysean/JigBoltgripToolkit/tree/main/docs/decisions).
 
 Write.
 
-- Write short imperative lines.
-- Give each line one idea.
-- Use plain, everyday words.
-- State the fact. Cut filler, history and inline reasons.
+- Write short imperative lines with one idea each in plain, everyday words.
+- State the fact and cut filler, history and inline reasons.
 - Never join clauses with a colon or semicolon.
 - Keep exact names and numbers.
 - Write only what was asked.
-- Say why or a measurement in a comment. Never history.
+- Say why or a measurement in a comment, never history.
 
 Answer.
 
-- Restate a missed point in one line. Wait for a yes.
+- Restate a missed point in one line and wait for a yes.
 - Answer why, or what something means, with the effect seen in game and one example.
 - Write the rule the first time a correction costs a round.
 
@@ -55,7 +51,7 @@ Test in game.
 - Never ask to press every one of something.
 - Ask for no Reload UI or settings change unless it is the test.
 
-Skills are in `~/Developer/JigBoltgripToolkit/.claude/skills/<name>/SKILL.md`.
+Skills are in the toolkit repository, cloned beside the module, at `.claude/skills/<name>/SKILL.md`.
 
 - Load `module-build` before building or changing a feature or a pattern.
 - Load `module-review` after every committed batch, and before every release and Deck copy.
@@ -85,11 +81,11 @@ The short form of the shared standards, as they apply here.
 
 | File | What it does |
 |---|---|
-| `Core.lua` | Saved data, schema number, ordered migrations |
+| `Core.lua` | Saved data, schema number, the oldest save still read, ordered migrations, the log's start |
 | `Data/Seed.lua` | Seed data read from the game client; generated, never edited by hand |
 | `tools/seed.lua` | Generates `Data/Seed.lua` from the item scan (repository only) |
 | `Voice.lua` | Every chat line the addon says, with the voice rules |
-| `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic the migrations share (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`) |
+| `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`) |
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
 | `Finds.lua` | The row shape for the toolkit's share: wire rows, validation, merge, export; and the count of sources new to the player, said at the next transition |
@@ -101,11 +97,11 @@ The short form of the shared standards, as they apply here.
 | `Details.lua` | The chosen recipe's or rank's details on their frame (`panel.Details`): the made item, reagents, background and the sources; and Map Pin's buttons and list of places (`details.Pins`), on the dropped list the filter arrow shares (`ns.OpenDropList`) |
 | `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar and its filter arrow (`panel.Filters`) and the empty list's reason, rebuilds only when its content changes; closes by its X; its toggle right of the window's link button shows and hides it, kept per character; holds the hooks and events that run before the panel exists |
 | `Settings.lua` | Options page and player commands |
-| `LayoutViews.lua` | Debug block only: records each named view of the layout once per session in the working build |
+| `LayoutViews.lua` | Working build only: records each named view of the layout once per session |
 | `Art/Icon.tga` | The module's logo, the TOC's `IconTexture` for the AddOns list and the addon menu; the panel's portrait is the stock `INV_Gizmo_01` (`PORTRAIT_ICON` in `Panel.lua`) |
 | `Locales/enUS.lua` | Player text, keyed by its English words (AceLocale) |
 | `tools/layout-diff.lua` | Prints Blizzard's profession window against our panel from the working build's layout records (repository only) |
-| `Troubleshooting.lua` | Development commands and their log, in debug blocks; a tagged build keeps them as a tester build |
+| `Troubleshooting.lua` | Working build only: development commands, probes, the log's questions and its working handlers (`ns.workingEvents`) |
 | `Libs/JigBoltgripToolkit` | The toolkit's core (shared page, `/boltgrip`, copy window, log views) and `Work.lua`, which loads into this addon's namespace as `ns.toolkit` (commands, help, voice, options rows and the log's lines), and `Share.lua`, the sharing transport |
 
 ## Docs

@@ -1,4 +1,5 @@
 local _, ns = ...
+local log = ns.module.log
 
 -- Only Enum.ItemClass.Recipe items are kept, so other loot costs one item-class check.
 
@@ -232,7 +233,7 @@ local function ReadServiceSpell(npcID, name, skill, index)
 	else
 		trainerMisses[key] = (trainerMisses[key] or 0) + 1
 		if trainerMisses[key] >= ns.MAX_ITEM_ATTEMPTS then
-			ns.toolkit:Trace(ns.module, "trainer service skipped", "name", name, "npc", npcID, "misses", trainerMisses[key], "reason", "no_spell")
+			log.beta("trainer service skipped", "service", index, "npc", npcID, "misses", trainerMisses[key], "reason", "no_spell")
 		end
 	end
 	return spellID, ms, true
@@ -245,7 +246,7 @@ end
 -- A scan that ends early still saved what it read, so the visit's count and sources follow.
 local function AbortTrainerJob(job, reason)
 	if trainerJob ~= job then return end
-	ns.toolkit:Trace(ns.module, "trainer scan stopped", "service", job.index, "of", job.services, "reason", reason, "kept_new", job.count)
+	log.beta("trainer scan stopped", "service", job.index, "of", job.services, "reason", reason, "kept_new", job.count)
 	EndTrainerJob(job)
 	FinishScan(job.count, job.npc, job.changed)
 end
@@ -338,7 +339,7 @@ local function TrainerStep(job)
 			AbortTrainerJob(job, ("the list kept changing through %d restarts"):format(TRAINER_MAX_RESTARTS))
 			return
 		end
-		ns.toolkit:Trace(ns.module, "trainer list changed", "service", job.index, "of", job.services, "restart", job.restarts)
+		log.working("trainer list changed", "service", job.index, "of", job.services, "restart", job.restarts)
 		job.services, job.stepIndex = GetNumTrainerServices(), GetTrainerServiceStepIndex()
 		job.index, job.first, job.recipes, job.tooltipMs = 1, 1, 0, 0
 		wipe(job.skipped)
@@ -351,9 +352,7 @@ local function TrainerStep(job)
 	local stepMs = debugprofilestop() - started
 	job.ms = job.ms + stepMs
 	job.worstMs = math.max(job.worstMs, stepMs)
-	--@debug@
-	ns.PerfMs("trainer scan step", stepMs)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "trainer scan step", started)
 	if job.index <= job.services then
 		job.first = job.index
 		RunNextFrame(function() TrainerStep(job) end)
@@ -368,9 +367,7 @@ local function TrainerStep(job)
 			work()
 			local ms = debugprofilestop() - closeStart
 			job.closingMs = job.closingMs + ms
-			--@debug@
-			ns.PerfMs("trainer scan " .. name, ms)
-			--@end-debug@
+			ns.toolkit:Time(ns.module, "trainer scan " .. name, closeStart)
 			if after then after() end
 		end)
 	end
@@ -386,14 +383,14 @@ local function TrainerStep(job)
 			FinishScan(job.count, job.npc, job.changed)
 			EndTrainerJob(job)
 			local ms = debugprofilestop() - finishStart
-			--@debug@
-			ns.PerfMs("trainer scan finish", ms)
-			ns.PerfMs("trainer scan tooltips", job.tooltipMs)
-			--@end-debug@
-			ns.toolkit:Trace(ns.module, "trainer scan", "services", job.services, "steps", job.steps, "ms", job.ms,
-				"tooltip_ms", job.tooltipMs or 0, "worst_step_ms", job.worstMs, "close_ms", job.closingMs, "finish_ms", ms,
-				"recipes", job.recipes, "new", job.count, "filters_off", HiddenTypes(), "restarts", job.restarts,
-				unpack(SkippedPairs(job.skipped)))
+			ns.toolkit:Time(ns.module, "trainer scan finish", finishStart)
+			ns.toolkit:TimeMs(ns.module, "trainer scan tooltips", job.tooltipMs)
+			if log.WORKING then
+				log.working("trainer scan", "services", job.services, "steps", job.steps, "ms", job.ms,
+					"tooltip_ms", job.tooltipMs or 0, "worst_step_ms", job.worstMs, "close_ms", job.closingMs, "finish_ms", ms,
+					"recipes", job.recipes, "new", job.count, "filters_off", HiddenTypes(), "restarts", job.restarts,
+					unpack(SkippedPairs(job.skipped)))
+			end
 			QueueLearned(job.npc, job.recipes > 0, job.line, false,
 				ShowsUnlearned() and not (job.skipped["no name yet"] or job.skipped["no spell"]))
 		end)
@@ -422,7 +419,7 @@ local function EndOwnWindow(reason)
 	if not ownWindow then return end
 	if ownTimer then ownTimer:Cancel() end
 	ownTimer, ownWindow = nil, nil
-	ns.toolkit:Trace(ns.module, "trainer updates", "npc", ownNpc, "count", ownUpdates or 0, "reason", reason, "used_filter", (GetTrainerServiceTypeFilter("used")))
+	log.working("trainer updates", "npc", ownNpc, "count", ownUpdates or 0, "reason", reason, "used_filter", (GetTrainerServiceTypeFilter("used")))
 end
 
 -- Read only, to compare before and after our filter calls. No value may be nil: a hole in the list
@@ -483,16 +480,20 @@ local function EndLearned(job, reason)
 				-- A purchase in this moment looks like our own late update, so either is read once more.
 				if late then ScanAgain() end
 			end
-			ns.toolkit:Trace(ns.module, "trainer settled", "npc", job.npc.npcID, unpack(SelectionPairs()))
+			if log.WORKING then
+				log.working("trainer settled", "npc", job.npc.npcID, unpack(SelectionPairs()))
+			end
 		end)
 		ownTimer = timer
 	end
-	ns.toolkit:Trace(ns.module, "trainer read", "npc", job.npc.npcID, "result", reason, "passes", job.passes, "used", job.seen,
-		"tooltips", job.tooltips, "tooltip_ms", job.tooltipMs, "cached", job.cached, "saved", job.saved, "new", job.count,
-		"ms", job.ms, "worst_pass_ms", job.worstMs, "over_bar", job.exceptions, "bar_ms", FRAME_BAR_MS, "list_changes", job.restarts,
-		"updates_inside", job.during, "updates_between", job.after, "attempt", state.attempts, "done", state.done and true or false,
-		"rank", job.rank and job.rank.spell or (job.rank == false and "none" or "-"),
-		unpack(SkippedPairs(job.skipped)))
+	if log.WORKING then
+		log.working("trainer read", "npc", job.npc.npcID, "result", reason, "passes", job.passes, "used", job.seen,
+			"tooltips", job.tooltips, "tooltip_ms", job.tooltipMs, "cached", job.cached, "saved", job.saved, "new", job.count,
+			"ms", job.ms, "worst_pass_ms", job.worstMs, "over_bar", job.exceptions, "bar_ms", FRAME_BAR_MS, "list_changes", job.restarts,
+			"updates_inside", job.during, "updates_between", job.after, "attempt", state.attempts, "done", state.done and true or false,
+			"rank", job.rank and job.rank.spell or (job.rank == false and "none" or "-"),
+			unpack(SkippedPairs(job.skipped)))
+	end
 end
 
 local function LearnedStopReason(job)
@@ -504,7 +505,7 @@ local function LearnedStopReason(job)
 		-- The player changed a filter or bought something; the next
 		-- pass walks the new list by name, so only the count is kept.
 		job.restarts = job.restarts + 1
-		ns.toolkit:Trace(ns.module, "trainer list moved", "npc", job.npc.npcID, "from", job.shown, "to", shown, "change", job.restarts)
+		log.working("trainer list moved", "npc", job.npc.npcID, "from", job.shown, "to", shown, "change", job.restarts)
 		if job.restarts > TRAINER_MAX_RESTARTS then return ("the list kept changing through %d changes"):format(TRAINER_MAX_RESTARTS) end
 	end
 	if job.passes >= LEARNED_MAX_PASSES then return "the pass cap" end
@@ -516,12 +517,11 @@ local function LearnedPass(job)
 	if learnedJob ~= job then return end
 	local reason = LearnedStopReason(job)
 	if reason then
-		ns.toolkit:Trace(ns.module, "trainer read stopped", "npc", job.npc.npcID, "reason", reason)
+		log.beta("trainer read stopped", "npc", job.npc.npcID, "reason", reason)
 		return EndLearned(job, reason)
 	end
 	local npc = job.npc
-	local logging = ns.toolkit:IsLogging(ns.module)
-	local selectionBefore = logging and SelectionPairs("before_") or {}
+	local selectionBefore = log.WORKING and SelectionPairs("before_") or {}
 	job.passes = job.passes + 1
 	job.after = job.after + (ownUpdates - job.updatesAtEnd)
 	local updatesBefore = ownUpdates
@@ -617,16 +617,16 @@ local function LearnedPass(job)
 	local passMs = debugprofilestop() - started
 	job.ms, job.worstMs = job.ms + passMs, math.max(job.worstMs, passMs)
 	job.seen, job.tooltips, job.cached, job.tooltipMs = job.seen + #resolved, job.tooltips + tooltips, job.cached + cached, job.tooltipMs + tipMs
-	--@debug@
-	ns.PerfMs("trainer learned pass", passMs)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "trainer learned pass", started)
 	local exception = passMs - tipMs > FRAME_BAR_MS
 	if exception then job.exceptions = job.exceptions + 1 end
-	ns.toolkit:Trace(ns.module, "trainer pass", "n", job.passes, "npc", npc.npcID, "used", usedRows, "to_read", pending,
-		"tooltips", tooltips, "cached", cached, "left", left, "filter_on_ms", onMs, "tooltip_ms", tipMs, "filter_off_ms", offMs,
-		"window_ms", atomicMs, "ms", passMs, "atomic", exception and true or false,
-		"updates_inside", during, "updates_between", job.after, "filter_back", filterBack and true or false,
-		unpack(Joined(selectionBefore, logging and SelectionPairs("after_") or {})))
+	if log.WORKING then
+		log.working("trainer pass", "n", job.passes, "npc", npc.npcID, "used", usedRows, "to_read", pending,
+			"tooltips", tooltips, "cached", cached, "left", left, "filter_on_ms", onMs, "tooltip_ms", tipMs, "filter_off_ms", offMs,
+			"window_ms", atomicMs, "ms", passMs, "atomic", exception and true or false,
+			"updates_inside", during, "updates_between", job.after, "filter_back", filterBack and true or false,
+			unpack(Joined(selectionBefore, SelectionPairs("after_"))))
+	end
 	if not ok or not restored or filterBack then
 		return EndLearned(job, "an error")
 	end
@@ -650,7 +650,7 @@ function LearnedStep(npc, hadRecipes, line, unproven, whole)
 	end
 	local state = LearnedState(npc.npcID)
 	if state.visit == visitSerial then
-		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "read_this_visit", "attempt", state.attempts)
+		log.working("trainer read skipped", "npc", npc.npcID, "reason", "read_this_visit", "attempt", state.attempts)
 		learnedQueued = nil
 		return
 	end
@@ -659,12 +659,12 @@ function LearnedStep(npc, hadRecipes, line, unproven, whole)
 		return
 	end
 	if not (IsTradeskillTrainer() or hadRecipes) then
-		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "not_profession_trainer")
+		log.working("trainer read skipped", "npc", npc.npcID, "reason", "not_profession_trainer")
 		learnedQueued = nil
 		return
 	end
 	if InCombatLockdown() then
-		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "combat")
+		log.beta("trainer read skipped", "npc", npc.npcID, "reason", "combat")
 		learnedQueued = nil
 		return
 	end
@@ -678,7 +678,7 @@ function LearnedStep(npc, hadRecipes, line, unproven, whole)
 	if state.attempts > ns.MAX_ITEM_ATTEMPTS then
 		state.done = true
 		learnedQueued = nil
-		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "attempts", "attempts", state.attempts - 1)
+		log.beta("trainer read skipped", "npc", npc.npcID, "reason", "attempts", "attempts", state.attempts - 1)
 		return
 	end
 	local job = { npc = npc, line = line, unproven = unproven, whole = whole, listed = hadRecipes, state = state, professionTrainer = IsTradeskillTrainer(), done = {}, skipped = {},
@@ -687,8 +687,10 @@ function LearnedStep(npc, hadRecipes, line, unproven, whole)
 	learnedJob = job
 	if ownTimer then ownTimer:Cancel() end
 	ownTimer, ownWindow, ownUpdates, ownNpc = nil, true, 0, npc.npcID
-	ns.toolkit:Trace(ns.module, "trainer read start", "npc", npc.npcID, "services", GetNumTrainerServices(),
-		"attempt", state.attempts, unpack(ns.toolkit:IsLogging(ns.module) and SelectionPairs() or {}))
+	if log.WORKING then
+		log.working("trainer read start", "npc", npc.npcID, "services", GetNumTrainerServices(),
+			"attempt", state.attempts, unpack(SelectionPairs()))
+	end
 	LearnedPass(job)
 end
 
@@ -696,20 +698,18 @@ function QueueLearned(npc, hadRecipes, line, unproven, whole)
 	if learnedQueued then return end
 	-- No learned row can exist without the profession. Not kept as done, so a character who has it still reads.
 	if line and not ns.GetProfessionCaps()[line] then
-		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "no_profession", "line", line)
+		log.working("trainer read skipped", "npc", npc.npcID, "reason", "no_profession", "line", line)
 		return
 	end
 	if ns.db.learnedReads[npc.npcID] then
-		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "done")
+		log.working("trainer read skipped", "npc", npc.npcID, "reason", "done")
 		return
 	end
 	learnedQueued = npc.npcID
 	RunNextFrame(function() LearnedStep(npc, hadRecipes, line, unproven, whole) end)
 end
 
---@debug@
 local trainerShownAt -- until the visit's first list is read
---@end-debug@
 local listUpdated = false -- an empty list after the window's own update is its answer, not a list still to come
 
 -- False when the window has no services yet; the caller asks again on the next update.
@@ -717,32 +717,28 @@ local function RecordTrainer()
 	if not ns.options.selfFound then
 		return true
 	end
-	--@debug@
 	local started = debugprofilestop()
-	--@end-debug@
 	local professionTrainer = IsTradeskillTrainer()
 	local npc = CurrentNPC()
 	if not npc then
 		-- The client can hide the NPC's GUID at the show.
-		ns.toolkit:Trace(ns.module, "trainer waits", "reason", "no_creature")
+		log.working("trainer waits", "reason", "no_creature")
 		return false
 	end
 	if trainerJob or learnedJob then
-		ns.toolkit:Trace(ns.module, "trainer busy", "job", trainerJob and "scan" or "read")
+		log.working("trainer busy", "job", trainerJob and "scan" or "read")
 		return true
 	end
 	local services = GetNumTrainerServices()
-	--@debug@
-	if services > 0 and trainerShownAt then
-		ns.toolkit:Trace(ns.module, "trainer list", "npc", npc.npcID, "services", services, "wait_ms", (GetTime() - trainerShownAt) * 1000)
+	if log.WORKING and services > 0 and trainerShownAt then
+		log.working("trainer list", "npc", npc.npcID, "services", services, "wait_ms", (GetTime() - trainerShownAt) * 1000)
 		trainerShownAt = nil
 	end
-	--@end-debug@
 	if services == 0 then
 		-- Still empty after the window's own update: the character knows all this trainer
 		-- teaches and hides learned services, so the learned read is the whole visit.
 		if listUpdated and professionTrainer and not GetTrainerServiceTypeFilter("used") then
-			ns.toolkit:Trace(ns.module, "trainer list empty", "npc", npc.npcID)
+			log.working("trainer list empty", "npc", npc.npcID)
 			QueueLearned(npc, false, nil, true, ShowsUnlearned())
 			return true
 		end
@@ -756,11 +752,9 @@ local function RecordTrainer()
 	if hidden ~= "none" then
 		-- Services of a hidden type are not in the list, and
 		-- their count is unknown without changing the filter.
-		ns.toolkit:Trace(ns.module, "trainer filters", "off", hidden)
+		log.working("trainer filters", "off", hidden)
 	end
-	--@debug@
-	ns.Perf("trainer scan start", started)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "trainer scan start", started)
 	TrainerStep(job)
 	return true
 end
@@ -832,7 +826,7 @@ local function FinishVisit()
 		AbortTrainerJob(trainerJob, "the visit ended")
 	end
 	if learnedJob then
-		ns.toolkit:Trace(ns.module, "trainer read stopped", "npc", learnedJob.npc.npcID, "reason", "visit_ended")
+		log.beta("trainer read stopped", "npc", learnedJob.npc.npcID, "reason", "visit_ended")
 		EndLearned(learnedJob, "the visit ended")
 	end
 	EndOwnWindow("the visit ended")
@@ -862,13 +856,9 @@ local function Scan()
 	if record == RecordTrainer then
 		return RecordTrainer()
 	end
-	--@debug@
 	local perfStart = debugprofilestop()
-	--@end-debug@
 	local count, npc, ready, changed = record()
-	--@debug@
-	ns.Perf("vendor scan", perfStart)
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "vendor scan", perfStart)
 	FinishScan(count, npc, changed)
 	return ready
 end
@@ -885,9 +875,7 @@ local function OnVisitEvent(event, itemID)
 	if event == "TRAINER_SHOW" or event == "MERCHANT_SHOW" then
 		FinishVisit()
 		if event == "TRAINER_SHOW" then visitSerial, listUpdated = visitSerial + 1, false end
-		--@debug@
 		trainerShownAt = event == "TRAINER_SHOW" and GetTime() or nil
-		--@end-debug@
 		record = event == "TRAINER_SHOW" and RecordTrainer or RecordVendor
 		if not ns.options.selfFound or Scan() then
 			return
@@ -929,7 +917,7 @@ local function RecordAuctioneer()
 		seen = GetServerTime() }
 	if loggedAuctioneers[npcID] then return end
 	loggedAuctioneers[npcID] = true
-	ns.toolkit:Trace(ns.module, "auctioneer", "npc", npcID, "faction", faction or "none", "map", mapID,
+	log.working("auctioneer", "npc", npcID, "faction", faction or "none", "map", mapID,
 		"area", areas and areas[1] or false)
 end
 
@@ -989,7 +977,7 @@ local watchingUpdates = false
 local dungeons, dungeonOrder = {}, {}
 
 local function NameTrace(id, route, result, attempt, had, first)
-	ns.toolkit:Trace(ns.module, "creature name", "id", id, "route", route, "result", result, "attempt", attempt,
+	log.working("creature name", "id", id, "route", route, "result", result, "attempt", attempt,
 		"after_s", first and math.floor(GetTime() - first + 0.5) or 0, "had", had, "instance", (InDungeon()))
 end
 
@@ -1030,7 +1018,7 @@ local function EndDungeonCreature(id, outcome)
 			if outcome == "named" then run.sources = run.sources + (run.credits[id] or 0) end
 			run.credits[id], run[outcome] = nil, run[outcome] + 1
 			if not next(run.open) then
-				ns.toolkit:Trace(ns.module, "dungeon names", "instance", instance, "named", run.named, "fell_back", run.fellBack,
+				log.beta("dungeon names", "instance", instance, "named", run.named, "fell_back", run.fellBack,
 					"unnamed", run.unnamed, "sources", run.sources)
 			end
 		end
@@ -1141,7 +1129,7 @@ end
 
 -- Counted only while a lookup waits: whether the game's own signal could stand in for the timer.
 local function WatchUpdates(on)
-	if on == watchingUpdates or not lookupFrame then return end
+	if on == watchingUpdates or not (log.WORKING and lookupFrame) then return end
 	watchingUpdates = on
 	if on then lookupFrame:RegisterEvent("TOOLTIP_DATA_UPDATE") else lookupFrame:UnregisterEvent("TOOLTIP_DATA_UPDATE") end
 end
@@ -1174,7 +1162,7 @@ local function Schedule()
 	end
 	WatchUpdates(open)
 	if not open and batch.asked > 0 then
-		ns.toolkit:Trace(ns.module, "name lookups", "updates", batch.updates, "updates_matched", batch.matched, "asked", batch.asked,
+		log.working("name lookups", "updates", batch.updates, "updates_matched", batch.matched, "asked", batch.asked,
 			"named", batch.named, "unnamed", batch.unnamed, "longest_s", (math.floor(batch.longest + 0.5)))
 		for key in pairs(batch) do batch[key] = 0 end
 		wipe(waitingData)
@@ -1217,7 +1205,7 @@ function ns.SayDungeonNames()
 			local options = ns.options
 			local result = run.sources == 0 and "nothing_named" or options.alertLevel == ns.ALERT.OFF and "alerts_off"
 				or "said"
-			ns.toolkit:Trace(ns.module, "dungeon line", "instance", instance, "count", run.sources, "result", result)
+			log.working("dungeon line", "instance", instance, "count", run.sources, "result", result)
 			if result == "said" then ns.toolkit:Say(ns.module, ns.voice.identified, run.sources, ns.DropPlaceName("instance", instance)) end
 		end
 	end
@@ -1237,28 +1225,6 @@ function ns.QueueNameLookup(id)
 	end
 	QueuePass()
 end
-
---@debug@
--- Whether the soft-interact unit names an object while it is looted; the loot path names one only by its opening cast's
--- target. Nothing here is saved or shown (Troubleshooting.lua, question "object name").
-local OBJECT_NAMES_LOGGED = 30 -- lines a session
-local objectNames, castHiddenAt = 0, nil
-local function NameState(value)
-	if Readable(value) then return value ~= "" and "readable" or "empty" end
-	return ns.toolkit.Describe(value) == "<secret>" and "hidden" or "empty"
-end
-local function TraceObjectName(id, guid, lootName)
-	if objectNames >= OBJECT_NAMES_LOGGED then return end
-	objectNames = objectNames + 1
-	local softGUID, softName = UnitGUID("softinteract"), (UnitName("softinteract"))
-	local loot = lootName and "readable" or castHiddenAt and GetTime() - castHiddenAt <= OPEN_CAST_SECONDS and "hidden" or "empty"
-	local soft = Readable(softGUID) and (softGUID == guid and "match" or "other") or NameState(softGUID) == "hidden" and "hidden" or "none"
-	local softState, same = NameState(softName), "-"
-	if loot == "readable" and softState == "readable" then same = lootName == softName end
-	ns.toolkit:Trace(ns.module, "object name", "id", id, "loot_name", loot, "soft_guid", soft, "soft_name", softState, "same", same,
-		"instance", (InDungeon()))
-end
---@end-debug@
 
 local function LootSource(guid)
 	if not Readable(guid) then
@@ -1280,9 +1246,7 @@ local function LootSource(guid)
 		return Source("npc", id), { map = mapID, x = x, y = y, area = area, instance = instance }, ns.NPCName(id)
 	elseif unitType == "GameObject" and id then
 		local name = castAt and GetTime() - castAt <= OPEN_CAST_SECONDS and castTarget or nil
-		--@debug@
-		TraceObjectName(id, guid, name)
-		--@end-debug@
+		if ns.ProbeObjectName then ns.ProbeObjectName(id, guid, name) end -- Troubleshooting.lua
 		ns.NoteNPC(ns.db.objects, id, name, mapID, x, y, GetServerTime())
 		local area, instance = DropPlace(mapID, x, y)
 		return Source("object", id), { map = mapID, x = x, y = y, area = area, instance = instance },
@@ -1296,30 +1260,26 @@ end
 -- By time, so a roll on the same item adds nothing.
 local lootedAt = {}
 
--- The character's level and skills for a find's log line, read only while a log is kept.
+-- The character's level and skills for a find's log line, read only in a build that writes it.
 local function FinderPairs()
-	if ns.toolkit:IsLogging(ns.module) then
+	if log.BETA then
 		return "level", UnitLevel("player"), "skills", (select(4, ns.toolkit.CharacterFacts()))
 	end
 end
 
---@debug@
 -- Whether a second body's window can open before the first one closes, which lootRead would skip; once a session.
 local lootWindow, lootSkipSaid
 local function NoteLootWindow()
 	local first = Visible((GetLootSourceInfo(1)))
 	if lootRead and first and lootWindow and first ~= lootWindow and not lootSkipSaid then
 		lootSkipSaid = true
-		ns.toolkit:Trace(ns.module, "loot window skipped", "slots", (GetNumLootItems()))
+		log.working("loot window skipped", "slots", (GetNumLootItems()))
 	end
 	if not lootRead then lootWindow = first end
 end
---@end-debug@
 
 local function ReadLoot()
-	--@debug@
-	NoteLootWindow()
-	--@end-debug@
+	if log.WORKING then NoteLootWindow() end
 	if lootRead or not ns.db or not ns.options.selfFound then
 		return
 	end
@@ -1338,13 +1298,13 @@ local function ReadLoot()
 					and ns.NameStanding(ns.db.npcs[source.value]) ~= "own"
 				if unnamedHere then NoteUnnamedDrop(itemID, source.value, details.instance) end
 				local key = source and ("%d %s %s"):format(itemID, source.field, tostring(source.value))
-				if not key then ns.toolkit:Trace(ns.module, "drop skipped", "item", itemID, "reason", "no_source") end
+				if not key then log.beta("drop skipped", "item", itemID, "reason", "no_source") end
 				if key and not counted[key] then
 					counted[key] = true
 					NotePendingItem(itemID)
 					lootedAt[itemID] = GetTime()
 					local news, updated = Save("items", itemID, "drop", source, details)
-					ns.toolkit:Trace(ns.module, "drop kept", "item", itemID, "from", source.field, "id", source.value, "named", name ~= nil,
+					log.beta("drop kept", "item", itemID, "from", source.field, "id", source.value, "named", name ~= nil,
 						"map", details.map, "area", details.area, "instance", details.instance, "new", news, FinderPairs())
 					changed = changed or updated
 					if news then
@@ -1368,19 +1328,6 @@ local function ReadLoot()
 		ns.FindsChanged()
 	end
 end
-
---@debug@
--- Whether a quest with a recipe reward is given or finished by anything but a creature, an object above all: such a
--- quest is said by its title (docs/design.md, "Known gaps"). Names and GUIDs are never logged, only the GUID's type.
-local questGivers = {} -- [questID] = true once logged this session
-local function TraceQuestGiver(event, questID, guid, unitType, giverItem)
-	if ns.tester or unitType == "Creature" or questGivers[questID] then return end
-	questGivers[questID] = true
-	local name = UnitName("questnpc")
-	ns.toolkit:Trace(ns.module, "quest giver", "event", event, "type", unitType or (ns.toolkit.Describe(guid) == "<secret>" and "hidden" or "none"),
-		"name_readable", Readable(name) and name ~= "", "giver_item", giverItem ~= nil, "instance", (InDungeon()))
-end
---@end-debug@
 
 -- QUEST_DETAIL has the giver, QUEST_COMPLETE the finisher;
 -- an item-started quest reports an Item GUID as giver.
@@ -1413,9 +1360,7 @@ local function ReadQuest(event)
 		for index = 1, total do
 			local _, _, _, _, _, itemID = GetQuestItemInfo(kind, index)
 			if IsRecipeItem(itemID) then
-				--@debug@
-				TraceQuestGiver(event, questID, guid, unitType, details.giverItem)
-				--@end-debug@
+				if ns.ProbeQuestGiver then ns.ProbeQuestGiver(event, questID, guid, unitType, details.giverItem) end -- Troubleshooting.lua
 				NotePendingItem(itemID)
 				if questNPC then
 					changed = ns.NoteVisit(questNPC)
@@ -1461,7 +1406,7 @@ local function ReadRoll(itemID, mapID, area, instance)
 	end
 	local looted = lootedAt[itemID]
 	local skipped = looted and GetTime() - looted < ROLL_AFTER_LOOT and "looted" or not (mapID or instance) and "no_place" or nil
-	ns.toolkit:Trace(ns.module, "roll read", "item", itemID, "instance", instance or false, "recorded", skipped == nil,
+	log.beta("roll read", "item", itemID, "instance", instance or false, "recorded", skipped == nil,
 		"reason", skipped or (instance and "instance" or "zone"), "map", mapID or false, "area", area or false, FinderPairs())
 	if skipped then
 		return
@@ -1483,10 +1428,8 @@ lookupFrame = ns.toolkit:EventFrame(ns.module, {
 	START_LOOT_ROLL = function(rollID)
 		-- Read now: a roll everyone answers at once is gone, and its link with it, before the wait ends.
 		local link = GetLootRollItemLink(rollID)
-		--@debug@
 		-- Every roll's shape, recipe or not; an error in the log line must not lose the roll.
-		if ns.DevRoll and Readable(link) then pcall(ns.DevRoll, rollID, link) end
-		--@end-debug@
+		if ns.DevRoll and Readable(link) then pcall(ns.DevRoll, rollID, link) end -- Troubleshooting.lua
 		local itemID = Readable(link) and ns.IsRecipeItem(link)
 		if itemID then
 			-- The place too: the player can leave the dungeon before the wait ends.
@@ -1498,10 +1441,6 @@ lookupFrame = ns.toolkit:EventFrame(ns.module, {
 	UNIT_SPELLCAST_SENT = function(unit, target)
 		if unit == "player" and ns.toolkit.Readable(target) then
 			castTarget, castAt = target ~= "" and target or nil, GetTime()
-		--@debug@
-		elseif unit == "player" then
-			castHiddenAt = GetTime()
-		--@end-debug@
 		end
 	end,
 	LOOT_READY = ReadLoot,

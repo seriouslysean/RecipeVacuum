@@ -1,5 +1,6 @@
 local _, ns = ...
 local L = ns.L
+local log = ns.module.log
 local FRAME_INSET, SCROLLBAR_WIDTH, LIST_BOTTOM_INSET, DETAIL_WIDTH = ns.layout.FRAME_INSET, ns.layout.SCROLLBAR_WIDTH, ns.layout.LIST_BOTTOM_INSET, ns.layout.DETAIL_WIDTH
 
 -- The pane's sliced border (Blizzard_ProfessionsRecipeSchematicForm.xml), which Camelot hides.
@@ -366,7 +367,7 @@ function ns.PinsMixin:MakeSourceButton()
 	text:SetPoint("LEFT")
 	text:SetPoint("RIGHT")
 	button:SetScript("OnClick", function(entry)
-		ns.toolkit:Trace(ns.module, "source pressed", "label", (ns.PlainText(entry.source.label)))
+		log.working("source pressed", "label", (ns.PlainText(entry.source.label)))
 		ns.ShowOnMap(entry.source.target)
 		pins:Close()
 	end)
@@ -468,7 +469,7 @@ function ns.PinsMixin:MakeMapButton()
 	button:SetText(MAP_PIN)
 	button:SetScript("OnClick", function(control)
 		if control.single then
-			ns.toolkit:Trace(ns.module, "source pressed", "label", (ns.PlainText(control.single.label)))
+			log.working("source pressed", "label", (ns.PlainText(control.single.label)))
 			ns.ShowOnMap(control.single.target)
 		end
 	end)
@@ -554,7 +555,7 @@ function ns.PinsMixin:FollowScroll()
 	end
 	if not best then return end
 	local moved = ns.Retarget(ns.PinNavFrame(entries[best]))
-	ns.toolkit:Trace(ns.module, "place followed", "from", at, "to", best, "moved", moved)
+	log.working("place followed", "from", at, "to", best, "moved", moved)
 end
 
 -- A cursor on a place of the list just closed is on a hidden button: it goes back to Map Pin, as Blizzard's menus give
@@ -565,7 +566,7 @@ function ns.PinsMixin:ReturnCursor()
 	local more, button = self.mapMore, self.mapButton
 	local opener = (more and more:IsVisible() and more) or (button and button:IsVisible() and ns.PinNavFrame(button)) or nil
 	local moved = ns.Retarget(opener)
-	ns.toolkit:Trace(ns.module, "places closed", "to", opener == more and "more" or opener and "button" or "none", "moved", moved)
+	log.working("places closed", "to", opener == more and "more" or opener and "button" or "none", "moved", moved)
 end
 
 function ns.PinsMixin:Close()
@@ -590,15 +591,8 @@ end
 
 -- With no place to pin, the button stays disabled, so its tooltip still names the sources.
 function ns.PinsMixin:Fill(data, recipeInfo)
-	--@debug@
-	local part = debugprofilestop()
-	--@end-debug@
 	self.mapButton = self.mapButton or self:MakeMapButton()
 	self.mapMore = self.mapMore or self:MakeMapMore()
-	--@debug@
-	ns.Perf("map pin make", part)
-	part = debugprofilestop()
-	--@end-debug@
 	local button, more = self.mapButton, self.mapMore
 	self:Adopt(button)
 	self:Adopt(more)
@@ -609,46 +603,16 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	button.sources = data.sources
 	button.recipeInfo = recipeInfo
 	button.single = #data.places == 1 and data.places[1] or false
-	--@debug@
-	ns.Perf("map pin place", part)
-	part = debugprofilestop()
-	--@end-debug@
 	ns.PinShield(button, button:IsShown() and button.single and button.single.target or nil)
-	--@debug@
-	ns.Perf("map pin secure button", part)
-	--@end-debug@
 	more:SetShown(several)
 	more:SetEnabled(not self.combat)
 	more.sources = data.sources
 	more.places = data.places
 
-	--@debug@
-	part = debugprofilestop()
-	--@end-debug@
 	self:Update() -- the list floats: it never takes height from the details
-	--@debug@
-	ns.Perf("map pin update", part)
-	--@end-debug@
-	--@debug@
-	-- Written only when it changes: each details draw calls it, most with the same controls.
-	if not ns.toolkit:Keeps(ns.module, "map controls") then return end
-	part = debugprofilestop()
-	local function Changed(...)
-		local key = strjoin("|", tostringall(...))
-		if key == self.mapControlsLine then return end
-		self.mapControlsLine = key
-		ns.toolkit:Trace(ns.module, "map controls", ...)
-	end
-	Changed("sources", #data.sources, "places", #data.places, "button_shown", button:IsShown(),
-		"button_visible", button:IsVisible(), "more_shown", more:IsShown(), "detail_visible", self.details:IsVisible(),
-		"top", button:GetTop(), "bottom", button:GetBottom(), "alpha", button:GetEffectiveAlpha(),
-		"more_visible", more:IsVisible(), "more_left", more:GetLeft(), "more_top", more:GetTop(), "more_width", more:GetWidth(),
-		"more_height", more:GetHeight(), "more_alpha", more:GetEffectiveAlpha(), "more_level", more:GetFrameLevel(),
-		"button_level", button:GetFrameLevel(), "more_atlas", more.Background:GetAtlas(),
-		"more_text_shown", more:GetFontString() and more:GetFontString():IsShown())
-	ns.Perf("map controls read", part) -- the working build's own reading, not a player's cost
-	--@end-debug@
+	if ns.NoteMapControls then ns.NoteMapControls(self, data) end -- Troubleshooting.lua
 end
+ns.PinsMixin.Fill = ns.toolkit:Timed(ns.module, "details map", ns.PinsMixin.Fill)
 
 -- Off in combat: the secure Map Pin button cannot be placed then. Returns whether a shown one
 -- was refused, for the line said once.
@@ -761,9 +725,7 @@ function ns.DetailsMixin:Init(parent)
 	self.ReagentsLabel:SetPoint("TOPLEFT", content, "TOPLEFT", REAGENTS_LEFT, -(REAGENTS_TOP - DETAIL_SCROLL_TOP))
 	Mixin(output, ns.NavStopMixin)
 	output.navKind = "made"
-	--@debug@
-	self.panel.Nav:WatchMadeItem(output)
-	--@end-debug@
+	if ns.WatchMadeItem then ns.WatchMadeItem(self.panel.Nav, output) end -- Troubleshooting.lua
 	self.Pins = CreateAndInitFromMixin(ns.PinsMixin, self)
 end
 
@@ -891,6 +853,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	parts[#parts + 1] = ("%s:%d"):format(recipeInfo.requiredSkill or "", profession.skillLevel or 0)
 	return data, table.concat(parts, ",")
 end
+ns.DetailsMixin.Data = ns.toolkit:Timed(ns.module, "details data", ns.DetailsMixin.Data)
 
 function ns.DetailsMixin:ShowEmpty()
 	self.recipeID, self.itemID, self.spellID = false, false, false
@@ -916,18 +879,10 @@ function ns.DetailsMixin:Fill(recipe, profession)
 		end
 		return
 	end
-	--@debug@
-	local part = debugprofilestop()
-	--@end-debug@
 	local data, signature = self:Data(recipe, profession)
 	if not (data.schematic or recipe.isRank) then self.panel:AskAgain() end
-	--@debug@
-	ns.PerfMs("details data", debugprofilestop() - part)
-	--@end-debug@
 	if signature == self.signature then return end
-	--@debug@
-	part = debugprofilestop()
-	--@end-debug@
+	local part = debugprofilestop()
 	self.signature, self.reagents = signature, data.reagents
 	local schematic = data.schematic
 	local itemID = schematic and schematic.outputItemID
@@ -977,10 +932,8 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	self.ReagentsLabel:SetShown(#data.reagents > 0)
 	self.scroll:Show()
 	if changedRecipe then self.scroll:SetVerticalScroll(0) end -- a new recipe opens at its name
-	--@debug@
-	ns.PerfMs("details header", debugprofilestop() - part)
+	ns.toolkit:Time(ns.module, "details header", part)
 	part = debugprofilestop()
-	--@end-debug@
 	local reagentRows = self.reagentRows
 	local y = REAGENTS_VIEW_TOP - DETAIL_SCROLL_TOP -- within the scroll child
 	for index, entry in ipairs(data.reagents) do
@@ -1005,12 +958,6 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	if description ~= "" then height = math.max(height, REAGENTS_TOP - DETAIL_SCROLL_TOP + (self.Description:GetStringHeight() or 0)) end
 	self.child:SetHeight(height)
 
-	--@debug@
-	ns.PerfMs("details reagents", debugprofilestop() - part)
-	part = debugprofilestop()
-	--@end-debug@
+	ns.toolkit:Time(ns.module, "details reagents", part)
 	self.Pins:Fill(data, recipe)
-	--@debug@
-	ns.PerfMs("details map", debugprofilestop() - part)
-	--@end-debug@
 end

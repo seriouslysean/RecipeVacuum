@@ -1,4 +1,5 @@
 local _, ns = ...
+local log = ns.module.log
 
 -- Map pins for recipe sources. A pin is the user waypoint, super-tracked, and the map opens
 -- through the game's own /mappin from a secure button (docs/design.md, "Gamepad").
@@ -65,7 +66,7 @@ end
 
 -- Never opens the map: from addon code that taints the Gamepad UI.
 function ns.ShowOnMap(target)
-	ns.toolkit:Trace(ns.module, "map pin", "label", target.label, "map", target.mapID)
+	log.beta("map pin", "npc", target.npc, "map", target.mapID)
 	if not C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(target.mapID, target.x, target.y)) then
 		return
 	end
@@ -136,14 +137,14 @@ local function MakeShield(control)
 	shield:RegisterForClicks("AnyUp", "AnyDown")
 	shield:SetAttribute("type", "macro")
 	shield:SetScript("PreClick", function(_, _, down)
-		--@debug@
 		shield.started = debugprofilestop()
-		--@end-debug@
 		if down and control:IsEnabled() then control:SetButtonState("PUSHED") end
 	end)
 	shield:SetScript("PostClick", function(_, _, down)
-		ns.toolkit:Trace(ns.module, "map opened", "down", down, "shown", WorldMapFrame and WorldMapFrame:IsShown(),
-			"map", WorldMapFrame and WorldMapFrame:GetMapID(), "ms", debugprofilestop() - (shield.started or debugprofilestop()))
+		if log.BETA then
+			log.beta("map opened", "down", down, "shown", WorldMapFrame and WorldMapFrame:IsShown(),
+				"map", WorldMapFrame and WorldMapFrame:GetMapID(), "ms", debugprofilestop() - (shield.started or debugprofilestop()))
+		end
 		if down then
 			-- The map opens on the press, and Blizzard can close the profession window with it (seen
 			-- under the Gamepad UI and on a narrow screen), so the pin is set at once. The mouse

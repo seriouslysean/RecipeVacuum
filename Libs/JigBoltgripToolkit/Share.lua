@@ -2,7 +2,6 @@
 -- module that shares lists this file in its TOC, after Work.lua; the rest never load it.
 local _, ns = ...
 local work = ns.toolkit
-local core = LibStub("JigBoltgripToolkit-2.0")
 local EXPANDED_LIMIT, CountList = work.EXPANDED_LIMIT, work.CountList
 
 -- The library owns the transport, the batch checks and the log lines; a module supplies its row shape. Each share has its
@@ -103,8 +102,21 @@ function wire.Optional(check, value, ...)
 	return value == nil or check(value, ...)
 end
 
+-- What a player's log keeps of a sync; any other line is a working build's, since one sync's routine lines would fill it.
+-- A release: the session's counts, what went wrong and why sharing did nothing. A beta too: each request answered, a send that
+-- failed or took more than one message, and the lines written once a session.
+local LINE_LEVEL = {}
+for _, event in ipairs({ "session", "request dropped", "request capped", "no answer", "gave up", "send failed", "not sent",
+	"batch rejected", "rows skipped", "reply missing", "wait dropped", "whisper paused", "lockdown", "disconnected", "connected",
+	"chat", "restrictions", "prefixes", "validation", "validated", "request ignored", "validation ignored", "row rejected" }) do
+	LINE_LEVEL[event] = "release"
+end
+for _, event in ipairs({ "request", "data sent", "loaded", "generation kept", "counter reset", "arrival shape", "own id",
+	"arrival lookups" }) do
+	LINE_LEVEL[event] = "beta"
+end
 local function Trace(share, event, ...)
-	work:Trace(share.module, "share " .. event, ...)
+	share.module.log[LINE_LEVEL[event] or "working"]("share " .. event, ...)
 end
 
 -- Counts for the one share session line at logout.
@@ -774,7 +786,7 @@ end
 
 -- The way this player sends: group only where a working build switched it (SetWay), never in a tagged build.
 function Share:Way()
-	if self.exchange and self.exchange.delivery == WAY_GROUP and not work.IsTester(self.module) then return WAY_GROUP end
+	if self.exchange and self.exchange.delivery == WAY_GROUP and self.module.log.WORKING then return WAY_GROUP end
 	return WAY_WHISPER
 end
 
@@ -782,7 +794,7 @@ end
 -- `shareway` command calls it. Returns the way now used.
 function Share:SetWay(way)
 	assert(way == WAY_WHISPER or way == WAY_GROUP, "SetWay: the way is \"whisper\" or \"group\"")
-	if work.IsTester(self.module) then return WAY_WHISPER end
+	if not self.module.log.WORKING then return WAY_WHISPER end
 	self.exchange.delivery = way == WAY_GROUP and WAY_GROUP or nil
 	Trace(self, "way set", "way", way)
 	if self:Ready() then
@@ -1219,7 +1231,6 @@ function Share:OnData(message, channel, sender)
 	local started = debugprofilestop()
 	self:HandleData(message, channel, sender)
 	work:Time(self.module, "share data", started)
-	work:FrameWork(self.module, "share data", debugprofilestop() - started)
 end
 
 function Share:HandleData(message, channel, sender)
@@ -1816,8 +1827,6 @@ function Share:TraceConnection()
 end
 
 function Share:LogSession()
-	-- Logout: a held zone has nothing of the session after it, and the share's frame may hear logout first.
-	core:DropContext(self.module)
 	local counts, peers = self.counts, 0
 	for _ in pairs(self.peersSeen) do peers = peers + 1 end
 	-- A release does not listen for arrivals (UpdateEvents), so it gives no count rather than a 0.

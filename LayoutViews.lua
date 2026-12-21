@@ -1,15 +1,14 @@
--- The working build records each view the addon names once per session, a frame after its
--- condition first holds. The whole file is a debug block, so a release build has none.
---@debug@
+-- Records each view the addon names once per session, a frame after its condition first holds. Only a checkout or a test
+-- copy loads this file.
 local _, ns = ...
 
 local MAX_TRIES = 3 -- failed tries of one view before it is left alone for the session
 
 -- `views`: { { name, ready } }, `ready` saying the view is fully drawn. `take(name)` records one view
--- and answers whether it did; `working()` is false in a tester build; `defer(fn)` runs fn a frame
+-- and answers whether it did; `allowed()` is false while none may be taken, as in combat; `defer(fn)` runs fn a frame
 -- later, once anchors resolve; `gaveUp(name, tries)` is told once per view given up on.
 -- Returns the function the draw hooks call.
-function ns.NewViewRecorder(views, take, working, defer, gaveUp)
+function ns.NewViewRecorder(views, take, allowed, defer, gaveUp)
 	local done, pending, tries, finished = {}, {}, {}, 0
 	local function Later(view)
 		pending[view.name] = nil
@@ -25,7 +24,7 @@ function ns.NewViewRecorder(views, take, working, defer, gaveUp)
 		end
 	end
 	return function()
-		if finished == #views or not working() then return end
+		if finished == #views or not allowed() then return end
 		for _, view in ipairs(views) do
 			if not (done[view.name] or pending[view.name]) and view.ready() then
 				pending[view.name] = true
@@ -34,4 +33,3 @@ function ns.NewViewRecorder(views, take, working, defer, gaveUp)
 		end
 	end
 end
---@end-debug@
