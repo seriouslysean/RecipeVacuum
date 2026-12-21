@@ -986,24 +986,9 @@ local function DropPlace(mapID, x, y)
 	return areas and areas[1], nil
 end
 
--- A dungeon hides its corpses' names; an encounter's end lists its bosses by creature ID and name.
-local bossNames = {} -- [creatureID] = name, for the session: a wipe's run back is a loading screen too
-
-local function NoteBosses(units)
-	local named, listed = 0, 0
-	for _, entry in ipairs(Readable(units) and units or {}) do
-		listed = listed + 1
-		local unit = Visible(entry)
-		local id, name = unit and Visible(unit.creatureID), unit and Visible(unit.creatureName)
-		if id and name and name ~= "" then
-			bossNames[id], named = name, named + 1
-		end
-	end
-	ns.toolkit:Trace(ns.module, "encounter names", "readable", named > 0, "count", named, "units", listed)
-end
-
--- When ENCOUNTER_END lists no readable bosses, the fight's own name still is (Deadmines, build 71139): it is held for the
--- creature that dropped a recipe the encounter's loot event names. The two events came in the same second, in either order.
+-- A dungeon hides its corpses' names, and no logged ENCOUNTER_END listed a readable boss (to build 71542). The fight's own
+-- name is readable (Deadmines, build 71139): it is held for the creature that dropped a recipe the encounter's loot event
+-- names. The two events came in the same second, in either order.
 local ENCOUNTER_LOOT_SECONDS = 5
 local encounterNames = {} -- [encounterID] = name of a won encounter, for the session
 local unnamedDrops = {} -- [itemID] = { id = creatureID, at = GetTime() }, the last unnamed dungeon creature it dropped from
@@ -1108,12 +1093,11 @@ local function OnEncounterLoot(encounterID, itemID, _, _, looter)
 	end
 end
 
-local function OnEncounterEnd(encounterID, encounterName, _, _, success, units)
+local function OnEncounterEnd(encounterID, encounterName, _, _, success)
 	encounterID, encounterName = Visible(encounterID), Visible(encounterName)
 	if Visible(success) == 1 and encounterID and encounterName and encounterName ~= "" then
 		encounterNames[encounterID] = encounterName
 	end
-	NoteBosses(units)
 end
 
 -- Ends the creature's window with no name: a fight's name held for it shows from now on. Returns whether one did.
@@ -1320,7 +1304,6 @@ local function LootSource(guid)
 		local targetGUID = UnitGUID("target")
 		local name = Readable(targetGUID) and targetGUID == guid and UnitName("target") or nil
 		if not Readable(name) then name = nil end
-		name = name or bossNames[id]
 		ns.NoteNPC(ns.db.npcs, id, name, mapID, x, y, GetServerTime())
 		local area, instance = DropPlace(mapID, x, y)
 		return Source("npc", id), { map = mapID, x = x, y = y, area = area, instance = instance }, ns.NPCName(id)
