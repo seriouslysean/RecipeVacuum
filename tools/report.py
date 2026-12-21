@@ -131,8 +131,11 @@ def main(path, out, label):
         return {key: (unquote(value) if value.startswith('"') else value) for key, value in pairs}
 
     sessions, events, current = [], [], {}
-    log = db.get("devLog") or {}
-    numbers = sorted(k for k in log if isinstance(k, int))
+    # The log holds one text a session, an entry's own further lines starting with a tab; an older save's holds one line each.
+    texts = db.get("log") or db.get("devLog") or {}
+    lines = [line for k in sorted(k for k in texts if isinstance(k, int)) for line in re.split(r"\n(?!\t)", texts[k])]
+    log = dict(enumerate(lines))
+    numbers = range(len(lines))
     # The save keys characters by number (docs/data.md, "Characters"), so names come only from the log, where the kit
     # writes a player's name under character and a share line's name or target, and the WTF folders around the file:
     # Account/ACCOUNT/REALM/NAME-REALM. The addon's own lines use name and target for NPCs and loot.

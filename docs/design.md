@@ -254,7 +254,8 @@ Build on a departure only once approved.
 ## Sources
 
 - Offer Self Found and Friends, and Public once shipped finds exist.
-- Start every character on Friends. Switch to Self Found in the options to avoid spoilers.
+- Start on Friends. Switch to Self Found in the options to avoid spoilers.
+- Keep one answer to each option for the whole account (toolkit decision 0139).
 - Offer no Solo Self Found, and keep no mark of which character found or came across a recipe.
 - Show a place or faction only a friend read only while friends' finds show.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
@@ -305,7 +306,8 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A quest given by an object is named by its title in chat: players who take one meet it, and it matters once the working build's `quest giver` line shows a GameObject type.
 - A shared object has no name until the player finds it: every player meets it, and it matters if an API names objects by ID.
 - A linked recipe item the seed lacks is recorded but not counted: any player can meet it, and it matters on a report.
-- A save with an old `sources` table and no schema number loads as schema 1; one with no schema number and no `sources` loads as current, so the steps it missed do not run. No shape names the schema such a save stopped at, and guessing one below 16 would run schema 16 again and empty `unsourcedKnown` and `learnedReads`, so every trainer is read again. Every save the addon writes carries its number: only a hand-edited or damaged save meets it, and it matters once a report shows one.
+- A save with no schema number starts fresh, whatever it holds. Every save the addon writes carries its number. Only a hand-edited or damaged save meets it, and it matters once a report shows one.
+- A character last played before beta 9 starts its own table fresh and hears that its finds were reset, though the account's finds stay. It matters once a report shows one.
 - Alts' lists and counts grow account-wide: players with several characters meet it, and it matters on a report.
 - AceComm buffers a multipart message before our checks: anyone who sends to our prefixes can reach it, and it matters on a measured cost.
 - Options rows on Blizzard's pooled settings list may leave hidden buttons: switching between toolkit pages many times reaches it, and it matters on measured growth.
@@ -315,7 +317,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
 - A profession's first rank granted by a quest is not credited to the quest: a rise of a line the last caps lacked is never credited, as a first learn cannot be told from a profession an incomplete read missed. No book teaches a first rank (`ItemEffect`, 71091: only Expert and Artisan Cooking, First Aid and Fishing books teach a rank), but Mining, Herbalism and Skinning have grant spells (1265947, 1265953, 1265955) that no item or spell in the client's data casts. A player given one of those professions by a quest meets it, and it matters once a quest is seen to grant one.
 - The next rank with no trainer record reads as in reach, white, though its skill may not be met: no client call gives the skill without a trainer open. Its level follows `C_Spell.GetSpellLevelLearned` when that is above 1 (`MakeRank`, `Ranks.lua`), so a level not met greys it. Every character meets it until a trainer offering the rank is visited, and it matters on a report of a white rank that cannot be learned.
-- A rank record already filed on a child line is not read until it is re-filed under the parent: schema 21 files a record whose spell is a child line's own seeded rank spell (the seed's lines 2851, 2933-2948, 2988) on that child line, and the schema 21 build filed trainer records there too. It becomes real with a trainer that teaches a child line's own rank spell; none is seen in the saves measured. The call that gives a child line its parent answers away from the Professions window: `C_TradeSkillUI.GetProfessionInfoBySkillLineID(2946)` gave `parentProfessionID` 186 with the window closed (Deck, 78edde6, build 71346, 2026-12-09).
+- A rank record already filed on a child line is not read until it is re-filed under the parent: beta builds before schema 26 filed a record whose spell is a child line's own seeded rank spell (the seed's lines 2851, 2933-2948, 2988) on that child line. It becomes real with a trainer that teaches a child line's own rank spell; none is seen in the saves measured. The call that gives a child line its parent answers away from the Professions window: `C_TradeSkillUI.GetProfessionInfoBySkillLineID(2946)` gave `parentProfessionID` 186 with the window closed (Deck, 78edde6, build 71346, 2026-12-09).
 - Where two rank spells share a line's step, the seed keeps the lower ID (`tools/seed.lua`, three steps on 71091): a trainer offering the higher one files it by the line and cap the client reads, guarded only by one cap holding one spell, and the row is named by the lower: a player at a trainer that teaches it meets it, and it matters once a trainer record names such a spell.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 

@@ -5,22 +5,22 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
-- Options: `RecipeVacuumCharDB`, per character (`ns.options`): `sourceLevel`, `selfFound`, `alertLevel`, `openMap`, `panelClosed`, `listFilters`.
+- Options: `RecipeVacuumDB`, for the whole account (`ns.options`): `sourceLevel`, `selfFound`, `alertLevel`, `openMap`.
+- Panel state: `RecipeVacuumCharDB`, per character (`ns.character`): `panelClosed`, `listFilters`.
 - `panelClosed` is `true` while the player keeps the panel closed; unset is open, so it needs no schema step.
 - `listFilters` holds the filter arrow's boxes set away from their default, by key (`List.lua`, `LIST_FILTERS`): `available`, `unavailable`, `learned`, a source kind, `unknown`; unset is every default, so it needs no schema step.
 - Found: `RecipeVacuumDB.found`: what this account saw in play.
 - Shared: `RecipeVacuumDB.shared`: finds from friends, guild and group.
 - Links: `RecipeVacuumDB.itemRecipe`, `recipeItems`: recipe item links the seed lacks, dropped at load once the seed covers them.
 - Facts: `RecipeVacuumDB.recipeFacts`: a tooltip cache, rebuilt on a new game build.
-- Development tables, from the debug blocks:
-  - `devLog`, `devLogRun`, `devLogKind`, `watch`: the toolkit's log, its run's first line, the kind of build that wrote it and whether a run is open; written by the working build and a tester build.
-  - `devScan`: `/recipevacuum scan`'s recipe items, laid over the seed for the session; `tools/seed.lua` reads it.
+- Log: `RecipeVacuumDB.log`, one text a session, and `logLevel`, the kind of build that wrote it. Every build keeps one (toolkit rules, "Working build").
+- Development tables, written by the working build alone:
+  - `devScan`: `/recipevacuum scan`'s recipe items, laid over the seed for the session. `tools/seed.lua` reads it.
   - `devLayout`: the layout records, one per view (`LayoutViews.lua`) and one per profession and recipe typed (`/recipevacuum layout`), read by `tools/layout-diff.lua`.
   - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
-  - The rest are the working build's alone: a tester build has no development commands and records no layout.
 - Every `RecipeVacuumDB` key is the account's.
-- A character with no saved options starts from `RecipeVacuumDB.newCharacter`, then from the defaults.
-- A saved variable that is not a table is replaced by a fresh one that loads as a first run, holding the old value under `setAside` when it is a number, true or false, or a string, cut to the kit's limit (kit `LoadSaved`).
+- A new character has the account's options, and its own panel open and unfiltered.
+- A saved variable that is not a table, or whose schema is below 26, starts fresh as a first run does. The account and the character are judged apart (kit `LoadSaved`).
 - A save from a newer version is left as it is: the addon runs on empty copies that are not saved or shared.
 - The export holds Found only.
 
@@ -183,34 +183,12 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 - `RecipeVacuumDB.schema` is the saved layout's version, and `RecipeVacuumCharDB.schema` follows it.
 - `Core.lua` runs the migrations in order.
+- The oldest save read is schema 26, beta 9's (`OLDEST`). An older one starts fresh.
 
 | Schema | Change |
 |---|---|
-| 2, 3 | Sources split into found and shared layers; NPCs stored once |
-| 4 | Name-keyed trainer entries dropped |
-| 5 | NPCs and objects no source names removed |
-| 6 | Recipe item links made again from the tooltip's ID |
-| 7 | Full Color Source Icons option removed |
-| 8 | Two source modes become three levels (`sourceLevel`) |
-| 9 | Nothing |
-| 10 | Trainer rank records dropped, to be recorded with the skill-step check |
-| 11 | Options of the old recipe-list rows and `levelTipSeen` removed |
-| 12 | `panelStep` removed |
-| 13 | `trainerSpells` added |
-| 14 | `learnedReads` and `unsourcedKnown` added |
-| 15 | Options move to `RecipeVacuumCharDB`; the account's values kept as `newCharacter` |
-| 16 | Per-character data keyed by number, not GUID; `unsourcedKnown`, `learnedReads`, `metBy` emptied, `by` dropped |
-| 17 | Unmarked finds and sightings get `0` (removed by 22) |
-| 18 | Nothing |
-| 19 | Every peer's cursor (`exchange.received`) emptied, so each is asked again from the start |
-| 20 | Names a peer sent dropped; a name is this client's own reading from here on |
-| 21 | Rank records whose spell the seed names moved to its line and band, merged with the record there; book and quest credits at cap 0 dropped |
-| 22 | `by` on finds and `metBy` removed, and the map on a peer's trainer and vendor rows; a character's `fromBefore` is removed as its own table comes up to 22 |
-| 23 | `announceNewFinds` folded into `alertLevel`: alerts turned off become `ns.ALERT.OFF`, in `newCharacter` and in each character's table as it comes up to 23 |
-| 24 | Positions without the time of an own find, and factions of NPCs a peer's row names, marked unverified |
-| 25 | Every peer's cursor emptied again, so finds already held get their `reports` |
-| 26 | `learnedReads` emptied, so every trainer is read once more for a known rank |
 | 27 | `auctioneers` added: the auction houses this player opened, kept on this account only |
 | 28 | Nothing: a working build's step, taken up by 29 |
 | 29 | `levelPicked` removed and every character moves to Friends as its own table comes up to 29; the account's `newCharacter.sourceLevel` removed |
 | 30 | `trainerSpells` kept by service name and skill, so emptied; `learnedReads` emptied, its entries `true` from now on; `unsourcedKnown` removed |
+| 31 | Options move to the account from the first character that logs in, or from `newCharacter` when that character is new, and `newCharacter` is removed; a level saved before 29 becomes Friends; each character's own copies are removed as its table comes up to 31 |

@@ -10,8 +10,9 @@
 
 - Run `scripts/check [an old save] [a current save]`: the pre-push hook and CI run the same.
 - Turn the hook on once per clone: `git config core.hooksPath .githooks`.
-- The steps are the toolkit's `module-check.sh`: syntax, shell, XML, file modes, luacheck, conformance, the release build, specs on both builds.
-- The saves reach the specs as `RV_OLD_SAVE` and `RV_SAVE`, and without them the specs use `tests/fixtures`.
+- The steps are the toolkit's `module-check.sh`: syntax, shell, XML, file modes, luacheck, conformance as each build, and the specs as a working build.
+- `scripts/check` then runs the specs as a release (`RV_BUILD=release`).
+- The saves reach the specs as `RV_OLD_SAVE` and `RV_SAVE`, and without them the specs use `tests/fixtures`. The old save is one below schema 26, and the current one is from 26 on.
 - Keep real saves out of the repository.
 - Add a global to `.luacheckrc` when the code first uses it.
 
@@ -32,30 +33,30 @@
 
 ## Working build
 
-- Code between `--@debug@` and `--@end-debug@` exists in a checkout, and every file still compiles without it.
-- The release workflow renames the markers, so every tagged build is a tester build (kit standards, "Tester build").
-- A tester build changes no setting and touches no navigation, hook or row timing (`ns.tester`).
-- An alpha or beta tag runs only `testerWatch` handlers and keeps only `testerKeep` lines and the kit's own kept lines, `saved held` and `saved repaired` among them.
-- A release tag, a version with neither word, keeps only the kit's release lines: this addon lists no `releaseWatch` or `releaseKeep`, so it runs none of its watch handlers, writes none of its own lines and keeps no timings.
-- A checkout build adds `perf`, `scan` and `layout`, and the kit's `sharetest` and `shareway`, writes `PERF` lines at logout, and turns on `scriptErrors`.
+- The TOC's version says which log level runs: a tag with `alpha` or `beta` is a beta, any other tag is a release, and a checkout or test copy is a working build (toolkit rules, "Working build").
+- Write each log line at the least build that keeps it: `log.release`, `log.beta` or `log.working`.
+- Work out nothing for a line the build drops: test `log.WORKING` or `log.BETA` first.
+- Only a working build loads `Troubleshooting.lua` and `LayoutViews.lua`: they sit between `#@debug@` and `#@end-debug@` in the TOC, and `.pkgmeta` leaves them out.
+- Test for anything those two files define before calling it from another file.
+- A working build adds `perf`, `scan`, `layout`, `item` and `mockranks`, and the kit's `sharetest` and `shareway`, writes timings at logout, and turns on `scriptErrors`.
 - `sharetest` builds, checks and whispers every reply to the same character. It merges nothing.
 - `shareway` shows how this account sends shared finds, and `shareway group` or `shareway whisper` switches it (kit `docs/sharing.md`, "Group delivery").
 
 ### Layout records
 
-- A checkout records each named view once a session (`LayoutViews.lua`, `LAYOUT_VIEWS` in `Troubleshooting.lua`): `empty`, `details`, `places`.
+- A working build records each named view once a session (`LayoutViews.lua`, `LAYOUT_VIEWS` in `Troubleshooting.lua`): `empty`, `details`, `places`.
 - Records land in `RecipeVacuumDB.devLayout`, and `/recipevacuum layout` takes another on demand, replacing the last for that profession and recipe.
 - Compare with `luajit tools/layout-diff.lua <SavedVariables/RecipeVacuum.lua> [view | --list]`: Blizzard, ours and the difference in px, flagged over 1 px.
 - It cannot measure art inside a texture or anything that needs a click.
 
 ## Development commands
 
-- `/recipevacuum help` lists them, and a tagged build has none.
-- `/boltgrip log` shows each addon's run, `log all` the last 20,000 lines, and `log clear` empties them.
-- The log records loot, quest, vendor and trainer sources and every sharing step (`SHARE` lines), written at `/reload` or logout.
+- `/recipevacuum help` lists them, and a beta or a release has none.
+- `/boltgrip log` shows this session, `log all` adds the saved ones, and `log clear` empties them. The kit keeps the last 20 sessions, up to 2 MB.
+- A working build's log records loot, quest, vendor and trainer sources and every sharing step (`share` lines), saved at `/reload` or logout.
 - Log a vendor, trainer, gossip or auctioneer visit once per NPC a session.
 - Log a window's close only when it counted a recipe, waited for one or was not open.
-- `mockranks` adds rank sources for the session, over the recorded ones, so the list's rank rows and their details can be checked without a trainer: Expert Cooking and First Aid books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the open profession's next rank. A second run adds nothing more, and a reload drops them. It is in a debug block that a tagged build keeps, but a tester build registers no development commands, so only the working build offers it.
+- `mockranks` adds rank sources for the session, over the recorded ones, so the list's rank rows and their details can be checked without a trainer: Expert Cooking and First Aid books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the open profession's next rank. A second run adds nothing more, and a reload drops them.
 
 ## Tools
 
