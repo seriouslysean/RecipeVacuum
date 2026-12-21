@@ -1,10 +1,25 @@
 local _, ns = ...
 local L = ns.L
 
-function ns.SourcesChanged()
-	ns.ClearUnlearnedCache()
+-- After finds, whose recipes are already marked (ns.Touch): only those are worked out again. A redraw reads the names
+-- and places a find moves without touching a recipe.
+function ns.FindsChanged()
+	ns.RedoTouched()
+	if ns.panel then ns.panel:AskAgain() end
 	if ns.RanksChanged then ns.RanksChanged() end -- a rank book's sellers are its sources
 	if ns.RequestPanel then ns.RequestPanel() end -- the panel hides itself when empty, so it must hear of a find
+end
+
+-- After anything else that changes what is shown, an option among them: every recipe is worked out again.
+function ns.SourcesChanged()
+	ns.ClearUnlearnedCache()
+	ns.FindsChanged()
+end
+
+local playerFaction -- kept once answered: a faction changes only with a new login
+function ns.PlayerFaction()
+	playerFaction = playerFaction or UnitFactionGroup("player")
+	return playerFaction
 end
 
 -- "faction" is no kind of source: it marks a recipe only the other faction's vendors sell (ns.OtherFactionOnly).
@@ -18,7 +33,7 @@ ns.sourceTypes = {
 	drop    = { label = BATTLE_PET_SOURCE_1 or "Drop",   atlas = "lootroll-icon-need", size = 14 },
 	-- Read at use, as the player's faction is not known when the file loads: the other faction's name and quest crest.
 	faction = setmetatable({ size = 14 }, { __index = function(_, key)
-		local other = UnitFactionGroup("player") == "Horde" and "Alliance" or "Horde"
+		local other = ns.PlayerFaction() == "Horde" and "Alliance" or "Horde"
 		if key == "label" then return other == "Horde" and FACTION_HORDE or FACTION_ALLIANCE end
 		if key == "atlas" then return "questlog-questtypeicon-" .. other:lower() end
 	end }),
@@ -56,7 +71,7 @@ end
 -- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
 -- Their vendor alone is shown when nothing else is (OtherFactionVendors).
 function ns.IsOtherFactionNPC(observation)
-	local npc, faction = ns.GetNPC(ns.SourceNPC(observation)), UnitFactionGroup("player")
+	local npc, faction = ns.GetNPC(ns.SourceNPC(observation)), ns.PlayerFaction()
 	-- A peer's word of the NPC's faction counts only while friends' finds show, and never against a character of this
 	-- faction who dealt with them.
 	if npc and npc.factionUnverified and (observation.faction == faction or not ns.toolkit.TakesFriends(ns.options)) then return false end
@@ -657,7 +672,7 @@ ns.toolkit:EventFrame(ns.module, {
 	QUEST_DATA_LOAD_RESULT = function(questID, success)
 		if awaitedQuests[questID] then
 			awaitedQuests[questID] = nil
-			if success then ns.SourcesChanged() end
+			if success then ns.FindsChanged() end
 		end
 	end,
 	ITEM_DATA_LOAD_RESULT = function(itemID, success)

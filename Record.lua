@@ -93,7 +93,8 @@ local function Save(bucket, id, kind, npc, details)
 	local isNew = observation == nil
 	if isNew then
 		observation = { kind = kind, [npc.field] = npc.value }
-		local class, race, level, skills = ns.toolkit.CharacterFacts()
+		npc.finder = npc.finder or { ns.toolkit.CharacterFacts() } -- read once a visit
+		local class, race, level, skills = unpack(npc.finder)
 		-- A level the client has not answered yet is left out: a peer refuses a row whose level is 0.
 		observation.finderClass, observation.finderRace, observation.finderLevel = class, race, level > 0 and level or nil
 		observation.finderSkills = skills ~= "" and skills or nil
@@ -881,7 +882,7 @@ function FinishScan(count, npc, changed)
 		newSources, visitNPC = newSources + count, npc
 	end
 	if count > 0 or changed then
-		ns.SourcesChanged()
+		ns.FindsChanged()
 	end
 end
 
@@ -1227,7 +1228,7 @@ function Pass(at)
 			named = LookUp(id, entry, now) or named
 		end
 	end
-	if named then ns.SourcesChanged() end
+	if named then ns.FindsChanged() end
 	Schedule()
 end
 
@@ -1378,7 +1379,7 @@ local function ReadLoot()
 	for name in pairs(names) do onlyName = onlyName == nil and name or false end
 	Announce(count, not unnamed and onlyName or nil, nil, "drop")
 	if changed then
-		ns.SourcesChanged()
+		ns.FindsChanged()
 	end
 end
 
@@ -1448,7 +1449,7 @@ local function ReadQuest(event)
 	if not giver and not (npcID and InDungeon()) then giver = C_QuestLog.GetTitleForQuestID(questID) end
 	Announce(count, giver, nil, "quest")
 	if changed then
-		ns.SourcesChanged()
+		ns.FindsChanged()
 	end
 end
 
@@ -1464,7 +1465,7 @@ local function SaveInstanceDrop(itemID, instance)
 	local news, updated = Save("items", itemID, "drop", Source("instance", instance), { instance = instance })
 	Announce(news and 1 or 0, nil, GetRealZoneText(instance), "drop")
 	if updated then
-		ns.SourcesChanged()
+		ns.FindsChanged()
 	end
 end
 
@@ -1488,7 +1489,7 @@ local function ReadRoll(itemID, mapID, area, instance)
 	local mapInfo = C_Map.GetMapInfo(mapID)
 	Announce(news and 1 or 0, nil, mapInfo and mapInfo.name, "drop")
 	if updated then
-		ns.SourcesChanged()
+		ns.FindsChanged()
 	end
 end
 

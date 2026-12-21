@@ -150,10 +150,11 @@ describe("simulation", function()
 		function boot(saved)
 		  RecipeVacuumDB, RecipeVacuumCharDB = nil, nil; loaded = {}; frames = {}
 		  if saved then dofile(saved) end
-		  local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		  local ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
 		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
+		  ns.FindsChanged, ns.ownFindsChanged = function() end, ns.FindsChanged
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		  return ns
 		end
@@ -1580,9 +1581,9 @@ describe("simulation", function()
 			local ns
 			if saved then
 				RecipeVacuumDB, loaded, frames = saved, {}, {}
-				ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+				ns = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 				for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
-				ns.SourcesChanged = function() end
+				ns.SourcesChanged, ns.FindsChanged = function() end, function() end
 				for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 			else
 				ns = boot(nil)
@@ -1875,7 +1876,7 @@ describe("simulation", function()
 			GetServerTime = function() return at end
 			C_Map.GetPlayerMapPosition = function() return spot and { GetXY = function() return spot, 0.25 end } end
 			local sent, redraws = 0, 0
-			run.SourcesChanged = function() redraws = redraws + 1 end
+			run.FindsChanged = function() redraws = redraws + 1 end
 			local function Visit(x, faction)
 				at, spot = at + 10, x
 				local realFaction = UnitFactionGroup
@@ -1925,7 +1926,7 @@ describe("simulation", function()
 		it("a friend's place and faction change nothing at Self Found", function()
 			local run = boot(nil)
 			local redraws = 0
-			run.SourcesChanged = function() redraws = redraws + 1 end
+			run.FindsChanged = function() redraws = redraws + 1 end
 			run.options.sourceLevel = run.LEVEL.SELF
 			local own = { kind = "vendor", npc = 954, seen = now }
 			local errand = { kind = "quest", quest = 77, npc = 955, finisher = 956, seen = now }
@@ -2505,7 +2506,7 @@ describe("simulation", function()
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, nil
 		loaded = {}; frames = {}
 		local nsd = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end,
-			SourcesChanged = function() end, seed = { build = 71037, taught = { [7777] = 888, [7778] = 888 } } }
+			SourcesChanged = function() end, FindsChanged = function() end, seed = { build = 71037, taught = { [7777] = 888, [7778] = 888 } } }
 		RecipeVacuumDB = seedSave
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, nsd) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
@@ -3490,7 +3491,7 @@ describe("simulation", function()
 			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }, 0
 			SmartNavigation_RegisterOutgoingDirNavCallback = function() outgoingRegistered = outgoingRegistered + 1 end
 			LoadPanelFiles(pns)
-			pns.SourcesChanged = pns.ownSourcesChanged
+			pns.SourcesChanged, pns.FindsChanged = pns.ownSourcesChanged, pns.ownFindsChanged
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
 		end)
@@ -3596,12 +3597,10 @@ describe("simulation", function()
 				for _, case in ipairs(cases) do
 					local built, id = {}, 0
 					for _, flags in ipairs(case.categories) do
-						local recipes = {}
 						for _, listed in ipairs(flags) do
 							id = id + 1
-							recipes[#recipes + 1] = { recipeID = id, name = "R" .. id, requiredSkill = id, listed = listed }
+							built[#built + 1] = { recipeID = id, name = "R" .. id, requiredSkill = id, listed = listed }
 						end
-						built[#built + 1] = { recipes = recipes }
 					end
 					pns.GetUnlearnedRecipes = function() return built end
 					local list = pns.GetListedRecipes({ professionID = 164 })
@@ -4174,25 +4173,6 @@ describe("simulation", function()
 				assert(ok, err)
 			end)
 		end)
-		-- Fails if a recipe whose category the game does not answer for is left out of the list.
-		it("a recipe whose category the game cannot read stays listed", function()
-			local getInfo = C_TradeSkillUI.GetCategoryInfo
-			local function Listed()
-				pns.ClearUnlearnedCache()
-				local listed = 0
-				for _, category in ipairs(pns.GetUnlearnedRecipes({ professionID = 164 }) or {}) do listed = listed + #category.recipes end
-				return listed
-			end
-			local ok, err = pcall(function()
-				local readable = Listed()
-				C_TradeSkillUI.GetCategoryInfo = function() return nil end
-				local unreadable = Listed()
-				assert(readable > 0 and unreadable == readable, ("%d recipes listed, %d with no category read"):format(readable, unreadable))
-			end)
-			C_TradeSkillUI.GetCategoryInfo = getInfo
-			pns.ClearUnlearnedCache()
-			assert(ok, err)
-		end)
 		-- Fails if a skill change clears the summaries, if its difficulty is marked read while the recipe had no answer, so the
 		-- arrow kept its old one until a reload, or if an answer with no name or difficulty blanks a good one.
 		it("a skill change keeps the list and is asked again until the recipe answers", function()
@@ -4236,6 +4216,58 @@ describe("simulation", function()
 			C_TradeSkillUI.GetRecipeInfo = answer
 			clientDifficulty[101] = rawDifficulty
 			assert(ok, err)
+		end)
+		-- Fails if working out only the recipes a find names leaves the list, its order, a source mark or a count other than a
+		-- whole read gives; or if a find reads the client's recipes again.
+		it("a find redoes only its own recipes, and the list equals a whole read's", function()
+			local found, npcs, met = pns.db.found, pns.db.npcs, pns.db.met.recipes
+			local answer, asked, wrong, traced = C_TradeSkillUI.GetRecipeInfo, 0, {}, #traces
+			local kept = { source = found.recipes[103], met = met[104], level = pns.options.sourceLevel }
+			local function Said()
+				local list, complete, learned, unlearned = pns.GetListedRecipes({ professionID = 164 }, true)
+				local out = { tostring(complete), learned, unlearned }
+				for _, recipeInfo in ipairs(list) do
+					local kinds = {}
+					for kind in pairs(recipeInfo.sourceTypes or {}) do kinds[#kinds + 1] = kind end
+					table.sort(kinds)
+					out[#out + 1] = ("%d/%s/%s/%s"):format(recipeInfo.recipeID, table.concat(kinds, "+"), tostring(recipeInfo.requiredSkill), tostring(recipeInfo.lockReason))
+				end
+				return table.concat(out, " ")
+			end
+			local function Finds(name, change)
+				local list = pns.GetListedRecipes({ professionID = 164 }, true)
+				asked = 0
+				change()
+				pns.FindsChanged()
+				local part = Said()
+				if asked > 0 then wrong[#wrong + 1] = name .. ": asked the client " .. asked .. " times" end
+				if pns.GetListedRecipes({ professionID = 164 }, true) == list and name ~= "nothing" then wrong[#wrong + 1] = name .. ": the same list" end
+				pns.ClearUnlearnedCache()
+				local whole = Said()
+				if part ~= whole then wrong[#wrong + 1] = ("%s: %s, not %s"):format(name, part, whole) end
+			end
+			local ok, err = pcall(function()
+				pns.options.sourceLevel = pns.LEVEL.SELF
+				pns.ClearUnlearnedCache()
+				Said()
+				C_TradeSkillUI.GetRecipeInfo = function(id) asked = asked + 1 return answer(id) end
+				Finds("nothing", function() end)
+				Finds("a new source", function()
+					found.recipes[103] = { { kind = "trainer", npc = 7001, skill = 60 } }
+					npcs[7001] = { positions = {} }
+					pns.Touch("recipes", 103)
+				end)
+				Finds("its skill", function() found.recipes[103][1].skill = 5 pns.Touch("recipes", 103) end)
+				Finds("its NPC is the other faction's", function() assert(pns.NoteNPCFaction(7001, "Horde")) end)
+				Finds("the source is dropped", function() found.recipes[103] = nil pns.Touch("recipes", 103) end)
+				Finds("a recipe come across", function() met[104] = pns.LEVEL.SELF pns.Touch("recipes", 104) end)
+			end)
+			C_TradeSkillUI.GetRecipeInfo = answer
+			found.recipes[103], met[104], pns.options.sourceLevel, npcs[7001] = kept.source, kept.met, kept.level, nil
+			pns.ClearUnlearnedCache()
+			for index = #traces, traced + 1, -1 do traces[index] = nil end -- a later spec counts the reads
+			assert(ok, err)
+			assert(#wrong == 0, table.concat(wrong, "\n"))
 		end)
 		-- Fails if a redraw with nothing changed lays the list out again, or if one of the inputs a draw reads can change unseen.
 		it("a redraw with the same inputs stops, and each changed input draws once", function()
@@ -6444,6 +6476,7 @@ describe("simulation", function()
 				Flush()
 				assert(Listed(), "a recipe of this trainer shows no source")
 				pns.NoteNPCFaction(TRAINER, "Horde")
+				pns.FindsChanged()
 				Flush()
 				assert(not Listed(), "a trainer found to be the other faction's is still the recipe's source")
 				pns.db.found.recipes[KEYS[2]] = known
@@ -6785,7 +6818,7 @@ describe("simulation", function()
 	it("reload keeps schema and revision", function()
 		local savedDB = a.db
 		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		assert(c.db.schema == 29 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
@@ -6798,7 +6831,7 @@ describe("simulation", function()
 		savedDB.schema, savedDB.exchange.received = 24, { peerA = 12, peerB = 3 }
 		local id, revision = savedDB.exchange.id, savedDB.exchange.revision
 		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		assert(next(c.db.exchange.received) == nil, "a peer's cursor survived the upgrade")
@@ -6817,7 +6850,7 @@ describe("simulation", function()
 		savedDB.objects[9911] = { name = "Chest Seen Here", positions = {} }
 		savedDB.objects[9912] = { name = "Chest Sent By A Peer", positions = {} }
 		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		local npcs, objects = c.db.npcs, c.db.objects
@@ -6846,7 +6879,7 @@ describe("simulation", function()
 			[999] = { [75] = Record(123456, { [1] = 1 }) },
 		}
 		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		local ranks, wrong = c.db.ranks, {}
@@ -6876,7 +6909,7 @@ describe("simulation", function()
 			[186] = { [75] = { spell = 2576, npcs = { [5392] = 200 }, items = {}, quests = {} } },
 		}
 		RecipeVacuumDB = savedDB; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		local ok = true
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok = pcall(entry[2]) end end
@@ -6938,7 +6971,7 @@ describe("simulation", function()
 	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.
 	it("a character save that is not a table loads", function()
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
-		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end }
+		local c = { Perf = function() end, PerfMs = function() end, InitSettings = function() end, StartWorkingLog = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		local ok, problem = true, nil
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok, problem = pcall(entry[2]) end end

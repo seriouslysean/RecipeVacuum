@@ -178,7 +178,7 @@ end
 
 -- One refresh after a burst of new recipes.
 local REFRESH_DELAY = 1
-local QueueRefresh = ns.toolkit:Coalesce(ns.module, function() ns.SourcesChanged() end, REFRESH_DELAY, "sources refresh")
+local QueueRefresh = ns.toolkit:Coalesce(ns.module, function() ns.FindsChanged() end, REFRESH_DELAY, "sources refresh")
 
 -- Trainers save the recipe; vendors, drops and quests save its items.
 local function SourceKnown(recipeID)
@@ -193,6 +193,7 @@ local function Note(bucket, id, window)
 	local met = ns.db.met[bucket]
 	if met[id] and met[id] <= LEVEL.SELF then return end
 	met[id] = LEVEL.SELF
+	ns.Touch(bucket, id)
 	if bucket == "recipes" then
 		window = window or Target()
 		if not window then

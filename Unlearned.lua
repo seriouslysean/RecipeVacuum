@@ -1,25 +1,21 @@
 local _, ns = ...
 local L = ns.L
 
--- A category keeps its header when a recipe in it is learned or has a
--- known source; the rest share this one, last. The game's category IDs are
--- positive and -1 is its Favorites header (Blizzard_Professions.lua).
-local MISCELLANEOUS_CATEGORY_ID = -2
-
 -- Two stages, each cleared by what changes its inputs: the client's answer (learning a recipe) and our source summaries.
 -- Window opens, source switches and skill-ups change neither: a rank or cap change moves only each recipe's difficulty,
 -- asked again as a row draws (ns.FreshDifficulty).
-local reads = {} -- stage one, [professionID] = { candidates, learnedRecipes, established, complete }
--- Stage two, [professionID] = { categories, learned }: learned is the learned recipes' rows, summarized only
+local reads = {} -- stage one, [professionID] = { candidates, learnedRecipes, learned, complete }
+-- Stage two, [professionID] = { rows, learned, byID }: rows is every candidate, byID both by recipe; learned is the learned recipes' rows, summarized only
 -- while Already Known is ticked (List.lua, LIST_FILTERS), else false.
 local cache = {} -- of a complete read
 local jobs = {} -- [professionID] = { co, withLearned, slices, ms, worst, stage, stageMs }
 local partial = {} -- [professionID] = the summary of a finished read whose data was incomplete, handed to the next call once
-local listed = {} -- [professionID] = { categories, withLearned, list, learned, unlearned, locksAt }, built with the read
+local listed = {} -- [professionID] = { rows, withLearned, list, learned, unlearned, locksAt }, built with the read
 -- The first slice shares its frame with the panel's other work, so it stays
 -- well under the 5 ms frame bar. Later frames are the read's own and take more,
 -- which shortens the wait for a first list (docs/design.md, "List").
 local SLICE_MS, LATER_SLICE_MS = 2, 3
+local touched = ns.touched -- what finds changed since the summaries were last right (Core.lua)
 local skillChanges = 0 -- raised when a profession's rank or cap changed, which moves every recipe's difficulty
 
 -- Tells a skill event that moved nothing.
@@ -36,6 +32,7 @@ local skillSnapshot
 
 local clearedFor = {} -- [reason] = true once its line is written this session
 local function ForgetSummaries(reason)
+	for _, ids in pairs(touched) do wipe(ids) end
 	if not (next(cache) or next(jobs) or next(partial)) then return end
 	wipe(cache)
 	wipe(jobs) -- a running read sees its job gone and stops
@@ -130,14 +127,12 @@ end
 
 -- The unlearned recipes that pass the show rule, and with Already Known every learned one too, flat in skill-up
 -- order; the learned and unlearned counts for the discovery bar, which the filter never moves.
-local function BuildListed(professionID, categories, learnedRows, learned, withLearned, job, locksAt)
+local function BuildListed(professionID, rows, learnedRows, learned, withLearned, job, locksAt)
 	local list = {}
-	for _, category in ipairs(categories) do
-		for _, recipeInfo in ipairs(category.recipes) do
-			Yield(job)
-			if ns.IsListed(recipeInfo) then
-				table.insert(list, recipeInfo)
-			end
+	for _, recipeInfo in ipairs(rows) do
+		Yield(job)
+		if ns.IsListed(recipeInfo) then
+			table.insert(list, recipeInfo)
 		end
 	end
 	local unlearned = #list
@@ -150,17 +145,88 @@ local function BuildListed(professionID, categories, learnedRows, learned, withL
 	-- One step a slice cannot split: the client's Lua cannot yield inside table.sort. Its time is the `sort` stage.
 	Stage(job, "sort")
 	table.sort(list, SortRecipes)
-	local entry = { categories = categories, withLearned = withLearned, list = list, learned = learned, unlearned = unlearned,
+	local entry = { rows = rows, withLearned = withLearned, list = list, learned = learned, unlearned = unlearned,
 		locksAt = locksAt or skillChanges }
 	listed[professionID] = entry
 	return entry
 end
 
+local function Summary(recipeInfo)
+	ns.SummarizeSources(recipeInfo)
+	-- Read here, across slices, for the reach filters (docs/design.md, "Filter arrow"); nil while its item loads.
+	if not recipeInfo.learned and ns.IsListed(recipeInfo) then recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil end
+end
+
+-- The recipes the finds name, nil when an item's recipe is not linked yet: only a whole read links it.
+local function TouchedRecipes()
+	if next(touched.npcs) then
+		for _, layer in ipairs({ ns.db.found, ns.db.shared }) do
+			for _, bucket in ipairs({ "recipes", "items" }) do
+				for id, observations in pairs(layer[bucket]) do
+					for _, observation in ipairs(observations) do
+						if touched.npcs[ns.SourceNPC(observation) or false] then ns.Touch(bucket, id) end
+					end
+				end
+			end
+		end
+	end
+	local ids = {}
+	for recipeID in pairs(touched.recipes) do ids[recipeID] = true end
+	for itemID in pairs(touched.items) do
+		local recipeID, item = ns.GetSeededRecipe(itemID) or ns.db.itemRecipe[itemID], ns.db.pendingItems[itemID]
+		if recipeID then
+			ids[recipeID] = true
+		elseif not (item and item.none) then
+			return nil
+		end
+	end
+	return ids
+end
+
+-- Works out again only the recipes the finds since the last time name, and moves each to its place in a new list.
+function ns.RedoTouched()
+	if not next(cache) and not next(jobs) and not next(partial) then return ForgetSummaries() end
+	local ids = not (next(jobs) or next(partial)) and TouchedRecipes()
+	if not ids then return ForgetSummaries("new sources") end
+	for _, bucket in pairs(touched) do wipe(bucket) end
+	for professionID, summary in pairs(cache) do
+		local redone = {}
+		for recipeID in pairs(ids) do
+			local recipeInfo = summary.byID[recipeID]
+			if recipeInfo then
+				Summary(recipeInfo)
+				redone[recipeInfo] = true
+			end
+		end
+		local entry = listed[professionID]
+		if next(redone) and entry.rows == summary.rows then
+			local list, unlearned = {}, entry.unlearned
+			for _, recipeInfo in ipairs(entry.list) do
+				if not redone[recipeInfo] then
+					list[#list + 1] = recipeInfo
+				elseif not recipeInfo.learned then
+					unlearned = unlearned - 1
+				end
+			end
+			for recipeInfo in pairs(redone) do
+				if recipeInfo.learned and entry.withLearned or not recipeInfo.learned and ns.IsListed(recipeInfo) then
+					local at = 1
+					while list[at] and SortRecipes(list[at], recipeInfo) do at = at + 1 end
+					table.insert(list, at, recipeInfo)
+					if not recipeInfo.learned then unlearned = unlearned + 1 end
+				end
+			end
+			listed[professionID] = { rows = entry.rows, withLearned = entry.withLearned, list = list, learned = entry.learned,
+				unlearned = unlearned, locksAt = entry.locksAt }
+		end
+	end
+end
+
 -- Stage one: the client's unlearned candidates (another faction's
--- left out) and the categories its learned recipes establish.
+-- left out) and its learned recipes.
 local function ReadClient(professionID, job)
-	local candidates, established = {}, {}
-	local playerFaction = UnitFactionGroup("player")
+	local candidates = {}
+	local playerFaction = ns.PlayerFaction()
 	local indexComplete, factionsComplete = true, true
 	local knownCount, knownNew, unsourced, line = 0, 0, 0, nil
 	local learnedChains, learnedCount = {}, 0 -- one per recipe chain, as a candidate is, so a rank's versions count once
@@ -192,7 +258,6 @@ local function ReadClient(professionID, job)
 			recipeInfo = Professions.GetFirstRecipe(recipeInfo)
 			if recipeInfo then recipeInfo.skillRead = skillChanges end
 			if recipeInfo and recipeInfo.learned then
-				established[recipeInfo.categoryID] = true
 				if not learnedChains[recipeInfo.recipeID] then
 					learnedChains[recipeInfo.recipeID] = true
 					learnedCount = learnedCount + 1
@@ -211,51 +276,23 @@ local function ReadClient(professionID, job)
 		end
 	end
 	ns.toolkit:Trace(ns.module, "known", "id", professionID, "found", knownCount, "new", knownNew, "no_trainer", unsourced, "line", line)
-	return { candidates = candidates, learnedRecipes = learnedRecipes, established = established, learned = learnedCount,
+	return { candidates = candidates, learnedRecipes = learnedRecipes, learned = learnedCount,
 		complete = indexComplete and factionsComplete }
 end
 
--- Sources first, since one known source keeps its whole category's header. Learned recipes are summarized only
--- for Already Known: they establish their categories in stage one, and with the filter off nothing reads them.
+-- Learned recipes are summarized only for Already Known: with the filter off nothing reads them.
 local function Summarize(professionID, read, job, withLearned)
 	local locksAt = skillChanges -- a skill-up while this runs has the locks read again (ReadLocks)
-	local established = {}
-	for categoryID in pairs(read.established) do established[categoryID] = true end
-	local seen, rows = {}, {}
+	local byID, rows = {}, {}
 	for _, recipeInfo in ipairs(read.candidates) do
 		Yield(job)
-		if not seen[recipeInfo.recipeID] then
-			seen[recipeInfo.recipeID] = true
+		if not byID[recipeInfo.recipeID] then
+			byID[recipeInfo.recipeID] = recipeInfo
 			-- The game's own fold (case and accents, any language); string.lower knows only A to Z.
 			recipeInfo.searchName = CaseAccentInsensitiveParse(recipeInfo.name)
-			ns.SummarizeSources(recipeInfo)
-			if recipeInfo.sourceTypes then
-				established[recipeInfo.categoryID] = true
-			end
-			-- Read here, across slices, for the reach filters (docs/design.md, "Filter arrow"); nil while its item loads.
-			if ns.IsListed(recipeInfo) then recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil end
+			Summary(recipeInfo)
 			table.insert(rows, recipeInfo)
 		end
-	end
-
-	local categories, byID = {}, {}
-	for _, recipeInfo in ipairs(rows) do
-		Yield(job)
-		local categoryID = established[recipeInfo.categoryID] and recipeInfo.categoryID or MISCELLANEOUS_CATEGORY_ID
-		local category = byID[categoryID]
-		if not category then
-			-- A category the game does not answer for keeps its recipes under Miscellaneous.
-			local categoryInfo = categoryID ~= MISCELLANEOUS_CATEGORY_ID and C_TradeSkillUI.GetCategoryInfo(categoryID)
-			category = not categoryInfo and byID[MISCELLANEOUS_CATEGORY_ID]
-			if not category then
-				category = { info = categoryInfo or { categoryID = MISCELLANEOUS_CATEGORY_ID, name = MISCELLANEOUS, uiOrder = math.huge },
-					recipes = {} }
-				byID[categoryInfo and categoryID or MISCELLANEOUS_CATEGORY_ID] = category
-				table.insert(categories, category)
-			end
-			byID[categoryID] = category
-		end
-		table.insert(category.recipes, recipeInfo)
 	end
 
 	local learnedRows = false
@@ -265,13 +302,14 @@ local function Summarize(professionID, read, job, withLearned)
 		for _, recipeInfo in ipairs(read.learnedRecipes) do
 			Yield(job)
 			recipeInfo.searchName = CaseAccentInsensitiveParse(recipeInfo.name)
-			ns.SummarizeSources(recipeInfo)
+			Summary(recipeInfo)
+			byID[recipeInfo.recipeID] = recipeInfo
 			learnedRows[#learnedRows + 1] = recipeInfo
 		end
 	end
 
-	BuildListed(professionID, categories, learnedRows, read.learned, withLearned, job, locksAt)
-	return { categories = categories, learned = learnedRows }
+	BuildListed(professionID, rows, learnedRows, read.learned, withLearned, job, locksAt)
+	return { rows = rows, learned = learnedRows, byID = byID }
 end
 
 -- Returns the summary and whether the client's data was complete; job is nil outside a sliced run.
@@ -353,7 +391,7 @@ local function Serves(summary, withLearned)
 	return summary and (summary.learned or not withLearned) and true or false
 end
 
--- Categories, each { info, recipes }, unsorted, and with withLearned the learned recipes' rows. nil while the
+-- Every candidate, unsorted, and with withLearned the learned recipes' rows. nil while the
 -- client loads or the read runs across frames; the panel is asked to draw again when it ends. Ticking Already Known
 -- reads the summaries again with the learned rows, as a new source does; unticking it reads nothing.
 function ns.GetUnlearnedRecipes(professionInfo, withLearned)
@@ -363,12 +401,12 @@ function ns.GetUnlearnedRecipes(professionInfo, withLearned)
 	end
 	local summary = cache[professionID]
 	if Serves(summary, withLearned) then
-		return summary.categories, summary.learned
+		return summary.rows, summary.learned
 	end
 	summary = partial[professionID]
 	if Serves(summary, withLearned) then
 		partial[professionID] = nil
-		return summary.categories, summary.learned
+		return summary.rows, summary.learned
 	end
 	if jobs[professionID] then
 		return nil -- one without the learned rows ends first, and its end asks the panel again
@@ -411,20 +449,20 @@ end
 -- has learned in it, the fourth how many of the list are unlearned.
 function ns.GetListedRecipes(professionInfo, withLearned)
 	withLearned = withLearned and true or false
-	local categories, learnedRows = ns.GetUnlearnedRecipes(professionInfo, withLearned)
-	if not categories then
+	local rows, learnedRows = ns.GetUnlearnedRecipes(professionInfo, withLearned)
+	if not rows then
 		return nil
 	end
 	local professionID = professionInfo.professionID
 	local entry = listed[professionID]
-	if not (entry and entry.categories == categories and entry.withLearned == withLearned) then
-		entry = BuildListed(professionID, categories, learnedRows, reads[professionID] and reads[professionID].learned or 0, withLearned)
+	if not (entry and entry.rows == rows and entry.withLearned == withLearned) then
+		entry = BuildListed(professionID, rows, learnedRows, reads[professionID] and reads[professionID].learned or 0, withLearned)
 	end
 	if entry.locksAt ~= skillChanges then
 		entry.locksAt = skillChanges
 		RunNextFrame(function() ReadLocks(entry, 1) end)
 	end
-	local complete = cache[professionID] ~= nil and cache[professionID].categories == categories
+	local complete = cache[professionID] ~= nil and cache[professionID].rows == rows
 	return entry.list, complete, entry.learned, entry.unlearned
 end
 

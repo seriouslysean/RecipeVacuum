@@ -93,7 +93,7 @@ The short form of the shared standards, as they apply here.
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
 | `Finds.lua` | The row shape for the toolkit's share: wire rows, validation, merge, export; and the count of sources new to the player, said at the next transition |
-| `Unlearned.lua` | Which recipes the character hasn't learned, and those it has while Already Known is ticked, by category (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`, the rank line, its cap and its spells: `ns.RankLine`, `ns.RankCap`, `ns.RankSpells`); no UI |
+| `Unlearned.lua` | Which recipes the character hasn't learned, and those it has while Already Known is ticked (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`, the rank line, its cap and its spells: `ns.RankLine`, `ns.RankCap`, `ns.RankSpells`); no UI |
 | `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, and the ranks not reached, with the reached ones too while Already Known is ticked, shaped as rows for the list (`ns.BandRanks`) |
 | `RecipePanel.lua` | Map pins for sources (`ns.ShowOnMap`) and the details' source rows (`ns.SourceRows`) |
 | `Navigation.lua` | The gamepad's way through the panel, one object made with it (`panel.Nav`): the jumps between list and details, what the cursor may enter, the right stick's scroll frame, the focus glow and hints; and the mixin for every frame of ours the cursor can stop on |

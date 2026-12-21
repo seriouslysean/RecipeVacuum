@@ -88,6 +88,13 @@ function ns.NameShown(entry)
 	return standing == "own" or standing == "fallback"
 end
 
+-- What finds changed since the lists were last made right (Unlearned.lua, RedoTouched): recipes, recipe items, and NPCs
+-- whose faction decides which of their sources show.
+ns.touched = { recipes = {}, items = {}, npcs = {} }
+function ns.Touch(bucket, id)
+	ns.touched[bucket][id] = true
+end
+
 -- Returns whether its place is news: for a peer's, one that moves what is shown; for our own, the first read here on that
 -- map, which no friend was sent. A later own reading a step away is not.
 function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
@@ -156,8 +163,7 @@ function ns.NoteNPCFaction(npcID, faction, fromPeer, seen)
 	end
 	npc.faction, npc.factionUnverified, npc.factionSeen = faction, fromPeer, fromPeer and seen or nil
 	if held == faction then return not fromPeer and unverified == true end
-	-- The faction decides which sources are shown; a merge asks once, at its end.
-	if not fromPeer and ns.SourcesChanged then ns.SourcesChanged() end
+	ns.Touch("npcs", npcID) -- the faction decides which of its sources are shown; the caller asks once, at its end
 	return true
 end
 
