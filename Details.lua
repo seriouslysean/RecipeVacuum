@@ -673,6 +673,7 @@ function ns.DetailsMixin:Init(parent)
 	self.recipeID, self.itemID, self.spellID = false, false, false
 	self.reagentRows = {}
 	self.itemWait = {}
+	self.reagents = {} -- the drawn recipe's, with the counts drawn
 	self.redrawQueued = false
 	self.RedrawNow = function()
 		self.redrawQueued = false
@@ -775,6 +776,14 @@ end
 
 function ns.DetailsMixin:Invalidate()
 	self.signature = false
+	self.panel:AskAgain()
+end
+
+-- After a bag change: drawn again only when the held count of a reagent it shows moved.
+function ns.DetailsMixin:Recount()
+	for _, entry in ipairs(self.reagents) do
+		if C_Item.GetItemCount(entry.itemID, true) ~= entry.have then return self.panel:ShowDetails() end
+	end
 end
 
 function ns.DetailsMixin:Redraw()
@@ -859,6 +868,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 		if reagent and reagent.itemID then
 			local entry = { itemID = reagent.itemID, need = slot.quantityRequired, have = C_Item.GetItemCount(reagent.itemID, true) }
 			entry.name = C_Item.GetItemNameByID(reagent.itemID)
+			if not entry.name then self.panel:AskAgain() end
 			-- The client loads an item only when asked: one wait per item, and the answers redraw in one frame.
 			-- A failed load answers too, with no redraw: the redraw would ask again at once, forever. The next draw asks.
 			if not entry.name and not self.itemWait[reagent.itemID] then
@@ -901,7 +911,7 @@ end
 function ns.DetailsMixin:Fill(recipe, profession)
 	if not recipe then
 		if self.signature ~= "" then
-			self.signature = ""
+			self.signature, self.reagents = "", {}
 			self:ShowEmpty()
 		end
 		return
@@ -910,6 +920,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	local part = debugprofilestop()
 	--@end-debug@
 	local data, signature = self:Data(recipe, profession)
+	if not (data.schematic or recipe.isRank) then self.panel:AskAgain() end
 	--@debug@
 	ns.PerfMs("details data", debugprofilestop() - part)
 	--@end-debug@
@@ -917,7 +928,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 	--@debug@
 	part = debugprofilestop()
 	--@end-debug@
-	self.signature = signature
+	self.signature, self.reagents = signature, data.reagents
 	local schematic = data.schematic
 	local itemID = schematic and schematic.outputItemID
 	local changedRecipe = self.recipeID ~= recipe.recipeID

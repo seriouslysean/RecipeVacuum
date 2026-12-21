@@ -4162,59 +4162,151 @@ describe("simulation", function()
 			pns.ClearUnlearnedCache()
 			assert(ok, err)
 		end)
-		-- Fails if a skill change is marked as read while a candidate had no answer: the arrow then kept its old difficulty until a reload.
-		it("a skill change is read again until every candidate answers", function()
-			local answer = C_TradeSkillUI.GetRecipeInfo
-			local rawDifficulty = clientDifficulty[101]
-			clientDifficulty[101] = Enum.TradeskillRelativeDifficulty.Optimal
+		-- Fails if a skill change clears the summaries, if its difficulty is marked read while the recipe had no answer, so the
+		-- arrow kept its old one until a reload, or if an answer with no name or difficulty blanks a good one.
+		it("a skill change keeps the list and is asked again until the recipe answers", function()
+			local answer, rawDifficulty = C_TradeSkillUI.GetRecipeInfo, clientDifficulty[101]
+			local levels = Enum.TradeskillRelativeDifficulty
+			clientDifficulty[101] = levels.Optimal
 			skillRank = 44
 			pns.ClearUnlearnedCache()
 			init(44)
 			Flush()
-			local function Fire()
+			local list = pns.GetListedRecipes({ professionID = 164 })
+			local recipe
+			for _, recipeInfo in ipairs(list) do if recipeInfo.recipeID == 101 then recipe = recipeInfo end end
+			local function Rise(rank)
+				skillRank = rank
 				for _, frame in ipairs(made) do
 					local scripts = rawget(frame, "scripts")
 					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "SKILL_LINES_CHANGED") end
 				end
+				Flush()
 			end
-			local function Difficulty()
-				for _, category in ipairs(pns.GetUnlearnedRecipes({ professionID = 164 }) or {}) do
-					for _, recipe in ipairs(category.recipes) do
-						if recipe.recipeID == 101 then return recipe.relativeDifficulty end
-					end
-				end
-			end
+			local function Redraw() pns.RequestPanel(); Flush() end
 			local ok, err = pcall(function()
-				assert(Difficulty() == Enum.TradeskillRelativeDifficulty.Optimal, "read at skill 44 got " .. tostring(Difficulty()))
-				clientDifficulty[101] = Enum.TradeskillRelativeDifficulty.Trivial
-				skillRank = 60
+				assert(recipe.relativeDifficulty == levels.Optimal, "read at skill 44 got " .. tostring(recipe.relativeDifficulty))
+				clientDifficulty[101] = levels.Trivial
 				C_TradeSkillUI.GetRecipeInfo = function(id) if id == 101 then return nil end return answer(id) end
-				Fire()
-				-- The panel waits on an incomplete read until the clock runs out, which a fixed test clock never does: a few frames only.
-				for _ = 1, 20 do if #queue > 0 then table.remove(queue, 1)() end end
-				Difficulty()
-				for _ = 1, 20 do if #queue > 0 then table.remove(queue, 1)() end end
+				Rise(60)
+				assert(recipe.relativeDifficulty == levels.Optimal, "no answer blanked the difficulty")
 				C_TradeSkillUI.GetRecipeInfo = answer
-				Difficulty()
-				for _ = 1, 20 do if #queue > 0 then table.remove(queue, 1)() end end
-				assert(Difficulty() == Enum.TradeskillRelativeDifficulty.Trivial, "the difficulty is read again once the recipe answers")
-				-- Fails if a table with no name or difficulty (the not-loaded case) replaces a good difficulty and marks the change read.
-				clientDifficulty[101] = Enum.TradeskillRelativeDifficulty.Optimal
-				skillRank = 70
+				Redraw()
+				assert(recipe.relativeDifficulty == levels.Trivial, "not asked again once the recipe answers")
+				clientDifficulty[101] = levels.Optimal
 				C_TradeSkillUI.GetRecipeInfo = function(id) if id == 101 then return { recipeID = id } end return answer(id) end
-				Fire()
-				for _ = 1, 20 do if #queue > 0 then table.remove(queue, 1)() end end
-				Difficulty()
-				for _ = 1, 20 do if #queue > 0 then table.remove(queue, 1)() end end
-				assert(Difficulty() == Enum.TradeskillRelativeDifficulty.Trivial, "a nameless answer keeps the good difficulty")
+				Rise(70)
+				assert(recipe.relativeDifficulty == levels.Trivial, "a nameless answer replaced the difficulty")
 				C_TradeSkillUI.GetRecipeInfo = answer
-				Difficulty()
-				for _ = 1, 20 do if #queue > 0 then table.remove(queue, 1)() end end
-				assert(Difficulty() == Enum.TradeskillRelativeDifficulty.Optimal, "read again once it answers")
+				Redraw()
+				assert(recipe.relativeDifficulty == levels.Optimal, "not asked again after a nameless answer")
+				assert(pns.GetListedRecipes({ professionID = 164 }) == list, "the skill change read the list again")
 			end)
 			C_TradeSkillUI.GetRecipeInfo = answer
 			clientDifficulty[101] = rawDifficulty
 			assert(ok, err)
+		end)
+		-- Fails if a redraw with nothing changed lays the list out again, or if one of the inputs a draw reads can change unseen.
+		it("a redraw with the same inputs stops, and each changed input draws once", function()
+			pns.ClearUnlearnedCache()
+			skillRank = 40
+			init(40)
+			Flush()
+			local panel, trade, page = pns.panel, C_TradeSkillUI, ProfessionsFrame.CraftingPage.RecipeList
+			local laid, layOut, level = 0, panel.List.LayOut, UnitLevel
+			-- The stand-in client loads no reagents, which alone keeps a draw from standing.
+			local schematic, skillUps, firstCrafts, search = trade.GetRecipeSchematic, trade.GetOnlyShowSkillUpRecipes, trade.GetOnlyShowFirstCraftRecipes, page.SearchBox.GetText
+			trade.GetRecipeSchematic = function() return { reagentSlotSchematics = {}, quantityMin = 1, quantityMax = 1 } end
+			panel.List.LayOut = function(...) laid = laid + 1 return layOut(...) end
+			local function Fire(name)
+				for _, frame in ipairs(made) do
+					local scripts = rawget(frame, "scripts")
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, name) end
+				end
+			end
+			local wrong = {}
+			local function Draws(name, want, change)
+				laid = 0
+				change()
+				pns.RequestPanel()
+				Flush()
+				if laid ~= want then wrong[#wrong + 1] = ("%s: %d draws"):format(name, laid) end
+			end
+			local ok, err = pcall(function()
+				pns.RequestPanel()
+				Flush()
+				Draws("nothing", 0, function() end)
+				Draws("a page event", 0, function() Fire("TRADE_SKILL_LIST_UPDATE") end)
+				Draws("a page Init with the same skill", 0, function() init(40) end)
+				Draws("the bags", 0, function() Fire("BAG_UPDATE_DELAYED") end)
+				Draws("the skill", 1, function() init(41) end)
+				Draws("a rank event", 1, function() skillRank = 41 Fire("SKILL_LINES_CHANGED") end)
+				Draws("a source", 1, function() pns.ownSourcesChanged() end)
+				Draws("a rank's record", 1, function() pns.RanksChanged() end)
+				Draws("a band's heading", 1, function() local heading
+					for _, frame in pairs(panel.List.frames) do if frame.band then heading = frame end end
+					heading:OnHeadingClick() end)
+				panel.List.toggled = {}
+				panel:AskAgain()
+				pns.RequestPanel()
+				Flush()
+				Draws("a filter box", 1, function() pns.options.listFilters = { vendor = false } end)
+				Draws("the filter box back", 1, function() pns.options.listFilters = nil end)
+				Draws("the level", 1, function() UnitLevel = function() return 59 end end)
+				Draws("Skill Up", 1, function() trade.GetOnlyShowSkillUpRecipes = function() return true end end)
+				Draws("Skill Up off", 1, function() trade.GetOnlyShowSkillUpRecipes = skillUps end)
+				Draws("First Craft", 1, function() trade.GetOnlyShowFirstCraftRecipes = function() return true end end)
+				Draws("First Craft off", 1, function() trade.GetOnlyShowFirstCraftRecipes = firstCrafts end)
+				Draws("the search", 1, function() page.SearchBox.GetText = function() return "Sourced" end end)
+				Draws("the search cleared", 1, function() page.SearchBox.GetText = search end)
+				Draws("nothing, at the end", 0, function() end)
+			end)
+			panel.List.LayOut, UnitLevel, page.SearchBox.GetText = layOut, level, search
+			trade.GetRecipeSchematic, trade.GetOnlyShowSkillUpRecipes, trade.GetOnlyShowFirstCraftRecipes = schematic, skillUps, firstCrafts
+			panel.List.toggled, pns.options.listFilters = {}, nil
+			wipe(panel.List.craftable.needs)
+			skillRank = 1
+			panel:AskAgain()
+			assert(ok, err)
+			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
+		-- Fails if a bag change draws the list again, or leaves a row's craftable count or the details' held count as they were.
+		it("a bag change moves only the counts", function()
+			pns.ClearUnlearnedCache()
+			init(40)
+			Flush()
+			local panel, trade = pns.panel, C_TradeSkillUI
+			local schematic, itemCount, itemName, held, laid, layOut = trade.GetRecipeSchematic, C_Item.GetItemCount, C_Item.GetItemNameByID, 0, 0, panel.List.LayOut
+			trade.GetRecipeSchematic = function() return { quantityMin = 1, quantityMax = 1,
+				reagentSlotSchematics = { { reagentType = Enum.CraftingReagentType.Basic, quantityRequired = 2, reagents = { { itemID = 2840 } } } } } end
+			C_Item.GetItemCount, C_Item.GetItemNameByID = function() return held end, function() return "Copper Bar" end
+			wipe(panel.List.craftable.needs)
+			panel:AskAgain()
+			pns.RequestPanel()
+			Flush()
+			panel.List.LayOut = function(...) laid = laid + 1 return layOut(...) end
+			held = 6
+			for _, frame in ipairs(made) do
+				local scripts = rawget(frame, "scripts")
+				if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "BAG_UPDATE_DELAYED") end
+			end
+			Flush()
+			local recipesShown, right = 0, 0
+			for _, frame in pairs(panel.List.frames) do
+				if frame.isRow and frame.recipe and not frame.recipe.isRank then
+					recipesShown, right = recipesShown + 1, right + (frame.shownCount == 3 and 1 or 0)
+				end
+			end
+			local have = panel.Details.reagents[1] and panel.Details.reagents[1].have
+			trade.GetRecipeSchematic, C_Item.GetItemCount, C_Item.GetItemNameByID, panel.List.LayOut = schematic, itemCount, itemName, layOut
+			wipe(panel.List.craftable.needs)
+			panel.List:ForgetCounts()
+			panel:AskAgain()
+			pns.RequestPanel()
+			Flush()
+			assert(laid == 0, "the list was laid out again")
+			assert(recipesShown > 0 and right == recipesShown, ("%d of %d rows count 3"):format(right, recipesShown))
+			assert(have == 6, "the details show " .. tostring(have) .. " held")
 		end)
 		-- Fails if events or Init calls with the same content rebuild the list: a working log showed "UI panel shown" every 2 to 30 seconds with
 		-- no input, which re-anchored the rows under the gamepad cursor. A skill rise inside a band and a refreshed cache change no content.
@@ -6378,6 +6470,7 @@ describe("simulation", function()
 					return table.concat(shown, ",")
 				end
 				local ok, err = pcall(function()
+					pns.ClearUnlearnedCache() -- the client's own recipes changed with these specs, and no event says so
 					Cap(150)
 					wipe(read)
 					Records({ [75] = { npcs = { [TRAINER] = 1 }, items = {}, quests = {} } })
@@ -6386,7 +6479,7 @@ describe("simulation", function()
 					assert(not (read[2018] or read[3100]), "the box off reads a reached rank's spell")
 					Box(true)
 					assert(RankBands() == "1LK,2LK,3,4", "the box on lists ranks " .. RankBands())
-					assert(bar.text.text == counted, "the reached ranks moved the discovery bar: " .. bar.text.text)
+					assert(bar.text.text == counted, "the reached ranks moved the discovery bar: " .. bar.text.text .. " from " .. counted)
 					local row = RankRow(2)
 					row.scripts.OnClick(row, "LeftButton")
 					Flush()
@@ -6639,7 +6732,7 @@ describe("simulation", function()
 			CreateFrame = realCreateFrame
 		end)
 		-- Fails if a clear for a reason already logged this session writes its line again, or a reason's first clear is not logged.
-		-- The specs above learn recipes and change ranks many times with the list read between.
+		-- The specs above learn recipes and add sources many times with the list read between.
 		it("the summaries' clear is logged once per reason a session", function()
 			local seen, cleared = {}, 0
 			for _, line in ipairs(traces) do
@@ -6649,7 +6742,7 @@ describe("simulation", function()
 				end
 			end
 			-- The specs above clear for every reason, so each reason logs once.
-			assert(cleared == 4, ("logged %d reasons, not 4"):format(cleared))
+			assert(cleared == 3, ("logged %d reasons, not 3"):format(cleared))
 		end)
 	end)
 

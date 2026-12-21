@@ -164,7 +164,12 @@ Build on a departure only once approved.
 - Read each listed recipe's specialization lock in the sliced read (`Unlearned.lua`, `Summarize`), where its cost, a schematic and the made item's tooltip for a recipe with a specialization line, falls within the read's slices. Filter on the lock read last and read none: the filters run for every recipe in one call, and a skill event clears the read locks, so reading there would put a tooltip read per such recipe in one frame. The one exception is a recipe whose made item loaded but whose tooltip came back without lines: no load is left to answer it, so the filters ask it again at each draw until it answers.
 - A lock whose made item loads later moves its recipe to its reach box: the load asks the panel to draw again while one reach box alone is ticked, once on the next frame however many items load in this one (`ns.LocksRead`).
 - Show a recipe when any of its source types is ticked; one with none follows Unknown. Rank rows ignore every box but Already Known, which adds the ranks reached ("Ranks"): they are no recipe.
-- A learned recipe whose skill-up answer is still loading keeps its last difficulty, which the Skill Up filter reads, and holds back neither the list nor the read's cache; the read after the summaries next clear (a skill change, a learned recipe, a new source) asks again.
+- Keep the summaries through a skill change. It moves only each recipe's difficulty.
+- Ask for a recipe's difficulty again when its row draws. Ask for every recipe's only while Skill Up is on.
+- Keep the last difficulty while the client has no answer. The next redraw asks again.
+- Read every listed lock again after a skill change, 3 ms a frame, since a picked specialization shows only then.
+- Stop a redraw whose inputs are the last draw's (`InputsMoved` in `Panel.lua`). A part whose data has not loaded, or a change that is no input, calls `AskAgain`.
+- Move only the counts on a bag change, as Blizzard's page redraws only its reagents (`Blizzard_ProfessionsCrafting.lua:314`).
 - Read learned recipes only while Already Known is ticked, and draw them in `PROFESSION_RECIPE_COLOR`, the color Blizzard's recipe list gives a learned one (`Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250`, `GetLabelColor`), in their skill's band.
 - Rebuild the list only when a box changes; the discovery bar counts every unlearned recipe whatever is ticked.
 - With every recipe filtered out, keep the panel and say `PROFESSIONS_NO_JOURNAL_ENTRIES`, the window's sentence for its filters.
