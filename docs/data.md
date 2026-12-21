@@ -115,7 +115,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Learned reads
 
-- `RecipeVacuumDB.learnedReads[npcID] = true`: a trainer whose learned services were read to the end.
+- `RecipeVacuumDB.learnedReads[npcID] = true`: a trainer whose whole list was read, learned services too. One with a service type hidden, or a service that gave no name or spell, is read again next session.
 - Never read a finished trainer again: 13 repeat reads found nothing (Deck, 2026-12-21).
 - Local, never sent.
 
@@ -213,4 +213,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 27 | `auctioneers` added: the auction houses this player opened, kept on this account only |
 | 28 | Nothing: a working build's step, taken up by 29 |
 | 29 | `levelPicked` removed and every character moves to Friends as its own table comes up to 29; the account's `newCharacter.sourceLevel` removed |
-| 30 | `trainerSpells` kept by service name and skill, so emptied; `learnedReads` entries become `true`; `unsourcedKnown` removed |
+| 30 | `trainerSpells` kept by service name and skill, so emptied; `learnedReads` emptied, its entries `true` from now on; `unsourcedKnown` removed |

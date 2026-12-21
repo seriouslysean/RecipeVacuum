@@ -662,6 +662,23 @@ describe("simulation", function()
 			services[2] = nil
 			assert(firstVisit == 1 and toggles == 2, ("an unfinished read runs once a visit, and again on a later visit (%d, %d)"):format(firstVisit, toggles))
 		end)
+		-- Fails if a visit with unavailable services hidden, or one shown only the next rank, marks the trainer read for a
+		-- character who has learned the rest: those recipes never got this trainer.
+		it("a trainer not seen whole is not kept as read", function()
+			local filter, kept, step = GetTrainerServiceTypeFilter, services, GetTrainerServiceStepIndex
+			GetTrainerServiceTypeFilter = function(kind) return kind ~= "unavailable" and filter(kind) end
+			visit(1263)
+			GetTrainerServiceTypeFilter = filter
+			services, GetTrainerServiceStepIndex = { { name = "Apprentice Engineer", type = "available", spell = 4036 } }, function() return 1 end
+			visit(1264)
+			services, GetTrainerServiceStepIndex = kept, step
+			visit(1265)
+			local reads = a.db.learnedReads
+			db.ranks[202] = nil
+			assert(not reads[1263], "kept as read with a type hidden")
+			assert(not reads[1264], "kept as read on its rank alone")
+			assert(reads[1265] == true, "a trainer seen whole was not kept as read")
+		end)
 		-- Fails if a second trainer of the trade reads the tooltips the first already gave, or if services of one name and
 		-- two skills share a spell.
 		it("a service's spell is read once for every trainer, apart by its skill", function()

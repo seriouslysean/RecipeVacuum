@@ -42,7 +42,7 @@ local defaults = {
 	pendingItems = {},     -- [recipe itemID] = {} until its data loads and names the recipe it teaches
 	-- Read from each trainer service's tooltip once: [service name][skill it requires, else 0] = spellID
 	trainerSpells = {},
-	-- Trainers whose learned services were read to the end: [npcID] = true
+	-- Trainers whose whole list was read, learned services too: [npcID] = true
 	learnedReads = {},
 	-- Auctioneers this player opened: [npcID] = { faction = the game's reading or false, map, x, y, area, seen }
 	auctioneers = {},
@@ -493,10 +493,10 @@ migrations[27] = function(db) db.auctioneers = db.auctioneers or {} end
 migrations[29] = function(db) if db.newCharacter then db.newCharacter.sourceLevel = nil end end
 
 -- Schema 30 keeps a trainer's spells by service name and skill, which the old entries did not hold, so they are read again;
--- a read trainer is only marked, and what each character knew without a source goes.
+-- a read trainer was marked with part of its list hidden too, so each is read once more; and what each character knew
+-- without a source goes.
 migrations[30] = function(db)
-	db.trainerSpells, db.unsourcedKnown = {}, nil
-	for npcID in pairs(db.learnedReads or {}) do db.learnedReads[npcID] = true end
+	db.trainerSpells, db.learnedReads, db.unsourcedKnown = {}, {}, nil
 end
 
 local function StartOnFriends(options)

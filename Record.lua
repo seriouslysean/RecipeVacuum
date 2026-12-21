@@ -206,7 +206,11 @@ local ScanAgain
 
 local function CachedSpell(name, skill)
 	local bySkill = ns.db.trainerSpells[name]
-	return bySkill and bySkill[skill or 0]
+	if not bySkill then return nil end
+	if bySkill[skill or 0] or (skill or 0) > 0 then return bySkill[skill or 0] end
+	-- A learned row shows no skill: the name's only spell is its own.
+	local only = next(bySkill)
+	return only and next(bySkill, only) == nil and bySkill[only] or nil
 end
 
 -- Also returns the ms the read took and whether a tooltip was read. A tooltip's id is
@@ -270,6 +274,11 @@ local function HiddenTypes()
 		end
 	end
 	return #hidden > 0 and table.concat(hidden, ",") or "none"
+end
+
+-- Services of these two types are the scan's; with either hidden it did not see the trainer's whole list.
+local function ShowsUnlearned()
+	return (GetTrainerServiceTypeFilter("available") and GetTrainerServiceTypeFilter("unavailable")) and true or false
 end
 
 -- Once a scan, through its restarts.
@@ -385,7 +394,8 @@ local function TrainerStep(job)
 				"tooltip_ms", job.tooltipMs or 0, "worst_step_ms", job.worstMs, "close_ms", job.closingMs, "finish_ms", ms,
 				"recipes", job.recipes, "new", job.count, "filters_off", HiddenTypes(), "restarts", job.restarts,
 				unpack(SkippedPairs(job.skipped)))
-			QueueLearned(job.npc, job.recipes > 0, job.line)
+			QueueLearned(job.npc, job.recipes > 0, job.line, false,
+				ShowsUnlearned() and not (job.skipped["no name yet"] or job.skipped["no spell"]))
 		end)
 	end)
 end
@@ -398,8 +408,8 @@ local LEARNED_PASS_MS = 20
 local FRAME_BAR_MS = 5 -- the kit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
 local LEARNED_MAX_PASSES = 300 -- no trainer lists this many services
 local learned = {} -- [npcID] = { attempts, done, visit }, this session only
--- A trainer read to the end is done for the account: that read and the scan together saw its whole list, whoever is
--- learned in what (docs/design.md, "Trainers").
+-- A trainer is done for the account once that read and the scan together saw its whole list, whatever each character has
+-- learned (docs/design.md, "Trainers").
 -- A read runs at most once per trainer window shown, so a pass that finds nothing
 -- waits for a later visit instead of toggling the filter again when the scan finishes.
 local visitSerial = 0
@@ -453,7 +463,8 @@ local function EndLearned(job, reason)
 	local state = job.state
 	if reason == "done" then
 		state.done = not job.gap or state.attempts >= ns.MAX_ITEM_ATTEMPTS
-		if not job.gap then
+		-- A character without the profession can be shown the rank alone, which says nothing of the rest.
+		if not job.gap and job.whole and job.listed then
 			ns.db.learnedReads[job.npc.npcID] = true
 		end
 	elseif reason == "the player shows learned services" then
@@ -619,6 +630,7 @@ local function LearnedPass(job)
 	if not ok or not restored or filterBack then
 		return EndLearned(job, "an error")
 	end
+	job.listed = job.listed or usedRows > 0
 	-- A read begun on an empty list has no proof the list had arrived, so no row at all is no answer.
 	if job.unproven and shownDuring == 0 then job.gap = true end
 	if left > 0 then
@@ -630,8 +642,8 @@ end
 
 -- Once per trainer and session, only when the player hides "used", at a
 -- profession trainer, out of combat, and still there. hadRecipes: the scan
--- saved a recipe here (some NPCs teach recipes without the trainer flag).
-function LearnedStep(npc, hadRecipes, line, unproven)
+-- saved a recipe here (some NPCs teach recipes without the trainer flag). whole: the scan read every unlearned service.
+function LearnedStep(npc, hadRecipes, line, unproven, whole)
 	if trainerJob or not AtTrainer(npc) then -- a running rescan queues this again at its end
 		learnedQueued = nil
 		return
@@ -669,7 +681,7 @@ function LearnedStep(npc, hadRecipes, line, unproven)
 		ns.toolkit:Trace(ns.module, "trainer read skipped", "npc", npc.npcID, "reason", "attempts", "attempts", state.attempts - 1)
 		return
 	end
-	local job = { npc = npc, line = line, unproven = unproven, state = state, professionTrainer = IsTradeskillTrainer(), done = {}, skipped = {},
+	local job = { npc = npc, line = line, unproven = unproven, whole = whole, listed = hadRecipes, state = state, professionTrainer = IsTradeskillTrainer(), done = {}, skipped = {},
 		passes = 0, seen = 0, tooltips = 0, cached = 0, saved = 0, count = 0, changed = false, gap = false, ms = 0, worstMs = 0, tooltipMs = 0,
 		exceptions = 0, restarts = 0, during = 0, after = 0, updatesAtEnd = 0 }
 	learnedJob = job
@@ -680,7 +692,7 @@ function LearnedStep(npc, hadRecipes, line, unproven)
 	LearnedPass(job)
 end
 
-function QueueLearned(npc, hadRecipes, line, unproven)
+function QueueLearned(npc, hadRecipes, line, unproven, whole)
 	if learnedQueued then return end
 	-- No learned row can exist without the profession. Not kept as done, so a character who has it still reads.
 	if line and not ns.GetProfessionCaps()[line] then
@@ -692,7 +704,7 @@ function QueueLearned(npc, hadRecipes, line, unproven)
 		return
 	end
 	learnedQueued = npc.npcID
-	RunNextFrame(function() LearnedStep(npc, hadRecipes, line, unproven) end)
+	RunNextFrame(function() LearnedStep(npc, hadRecipes, line, unproven, whole) end)
 end
 
 --@debug@
@@ -731,7 +743,7 @@ local function RecordTrainer()
 		-- teaches and hides learned services, so the learned read is the whole visit.
 		if listUpdated and professionTrainer and not GetTrainerServiceTypeFilter("used") then
 			ns.toolkit:Trace(ns.module, "trainer list empty", "npc", npc.npcID)
-			QueueLearned(npc, false, nil, true)
+			QueueLearned(npc, false, nil, true, ShowsUnlearned())
 			return true
 		end
 		return false
