@@ -61,7 +61,7 @@ describe("options on the account", function()
 		local ns = login(nil, nil)
 		assert(ns.options.sourceLevel == ns.LEVEL.FRIENDS and ns.options.alertLevel == ns.ALERT.SOURCES,
 			("level %s, alerts %s"):format(tostring(ns.options.sourceLevel), tostring(ns.options.alertLevel)))
-		assert(ns.db.schema == 31 and ns.character.schema == 31 and #said == 0, "said " .. tostring(said[1]))
+		assert(ns.db.schema == 32 and ns.character.schema == 32 and #said == 0, "said " .. tostring(said[1]))
 	end)
 
 	-- Fails if an answer is lost or changed on its way up, one is left on the character, or a level from before schema 29 is
@@ -114,7 +114,7 @@ describe("options on the account", function()
 	end)
 
 	-- Fails if a save fault is not said for its cause: one that cannot be read, or from before the oldest read, once at the
-	-- login that starts it again; one from a newer version at each login while it is there, and left as it is.
+	-- login that starts it again, and not for a character's own table, which holds no finds; one from a newer version at each login while it is there, and left as it is.
 	it("a save fault says its own line, as often as its cause holds", function()
 		local function Heard(report)
 			local count = 0
@@ -127,7 +127,7 @@ describe("options on the account", function()
 		for _, case in ipairs({
 			{ name = "a save that is not a table", account = "damaged", line = fresh, other = newer, times = 1 },
 			{ name = "a save from before beta 9", account = { schema = 25 }, line = fresh, other = newer, times = 1 },
-			{ name = "a character that is not a table", character = "damaged", line = fresh, other = newer, times = 1 },
+			{ name = "a character that is not a table", character = "damaged", line = fresh, other = newer, times = 0 },
 			{ name = "a save from a newer version", account = { schema = 99 }, line = newer, other = fresh, times = 2 },
 		}) do
 			said = {}

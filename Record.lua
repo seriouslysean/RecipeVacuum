@@ -61,7 +61,7 @@ function ns.NoteVisit(npc)
 		for id, observations in pairs(bucket) do
 			for _, observation in ipairs(observations) do
 				-- A drop goes out with its own place.
-				if observation.npc == npc.npcID and observation.kind ~= "drop" then ns.MarkFind(observation, ref, id) end
+				if ns.SourceNPC(observation) == npc.npcID and observation.kind ~= "drop" then ns.MarkFind(observation, ref, id) end
 			end
 		end
 	end
@@ -82,7 +82,7 @@ local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID
 local located = {}
 
 -- Returns whether the source is news, new here and not yet on the player's list, and whether anything besides the seen
--- time changed, which bumps the revision.
+-- time changed.
 local function Save(bucket, id, kind, npc, details)
 	local observations = ns.db.found[bucket][id]
 	if not observations then
@@ -103,13 +103,11 @@ local function Save(bucket, id, kind, npc, details)
 	end
 	details.faction = npc.faction
 	local changed = isNew
-	if kind == "drop" then
-		-- Each loot window is one more time seen. A repeat alone is not a new revision: farming would
-		-- add one per kill, and every reply walks them. The count goes out with the next real change.
-		observation.count = (observation.count or 0) + 1
-	end
+	if kind == "drop" then observation.count = (observation.count or 0) + 1 end -- each loot window is one more time seen
+	local told -- what friends hold of it, read before its first change
 	for _, field in ipairs(DETAIL_FIELDS) do
 		if details[field] ~= nil and observation[field] ~= details[field] then
+			told = told or not isNew and ns.FindText(observation, id)
 			observation[field] = details[field]
 			changed = true
 		end
@@ -117,14 +115,11 @@ local function Save(bucket, id, kind, npc, details)
 	-- Asked once the giver is on it: a quest's is a detail.
 	local news = isNew and not ns.WasListed(bucket, id, observation)
 	if news and ns.Traces(bucket, id, observation, ns.VisibleLayers()) then located[kind] = (located[kind] or 0) + 1 end
-	-- A sighting under a newer game or addon version goes out again: it is the only word a peer gets that the source
-	-- still holds. By Interface, not build: builds move too often to send every find again for each.
-	local renewed = observation.interface ~= INTERFACE or observation.version ~= VERSION
 	-- Back after a whole read without it: stock that comes and goes. This sighting would hide that read.
 	if npc.lastRead and observation.seen and observation.seen < npc.lastRead then observation.missed = npc.lastRead end
 	-- Nothing is deleted on absence: a visit only refreshes seen time, build and versions.
 	observation.seen, observation.build, observation.interface, observation.version = npc.seen, BUILD, INTERFACE, VERSION
-	if changed or renewed then
+	if changed and ns.FindText(observation, id) ~= told then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
 	end
 	return news, changed

@@ -38,11 +38,57 @@ describe("simulation", function()
 	local loot = {}
 	local fishing = false
 	local quest = {}
-	local Rejected, load, boot, count -- defined in setup, where the client's globals are the real ones
+	local Base36, Hear, Give, TextOf, Copy, Differs, load, boot, relog, count -- defined in setup, where the client's globals are the real ones
 
 	setup(function()
-		-- A row the validation refuses is dropped on its own: nothing changes and it is counted as skipped.
-		function Rejected(m, row) local changed, skipped = m.share:Merge({ row }, 10) return changed == false and skipped == 1 end
+		-- A friend's next message, saved and read as the kit takes it. Returns whether the list changed.
+		function Hear(ns, text, friend)
+			friend = friend or "friend"
+			local changed, spec = false, ns.share.spec
+			local read = spec.read
+			spec.read = function(...)
+				local moved, new, apart = read(...)
+				changed = changed or moved
+				return moved, new, apart
+			end
+			ns.share:Take("Friend", friend, ns.share:Reached(friend), ns.share:Reached(friend) + 1, text)
+			spec.read = read
+			return changed
+		end
+		-- Every find numbered after what the friend holds, message by message. Returns the texts, and whether the friend's list changed.
+		function Give(from, to)
+			local texts, changed, id, last = {}, false, from.db.exchange.id, from.db.exchange.last
+			from.share.list = nil
+			while to.share:Reached(id) < last do
+				local page, reached = from.share:Page(to.share:Reached(id), from.share:List())
+				local text = page:match("^%S+ %S+ %S+ (.*)$")
+				if text ~= "" then texts[#texts + 1] = text end
+				changed = Hear(to, text, id) or changed
+				to.db.exchange.players[id].last = reached
+			end
+			return table.concat(texts, ";"), changed
+		end
+		-- A source's text and one item's: TextOf("v", 9310, 2310, "13p") is a vendor on map 1429.
+		function TextOf(letter, from, item, rest)
+			return letter .. Base36(from) .. (rest and "." .. rest or "") .. ":" .. Base36(item)
+		end
+		function Copy(value)
+			if type(value) ~= "table" then return value end
+			local copy = {}
+			for key, inner in pairs(value) do copy[key] = Copy(inner) end
+			return copy
+		end
+		-- Where two values first differ, nil when they are the same.
+		function Differs(one, two, at)
+			if type(one) ~= "table" or type(two) ~= "table" then
+				return one ~= two and ("%s: %s, not %s"):format(at or "", tostring(one), tostring(two)) or nil
+			end
+			for key in pairs(two) do if one[key] == nil then return ("%s.%s is missing"):format(at or "", tostring(key)) end end
+			for key, inner in pairs(one) do
+				local where = Differs(inner, two[key], (at or "") .. "." .. tostring(key))
+				if where then return where end
+			end
+		end
 
 		EventUtil = { ContinueOnAddOnLoaded = function(name, fn) loaded[#loaded + 1] = { name, fn } end }
 		C_AddOns = { GetAddOnMetadata = Metadata }
@@ -110,7 +156,17 @@ describe("simulation", function()
 		geterrorhandler = geterrorhandler or function() return error end
 		dofile(repo .. "/Libs/AceLocale-3.0/AceLocale-3.0.lua")
 		assert(loadfile(repo .. "/Locales/enUS.lua"))("RecipeVacuum", {})
-		C_Timer = { NewTimer = function() return { Cancel = function() end } end, After = function(_, fn) fn() end }
+		-- A wait is over at once, by its own clock: the kit's delayed work asks whether its time has come. One longer than a
+		-- minute never ends here.
+		C_Timer = { NewTimer = function() return { Cancel = function() end } end, After = function(seconds, fn)
+			if seconds > 60 then return end
+			local started = clock
+			clock = clock + seconds
+			fn()
+			clock = started
+		end }
+		C_SocialRestrictions = { IsChatDisabled = function() return true end } -- the specs carry each message themselves
+		RESTRICT_CHAT_MESSAGE_SUPPRESSED = "Chat is disabled."
 		GetTime = function() return clock end
 		UNKNOWN, UNKNOWNOBJECT = "Unknown", "Unknown"
 		RETRIEVING_DATA, RETRIEVING_ITEM_INFO = "Retrieving data", "Retrieving item information"
@@ -157,27 +213,34 @@ describe("simulation", function()
 		end
 		function boot(saved)
 		  RecipeVacuumDB, RecipeVacuumCharDB = nil, nil; loaded = {}; frames = {}
-		  if saved then dofile(saved) end
+		  if type(saved) == "table" then RecipeVacuumDB = saved elseif saved then dofile(saved) end
 		  local ns = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
 		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
-		  ns.FindsChanged, ns.ownFindsChanged = function() end, ns.FindsChanged
+		  ns.redraws = 0
+		  ns.FindsChanged, ns.ownFindsChanged = function() ns.redraws = ns.redraws + 1 end, ns.FindsChanged
 		  for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
+		  ns.frames, Base36 = frames, ns.toolkit.Base36
 		  return ns
+		end
+		-- Logs out and in again: the game writes the save once every handler ran. Returns the new session and the save it read.
+		function relog(ns)
+			for _, frame in ipairs(ns.frames) do if frame.events.PLAYER_LOGOUT then frame.script(frame, "PLAYER_LOGOUT") end end
+			local saved = Copy(ns.db)
+			return boot(Copy(saved)), saved
 		end
 		function count(layer) local r, i = 0, 0 for _, l in pairs(layer.recipes) do r = r + #l end for _, l in pairs(layer.items) do i = i + #l end return r, i end
 	end)
 
 	-- 1. A save brought up to the current schema
-	local a, db, before, beforeRecipes, beforeItems, beforeRevision
-	it("schema is 31", function()
+	local a, db, before, beforeRecipes, beforeItems
+	it("schema is 32", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
-		beforeRevision = before.exchange.revision
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 31, "schema is 31")
+		assert(db.schema == 32, "schema is 32")
 	end)
 	-- Fails if the creature side does not read the name, then Several, then Many, by creature types alone.
 	it("a drop's creature side widens from its name to Several to Many", function()
@@ -254,9 +317,6 @@ describe("simulation", function()
 	it("found kept", function()
 		local r, i = count(db.found)
 		assert(r == beforeRecipes and i == beforeItems, ("found kept (%d recipes, %d items)"):format(r, i))
-	end)
-	it("revision unchanged by migration", function()
-		assert(db.exchange.revision == beforeRevision, "revision unchanged by migration")
 	end)
 	it("objects table created", function()
 		assert(type(db.objects) == "table", "objects table created")
@@ -654,6 +714,22 @@ describe("simulation", function()
 			assert(found and found[1].kind == "trainer" and found[1].npc == 1290, "the new service was not kept")
 			assert(toggles == 0, "the filter was turned again in the same visit")
 		end)
+		-- Fails if a trainer's new skill does not reach friends, or a new price, or nothing new, sends the find again.
+		it("a trainer's find is sent again for its skill, never for its price", function()
+			local skill, cost = GetTrainerServiceSkillReq, GetTrainerServiceCost
+			visit(9090)
+			local found, number = db.found.recipes[9001], db.exchange.last
+			visit(9090)
+			GetTrainerServiceCost = function() return 95 end
+			visit(9090)
+			local same = db.exchange.last
+			GetTrainerServiceSkillReq = function() return "Engineering", 35 end
+			visit(9090)
+			GetTrainerServiceSkillReq, GetTrainerServiceCost = skill, cost
+			assert(found[#found].npc == 9090 and found[#found].cost == 95 and found[#found].skill == 35, "the find was not refreshed")
+			assert(same == number, "a new price sent the find again")
+			assert(db.exchange.last == number + 1, "a new skill was sent " .. db.exchange.last - number .. " times")
+		end)
 		-- Fails if a complete read that finds no learned rows is not kept as done, so every visit toggles the filter (the Deck: 3 passes, 2 visits).
 		it("a read that finds no learned rows is done: a later visit reads nothing", function()
 			toggles = 0
@@ -859,7 +935,7 @@ describe("simulation", function()
 	it("a roll that ends before it is read is still recorded", function()
 		rollLinks[5] = "item:3300"
 		local after = C_Timer.After
-		C_Timer.After = function(_, fn) rollLinks[5] = nil; fn() end
+		C_Timer.After = function(seconds, fn) rollLinks[5] = nil; after(seconds, fn) end
 		noMap(36, function() fire("START_LOOT_ROLL", 5) end)
 		C_Timer.After = after
 		assert(db.found.items[3300] and db.found.items[3300][1].instance == 36, "the roll was lost once its link was gone")
@@ -876,27 +952,21 @@ describe("simulation", function()
 		assert(saved and #saved == 1 and saved[1].instance == 36 and saved[1].zone == nil,
 			"saved in " .. tostring(saved and saved[1].instance) .. ", zone " .. tostring(saved and saved[1].zone))
 	end)
-	-- Fails if a roll with its area read changes an earlier one that had none, so a friend who holds the earlier one counts
-	-- one sighting more than the player; or if the second is announced as a new source.
+	-- Fails if a roll with its area read changes an earlier one that had none, so a friend who holds the earlier one lists
+	-- one roll more than the player; or if the second is announced as a new source.
 	it("a roll with its area leaves an earlier roll without one as a friend holds it", function()
 		local friend = boot(nil)
-		local function Send()
-			local rows = {}
-			for _, row in ipairs(a.share:Since(0, math.huge)) do if row.i == 3320 then rows[#rows + 1] = row end end
-			friend.share:Merge(rows, #rows)
-		end
 		place.area = nil
 		rollLinks[11] = "item:3320"
 		fire("START_LOOT_ROLL", 11)
-		Send()
+		Give(a, friend)
 		place.area = 41
 		local heard = #messages
 		fire("START_LOOT_ROLL", 11)
 		place.area = 40
-		Send()
-		local function Kills(list) local kills = 0 for _, seen in ipairs(list) do kills = kills + (seen.count or 1) end return kills end
-		local mine, theirs = Kills(db.found.items[3320]), Kills(friend.db.shared.items[3320])
-		assert(mine == 2 and theirs == 2, ("the player counts %d, the friend %d"):format(mine, theirs))
+		Give(a, friend)
+		local mine, theirs = #db.found.items[3320], #friend.db.shared.items[3320]
+		assert(mine == 2 and theirs == 2, ("the player holds %d, the friend %d"):format(mine, theirs))
 		assert(#messages == heard, "the second roll was announced: " .. tostring(messages[#messages]))
 	end)
 	it("a roll with no map outside a dungeon records nothing", function()
@@ -1060,7 +1130,6 @@ describe("simulation", function()
 				GetTradeSkillLineForRecipe = function() return 202 end, GetRecipeInfo = function() return nil end }
 			C_Item.IsItemDataCachedByID = function(id) return itemLoaded[id] == true end
 			Item = { CreateFromItemID = function(_, id) return { ContinueOnItemLoad = function(_, fn) loadCallbacks[id] = fn end } end }
-			C_Timer.After = function(_, fn) fn() end
 			C_TooltipInfo.GetItemByID = function(id)
 				itemReads = itemReads + 1
 				local lines = { { leftText = "Name" } }
@@ -1215,21 +1284,16 @@ describe("simulation", function()
 		end)
 	end)
 
-	-- 5. Sharing: every new kind round-trips, re-merge is a no-op
-	local rows, b, bFrames, s, sq, badFaction
-	-- Fails if a find loses its finder's facts, keeps which character found it, or a shared row carries a character.
-	it("a find says its finder, never which character, and never sends one", function()
+	-- 5. Sharing (docs/data.md, "Sharing"): two copies of the addon and the texts between them.
+	local b, s
+	-- Fails if a find loses its finder's facts, or keeps which character found it.
+	it("a find says its finder, never which character", function()
 		local kept
 		for _, o in ipairs(a.db.found.items[1000]) do
 			if o.finderClass then kept = o end
 		end
 		assert(kept and kept.by == nil, "the find keeps no character")
 		assert(kept.finderClass == 1 and kept.finderRace == 7 and kept.finderLevel == 1, "the find says its finder's class, race and level")
-		for _, row in ipairs(a.share:Since(0, math.huge)) do
-			for key, value in pairs(row) do
-				assert(type(value) ~= "table" and not tostring(value):find("^Player%-") and key ~= "by", "a shared row carries no character")
-			end
-		end
 	end)
 	-- Fails if the account's saved table, the file a player sends, holds a character's GUID anywhere.
 	it("the saved table holds no character ID", function()
@@ -1244,174 +1308,205 @@ describe("simulation", function()
 		end
 		assert(clean(a.db), "the saved table holds no character ID")
 	end)
-	it("merge rows", function()
-		rows = a.share:Since(0, math.huge)
-		b = boot(nil)
-		bFrames = frames
-		assert(b.share:Merge(rows, #rows) == true, ("merge %d rows"):format(#rows))
-	end)
-	-- Fails if two reports of one source at the same second leave a finder made of both people's fields.
-	it("a merged finder is one person", function()
-		local warrior, mage = {}, {}
-		for key, value in pairs(rows[1]) do warrior[key], mage[key] = value, value end
-		warrior.wc, warrior.wr, warrior.wl, warrior.wp = 1, 7, 9, "185:75"
-		mage.wc, mage.wr, mage.wl, mage.wp = 8, 7, 60, nil
-		local c = boot(nil)
-		c.share:Merge({ warrior, mage }, 2)
-		local found
-		for _, bucket in pairs(c.db.shared) do
-			for _, observations in pairs(bucket) do
-				for _, o in ipairs(observations) do found = o end
+	-- Fails if a kind of source does not arrive as it was found: its place, the NPC's side and the skill; if a quest known only
+	-- by its finisher arrives as given by that NPC or on that NPC's map; if a find says more than its text here (who found it,
+	-- when, on what build, for what price); or if a player with the same find lists it twice.
+	it("every kind of source arrives as it was found, and says nothing else", function()
+		local NPC, SPOT = { name = "Someone", faction = "Horde", positions = { [1429] = { x = 0.605, y = 0.038, seen = 500 } } }, "13p.czbf"
+		local cases = {
+			{ kind = "trainer", id = 7003, npc = NPC, own = { npc = 9003, skill = 75 }, text = "t6y3." .. SPOT .. ".h:5ej.23", pinned = true },
+			{ kind = "trainer, no skill named", id = 7004, npc = NPC, own = { kind = "trainer", npc = 9004, skill = 0 }, text = "t6y4." .. SPOT .. ".h:5ek",
+				theirs = { kind = "trainer", npc = 9004 }, pinned = true },
+			{ kind = "vendor", id = 1001, npc = NPC, own = { npc = 9005 }, text = "v6y5." .. SPOT .. ".h:rt", pinned = true },
+			{ kind = "vendor nothing was read of", id = 1002, npc = { positions = {} }, own = { kind = "vendor", npc = 9006 }, text = "v6y6...A:ru", faction = "Alliance" },
+			{ kind = "quest, its giver known", id = 1003, npc = NPC, own = { kind = "quest", quest = 77, npc = 9007, map = 1429 },
+				text = "q25." .. SPOT .. ".h.6y7:rv", pinned = true },
+			{ kind = "quest, its giver and finisher known", id = 1004, npc = NPC, own = { kind = "quest", quest = 78, npc = 9008, finisher = 9010, map = 1429 },
+				theirs = { kind = "quest", quest = 78, npc = 9008, map = 1429 }, text = "q26." .. SPOT .. ".h.6y8:rw", pinned = true },
+			{ kind = "quest, only its finisher known", id = 1005, npc = NPC, own = { kind = "quest", quest = 79, finisher = 9009 },
+				text = "e27." .. SPOT .. ".h.6y9:rx", pinned = true },
+			{ kind = "quest, no NPC known", id = 1006, own = { kind = "quest", quest = 80, map = 1429 }, text = "q28.13p..A:ry", faction = "Alliance" },
+			{ kind = "creature drop", id = 1007, npc = { positions = { [1430] = { x = 0.5, y = 0.5, seen = 900 } } },
+				own = { kind = "drop", npc = 9011, map = 1429, x = 0.605, y = 0.038, area = 40 }, text = "d6yb." .. SPOT .. ".A.14:rz",
+				faction = "Alliance", pinned = true },
+			{ kind = "creature drop in a dungeon", id = 1008, npc = { positions = {} }, own = { kind = "drop", npc = 9012, instance = 36 },
+				text = "d6yc...A..10:s0", faction = "Alliance" },
+			{ kind = "object drop", id = 1009, own = { kind = "drop", object = 106318, map = 1429, x = 0.605, y = 0.038, area = 40 },
+				text = "o2a1a." .. SPOT .. ".A.14:s1", faction = "Alliance", pinned = true },
+			{ kind = "container drop", id = 1010, own = { kind = "drop", container = 10456 }, text = "c82g...A:s2", faction = "Alliance" },
+			{ kind = "fishing drop", id = 1011, own = { kind = "drop", fishing = 1429, map = 1429, x = 0.605, y = 0.038 }, text = "f13p..czbf.A:s3",
+				faction = "Alliance", pinned = true },
+			{ kind = "roll", id = 1012, own = { kind = "drop", zone = 1429, map = 1429, area = 40 }, text = "z13p...A.14:s4", faction = "Alliance" },
+			{ kind = "roll in a dungeon", id = 1013, own = { kind = "drop", instance = 36 }, text = "i10...A:s5", faction = "Alliance" },
+		}
+		local wrong = {}
+		for _, case in ipairs(cases) do
+			local mine, theirs, which = boot(nil), boot(nil), case.id > 7000 and "recipes" or "items"
+			local own = Copy(case.own)
+			own.kind = own.kind or case.kind
+			local want = Copy(case.theirs or own)
+			want.faction = case.faction
+			if case.npc then mine.db.npcs[own.npc or own.finisher] = Copy(case.npc) end
+			for field, value in pairs({ faction = "Alliance", seen = 500, build = 71346, interface = 16001, version = "v1", cost = 9, price = 8,
+				limited = true, spellID = 7, choice = true, count = 3, finderClass = 11, finderRace = 4, finderLevel = 60, finderSkills = "185:75" }) do
+				own[field] = value
 			end
+			mine.db.found[which][case.id] = { own }
+			mine.MarkFind(own, which == "recipes" and "recipe" or "item", case.id)
+			local text, changed = Give(mine, theirs)
+			local got = theirs.db.shared[which][case.id]
+			local problem = text ~= case.text and "sent as " .. text or not changed and "the list did not change"
+				or Differs(got, { want }) or theirs.SourceNPC(got[1]) ~= mine.SourceNPC(own) and "another NPC speaks for it"
+			if not problem then
+				local mapID, x, y = theirs.SourcePosition(got[1])
+				if case.pinned and not (mapID == 1429 and x == 0.605 and y == 0.038) then problem = ("pinned at %s, %s, %s"):format(tostring(mapID), tostring(x), tostring(y)) end
+				if own.kind == "drop" and own.npc and next(theirs.db.npcs[own.npc].positions) then problem = "the creature was placed" end
+				theirs.db.found[which][case.id] = { own }
+				theirs.PlayerFaction = function() return "Horde" end -- on whose list the Horde's NPCs stand
+				theirs.db.recipeItems[1] = { case.id }
+				if #(theirs.GetSources({ recipeID = which == "recipes" and case.id or 1 }) or {}) ~= 1 then problem = "listed twice beside the player's own" end
+			end
+			if problem then wrong[#wrong + 1] = case.kind .. ": " .. problem end
 		end
-		local isWarrior = found.finderClass == 1 and found.finderLevel == 9 and found.finderSkills == "185:75"
-		local isMage = found.finderClass == 8 and found.finderLevel == 60 and found.finderSkills == nil
-		assert(isWarrior or isMage, "a merged finder is one person")
+		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
-	it("shared drop kinds intact", function()
+	-- Fails if the finds recorded in play so far do not reach a friend, or if a name crosses between players: each client reads
+	-- its own, in its own language.
+	it("finds made in play reach a friend, without the finder's names", function()
+		b = boot(nil)
+		local _, changed = Give(a, b)
 		s = b.db.shared.items[1000]
 		local kinds = {}
-		for _, o in ipairs(s or {}) do kinds[o.npc and "npc" or o.object and "object" or o.container and "container" or o.fishing and "fishing"] = true end
-		assert(kinds.npc and kinds.object and kinds.container and kinds.fishing, "shared drop kinds intact")
-	end)
-	-- Fails if a name crosses between players: each client reads its own, in its own language.
-	it("a shared object arrives without the sender's name", function()
-		for _, row in ipairs(rows) do assert(row.nm == nil and row.on == nil and row.nl == nil, "a row is sent with no name") end
-		assert(db.objects[106318].name == "Battered Chest" and b.db.objects[106318] and b.db.objects[106318].name == nil,
-			"a shared object arrives without the sender's name")
-	end)
-	it("shared quest intact", function()
-		sq = b.db.shared.items[2000]
-		assert(sq and sq[1].quest == 1199 and sq[1].npc == 4784 and sq[1].finisher == 1444, "shared quest intact")
-	end)
-	it("re-merge changes nothing", function()
-		assert(b.share:Merge(rows, #rows) == false, "re-merge changes nothing")
-	end)
-	-- Fails if the quest giver's own faction is not saved, not shared, or a bad value is accepted.
-	it("NPC faction saved and shared", function()
-		assert(db.npcs[4784].faction == "Alliance" and b.db.npcs[4784].faction == "Alliance", "NPC faction saved and shared")
-		badFaction = CopyTable(rows[1]); badFaction.nf = "Pirates"
+		for _, o in ipairs(s or {}) do kinds[o.npc and "npc" or o.object and "object" or o.container and "container" or o.fishing and "fishing"] = o end
+		assert(changed and kinds.npc and kinds.object and kinds.container and kinds.fishing, "a drop kind did not arrive")
+		assert(db.objects[106318].name == "Battered Chest" and b.SourceInfo(kinds.object) == nil and b.db.npcs[732].name == nil, "a name was sent")
+		assert(db.npcs[4784].faction == "Alliance" and b.db.npcs[4784].faction == "Alliance", "the quest giver's side was not read or did not arrive")
 	end)
 
-	-- Fails if a place or finder sent as one number arrives as another, an older build's plain fields are no longer read, or
-	-- a number that holds no place or finder is taken.
-	it("a place and a finder cross whole, from this build and from older ones", function()
-		local sender, taker = boot(nil), boot(nil)
-		local own = { kind = "drop", npc = 77, map = 1429, x = 0.605, y = 0.038, seen = 500, build = 71346, finderClass = 11,
-			finderRace = 4, finderLevel = 60, finderSkills = "185:75" }
-		sender.db.found.items[1000] = { own }
-		sender.MarkFind(own, "item", 1000)
-		taker.share:Merge(sender.share:Since(0, math.huge), 1)
-		taker.share:Merge({ { k = "drop", i = 1001, n = 78, m = 1429, x = 0.25, y = 0.5, s = 500, wc = 8, wr = 7, wl = 20 } }, 1)
-		local new, old = taker.db.shared.items[1000][1], taker.db.shared.items[1001][1]
-		assert(new.x == 0.605 and new.y == 0.038 and new.finderClass == 11 and new.finderRace == 4 and new.finderLevel == 60,
-			("arrived at %s, %s from %s, %s, %s"):format(tostring(new.x), tostring(new.y), tostring(new.finderClass),
-				tostring(new.finderRace), tostring(new.finderLevel)))
-		assert(old.x == 0.25 and old.y == 0.5 and old.finderClass == 8 and old.finderRace == 7 and old.finderLevel == 20, "an older build's row lost its place or finder")
-		for field, value in pairs({ h = 10002000, w = 20 }) do
-			assert(Rejected(taker, { k = "vendor", i = 1000, n = 6001, m = 1429, [field] = value }), "a bad " .. field .. " was taken")
-		end
+	-- Fails if a text heard again redraws the list or is taken for another find, or if one that only fills or corrects a detail
+	-- loses what was known, does not count as a change, or mixes two spots into one nobody stood at.
+	it("a repeated text changes nothing, and a later one fills and corrects without losing detail", function()
+		local c, redraws = boot(nil), 0
+		c.FindsChanged = function() redraws = redraws + 1 end
+		local trainer = "t6y1.13p.czbf.a:5eh"
+		assert(Hear(c, trainer .. ".23") and redraws == 1, "a new find did not redraw once")
+		local held = Copy(c.db.shared)
+		c.touched.recipes[7001] = nil
+		assert(not Hear(c, trainer .. ".23") and redraws == 1 and not c.touched.recipes[7001] and not Differs(c.db.shared, held), "a repeated text changed the list")
+		assert(not Hear(c, "t6y1:5eh", "other") and not Differs(c.db.shared, held), "a text with less in it lost what was known")
+		assert(Hear(c, trainer .. ".28") and redraws == 2 and c.touched.recipes[7001] and c.db.shared.recipes[7001][1].skill == 80, "a new skill was not taken")
+		assert(Hear(c, "t6y1.13p.5k.a:5eh.28") and redraws == 3 and c.db.npcs[9001].positions[1429].y == 0.2, "a moved trainer did not redraw")
+		Hear(c, "e27.13p.czbf.h.6y9:rx")
+		assert(Hear(c, "q27.13q.czbf.h.6y7:rx") and Hear(c, "e27.13p.czbf.h.6y9:rx") == false, "a quest's giver was not taken, or taken back")
+		local errand = c.db.shared.items[1005]
+		local where = Differs(errand, { { kind = "quest", quest = 79, npc = 9007, finisher = 9009, map = 1430 } })
+		assert(not where, "the joined quest differs at " .. tostring(where))
+		Hear(c, "d25.13p.5k:rs"); Hear(c, "d25.13p.4ah4:rs")
+		local drop = c.db.shared.items[1000]
+		assert(#drop == 1 and drop[1].x == 0.2 and drop[1].y == 0, ("the drop is at %s, %s"):format(tostring(drop[1].x), tostring(drop[1].y)))
 	end)
 
-	-- Fails if two players' reports of one source are mixed, an older or later unfriended report takes a newer one's place,
-	-- or a report goes out or redraws the list.
-	it("each player's report of a source is kept apart", function()
-		local c = boot(nil)
-		local function Hear(id, friend, seen, price, version)
-			local row = { k = "vendor", i = 1000, n = 6001, s = seen, b = 71346, p = price, v = version }
-			return (c.share:Merge({ row }, 1, nil, { id = id, friend = friend, at = now }))
-		end
-		Hear("A", true, 500, 100, "v1")
-		Hear("B", false, 400, 90, "v2")
-		assert(Hear("A", false, 450, 80, "v0") == false, "an older report changed the list")
-		local source = c.db.shared.items[1000][1]
-		local one, other = source.reports.A, source.reports.B
-		assert(one.friend and one.seen == 500 and one.price == 100 and one.version == "v1" and one.build == 71346, "A's report is not as A last gave it")
-		assert(not other.friend and other.price == 90 and other.version == "v2" and source.price == 100, "B's report is mixed with A's")
-		Hear("B", false, 600, 100)
-		assert(source.reports.B.seen == 600 and source.reports.B.version == nil, "B's newer report did not replace B's older one")
-		assert(#c.share:Since(0, math.huge) == 0, "a received find was sent on")
-		assert(Rejected(c, { k = "vendor", i = 1000, n = 6001, v = ("9"):rep(40) }), "an overlong version was taken")
-	end)
 
 	-- Fails if what a peer said of an NPC's place or faction goes out again as this account's own find, or the account's own
 	-- reading, even an older one, does not take over.
 	it("a find of our own never sends a peer's position or faction", function()
 		local c = boot(nil)
-		local row = { k = "vendor", i = 1000, n = 6001, nf = "Horde", m = 1429, x = 0.25, y = 0.5, s = GetServerTime() - 10 }
-		assert(c.share:Merge({ row }, 1), "the peer's row was not taken")
+		assert(Hear(c, "v4mp.13p.5dhu.h:rs"), "the peer's text was not taken")
 		local kept = c.db.npcs[6001].positions[1429]
-		assert(kept.x == 0.25 and c.db.npcs[6001].faction == "Horde", "the peer's place and faction are not kept to show")
-		local newer = CopyTable(row)
-		newer.x, newer.s = 0.35, row.s + 5
-		c.share:Merge({ newer }, 1)
-		c.share:Merge({ row }, 1)
-		assert(c.db.npcs[6001].positions[1429].x == 0.35, "a peer's newer place did not replace an unverified one")
-		local own = { kind = "vendor", npc = 6001, seen = row.s - 10 }
+		assert(kept.x == 0.25 and kept.y == 0.52 and c.db.npcs[6001].faction == "Horde", ("the peer's word shows as %s, %s"):format(kept.x, kept.y))
+		local own = { kind = "vendor", npc = 6001, seen = 400 }
 		c.db.found.items[1000] = { own }
-		c.MarkFind(own, "item", 1000)
-		local sent = c.share:Since(0, math.huge)[1]
-		assert(sent.n == 6001 and sent.m == nil and sent.h == nil and sent.nf == nil, "a peer's word was sent as ours")
-		c.NoteNPC(c.db.npcs, 6001, nil, 1429, 0.75, 0.5, own.seen)
+		assert(c.FindText(own, 1000) == "v4mp:rs", "a peer's word was sent as ours: " .. c.FindText(own, 1000))
+		c.NoteNPC(c.db.npcs, 6001, nil, 1429, 0.605, 0.038, own.seen)
 		c.NoteNPCFaction(6001, "Horde")
-		sent = c.share:Since(0, math.huge)[1]
-		assert(sent.m == 1429 and sent.h == 7500500 and sent.nf == "Horde", "our own reading was not sent")
-		newer.s = GetServerTime()
-		c.share:Merge({ newer }, 1)
-		assert(c.db.npcs[6001].positions[1429].x == 0.75, "a peer's place replaced our own reading")
+		assert(c.FindText(own, 1000) == "v4mp.13p.czbf.h:rs", "our own reading was not sent: " .. c.FindText(own, 1000))
+		Hear(c, "v4mp.13p.5dhu.a:rs")
+		assert(c.db.npcs[6001].positions[1429].x == 0.605 and c.db.npcs[6001].faction == "Horde", "a peer's word replaced our own reading")
 	end)
 
-	-- A name is the client's own reading: a peer's is never shown, in any language, and the source shows as an
-	-- unnamed one does until the client's own, asked for by ID, arrives. Objects have no such lookup. Older
-	-- builds send names (nm, on) and one unreleased build their language (nl): such rows are still taken.
-	it("a name is shown only when this client read it in its language; a peer's never is", function()
-		local templates = {}
-		for _, row in ipairs(rows) do
-			local kind = row.k == "drop" and (row.o and "object" or row.n and "npc")
-			if kind then templates[kind] = templates[kind] or row end
+	-- Fails if friends' finds or what only they told is saved beside their texts; if the next login makes another list of the
+	-- texts, draws it once a slice of them, or says or counts them as news; or if logging out costs the player an NPC of an own
+	-- find, met before or after a friend told of it.
+	it("logging out saves friends' finds only as their texts, and the next login makes the same list once", function()
+		local run, time = boot(nil), now
+		run.db.npcs[10], run.db.found.items[1100] = { positions = {} }, { { kind = "drop", npc = 10, instance = 36, seen = now } }
+		Hear(run, "da.....10:uk;vb.13p.czbf.h:ul", "one")
+		Hear(run, "vb.13p.czbf.h:ul;vc.13p.czbf.h:um;t6y1.13p.czbf.a:5eh.23", "one")
+		run.NoteVisit({ npcID = 12, name = "Met Since", mapID = 1430, x = 0.3, y = 0.4, seen = now })
+		run.db.found.items[1102] = { { kind = "vendor", npc = 12, faction = "Alliance", seen = now } }
+		for index = 1, 50 do Hear(run, TextOf("v", 5000 + index, 1200, "13p.czbf.a"), "one") end
+		now = now + 5
+		Hear(run, "t6y1.13q.5dhu.a:5eh.28;e27.13p.czbf.h.6y9:rx", "other")
+		local shared, waiting = Copy(run.db.shared), Copy(run.db.pendingItems)
+		local after, saved = relog(run)
+		now = time
+		assert(saved.shared == nil and saved.npcs[11] == nil and saved.npcs[5001] == nil, "what only friends told was saved")
+		assert(not Differs(saved.npcs[10], { positions = {} }), "an own find's NPC with nothing read was lost")
+		local met = saved.npcs[12]
+		assert(met and met.name == "Met Since" and met.positions[1430].x == 0.3 and not met.positions[1429] and not met.faction, "the NPC met since was changed")
+		local where = Differs(after.db.shared, shared) or Differs(after.db.pendingItems, waiting)
+		assert(not where, "the next login differs at " .. tostring(where))
+		for _, id in ipairs({ 1101, 1200, 1005 }) do
+			local mapID, x = after.SourcePosition(after.db.shared.items[id][1])
+			assert(mapID == 1429 and x == 0.605, ("item %d is pinned at %s, %s"):format(id, tostring(mapID), tostring(x)))
 		end
+		assert(after.redraws == 1 and after.share:News() == 0, ("drawn %d times"):format(after.redraws))
+	end)
+	-- Fails if the file a player sends loses a field of an own find or the place of a quest known only by its finisher, or
+	-- holds a friend's find.
+	it("an export holds every own find whole, and no friend's", function()
+		local run, sent = boot(nil), nil
+		run.db.npcs[9009] = { faction = "Horde", positions = { [1429] = { x = 0.605, y = 0.038, seen = 500 } } }
+		run.db.found.items[1005] = { { kind = "quest", quest = 79, finisher = 9009, faction = "Horde", seen = 500, build = 71346, version = "v1",
+			choice = true, giverItem = 6, finderClass = 11, finderRace = 4, finderLevel = 60, finderSkills = "185:75", rev = 3 } }
+		run.db.found.recipes[7003] = { { kind = "trainer", npc = 9003, skill = 75, cost = 9, seen = 400, rev = 1 } }
+		run.db.found.items[1010] = { { kind = "drop", container = 10456, seen = 600, count = 2, rev = 2 } }
+		Hear(run, "v5:rs")
+		C_EncodingUtil = { SerializeJSON = function(value) sent = value return "" end }
+		run.toolkit.ShowText = function() end
+		run.ExportFinds()
+		C_EncodingUtil = nil
+		local where = Differs(sent, { format = "RecipeVacuum", version = 3, exportBuild = 71037, locale = "enUS", observations = {
+			{ k = "trainer", r = 7003, n = 9003, sk = 75, c = 9, s = 400 },
+			{ k = "drop", i = 1010, ci = 10456, s = 600, cn = 2 },
+			{ k = "quest", i = 1005, q = 79, fn = 9009, nf = "Horde", m = 1429, x = 0.605, y = 0.038, f = "Horde", s = 500, b = 71346, v = "v1",
+				ch = true, gi = 6, wc = 11, wr = 4, wl = 60 } } })
+		assert(not where, tostring(where))
+	end)
+	-- A name is the client's own reading: the source shows as an unnamed one does until the client's own, asked for by ID,
+	-- arrives. Objects have no such lookup.
+	it("a name is shown only when this client read it in its language", function()
 		local cases = {
-			{ case = "a peer's name in this language", id = 5001, wire = "Defias Guard", nl = "enUS" },
-			{ case = "a peer's name in another language", id = 5002, wire = "Defias-Wache", nl = "deDE" },
-			{ case = "a peer's name in an unsaid language", id = 5003, wire = "Defias Guard" },
-			{ case = "no name from the peer, looked up", id = 5004, answer = "Defias Watcher", shown = "Defias Watcher" },
-			{ case = "a peer's name in another language, looked up", id = 5005, wire = "Defias-Wache", nl = "deDE", answer = "Defias Guard",
-				shown = "Defias Guard" },
-			{ case = "a name read here", id = 5006, own = "Murloc Lurker", wire = "Other", nl = "enUS", answer = "Looked up", shown = "Murloc Lurker" },
-			{ case = "a name read here in another language, looked up", id = 5007, own = "Murloc-Lauerer", locale = "deDE",
+			{ case = "never read here", id = 5003 },
+			{ case = "looked up", id = 5004, answer = "Defias Watcher", shown = "Defias Watcher" },
+			{ case = "read here", id = 5006, own = "Murloc Lurker", answer = "Looked up", shown = "Murloc Lurker" },
+			{ case = "read here in another language, looked up", id = 5007, own = "Murloc-Lauerer", locale = "deDE",
 				answer = "Murloc Lurker", shown = "Murloc Lurker" },
-			{ case = "an object's name in another language", id = 5008, object = true, wire = "Truhe", nl = "deDE" },
-			{ case = "an object's name in this language", id = 5009, object = true, wire = "Chest", nl = "enUS" },
+			{ case = "an object", id = 5009, object = true },
 		}
-		local c, answers, batch = boot(nil), {}, {}
+		local c, answers = boot(nil), {}
 		C_TooltipInfo.GetHyperlink = function(link)
 			local text = answers[tonumber(link:match("%-(%d+)%-0000000000$"))]
 			return text and { lines = { { leftText = text } } }
 		end
+		local asked, answer = 0, C_TooltipInfo.GetHyperlink
+		C_TooltipInfo.GetHyperlink = function(link) asked = asked + 1; return answer(link) end
 		for _, case in ipairs(cases) do
 			answers[case.id] = case.answer
 			if case.own then
 				c.NoteNPC(c.db.npcs, case.id, case.own)
 				c.db.npcs[case.id].locale = case.locale or c.db.npcs[case.id].locale
 			end
-			local row = CopyTable(templates[case.object and "object" or "npc"])
-			if case.object then row.o, row.on = case.id, case.wire else row.n, row.nm = case.id, case.wire end
-			row.nl = case.nl
-			batch[#batch + 1] = row
+			Hear(c, TextOf(case.object and "o" or "d", case.id, 1000, "13p"))
 		end
-		local asked, answer = 0, C_TooltipInfo.GetHyperlink
-		C_TooltipInfo.GetHyperlink = function(link) asked = asked + 1; return answer(link) end
-		c.share:Merge(batch, #batch)
-		-- Nothing is asked for at the merge: a friend's whole collection would be hundreds of asks. A source is asked
+		-- Nothing is asked for as the texts are read: a friend's whole list would be hundreds of asks. A source is asked
 		-- for when a player is shown it, so each is shown once, then read.
 		local function Shown(case)
-			local template, shown, found = templates[case.object and "object" or "npc"], nil, false
-			for _, observation in ipairs(c.db.shared.items[template.i]) do
-				if (case.object and observation.object or observation.npc) == case.id then shown, found = c.SourceInfo(observation), true end
+			for _, observation in ipairs(c.db.shared.items[1000]) do
+				if (observation.object or observation.npc) == case.id then return c.SourceInfo(observation), true end
 			end
-			return shown, found
 		end
-		assert(asked == 0, "the merge asked for " .. asked .. " names")
+		assert(asked == 0, "reading the texts asked for " .. asked .. " names")
 		for _, case in ipairs(cases) do Shown(case) end
 		C_TooltipInfo.GetHyperlink = function() end
 		for _, case in ipairs(cases) do
@@ -1424,8 +1519,8 @@ describe("simulation", function()
 	-- creature in another subzone merges into one sighting; or if the scope labels or Show Map rules
 	-- stop following the thresholds (one creature; 2 creatures in one zone; 3 zones).
 	describe("drop places and scope", function()
-		local d, lf, firstRevision, seen, kill
-		it("a repeat drop counts without a new revision", function()
+		local d, lf, firstNumber, seen, kill
+		it("a repeat drop counts without being sent again", function()
 			d = boot(nil)
 			d.options.selfFound = true -- the option's default, which the stubbed settings page does not set
 			for _, f in ipairs(frames) do if f.events.LOOT_READY then lf = f end end
@@ -1436,10 +1531,10 @@ describe("simulation", function()
 				lf.script(lf, "LOOT_READY"); lf.script(lf, "LOOT_CLOSED")
 			end
 			kill("Creature-0-1-0-1-900-A", 41)
-			firstRevision = d.db.exchange.revision
+			firstNumber = d.db.exchange.last
 			kill("Creature-0-1-0-1-900-A", 41)
-			-- Fails if each repeat kill adds a revision: a farming session would grow every reply by one row a kill.
-			assert(d.db.exchange.revision == firstRevision, "a repeat drop counts without a new revision")
+			-- Fails if each repeat kill is sent again: friends would save one more text a kill.
+			assert(d.db.exchange.last == firstNumber, "a repeat drop counts without being sent again")
 		end)
 		it("a drop keeps its subzone, its own spot and a count", function()
 			seen = d.db.found.items[2000]
@@ -1614,16 +1709,7 @@ describe("simulation", function()
 		end)
 		-- A boss's fight name, held inside (above), against what the lookups outside find. Each instance here is its own boot.
 		local function bootRun(saved)
-			local ns
-			if saved then
-				RecipeVacuumDB, loaded, frames = saved, {}, {}
-				ns = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
-				for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
-				ns.SourcesChanged, ns.FindsChanged = function() end, function() end
-				for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-			else
-				ns = boot(nil)
-			end
+			local ns = boot(saved)
 			ns.options.selfFound = true
 			local frame
 			for _, f in ipairs(frames) do if f.events.LOOT_READY then frame = f end end
@@ -1855,10 +1941,10 @@ describe("simulation", function()
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
 		end)
-		-- Fails if a visit that finds nothing new stays unsent after an update, or goes out again on every visit; or if a vendor
+		-- Fails if a visit that finds nothing a friend is told goes out again; or if a vendor
 		-- counts as read from an empty or half-loaded window, not at all once its recipe is gone, or under
 		-- another filter's read; or if a recipe back after a whole read without it keeps no word of that.
-		it("a vendor's revisit goes out once per version, and only a whole read is noted", function()
+		it("a vendor's revisit is not sent again, and only a whole read is noted", function()
 			local run = bootRun()
 			local visit
 			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
@@ -1872,15 +1958,14 @@ describe("simulation", function()
 				target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
 				visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
 				target.npc, target.npcname = nil, nil
-				return run.db.exchange.revision
+				return run.db.exchange.last
 			end
 			local first = Visit()
 			local source, vendor = run.db.found.items[2160][1], run.db.npcs[951]
+			source.version, source.interface, source.build = "older", 16000, 1
+			shown = { price = 90, numAvailable = 3 }
 			local again = Visit()
-			source.version = "older"
-			local updated = Visit()
-			source.interface = 16000
-			local patched = Visit()
+			local kept = source.price == 90 and source.limited and source.version == run.VERSION and source.interface == run.INTERFACE
 			local read = vendor.reads[1].seen
 			shown = nil; Visit()
 			shown, items = { price = 100, numAvailable = -1 }, {}; Visit()
@@ -1893,11 +1978,53 @@ describe("simulation", function()
 			local missed = at
 			items = { 2160 }; Visit()
 			GetServerTime, GetMerchantFilter = realTime, realFilter
-			assert(again == first and updated == first + 1 and patched == first + 2,
-				("revisions %d, %d, %d, %d"):format(first, again, updated, patched))
+			assert(kept, "a later visit did not refresh the find")
+			assert(again == first, "a new price, stock, version or build sent the find again")
 			assert(partial == read, "a window not read whole was noted")
 			assert(other > read and absent and vendor.reads[1].seen == at, "a whole read without the recipe was not noted by its filter")
 			assert(steady == nil and source.missed == missed, "missed is " .. tostring(source.missed))
+		end)
+		-- Fails if a find is not sent again, once, for each thing a friend is told that changed, or is for anything else.
+		it("a find is sent again once for each change a friend is told of", function()
+			local run, event = bootRun()
+			local player, spotX, area = "Alliance", 0.5, place.area
+			place.area = 40
+			local faction, position = UnitFactionGroup, C_Map.GetPlayerMapPosition
+			UnitFactionGroup = function(unit) return unit == "player" and player or nil end
+			C_Map.GetPlayerMapPosition = function() return { GetXY = function() return spotX, 0.25 end } end
+			local function Quest(step, npc)
+				target.questnpc, quest = "Creature-0-1-1-1-" .. npc .. "-D", { id = 1300, rewards = { 2170 }, choices = {} }
+				event("QUEST_" .. step)
+			end
+			local function Loot()
+				target.target, loot = "Creature-0-1-0-1-960-L", { { type = 1, link = "item:2171", sources = { "Creature-0-1-0-1-960-L", 1 } } }
+				event("LOOT_READY"); event("LOOT_CLOSED")
+			end
+			local steps = {
+				{ "a quest first seen at its turn-in", 1, function() Quest("COMPLETE", 961) end, "e104.13p.aqdq.A.qp:1oa" },
+				{ "the same turn-in", 0, function() Quest("COMPLETE", 961) end },
+				{ "its finisher", 1, function() Quest("COMPLETE", 962) end, "e104.13p.aqdq.A.qq:1oa" },
+				{ "its giver", 1, function() Quest("DETAIL", 963) end, "q104.13p.aqdq.A.qr:1oa" },
+				{ "its finisher, once the giver is known", 0, function() Quest("COMPLETE", 961) end },
+				{ "another giver", 1, function() Quest("DETAIL", 964) end, "q104.13p.aqdq.A.qs:1oa" },
+				{ "a visitor of the other faction", 1, function() player = "Horde"; Quest("DETAIL", 964) end, "q104.13p.aqdq.H.qs:1oa" },
+				{ "a drop", 1, function() Loot() end, "dqo.13p.aqdq.H.14:1ob" },
+				{ "the same drop there", 0, function() Loot() end },
+				{ "the same drop a step away", 1, function() spotX = 0.6; Loot() end, "dqo.13p.cvma.H.14:1ob" },
+			}
+			local wrong = {}
+			run.db.exchange.last = now -- so each find sent is the next number
+			for _, step in ipairs(steps) do
+				local number = run.db.exchange.last
+				step[3]()
+				local sent = run.db.exchange.last - number
+				local bucket = step[4] and step[4]:sub(1, 1) == "d" and 2171 or 2170
+				local text = run.FindText(run.db.found.items[bucket][1], bucket)
+				if sent ~= step[2] or step[4] and text ~= step[4] then wrong[#wrong + 1] = ("%s: sent %d times, %s"):format(step[1], sent, text) end
+			end
+			place.area = area
+			UnitFactionGroup, C_Map.GetPlayerMapPosition, target.questnpc, target.target = faction, position, nil, nil
+			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if a friend who holds a vendor's find never gets the place or faction the player reads on a later visit; if the
 		-- friend's list is not drawn again for it; or if a visit that moves the player a step sends the find again.
@@ -1911,7 +2038,7 @@ describe("simulation", function()
 			local realTime, realPlace, at, spot = GetServerTime, C_Map.GetPlayerMapPosition, now, nil
 			GetServerTime = function() return at end
 			C_Map.GetPlayerMapPosition = function() return spot and { GetXY = function() return spot, 0.25 end } end
-			local sent, redraws = 0, 0
+			local redraws = 0
 			run.FindsChanged = function() redraws = redraws + 1 end
 			local function Visit(x, faction)
 				at, spot = at + 10, x
@@ -1921,41 +2048,32 @@ describe("simulation", function()
 				visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
 				target.npc, target.npcname = nil, nil
 				UnitFactionGroup = realFaction
-				local out = run.share:Since(sent, math.huge)
-				sent = run.db.exchange.revision
-				return #out, #out > 0 and friend.share:Merge(out, 1) or false
+				return Give(run, friend)
 			end
 			local ok, err = pcall(function()
 				Visit(nil, nil)
 				assert(next(friend.db.npcs[952].positions) == nil, "the first visit gave a place")
 				local drawnBefore = redraws
-				local sentRows, drawn = Visit(0.5, nil)
+				local sent, drawn = Visit(0.5, nil)
 				assert(redraws == drawnBefore + 1, "the player's own list was drawn " .. redraws - drawnBefore .. " times for the place")
-				assert(sentRows == 1 and drawn and friend.db.npcs[952].positions[1429].x == 0.5, "the place did not reach the friend")
-				sentRows, drawn = Visit(0.5, "Alliance")
-				assert(sentRows == 1 and drawn and friend.db.npcs[952].faction == "Alliance", "the faction did not reach the friend")
-				assert(Visit(0.501, "Alliance") == 0, "a step to the side sent the find again")
+				assert(sent ~= "" and drawn and friend.db.npcs[952].positions[1429].x == 0.5, "the place did not reach the friend")
+				sent, drawn = Visit(0.5, "Alliance")
+				assert(sent ~= "" and drawn and friend.db.npcs[952].faction == "Alliance", "the faction did not reach the friend")
+				assert(Visit(0.501, "Alliance") == "", "a step to the side sent the find again")
 			end)
 			GetServerTime, C_Map.GetPlayerMapPosition = realTime, realPlace
 			assert(ok, err)
 		end)
-		-- Fails if friends' words on an NPC's faction settle by the order they arrive, or hide a vendor the player's own side
-		-- has bought from.
-		it("friends' factions for an NPC settle by the newest sighting, and never hide the player's own source", function()
-			local function Row(faction, at) return { k = "vendor", i = 2162, n = 953, nf = faction, s = at } end
-			for _, case in ipairs({
-				{ name = "newest last", rows = { Row("Alliance", now - 20), Row("Horde", now - 10) } },
-				{ name = "newest first", rows = { Row("Horde", now - 10), Row("Alliance", now - 20) } },
-				{ name = "the same second", rows = { Row("Horde", now - 10), Row("Alliance", now - 10) } },
-				{ name = "the same second, the other order", rows = { Row("Alliance", now - 10), Row("Horde", now - 10) } },
-			}) do
-				local run = boot(nil)
-				for _, row in ipairs(case.rows) do run.share:Merge({ row }, 1) end
-				assert(run.db.npcs[953].faction == "Horde", case.name .. ": " .. tostring(run.db.npcs[953].faction))
-				assert(#run.GetItemSources(2162) == 0, case.name .. ": the other faction's vendor is a source")
-				run.db.found.items[2162] = { { kind = "vendor", npc = 953, faction = "Alliance", seen = now } }
-				assert(#run.GetItemSources(2162) == 1, case.name .. ": the player's own source is hidden")
-			end
+		-- Fails if the friend read last does not settle an NPC's faction, or friends' word of it hides a vendor the player's own
+		-- side has bought from.
+		it("friends' word of an NPC's faction settles by the last read, and never hides the player's own source", function()
+			local run = boot(nil)
+			Hear(run, TextOf("v", 953, 2162, "..a"), "one")
+			assert(#run.GetItemSources(2162) == 1, "this faction's vendor is no source")
+			assert(Hear(run, TextOf("v", 953, 2162, "..h"), "other") and run.touched.npcs[953], "the other word was not taken")
+			assert(run.db.npcs[953].faction == "Horde" and #run.GetItemSources(2162) == 0, "the other faction's vendor is a source")
+			run.db.found.items[2162] = { { kind = "vendor", npc = 953, faction = "Alliance", seen = now } }
+			assert(#run.GetItemSources(2162) == 1, "the player's own source is hidden")
 		end)
 		-- Fails if what only a friend read of an NPC changes the player's own source at Self Found: a place pins it, a faction
 		-- takes it out, or a giver's takes the pin from the finisher; or if Friends does not show the place at once.
@@ -1969,9 +2087,8 @@ describe("simulation", function()
 			run.db.npcs[954] = { name = "Own Vendor", positions = {} }
 			run.db.npcs[956] = { name = "Own Finisher", positions = { [1429] = { x = 0.1, y = 0.1, seen = now } } }
 			run.db.found.items[2163] = { own }
-			run.share:Merge({ { k = "vendor", i = 2164, n = 954, nf = "Horde", m = 1429, x = 0.5, y = 0.25, s = now },
-				{ k = "quest", i = 2164, q = 78, n = 955, m = 1429, x = 0.7, y = 0.7, s = now } }, 2)
-			assert(run.db.npcs[954].faction == "Horde" and run.db.npcs[955], "the friend's rows were not kept")
+			Hear(run, TextOf("v", 954, 2164, "13p.czbf.h") .. ";" .. TextOf("q", 78, 2164, "13p.czbf..qj"))
+			assert(run.db.npcs[954].faction == "Horde" and run.db.npcs[955], "the friend's finds were not kept")
 			assert(run.SourcePosition(own) == nil, "the friend's place pins the player's own vendor")
 			assert(#run.GetItemSources(2163) == 1, "the friend's faction hides the player's own vendor")
 			assert(run.QuestNPC(errand) == 956, "the giver only a friend read is the quest's pin")
@@ -1992,11 +2109,17 @@ describe("simulation", function()
 			local friend = boot(nil)
 			friend.options.sourceLevel = friend.LEVEL.FRIENDS
 			errand.npc = nil
+			run.db.found.items[2163] = { errand }
 			run.MarkFind(errand, "item", 2163)
-			friend.share:Merge(run.share:Since(0, math.huge), 2)
+			Give(run, friend)
 			local held, got = friend.db.npcs[956], friend.db.shared.items[2163][1]
 			assert(held and held.faction == "Horde" and held.positions[1429] and held.positions[1429].x == 0.1, "the finisher arrived with no place or faction")
-			assert(friend.IsOtherFactionNPC(got) and got.map == nil, "the finisher's zone was kept as the quest's, map " .. tostring(got.map))
+			assert(friend.IsOtherFactionNPC(got) and got.map == nil and got.npc == nil and got.finisher == 956,
+				("arrived given by %s on map %s, finished by %s"):format(tostring(got.npc), tostring(got.map), tostring(got.finisher)))
+			-- Read again by another of the player's characters, its finisher has a place on another map: news to the friend.
+			local number = run.db.exchange.last
+			assert(run.NoteVisit({ npcID = 956, mapID = 1430, x = 0.3, y = 0.3, seen = now + 5 }) and run.db.exchange.last > number,
+				"a finisher's new place was not sent")
 		end)
 		-- Fails if a friend's record the list hides, the same quest from the other faction's giver, silences the player's own.
 		it("a quest a friend recorded from the other faction's giver is still said", function()
@@ -2159,19 +2282,13 @@ describe("simulation", function()
 			t.heard("CHAT_MSG_PARTY", "|Henchant:7390|h[Gizmo]|h", "Someone-Realm")
 			run.scanned = { [2390] = 7391 }
 			run.ResetRecipeItems()
-			run.share:Merge({ { k = "vendor", i = 2390, n = 9390 } }, 1)
+			Hear(run, TextOf("v", 9390, 2390))
 			t.transition()
 			local said = t.said()
 			GetProfessions, GetProfessionInfo, C_TradeSkillUI.GetTradeSkillLineForRecipe = professions, professionInfo, lineOf
 			EndRuns()
 			assert(Lines(said) == "1 recipe heard from your group! | Analysis complete! 1 source identified in Instance36! | "
 				.. "Signal received! 1 source siphoned from friends!", "said " .. Lines(said))
-		end)
-		it("a shared drop carries its subzone, its own spot and its count", function()
-			local sent = d.share:Since(0, math.huge)
-			local wired
-			for _, row in ipairs(sent) do if row.i == 2000 and row.n == 900 and row.a == 41 then wired = row end end
-			assert(wired and wired.cn == 2 and math.floor(wired.h / 10000) == 500 and wired.m == 1429, "a shared drop carries its subzone, its own spot and its count")
 		end)
 		-- Fails if one's own copy of a drop with no spot hides a friend's copy that has one: Show on Map gets nothing.
 		it("the same drop seen twice shows the copy with a spot", function()
@@ -2182,109 +2299,45 @@ describe("simulation", function()
 			place.area, place.instance = 40, nil
 		end)
 	end)
-	-- Fails if one bad row makes the whole batch refused: the same batch is refused again on every ask, and
-	-- nothing more arrives from that player.
-	it("a bad row is dropped and the rest of its batch still merges", function()
-		local m = boot(nil)
-		local changed, skipped = m.share:Merge({ { k = "vendor", i = 1000, n = 1, a = 5 }, { k = "vendor", i = 1000, n = 2 } }, 2)
-		local vendors = {}
-		for _, o in ipairs(m.db.shared.items[1000] or {}) do vendors[o.npc] = true end
-		assert(changed == true and skipped == 1
-			and vendors[2] and not vendors[1], "a bad row is dropped and the rest of its batch still merges")
-	end)
-	-- Fails if a row of a kind a newer version adds makes an older version refuse the whole batch, which would
-	-- stop every later find from that player arriving.
-	it("a row of an unknown kind is skipped and the rest merge", function()
-		local m = boot(nil)
-		local merged = m.share:Merge({ { k = "rank", r = 3464, n = 1, s = 500 },
-			{ k = "vendor", i = 1000, n = 4, m = 1429, x = 0.5, y = 0.5, s = 500 } }, 2)
-		assert(merged == true and m.db.shared.items[1000] ~= nil
-			and m.db.shared.recipes[3464] == nil, "a row of an unknown kind is skipped and the rest merge")
-	end)
-	-- Fails if a peer's row keeps a map its kind never holds: own trainer and vendor rows have none (Record.lua, Save), and
-	-- the row's m is only their NPC's position; drops and quests keep theirs.
-	it("a shared row keeps a map only for a kind that holds one", function()
-		local m = boot(nil)
-		m.share:Merge({ { k = "trainer", r = 7003, n = 9003, m = 1429, x = 0.5, y = 0.5, s = 500 },
-			{ k = "vendor", i = 1001, n = 9004, m = 1429, x = 0.5, y = 0.5, s = 500 },
-			{ k = "quest", i = 1002, q = 9005, m = 1429, s = 500 },
-			{ k = "drop", i = 1003, n = 9006, m = 1429, x = 0.5, y = 0.5, s = 500 } }, 4)
-		local shared, wrong = m.db.shared, {}
-		for _, case in ipairs({ { "trainer", shared.recipes[7003], nil }, { "vendor", shared.items[1001], nil },
-			{ "quest", shared.items[1002], 1429 }, { "drop", shared.items[1003], 1429 } }) do
-			local observation = case[2] and case[2][1]
-			if not observation or observation.map ~= case[3] or (observation.at and observation.at.map ~= nil) ~= (case[3] ~= nil) then
-				wrong[#wrong + 1] = ("%s: map %s"):format(case[1], tostring(observation and observation.map))
-			end
+	-- Fails if a text a friend's changed or newer addon could send raises an error, stores or marks anything, or costs the good
+	-- finds beside it.
+	it("a bad text changes nothing, and the finds beside it are taken", function()
+		local huge = ("z"):rep(200)
+		local bad = {
+			["no kind"] = "1:rs", ["an unknown kind"] = "r5:rs", ["a capital kind"] = "V5:rs", ["no ID"] = "v:rs", ["ID 0"] = "v0:rs",
+			["an ID past every ID"] = "vzzzzzzz:rs", ["a huge ID"] = "v" .. huge .. ":rs", ["an ID that is no number"] = "v5-5:rs",
+			["an unknown map"] = "v5.lflr:rs", ["an unknown fishing zone"] = "flflr:rs", ["an unknown roll zone"] = "zlflr:rs",
+			["a place with no map"] = "v5..czbf:rs", ["a place off the map"] = "v5.13p.lh61:rs", ["place 0"] = "v5.13p.0:rs",
+			["an unknown side"] = "v5...x:rs", ["a finder of no side"] = "v5...N:rs", ["a long side"] = "v5...aa:rs",
+			["an area at a vendor"] = "v5....14:rs", ["a dungeon at a vendor"] = "v5.....10:rs", ["a dungeon at a quest"] = "q5.....10:rs",
+			["a second dungeon"] = "i10.....10:rs", ["a second map"] = "f13p.13p:rs", ["a finisher's quest without one"] = "e5:rs",
+			["a field too many"] = "v5......1:rs", ["a hundred fields"] = "v5" .. ("."):rep(100) .. ":rs",
+			["no recipe item"] = "v5:ll", ["item 0"] = "v5:0", ["a huge item"] = "v5:" .. huge, ["an item with a skill"] = "v5:rs.23",
+			["skill 0"] = "t5:rs.0", ["a huge skill"] = "t5:rs." .. huge, ["a find with a field too many"] = "t5:rs.1.1",
+			["no find"] = "v5:", ["no source"] = ":rs", ["nothing"] = "", ["no text of ours"] = "|cffff0000v5|r:%s",
+		}
+		local wrong = {}
+		for name, text in pairs(bad) do
+			local m = boot(nil)
+			local function State() return { m.db.shared, m.db.npcs, m.db.objects, m.db.pendingItems, m.touched, (m.share:News()) } end
+			local held = Copy(State())
+			local ok, changed = pcall(Hear, m, text)
+			local where = not ok and changed or changed and "called a change" or Differs(State(), held)
+			if where then wrong[#wrong + 1] = name .. ": " .. where end
 		end
 		assert(#wrong == 0, table.concat(wrong, "; "))
+		local m = boot(nil)
+		assert(Hear(m, "r5:rs;v6:ll,rs;v5....14:rt") and m.db.shared.items[1000][1].npc == 6 and #m.db.shared.items[1000] == 1
+			and m.db.shared.items[1001] == nil and m.db.npcs[5] == nil, "the good find beside bad ones was not taken alone")
 	end)
-	-- Fails if two same-second reports of one drop merge into a spot neither stood at, or a drop without its
-	-- own spot takes the creature's position on another map.
-	describe("same-second drop reports", function()
-		local m
-		it("a drop's spot merges as one pair", function()
-			m = boot(nil)
-			m.share:Merge({ { k = "drop", i = 1000, n = 77, m = 1429, x = 0.9, y = 0.1, s = 500 } }, 1)
-			m.share:Merge({ { k = "drop", i = 1000, n = 77, m = 1429, x = 0.1, y = 0.9, s = 500 } }, 1)
-			local merged = m.db.shared.items[1000][1]
-			assert((merged.x == 0.9 and merged.y == 0.1) or (merged.x == 0.1 and merged.y == 0.9), "a drop's spot merges as one pair")
-		end)
-		it("a drop without its own spot gets no pin from another map", function()
-			m.db.npcs[78] = { name = "Elsewhere", positions = { [1430] = { x = 0.5, y = 0.5, seen = 1 } } }
-			local _, positions, map = m.SourceInfo({ kind = "drop", npc = 78, map = 1429 })
-			assert(positions == nil and map == 1429, "a drop without its own spot gets no pin from another map")
-		end)
+	-- Fails if a drop without its own spot takes the creature's position on another map.
+	it("a drop without its own spot gets no pin from another map", function()
+		local m = boot(nil)
+		m.db.npcs[78] = { name = "Elsewhere", positions = { [1430] = { x = 0.5, y = 0.5, seen = 1 } } }
+		local _, positions, map = m.SourceInfo({ kind = "drop", npc = 78, map = 1429 })
+		assert(positions == nil and map == 1429, "a drop without its own spot gets no pin from another map")
 	end)
 
-	-- 5b. Merging never loses detail. Fails if a newer row without a cost clears it, an older row cannot fill a gap, a newer value does not correct an older one, or a repeat counts as a change.
-	describe("merging never loses detail", function()
-		local m, newerNoCost, kept
-		local function row(seen, extra)
-			local wire = { k = "trainer", r = 7001, n = 9001, nm = "Teacher", m = 1, x = 0.5, y = 0.5, s = seen, b = 1 }
-			for key, value in pairs(extra) do wire[key] = value end
-			return wire
-		end
-		it("a merge fills gaps and keeps what was known", function()
-			m = boot(nil)
-			newerNoCost = row(200, { sk = 75 })
-			m.share:Merge({ row(100, { c = 500 }) }, 1)
-			m.share:Merge({ newerNoCost }, 1)
-			m.share:Merge({ row(50, { sp = 1234, c = 1 }) }, 1)
-			kept = m.db.shared.recipes[7001][1]
-			assert(kept.cost == 500 and kept.skill == 75 and kept.spellID == 1234 and kept.seen == 200,
-				"a merge fills gaps and keeps what was known")
-		end)
-		it("the same facts again change nothing", function()
-			assert(m.share:Merge({ newerNoCost }, 1) == false, "the same facts again change nothing")
-		end)
-		it("a newer sighting corrects an older value", function()
-			m.share:Merge({ row(300, { c = 800 }) }, 1)
-			assert(kept.cost == 800 and kept.seen == 300, "a newer sighting corrects an older value")
-		end)
-	end)
-	-- 5c. Merge order does not matter. Fails if a later report about one field is lost because another field's report already advanced the record.
-	it("reports merge to the same result in any order", function()
-		local function report(seen, extra)
-			local wire = { k = "trainer", r = 7002, n = 9002, nm = "Teacher", m = 1, x = 0.5, y = 0.5, s = seen, b = 1 }
-			for key, value in pairs(extra) do wire[key] = value end
-			return wire
-		end
-		local reports = { report(100, { c = 100 }), report(300, { sk = 75 }), report(200, { c = 200 }) }
-		local function final(order)
-			local side = boot(nil)
-			for _, index in ipairs(order) do side.share:Merge({ reports[index] }, 1) end
-			local kept = side.db.shared.recipes[7002][1]
-			return kept.cost, kept.skill, kept.seen
-		end
-		local cost1, skill1, seen1 = final({ 1, 2, 3 })
-		local cost2, skill2, seen2 = final({ 3, 2, 1 })
-		assert(cost1 == 200 and skill1 == 75 and seen1 == 300
-			and cost2 == 200 and skill2 == 75 and seen2 == 300, "reports merge to the same result in any order")
-	end)
-	it("an unknown NPC faction is rejected", function()
-		assert(Rejected(boot(nil), badFaction), "an unknown NPC faction is rejected")
-	end)
 	-- A source both received and seen firsthand is listed once: the same creature in the same place.
 	it("own and shared find of one source listed once", function()
 		b.options.sourceLevel, b.db.recipeItems[99] = 2, { 1000 }
@@ -2493,7 +2546,7 @@ describe("simulation", function()
 	-- Fails if a second call reports completion while an item is still loading, or a failed load is never asked again.
 	local requests = 0
 	local function ItemDataResult(id, success)
-		for _, f in ipairs(bFrames) do
+		for _, f in ipairs(b.frames) do
 			if f.events.ITEM_DATA_LOAD_RESULT then f.script(f, "ITEM_DATA_LOAD_RESULT", id, success) end
 		end
 	end
@@ -2536,7 +2589,7 @@ describe("simulation", function()
 	-- Seed data answers before item data loads and stays out of the saved data. Fails if a seeded pair is ignored, or a seeded item gets a saved link or waits in pending.
 	local d
 	it("seed links an item with no item data loaded", function()
-		local seedSave = { schema = 31, found = { recipes = {}, items = {} }, shared = { recipes = {}, items = {} },
+		local seedSave = { schema = 32, found = { recipes = {}, items = {} },
 			itemRecipe = { [7777] = 888, [9999] = 111 }, recipeItems = { [888] = { 7777 }, [111] = { 9999 } },
 			pendingItems = { [7778] = {} }, npcs = {}, objects = {} }
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, nil
@@ -2558,59 +2611,27 @@ describe("simulation", function()
 			and d.db.pendingItems[7778] == nil and d.db.itemRecipe[9999] == 111, "saved data keeps no link or waiting item the seed covers")
 	end)
 
-	-- 6. Validation rejects malformed new rows
-	-- Fails if false passes for an absent field: a vendor row with q, o or ci set to false was saved as a source
-	-- with quest, object or container = false, and fi or z = false reached the client's map lookup.
-	it("reject false where a field must be absent", function()
-		for _, field in ipairs({ "q", "o", "ci", "fi", "z" }) do
-			local row = { k = "vendor", i = 1, n = 1 }
-			row[field] = false
-			assert(Rejected(b, row), "a vendor row with " .. field .. " = false is rejected")
-		end
-	end)
 	-- Fails if a peer can grow one recipe's shared sources without end: 200 replies of 64 made-up vendors left
 	-- 12,801 sources on one recipe.
 	it("a recipe keeps at most 64 shared sources", function()
 		local m = boot(nil)
-		for batch = 0, 2 do
-			local vendors = {}
-			for index = 1, 64 do vendors[index] = { k = "vendor", i = 1000, n = batch * 64 + index } end
-			m.share:Merge(vendors)
-		end
+		for index = 1, 200 do Hear(m, TextOf("v", index, 1000)) end
 		assert(#m.db.shared.items[1000] == 64 and m.db.npcs[65] == nil, "the recipe has " .. #m.db.shared.items[1000] .. " shared sources")
+		assert(m.share:News() == 64, "a source past the cap was counted")
+		assert(Hear(m, TextOf("v", 64, 1000, "13p.czbf")), "a source held is no longer corrected at the cap")
 	end)
 	-- Fails if a find of a recipe only the other faction's races can learn is refused (Deck, 2026-12-12: the share test stopped on
 	-- 1229504), or if a spell that is no recipe is taken.
-	it("a trainer row needs a recipe, with no line for the other faction's", function()
+	it("a trainer's find needs a recipe, with no line for the other faction's", function()
 		local client = C_TradeSkillUI
 		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return nil end, GetProfessionInfoBySkillLineID = client.GetProfessionInfoBySkillLineID,
 			GetRecipeSchematic = function(id) return { reagentSlotSchematics = id == 1229504 and { {}, {} } or {} } end }
 		local ok, err = pcall(function()
-			assert(not Rejected(b, { k = "trainer", r = 1229504, n = 11048 }), "the other faction's recipe is taken")
-			assert(Rejected(b, { k = "trainer", r = 133, n = 11048 }), "a spell with no reagents is refused")
+			assert(Hear(b, TextOf("t", 11048, 1229504)), "the other faction's recipe was refused")
+			assert(not Hear(b, TextOf("t", 11048, 133)) and not b.db.shared.recipes[133], "a spell with no reagents was taken")
 		end)
 		C_TradeSkillUI = client
 		assert(ok, err)
-	end)
-	it("reject drop with two sources", function() assert(Rejected(b, { k = "drop", i = 1, n = 1, o = 2 }), "reject drop with two sources") end)
-	it("reject quest without quest id", function() assert(Rejected(b, { k = "quest", i = 1 }), "reject quest without quest id") end)
-	it("reject vendor carrying a quest", function() assert(Rejected(b, { k = "vendor", i = 1, n = 1, q = 5 }), "reject vendor carrying a quest") end)
-	it("reject bad object name", function() assert(Rejected(b, { k = "drop", i = 1, o = 2, on = "x|cff" }), "reject bad object name") end)
-	it("reject unknown fishing zone", function() assert(Rejected(b, { k = "drop", i = 1, fi = UNKNOWN_MAP }), "reject unknown fishing zone") end)
-	it("reject an item that is not a recipe item", function() assert(Rejected(b, { k = "drop", i = 777, n = 1 }), "reject an item that is not a recipe item") end)
-	it("reject a position with one coordinate", function() assert(Rejected(b, { k = "drop", i = 1, fi = 1, x = 0.5 }), "reject a position with one coordinate") end)
-	it("reject a drop carrying a quest", function() assert(Rejected(b, { k = "drop", i = 1, n = 1, q = 5 }), "reject a drop carrying a quest") end)
-	it("reject unknown roll zone", function() assert(Rejected(b, { k = "drop", i = 1, z = UNKNOWN_MAP }), "reject unknown roll zone") end)
-	it("shared roll keeps its zone", function()
-		assert(b.db.shared.items[3000] and b.db.shared.items[3000][1].zone == 1429, "shared roll keeps its zone")
-	end)
-	-- An older build refuses this row as having no source, and keeps the rest of its batch (the bad-row spec above).
-	it("a shared dungeon roll keeps its dungeon, and a drop with neither creature nor dungeon is refused", function()
-		local shared = b.db.shared.items[3100]
-		assert(shared and #shared == 1 and shared[1].instance == 36 and shared[1].npc == nil and shared[1].count == 2,
-			"a shared dungeon roll keeps its dungeon")
-		assert(Rejected(b, { k = "drop", i = 1 }) and Rejected(b, { k = "drop", i = 1, di = 0 }) and Rejected(b, { k = "drop", i = 1, di = false }),
-			"a drop with neither creature nor dungeon is refused")
 	end)
 	-- One drop was listed twice: the corpse opener saved it with the creature, a roller with the dungeon alone.
 	it("a dungeon drop naming its creature hides the dungeon-only one in either layer, which shows alone", function()
@@ -2663,7 +2684,6 @@ describe("simulation", function()
 		local alone = listed({ zone }, { creature })
 		assert(#alone == 1 and alone[1] == zone, "at Self Found the roll shows alone")
 	end)
-	it("reject more rows than the limit", function() assert(b.share:Merge(rows, #rows - 1) == nil, "reject more rows than the limit") end)
 
 	-- 6b. Come across: a chat-linked or nearby-looted recipe is kept with how near it arrived and nothing else.
 	-- Fails if a link is missed, a non-recipe is kept, who or where is saved, a farther sighting weakens a nearer one, or a recipe shows below its level.
@@ -3007,7 +3027,7 @@ describe("simulation", function()
 				assert(#said == 1, "the bags saw none of their own")
 			end)
 		end)
-		-- Other players' finds merged into the shared layer: one line at the next transition for the sources new to it.
+		-- Other players' finds added to the shared layer: one line at the next transition for the sources new to it.
 		describe("shared line", function()
 			local said, lineFor
 			local function Event(event) frames[#frames].script(frames[#frames], event) end
@@ -3026,36 +3046,31 @@ describe("simulation", function()
 					said[#said + 1] = (first == 1 and line.reportOne or line.report):format(first, ...)
 				end }, { __index = h.toolkit })
 			end)
-			-- Fails if an older release, the same one or a working build sets off the upgrade line, if Chat Alerts at None hides
-			-- it, or if it comes twice in a session.
-			it("a find from a newer release says the upgrade line once, whatever Chat Alerts says", function()
+			-- Fails if Chat Alerts at None hides the upgrade line, or if it comes twice in a session. The kit compares the releases
+			-- (its tests/share_spec.lua) and News says it once.
+			it("a player on a newer release says the upgrade line once, whatever Chat Alerts says", function()
 				Begin()
-				h.options.alertLevel, h.VERSION = h.ALERT.OFF, "v0.1.0-beta.10"
-				local function Hear(version)
-					h.share:Merge({ { k = "vendor", i = 2349, n = 9349, v = version } }, 1)
-					Transition()
-					return #said
-				end
-				for _, version in ipairs({ "v0.1.0-beta.9", "v0.1.0-beta.10", "3552ced@27", "v0.0.11" }) do
-					assert(Hear(version) == 0, version .. " set it off")
-				end
-				assert(Hear("v0.1.0") == 1 and said[1] == "Newer model detected! Upgrade available!", "said " .. tostring(said[1]))
-				assert(Hear("v0.1.1") == 1, "it was said twice")
+				h.options.alertLevel = h.ALERT.OFF
+				h.share.newer = true
+				Transition()
+				assert(#said == 1 and said[1] == "Newer model detected! Upgrade available!", "said " .. tostring(said[1]))
+				Transition()
+				assert(#said == 1, "it was said twice")
 			end)
-			-- Fails if a merge says its line at once, if two batches say two lines, or if the count or the tail is wrong.
-			it("two batches from two peers say nothing at merge and one line at the next transition", function()
+			-- Fails if a message says its line at once, if two friends' messages say two lines, or if the count or the tail is wrong.
+			it("messages from two friends say nothing as they come and one line at the next transition", function()
 				Begin()
 				local level = h.options.sourceLevel
 				h.options.sourceLevel = h.LEVEL.FRIENDS
 				Teach(2300, 7300); Teach(2301, 7301); Teach(2302, 7302)
 				h.ResetRecipeItems()
-				h.db.met.recipes[7301] = h.LEVEL.SELF -- come across, with no source: the merge traces it
-				h.share:Merge({ { k = "vendor", i = 2300, n = 9300 }, { k = "drop", i = 2301, n = 9301, di = 36 } }, 2)
-				h.share:Merge({ { k = "quest", i = 2302, q = 9302 }, { k = "vendor", i = 2300, n = 9300, s = 600 } }, 2)
-				assert(#said == 0, "nothing is said at merge, said " .. tostring(said[1]))
+				h.db.met.recipes[7301] = h.LEVEL.SELF -- come across, with no source: the message traces it
+				Hear(h, TextOf("v", 9300, 2300) .. ";" .. TextOf("d", 9301, 2301, "....10"), "one")
+				Hear(h, TextOf("q", 9302, 2302) .. ";" .. TextOf("v", 9300, 2300, "13p"), "other")
+				assert(#said == 0, "said as it came: " .. tostring(said[1]))
 				Transition()
 				assert(#said == 1 and said[1] == "Signal received! 3 sources siphoned from friends! 1 recipe traced!",
-					"one line for both batches, said " .. tostring(said[1]) .. " x" .. #said)
+					"one line for both, said " .. tostring(said[1]) .. " x" .. #said)
 				Transition()
 				h.options.sourceLevel = level
 				assert(#said == 1, "the bucket is empty once said")
@@ -3067,7 +3082,7 @@ describe("simulation", function()
 				h.options.sourceLevel = h.LEVEL.SELF
 				Teach(2303, 7303)
 				h.ResetRecipeItems()
-				h.share:Merge({ { k = "vendor", i = 2303, n = 9303 } }, 1)
+				Hear(h, TextOf("v", 9303, 2303))
 				Transition()
 				local quiet, hidden = #said == 0, #h.GetItemSources(2303) == 0
 				h.options.sourceLevel = h.LEVEL.FRIENDS
@@ -3078,28 +3093,28 @@ describe("simulation", function()
 				assert(hidden and shown, "hidden at Self Found " .. tostring(hidden) .. ", shown at Friends " .. tostring(shown))
 			end)
 			-- Fails if the count leaves out a source new to the shared layer (one for a recipe of a profession the character
-			-- lacks, or one the player found too: 311 rows merged said "1 source", 2026-12), or counts a row that adds none to it:
-			-- a refresh of a shared source, a row past the recipe's cap or a refused row. The tail counts a recipe come across
+			-- lacks, or one the player found too: 311 finds said "1 source", 2026-12), or counts a find that adds none to it:
+			-- a refresh of a shared source, one past the recipe's cap or a refused one. The tail counts a recipe come across
 			-- with no source the player can see, whatever its profession, once it gets one the player can see: never for the
 			-- other faction's NPC, which the list leaves out.
 			it("the shared line counts every source new to the shared layer, whatever the profession", function()
 				local cases = {
 					{ name = "new, outside the professions", want = "Signal received! 3 sources siphoned from friends! 1 recipe traced!",
-						rows = { { k = "vendor", i = 2310, n = 9310 }, { k = "quest", i = 2311, q = 9311 }, { k = "drop", i = 2312, n = 9312, di = 36 } } },
+						text = TextOf("v", 9310, 2310) .. ";" .. TextOf("q", 9311, 2311) .. ";" .. TextOf("d", 9312, 2312, "....10") },
 					{ name = "the other faction's vendor", want = "Signal received! 1 source siphoned from friends!",
-						rows = { { k = "vendor", i = 2311, n = 9317, nf = "Horde" } } },
+						text = TextOf("v", 9317, 2311, "..h") },
 					{ name = "the other faction's, then this faction's", want = "Signal received! 2 sources siphoned from friends! 1 recipe traced!",
-						rows = { { k = "vendor", i = 2311, n = 9318, nf = "Horde" }, { k = "vendor", i = 2311, n = 9319, nf = "Alliance" } } },
+						text = TextOf("v", 9318, 2311, "..h") .. ";" .. TextOf("v", 9319, 2311, "..a") },
 					{ name = "found by the player too", want = "Signal received! 1 source siphoned from friends!",
-						rows = { { k = "vendor", i = 2313, n = 9313 } } },
-					{ name = "a refresh", rows = { { k = "vendor", i = 2314, n = 9314, m = 1429, x = 0.5, y = 0.5, s = 600 } } },
-					{ name = "past the cap", rows = { { k = "vendor", i = 2315, n = 9399 } } },
-					{ name = "refused", rows = { { k = "vendor", i = 2313, n = 9316, q = 5 } } },
+						text = TextOf("v", 9313, 2313) },
+					{ name = "a refresh", text = TextOf("v", 9314, 2314, "13p.czbf") },
+					{ name = "past the cap", text = TextOf("v", 9399, 2315) },
+					{ name = "refused", text = TextOf("v", 9316, 2313, "....14") },
 				}
 				local level = h.options.sourceLevel
 				for _, case in ipairs(cases) do
 					Begin()
-					h.options.sourceLevel = h.LEVEL.FRIENDS -- a merge arrives only when friends' finds are taken
+					h.options.sourceLevel = h.LEVEL.FRIENDS
 					Teach(2310, 7310); Teach(2311, 7311); Teach(2312, 7312); Teach(2313, 7313); Teach(2314, 7314); Teach(2315, 7315)
 					h.ResetRecipeItems()
 					for id = 7310, 7315 do lineFor[id] = 333 end -- a profession the character lacks
@@ -3108,7 +3123,7 @@ describe("simulation", function()
 					h.db.shared.items[2314] = { { kind = "vendor", npc = 9314 } }
 					h.db.shared.items[2315] = {}
 					for index = 1, 64 do h.db.shared.items[2315][index] = { kind = "vendor", npc = 9400 + index } end
-					h.share:Merge(case.rows, #case.rows)
+					Hear(h, case.text)
 					Transition()
 					assert(#said == (case.want and 1 or 0) and said[1] == case.want, case.name .. ": said " .. tostring(said[1]))
 					h.db.met.recipes[7311], h.db.found.items[2313] = nil, nil
@@ -3117,36 +3132,31 @@ describe("simulation", function()
 				h.options.sourceLevel = level
 			end)
 			-- Fails if a player who was not there hears two sources for one listed drop: a friend's creature and another's
-			-- roll arriving by sharing, in either order, in one batch or two; or if a roll in another area is not counted.
+			-- roll arriving by sharing, in either order, in one message or two; or if a roll in another area is not counted.
 			it("a shared drop and its shared twin count as one source", function()
 				local twins = {
-					{ name = "dungeon", named = { k = "drop", n = 9330, di = 36 }, place = { k = "drop", di = 36 }, count = 1 },
-					{ name = "zone", named = { k = "drop", n = 9331, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 40 }, count = 1 },
-					{ name = "zone, no area", named = { k = "drop", n = 9332, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429 }, count = 1 },
-					{ name = "two rolls, one with no area", named = { k = "drop", z = 1429, m = 1429 }, place = { k = "drop", z = 1429, m = 1429, a = 40 }, count = 1 },
-					{ name = "another area", named = { k = "drop", n = 9333, m = 1429, a = 40 }, place = { k = "drop", z = 1429, m = 1429, a = 41 }, count = 2 },
+					{ name = "dungeon", named = { "d", 9330, "....10" }, place = { "i", 36 }, count = 1 },
+					{ name = "zone", named = { "d", 9331, "13p...14" }, place = { "z", 1429, "...14" }, count = 1 },
+					{ name = "zone, no area", named = { "d", 9332, "13p...14" }, place = { "z", 1429 }, count = 1 },
+					{ name = "two rolls, one with no area", named = { "z", 1429 }, place = { "z", 1429, "...14" }, count = 1 },
+					{ name = "another area", named = { "d", 9333, "13p...14" }, place = { "z", 1429, "...15" }, count = 2 },
 				}
 				local item, level = 900000, h.options.sourceLevel -- past every item of the seed
 				for _, case in ipairs(twins) do
 					for _, order in ipairs({ { case.named, case.place }, { case.place, case.named } }) do
-						for _, batches in ipairs({ 1, 2 }) do
+						for _, parts in ipairs({ 1, 2 }) do
 							Begin()
 							item = item + 1
 							Teach(item, item + 5000)
 							h.ResetRecipeItems()
 							h.db.met.recipes[item + 5000] = h.LEVEL.SELF
-							h.options.sourceLevel = h.LEVEL.FRIENDS -- a merge arrives only when friends' finds are taken
-							local batch = {}
-							for index, row in ipairs(order) do batch[index] = CopyTable(row); batch[index].i = item end
-							if batches == 1 then
-								h.share:Merge(batch, 2)
-							else
-								h.share:Merge({ batch[1] }, 1); h.share:Merge({ batch[2] }, 1)
-							end
+							h.options.sourceLevel = h.LEVEL.FRIENDS
+							local first, second = TextOf(order[1][1], order[1][2], item, order[1][3]), TextOf(order[2][1], order[2][2], item, order[2][3])
+							if parts == 1 then Hear(h, first .. ";" .. second) else Hear(h, first); Hear(h, second) end
 							Transition()
 							local want = ("Signal received! %d %s siphoned from friends! 1 recipe traced!"):format(case.count,
 								case.count == 1 and "source" or "sources")
-							assert(#said == 1 and said[1] == want, ("%s, %d batches: said %s"):format(case.name, batches, tostring(said[1])))
+							assert(#said == 1 and said[1] == want, ("%s, %d messages: said %s"):format(case.name, parts, tostring(said[1])))
 						end
 					end
 				end
@@ -3157,7 +3167,7 @@ describe("simulation", function()
 				Begin()
 				h.options.alertLevel = h.ALERT.OFF
 				Teach(2320, 7320)
-				h.share:Merge({ { k = "vendor", i = 2320, n = 9320 } }, 1)
+				Hear(h, TextOf("v", 9320, 2320))
 				Transition()
 				assert(#said == 0, "nothing is said with alerts off")
 				h.options.alertLevel = h.ALERT.SOURCES
@@ -6900,13 +6910,13 @@ describe("simulation", function()
 	end)
 
 	-- 7. Reload is stable
-	it("reload keeps schema and revision", function()
-		local savedDB = a.db
+	it("reload keeps the schema, and the ID and last number friends know the account by", function()
+		local savedDB, id, last = a.db, a.db.exchange.id, a.db.exchange.last
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 31 and c.db.exchange.revision == savedDB.exchange.revision, "reload keeps schema and revision")
+		assert(c.db.schema == 32 and c.db.exchange.id == id and c.db.exchange.last == last, "the reload changed them")
 	end)
 
 	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes

@@ -1,5 +1,5 @@
--- Upgrades a save from beta 9 (schema 26) and from beta 10 (schema 29) and checks that no find is lost or changed; and one
--- from before the oldest read (docs/data.md, "Schema numbers").
+-- Upgrades a save from beta 9 (schema 26), from beta 10 (schema 29) and from schema 31, and checks that no find of the player's
+-- own is lost or changed; and one from before the oldest read (docs/data.md, "Schema").
 -- RV_OLD_SAVE=<a save below schema 26> RV_SAVE=<a save from 26 on> busted
 local repo = os.getenv("RV_REPO") or "."
 local tooOld = os.getenv("RV_OLD_SAVE") or repo .. "/tests/fixtures/schema2.lua"
@@ -40,6 +40,7 @@ describe("upgrade of an old save", function()
 		GetServerTime = function() return 1795470000 end
 		C_Map = { GetMapInfo = function(id) return { name = "Map" .. id } end }
 		CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end, HookScript = function() end, Hide = function() end } end
+		C_Timer = { After = function() end } -- a friend's texts are read on a later frame, which never comes here
 		wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 		ChatTypeInfo = { MONSTER_SAY = { r = 1, g = 1, b = 0.62 } }
 		-- The real toolkit library, through the real LibStub, prints the addon's chat lines.
@@ -69,29 +70,87 @@ describe("upgrade of an old save", function()
 		return copy
 	end
 
-	-- Fails if an upgrade drops or changes what the player found or was sent, the places and names it is shown with, the ranks,
-	-- what was come across, or the collection's ID, revision and cursors, by which friends' clients know it; or says a reset.
-	it("a beta 9 and a beta 10 save keep every find", function()
-		local KEPT = { "found", "shared", "npcs", "objects", "ranks", "met", "itemRecipe", "recipeItems", "pendingItems", "characters" }
+	-- The current save as the given schema held it: friends' finds beside the player's own, what they told of NPCs and an object,
+	-- each player's report, and the exchange of that kit.
+	local function Older(schema)
+		dofile(current)
+		local account = RecipeVacuumDB
+		account.schema = schema
+		local told = { x = 0.6, y = 0.4, seen = 1795400400, unverified = true }
+		account.shared = { recipes = {}, items = { [5005] = { { kind = "vendor", npc = 90204, price = 900, seen = 1795400400, build = 71139,
+			at = { price = 1795400400 }, reports = { peerA = { friend = true, seen = 1795400400, price = 900 } } } } } }
+		account.npcs[90204] = { faction = "Horde", factionUnverified = true, factionSeen = 1795400400, positions = { [1453] = told } }
+		account.npcs[90205] = { name = "Looked Up", locale = "enUS", positions = { [1453] = told } }
+		account.objects[90206] = { positions = { [1453] = told } }
+		account.found.items[90207] = { { kind = "quest", quest = 77, finisher = 90207, seen = 1, rev = 9000 } }
+		account.found.items[90208] = { { kind = "drop", object = 90208, seen = 1, rev = 9001 } }
+		account.npcs[90207] = { faction = "Horde", factionUnverified = true, factionSeen = 5, positions = { [1453] = told, [1429] = { x = 0.1, y = 0.2, seen = 5 } } }
+		account.objects[90208] = { positions = {} }
+		account.npcs[90209], account.ranks[185][75] = { positions = {} }, { npcs = { [90209] = 6 }, items = {}, quests = {} }
+		account.found.items[90207][1].at, account.found.items[90207][1].reports = { finisher = 1 }, {}
+		account.exchange = { id = "1795400000-12345", revision = 9001, received = { peerA = 12 }, reread = 1 }
+		if schema < 31 then
+			for _, key in ipairs({ "sourceLevel", "selfFound", "alertLevel", "openMap" }) do account[key] = nil end
+			account.newCharacter = { sourceLevel = 1, selfFound = true, alertLevel = 2 }
+		end
+		if schema < 30 then
+			account.trainerSpells, account.learnedReads = { ["Test Service"] = 3273 }, { [200] = true }
+			account.unsourcedKnown = { [1] = { [3299] = true } }
+		end
+		account.auctioneers = schema > 26 and { [8671] = { faction = "Alliance", map = 1455, x = 0.3, y = 0.25, seen = 1795400600 } } or nil
+		return account
+	end
+
+	-- The player's own finds in the order they were numbered, without the numbers, which a new exchange gives anew.
+	local function Numbered(found)
+		local list = {}
+		for bucket, ids in pairs(found) do
+			for id, observations in pairs(ids) do
+				for _, observation in ipairs(observations) do
+					list[#list + 1] = { bucket = bucket, id = id, find = Copy(observation), rev = observation.rev }
+				end
+			end
+		end
+		table.sort(list, function(one, two) return one.rev < two.rev end)
+		for _, entry in ipairs(list) do entry.rev, entry.find.rev = nil, nil end -- a sorted list says their order
+		return list
+	end
+
+	-- Fails if an upgrade from any shape a player has drops or changes what the player found, the places and names of it, the
+	-- ranks, what was come across or an option; keeps a friend's find, or anything only friends told; leaves the old exchange,
+	-- by which no one is heard any more; or says a reset.
+	it("a save from beta 9, beta 10 or the last working build keeps every own find and nothing of friends'", function()
+		local KEPT = { "ranks", "met", "itemRecipe", "recipeItems", "pendingItems", "characters" }
 		local wrong = {}
-		for _, schema in ipairs({ 26, 29 }) do
-			dofile(current)
-			local account = RecipeVacuumDB
-			account.schema = schema
-			if schema == 29 then account.auctioneers = { [8671] = { faction = "Alliance", map = 1455, x = 0.3, y = 0.25, seen = 1795400600 } } end
+		for _, schema in ipairs({ 26, 29, 31 }) do
+			local account = Older(schema)
 			local before = Copy(account)
-			RecipeVacuumCharDB = { schema = schema, character = 1, sourceLevel = 2, alertLevel = 2 }
-			local db = Login().db
-			if db.schema ~= 31 or RecipeVacuumDB ~= db then wrong[#wrong + 1] = schema .. ": not upgraded" end
+			local function Wrong(what) wrong[#wrong + 1] = schema .. ": " .. what end
+			RecipeVacuumCharDB = { schema = schema, character = 1, sourceLevel = 2, alertLevel = 2, panelClosed = true }
+			local ns = Login()
+			local db = ns.db
+			if db.schema ~= 32 or RecipeVacuumDB ~= db then Wrong("not upgraded") end
 			for _, key in ipairs(KEPT) do
-				if before[key] == nil or not Same(db[key], before[key]) then wrong[#wrong + 1] = schema .. ": " .. key end
+				if before[key] == nil or not Same(db[key], before[key]) then Wrong(key) end
 			end
-			for _, key in ipairs({ "id", "revision", "received" }) do -- the kit's share adds keys of its own
-				if not Same(db.exchange[key], before.exchange[key]) then wrong[#wrong + 1] = schema .. ": exchange " .. key end
+			before.found.items[90207][1].at, before.found.items[90207][1].reports = nil, nil
+			local own = Numbered(before.found)
+			if not Same(Numbered(db.found), own) then Wrong("found") end
+			for id, npc in pairs(before.npcs) do
+				if id < 90000 and not Same(db.npcs[id], npc) then Wrong("npc " .. id) end
 			end
-			if schema == 29 and not Same(db.auctioneers, before.auctioneers) then wrong[#wrong + 1] = "29: auctioneers" end
-			if next(db.learnedReads) or next(db.trainerSpells) or db.unsourcedKnown then wrong[#wrong + 1] = schema .. ": trainers are not read again" end
-			if #said > 0 then wrong[#wrong + 1] = schema .. ": said " .. said[1] end
+			if not Same(db.npcs[90207], { positions = { [1429] = { x = 0.1, y = 0.2, seen = 5 } } }) then Wrong("an own find's NPC") end
+			if not Same(db.npcs[90205], { name = "Looked Up", locale = "enUS", positions = {} }) then Wrong("a name read here") end
+			if not db.objects[90208] then Wrong("an own find's object") end
+			if not db.npcs[90209] then Wrong("a rank's trainer") end
+			if db.npcs[90204] or db.objects[90206] then Wrong("what only friends told is kept") end
+			if next(db.shared.items) or next(db.shared.recipes) then Wrong("a friend's find is kept") end
+			local exchange = db.exchange
+			if exchange.format ~= "3h" or exchange.received or exchange.last ~= #own or next(exchange.players) then Wrong("the old exchange is kept") end
+			if schema > 26 and not Same(db.auctioneers, before.auctioneers) then Wrong("auctioneers") end
+			if schema < 30 and (next(db.learnedReads) or next(db.trainerSpells) or db.unsourcedKnown) then Wrong("trainers are not read again") end
+			if db.sourceLevel ~= 2 or db.alertLevel ~= 2 or ns.character.panelClosed ~= true then Wrong("options") end
+			if #said > 0 then Wrong("said " .. said[1]) end
 		end
 		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
@@ -101,7 +160,7 @@ describe("upgrade of an old save", function()
 		dofile(tooOld)
 		RecipeVacuumCharDB = nil
 		local db = Login().db
-		assert(db.schema == 31 and db.sources == nil and next(db.found.items) == nil and next(db.found.recipes) == nil, "the old save was read")
+		assert(db.schema == 32 and db.sources == nil and next(db.found.items) == nil and next(db.found.recipes) == nil, "the old save was read")
 		assert(#said == 1 and said[1]:find("Your recipe finds have been reset!", 1, true), "said " .. tostring(said[1]))
 	end)
 
@@ -112,6 +171,6 @@ describe("upgrade of an old save", function()
 		RecipeVacuumCharDB = { schema = 23, character = 2, sourceLevel = 1, panelClosed = true }
 		local ns = Login()
 		assert(Same(ns.db.found, found), "the account's finds changed")
-		assert(ns.character.schema == 31 and ns.character.panelClosed == nil and ns.options.sourceLevel == 2, "the old character table was read")
+		assert(ns.character.schema == 32 and ns.character.panelClosed == nil and ns.options.sourceLevel == 2, "the old character table was read")
 	end)
 end)

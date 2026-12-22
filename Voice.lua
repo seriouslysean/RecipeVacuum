@@ -70,7 +70,7 @@ ns.voice = {
 	savedFresh = { noise = L["sputters and grinds"], report = L["Malfunction detected! Memory banks unreadable! Your recipe finds have been reset!"] },
 	-- A save from a newer version, left as it is; said by the kit at each login while it is there.
 	savedNewer = { noise = L["clicks rapidly"], report = L["Mismatch detected! Memory banks tuned to a newer model! Upgrade to resume storing finds!"] },
-	-- Once a session, when a shared find was recorded by a newer release; Chat Alerts does not turn it off.
+	-- Once a session, when a friend, guild or group member runs a newer release; Chat Alerts does not turn it off.
 	newerRelease = { noise = L["clicks rapidly"], report = L["Newer model detected! Upgrade available!"] },
 	-- Once a session, when combat starts on a recipe whose Map Pin greys out.
 	underFire = { noise = NOISE, report = L["Hostile contact detected! Refusing to triangulate under fire!"] },

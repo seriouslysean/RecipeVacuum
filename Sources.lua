@@ -280,9 +280,10 @@ local function SameSource(a, b)
 		and a.zone == b.zone and (a.kind ~= "drop" or SamePlace(a, b))
 end
 
+-- Also returns its place in the list.
 function ns.FindSource(list, key)
-	for _, existing in ipairs(list) do
-		if SameSource(existing, key) then return existing end
+	for index, existing in ipairs(list) do
+		if SameSource(existing, key) then return existing, index end
 	end
 end
 

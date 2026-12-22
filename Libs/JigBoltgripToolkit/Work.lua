@@ -24,7 +24,6 @@ do
 		or setmetatable({}, { __index = function(_, text) return text end })
 end
 
-work.shares = {} -- what NewShare made (Share.lua), by addon name; empty in a module that does not share
 work.records = {} -- module records made by NewModule, by addon name, before settings load
 
 -- The game charges work to the addon whose code path began it, so a timer started while another addon's code runs is
@@ -237,9 +236,6 @@ local function FillDefaults(db, defaults)
 	end
 end
 
--- The most the kit takes in one piece: decompressed bytes accepted before CBOR decoding.
-work.EXPANDED_LIMIT = 65536
-
 -- The saved variable as a table to use, and why it is not the saved one: a newer build's ("newer"), one from before the
 -- oldest shape the steps reach ("old") or not a table ("unreadable").
 local function UsableSave(globalName, spec)
@@ -295,7 +291,8 @@ function work:LoadSaved(module, globalName, spec)
 		TellSave(module, spec.newer, L["%s is out of date. Update it to use your saved data."])
 	elseif why or characterWhy then
 		module.log.release("saved fresh", "account", why, "character", characterWhy)
-		TellSave(module, spec.fresh, L["Your %s data has been reset."])
+		-- A module's own line names what the account held, so it is not said when only this character's table was reset.
+		if why or not spec.fresh then TellSave(module, spec.fresh, L["Your %s data has been reset."]) end
 	end
 	-- The account's steps get the character's table too, as the first character's login runs them, once for the account.
 	Upgrade(db, spec.migrations, spec.schema, characterDb)
@@ -559,7 +556,7 @@ local function WatchFrame(module, handlers)
 	frame:RegisterEvent("PLAYER_LOGOUT")
 end
 
--- A save is read, and a share loaded, before the log starts, so those lines wait for it. By addon; false once it has started.
+-- A save is read before the log starts, so its lines wait for it. By addon; false once it has started.
 local earlyLines, EARLY_LINES = {}, 10
 
 function work:StartLog(module, saved, handlers)
@@ -608,9 +605,8 @@ function work:Write(module, event, ...)
 	core:Log(module, core.LogLine(event, ...))
 end
 
--- Counts by name in one value, sorted, as name:count,... (the form of slow frame's ran=); nil for none. The names are strings
--- holding no "," or ":" (Ignored makes them so).
-function work.CountList(counts)
+-- Counts by name in one value, sorted, as name:count,... (the form of slow frame's ran=); nil for none.
+local function CountList(counts)
 	local list = {}
 	for name in pairs(counts) do list[#list + 1] = name end
 	if #list == 0 then return nil end
@@ -622,7 +618,7 @@ end
 -- How often each event came to a module's frames, one line at logout, in a working build.
 work.eventCounts = {}
 function work:FlushEvents(module)
-	local list = work.CountList(self.eventCounts[module.addon] or {})
+	local list = CountList(self.eventCounts[module.addon] or {})
 	if list then module.log.working("events", "names", list) end
 	self.eventCounts[module.addon] = nil
 end
@@ -1253,8 +1249,6 @@ function work:RegisterCommands(module, name, entries)
 			if entries[index].troubleshooting then table.remove(entries, index) end
 		end
 	end
-	local share = self.shares[module.addon]
-	if share and module.log.WORKING then share:AddCommands(entries) end
 	local hasHelp, hasOptions = false, false
 	for _, entry in ipairs(entries) do
 		hasHelp = hasHelp or entry.action == "help"

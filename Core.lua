@@ -7,7 +7,7 @@ ns.module = toolkit:NewModule(addonName, "DRUID")
 local log = ns.module.log
 
 -- OLDEST: beta 9's, the oldest save still read.
-local SCHEMA, OLDEST = 31, 26
+local SCHEMA, OLDEST = 32, 26
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -82,7 +82,8 @@ function ns.Touch(bucket, id)
 end
 
 -- Returns whether its place is news: for a peer's, one that moves what is shown; for our own, the first read here on that
--- map, which no friend was sent. A later own reading a step away is not.
+-- map, which no friend was sent. A later own reading a step away is not. A peer's seen is no time but the order read
+-- (Finds.lua), which no save holds.
 function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 	local npc = npcs[npcID]
 	if not npc then
@@ -98,8 +99,8 @@ function ns.NoteNPC(npcs, npcID, name, mapID, x, y, seen, fromPeer)
 		mapID, x, y = ns.ZonePosition(mapID, x, y) -- a peer's or an older build's continent position
 		local position = npc.positions[mapID]
 		local age = position and (seen or 0) - (position.seen or 0)
-		-- A peer's replaces only an older unverified one; this client's own replaces any unverified one.
-		if not position or (fromPeer and position.unverified and age > 0) or (not fromPeer and (position.unverified or age >= 0)) then
+		-- Either replaces an unverified one; only this client's own replaces its own.
+		if not position or position.unverified or (not fromPeer and age >= 0) then
 			npc.positions[mapID] = { x = x, y = y, seen = seen, unverified = fromPeer }
 			if not position then return true end
 			if fromPeer then return position.x ~= x or position.y ~= y end
@@ -135,23 +136,48 @@ function ns.ShowFightName(npc)
 	if ns.NameStanding(npc) == "held" then npc.fight = FIGHT_SHOWN end
 end
 
--- A peer only fills in a faction this client has not read itself. Between peers the newest sighting wins, and at equal
--- times the higher value, so every player settles on the same one. Returns whether it is news: another faction, or the
--- first read here, which no friend was sent.
-function ns.NoteNPCFaction(npcID, faction, fromPeer, seen)
+-- A peer only fills in a faction this client has not read itself, and the peer read last wins. Returns whether it is news:
+-- another faction, or the first read here, which no friend was sent.
+function ns.NoteNPCFaction(npcID, faction, fromPeer)
 	local npc = ns.db.npcs[npcID]
 	if not (npc and faction) then return false end
 	local held, unverified = npc.faction, npc.factionUnverified
-	if fromPeer and held then
-		local learned = npc.factionSeen or 0
-		seen = seen or 0
-		if not unverified or seen < learned or (seen == learned and faction <= held) then return false end
-	end
-	npc.faction, npc.factionUnverified, npc.factionSeen = faction, fromPeer, fromPeer and seen or nil
+	if fromPeer and held and (not unverified or faction == held) then return false end
+	npc.faction, npc.factionUnverified = faction, fromPeer
 	-- It decides which of the NPC's sources are shown, a friend's word of it confirmed too; the caller asks once, at its end.
 	ns.Touch("npcs", npcID)
 	if held == faction then return not fromPeer and unverified == true end
 	return true
+end
+
+-- Friends' finds, and what only friends told of NPCs, leave the saved table. An NPC or object stays when a find or a rank of
+-- the player's own names it, or by a name, which is always this client's own reading.
+function ns.DropTold(db)
+	db.shared = nil
+	local npcs, objects = {}, {}
+	for _, bucket in pairs(db.found or {}) do
+		for _, observations in pairs(bucket) do
+			for _, observation in ipairs(observations) do
+				npcs[observation.npc or false], npcs[observation.finisher or false] = true, true
+				objects[observation.object or false] = true
+			end
+		end
+	end
+	for _, byCap in pairs(db.ranks or {}) do
+		for _, sources in pairs(byCap) do
+			for npcID in pairs(sources.npcs) do npcs[npcID] = true end
+			for _, giver in pairs(sources.quests) do npcs[giver] = true end
+		end
+	end
+	for entries, own in pairs({ [db.npcs or {}] = npcs, [db.objects or {}] = objects }) do
+		for id, entry in pairs(entries) do
+			for mapID, position in pairs(entry.positions) do
+				if position.unverified then entry.positions[mapID] = nil end
+			end
+			if entry.factionUnverified then entry.faction, entry.factionUnverified = nil, nil end
+			if not (own[id] or entry.name) then entries[id] = nil end
+		end
+	end
 end
 
 -- The options that save on the account. What is about one character stays in its own table (ns.character).
@@ -186,6 +212,18 @@ migrations[31] = function(db, character)
 	db.newCharacter = nil
 end
 
+-- Schema 32 drops friends' finds and all they brought, which come again as plain text (Finds.lua), with who reported what and
+-- when each field was learned. The kit drops the exchange they came through.
+migrations[32] = function(db)
+	ns.DropTold(db)
+	for _, bucket in pairs(db.found or {}) do
+		for _, observations in pairs(bucket) do
+			for _, observation in ipairs(observations) do observation.at, observation.reports = nil, nil end
+		end
+	end
+	for _, npc in pairs(db.npcs or {}) do npc.factionSeen = nil end
+end
+
 -- Each character's own table comes up to the schema on that character's login.
 local characterMigrations = {
 	[29] = function(character) character.levelPicked = nil end,
@@ -212,7 +250,6 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		if seeded[itemID] then db.pendingItems[itemID] = nil end
 	end
 	db.found = db.found or ns.NewLayer()
-	db.shared = db.shared or ns.NewLayer()
 	ns.db, ns.options, ns.character = db, db, character
 	ns.InitFinds()
 	ns.InitSettings()

@@ -1,8 +1,8 @@
--- A made-up saved file at schema 26, the oldest still read, so loading it runs every migration (tests/simulate_spec.lua, tests/upgrade_spec.lua).
--- Every name and ID is invented; it holds one source of each recorded kind, a shared find, a rank and the dev fields a working build leaves behind.
+-- A made-up saved file at the current schema (tests/simulate_spec.lua; tests/upgrade_spec.lua makes the older shapes from it).
+-- Every name and ID is invented; it holds one source of each recorded kind, a friend's texts, a rank and the dev fields a
+-- working build leaves behind.
 RecipeVacuumDB = {
-	schema = 26, characters = 1,
-	newCharacter = { sourceLevel = 1, selfFound = true, alertLevel = 2 },
+	schema = 32, characters = 1, sourceLevel = 2, selfFound = true, alertLevel = 2,
 	met = { recipes = { [3276] = 2 }, items = { [5002] = 3 } },
 	found = {
 		recipes = {
@@ -14,22 +14,19 @@ RecipeVacuumDB = {
 			[5004] = { { kind = "drop", npc = 203, map = 1429, area = 41, x = 0.5, y = 0.5, count = 2, seen = 1795400300, build = 71139, rev = 4 } },
 		},
 	},
-	shared = {
-		recipes = {},
-		items = { [5005] = { { kind = "vendor", npc = 204, price = 900, seen = 1795400400, build = 71139 } } },
-	},
 	npcs = {
 		[200] = { name = "Test Trainer", faction = "Alliance", positions = { [1429] = { x = 0.4, y = 0.6, seen = 1795400000 } } },
 		[201] = { name = "Test Vendor", faction = "Alliance", positions = { [1429] = { x = 0.5, y = 0.5, seen = 1795400100 } } },
 		[202] = { name = "Test Giver", faction = "Alliance", positions = { [1429] = { x = 0.3, y = 0.3, seen = 1795400200 } } },
 		[203] = { name = "Test Creature", positions = { [1429] = { x = 0.5, y = 0.5, seen = 1795400300 } } },
-		[204] = { name = "Friend's Vendor", positions = { [1453] = { x = 0.6, y = 0.4, seen = 1795400400 } } },
 		[205] = { name = "Rank Trainer", positions = { [1429] = { x = 0.45, y = 0.55, seen = 1795400500 } } },
 	},
 	objects = {},
 	ranks = { [185] = { [0] = { npcs = { [205] = 1795400500 }, items = {}, quests = {}, spell = 2550 } } },
-	trainerSpells = { ["Test Service"] = 3273 }, learnedReads = { [200] = true }, unsourcedKnown = { [1] = { [3299] = true } },
+	trainerSpells = { ["Test Service"] = { [1] = 3273 } }, learnedReads = { [200] = true }, auctioneers = {},
 	itemRecipe = {}, recipeItems = {}, pendingItems = {},
-	exchange = { id = "1795400000-12345", revision = 4, received = { peerA = 12 }, reread = 1 },
+	-- The friend's vendor 204 sells item 5005 on map 1453.
+	exchange = { format = "3h", id = "tsxyo01a2b", last = 4,
+		players = { tsxyo09z8y = { last = 1795400400, heard = 1795400400, size = 18, "v5o.14d.cvqg.a:3v1" } } },
 	devLog = { "2026-11-25 12:00:00 session: test" }, devLogRun = 1, watch = true,
 }
