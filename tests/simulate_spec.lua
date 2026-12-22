@@ -3054,7 +3054,7 @@ describe("simulation", function()
 				h.share:Merge({ { k = "quest", i = 2302, q = 9302 }, { k = "vendor", i = 2300, n = 9300, s = 600 } }, 2)
 				assert(#said == 0, "nothing is said at merge, said " .. tostring(said[1]))
 				Transition()
-				assert(#said == 1 and said[1] == "Signal received! 3 sources siphoned from friends! 1 entry traced!",
+				assert(#said == 1 and said[1] == "Signal received! 3 sources siphoned from friends! 1 recipe traced!",
 					"one line for both batches, said " .. tostring(said[1]) .. " x" .. #said)
 				Transition()
 				h.options.sourceLevel = level
@@ -3084,11 +3084,11 @@ describe("simulation", function()
 			-- other faction's NPC, which the list leaves out.
 			it("the shared line counts every source new to the shared layer, whatever the profession", function()
 				local cases = {
-					{ name = "new, outside the professions", want = "Signal received! 3 sources siphoned from friends! 1 entry traced!",
+					{ name = "new, outside the professions", want = "Signal received! 3 sources siphoned from friends! 1 recipe traced!",
 						rows = { { k = "vendor", i = 2310, n = 9310 }, { k = "quest", i = 2311, q = 9311 }, { k = "drop", i = 2312, n = 9312, di = 36 } } },
 					{ name = "the other faction's vendor", want = "Signal received! 1 source siphoned from friends!",
 						rows = { { k = "vendor", i = 2311, n = 9317, nf = "Horde" } } },
-					{ name = "the other faction's, then this faction's", want = "Signal received! 2 sources siphoned from friends! 1 entry traced!",
+					{ name = "the other faction's, then this faction's", want = "Signal received! 2 sources siphoned from friends! 1 recipe traced!",
 						rows = { { k = "vendor", i = 2311, n = 9318, nf = "Horde" }, { k = "vendor", i = 2311, n = 9319, nf = "Alliance" } } },
 					{ name = "found by the player too", want = "Signal received! 1 source siphoned from friends!",
 						rows = { { k = "vendor", i = 2313, n = 9313 } } },
@@ -3144,7 +3144,7 @@ describe("simulation", function()
 								h.share:Merge({ batch[1] }, 1); h.share:Merge({ batch[2] }, 1)
 							end
 							Transition()
-							local want = ("Signal received! %d %s siphoned from friends! 1 entry traced!"):format(case.count,
+							local want = ("Signal received! %d %s siphoned from friends! 1 recipe traced!"):format(case.count,
 								case.count == 1 and "source" or "sources")
 							assert(#said == 1 and said[1] == want, ("%s, %d batches: said %s"):format(case.name, batches, tostring(said[1])))
 						end

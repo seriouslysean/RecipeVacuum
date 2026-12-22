@@ -31,10 +31,10 @@ ns.voice = {
 		reportOne = L["Signal received! %d source siphoned from friends!"] },
 	-- The same, when recipes only seen before have their first source. Arguments: count, how many of them.
 	sharedLocated = { noise = NOISE,
-		report = L["Signal received! %d sources siphoned from friends! %d entries traced!"],
-		reportOne = L["Signal received! %d source siphoned from friends! %d entry traced!"] },
+		report = L["Signal received! %d sources siphoned from friends! %d recipes traced!"],
+		reportOne = L["Signal received! %d source siphoned from friends! %d recipe traced!"] },
 	sharedLocatedOne = { noise = NOISE,
-		report = L["Signal received! %d sources siphoned from friends! %d entry traced!"] },
+		report = L["Signal received! %d sources siphoned from friends! %d recipe traced!"] },
 	-- A dungeon's creatures, hidden inside, named by their lookups outside: the sources its drop lines counted from them,
 	-- said at the first transition once its lookups end. Arguments: count, the dungeon.
 	identified = { noise = NOISE, report = L["Analysis complete! %d sources identified in %s!"],
