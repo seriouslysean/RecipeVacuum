@@ -101,7 +101,7 @@ local function Save(bucket, id, kind, npc, details)
 		observation.finderSkills = skills ~= "" and skills or nil
 		table.insert(observations, observation)
 	end
-	details.faction = npc.faction
+	details.faction = observation.faction or npc.faction -- the first visitor's: an account of both factions would send it at each turn
 	local changed = isNew
 	if kind == "drop" then observation.count = (observation.count or 0) + 1 end -- each loot window is one more time seen
 	local told -- what friends hold of it, read before its first change

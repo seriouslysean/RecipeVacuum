@@ -2010,7 +2010,7 @@ describe("simulation", function()
 				{ "its giver", 1, function() Quest("DETAIL", 963) end, "q104.13p.aqdq.A.qr:1oa" },
 				{ "its finisher, once the giver is known", 0, function() Quest("COMPLETE", 961) end },
 				{ "another giver", 1, function() Quest("DETAIL", 964) end, "q104.13p.aqdq.A.qs:1oa" },
-				{ "a visitor of the other faction", 1, function() player = "Horde"; Quest("DETAIL", 964) end, "q104.13p.aqdq.H.qs:1oa" },
+				{ "a visitor of the other faction", 0, function() player = "Horde"; Quest("DETAIL", 964) end, "q104.13p.aqdq.A.qs:1oa" },
 				{ "a drop", 1, function() Loot() end, "dqo.13p.aqdq.H.14:1ob" },
 				{ "the same drop there", 0, function() Loot() end },
 				{ "the same drop a step away", 1, function() spotX = 0.6; Loot() end, "dqo.13p.cvma.H.14:1ob" },

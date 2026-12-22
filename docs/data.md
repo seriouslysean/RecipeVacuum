@@ -36,7 +36,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - `quest`: by `quest`, with details `npc` (giver), `finisher`, `giverItem`, `choice` and `map`.
   - A quest with no `npc` takes its faction and its sent place from its `finisher`.
 - `drop`: by one of `npc`, `object`, `container` (item ID), `fishing` (map ID), `zone` (map ID, a group roll), `instance` (instance ID, a group roll inside), with details `map`, `x`, `y`, `area` and `count`. Nothing shows `count` yet. It is kept for a drop rate.
-- `faction`: the faction of the character who saw it. A shared find has it only when the finder read no faction of the NPC.
+- `faction`: the faction of the first character who saw it. A shared find has it only when the finder read no faction of the NPC.
 - `seen`: server time.
 - `rev`: the number friends know the find by, in Found only.
 - `interface` and `version`: the game's Interface number and the addon's version at the last sighting, in Found only. A find saved before schema 25 has neither until it is seen again.
@@ -164,7 +164,6 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Send it again when its text changes:
   - a trainer's skill
   - a quest's giver, or its finisher while no giver is known
-  - the finder's faction, while the NPC's was not read here
   - a drop's map, place, area or dungeon
   - the first place read of its NPC on a map, or a new faction read of it
 - Send nothing for a new price, stock, build, addon version, count or time.
@@ -188,7 +187,8 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A friend's save links that ID to where the account found what.
 - A drop or fishing find carries where the player stood.
 - Own finds are always sent and friends' always taken in. The level sets what shows (kit decision 0126).
-- Not sent: who found it, when, price, stock, build, version, count, a vendor's `reads`, `missed`, `met`, ranks, trainer spells, learned reads, names.
+- A message says up to when its finds go, as their numbers follow the server's clock.
+- Not sent: who found it, price, stock, build, version, count, a vendor's `reads`, `missed`, `met`, ranks, trainer spells, learned reads, names.
 
 ## Export
 
