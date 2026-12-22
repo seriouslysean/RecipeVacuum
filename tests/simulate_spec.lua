@@ -1941,7 +1941,7 @@ describe("simulation", function()
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
 		end)
-		-- Fails if a visit that finds nothing a friend is told goes out again; or if a vendor
+		-- Fails if a visit that finds nothing a friend is told goes out again, or does not reach the player's own list; or if a vendor
 		-- counts as read from an empty or half-loaded window, not at all once its recipe is gone, or under
 		-- another filter's read; or if a recipe back after a whole read without it keeps no word of that.
 		it("a vendor's revisit is not sent again, and only a whole read is noted", function()
@@ -1964,7 +1964,9 @@ describe("simulation", function()
 			local source, vendor = run.db.found.items[2160][1], run.db.npcs[951]
 			source.version, source.interface, source.build = "older", 16000, 1
 			shown = { price = 90, numAvailable = 3 }
+			run.touched.items[2160] = nil
 			local again = Visit()
+			local shownAgain = run.touched.items[2160]
 			local kept = source.price == 90 and source.limited and source.version == run.VERSION and source.interface == run.INTERFACE
 			local read = vendor.reads[1].seen
 			shown = nil; Visit()
@@ -1979,6 +1981,7 @@ describe("simulation", function()
 			items = { 2160 }; Visit()
 			GetServerTime, GetMerchantFilter = realTime, realFilter
 			assert(kept, "a later visit did not refresh the find")
+			assert(shownAgain, "a new price did not reach the player's own list")
 			assert(again == first, "a new price, stock, version or build sent the find again")
 			assert(partial == read, "a window not read whole was noted")
 			assert(other > read and absent and vendor.reads[1].seen == at, "a whole read without the recipe was not noted by its filter")
@@ -2621,7 +2624,7 @@ describe("simulation", function()
 		assert(Hear(m, TextOf("v", 64, 1000, "13p.czbf")), "a source held is no longer corrected at the cap")
 	end)
 	-- Fails if a find of a recipe only the other faction's races can learn is refused (Deck, 2026-12-12: the share test stopped on
-	-- 1229504), or if a spell that is no recipe is taken.
+	-- 1229504), if a spell that is no recipe is taken, or if a saved one waits on what the client knows at login.
 	it("a trainer's find needs a recipe, with no line for the other faction's", function()
 		local client = C_TradeSkillUI
 		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return nil end, GetProfessionInfoBySkillLineID = client.GetProfessionInfoBySkillLineID,
@@ -2629,6 +2632,10 @@ describe("simulation", function()
 		local ok, err = pcall(function()
 			assert(Hear(b, TextOf("t", 11048, 1229504)), "the other faction's recipe was refused")
 			assert(not Hear(b, TextOf("t", 11048, 133)) and not b.db.shared.recipes[133], "a spell with no reagents was taken")
+			local source, find = strsplit(":", TextOf("t", 11048, 1229505))
+			b.share.spec.read(source, { find }, true)
+			assert(b.db.shared.recipes[1229505], "a saved trainer's find was refused before the client knew its recipe")
+			b.db.shared.recipes[1229505] = nil
 		end)
 		C_TradeSkillUI = client
 		assert(ok, err)

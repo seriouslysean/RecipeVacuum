@@ -119,6 +119,7 @@ local function Save(bucket, id, kind, npc, details)
 	if npc.lastRead and observation.seen and observation.seen < npc.lastRead then observation.missed = npc.lastRead end
 	-- Nothing is deleted on absence: a visit only refreshes seen time, build and versions.
 	observation.seen, observation.build, observation.interface, observation.version = npc.seen, BUILD, INTERFACE, VERSION
+	if changed then ns.Touch(bucket, id) end -- a price or a stock friends are not told still shows here
 	if changed and ns.FindText(observation, id) ~= told then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
 	end

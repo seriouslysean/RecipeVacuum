@@ -188,8 +188,9 @@ local function Read(source, finds, saved)
 	for _, find in ipairs(finds) do
 		local id, skill = ReadFind(find, isTrainer)
 		local list = id and shared[id]
-		-- One that is no recipe would wait in pendingItems for good.
-		if not (list or id and IsKnown(id)) then
+		-- An item that is no recipe would wait in pendingItems for good. A saved text is read before the client may know every
+		-- recipe, and one that is none is never looked up.
+		if not (list or id and (saved and isTrainer or IsKnown(id))) then
 			Refuse("find", source .. ":" .. find)
 		else
 			if skill ~= observation.skill then

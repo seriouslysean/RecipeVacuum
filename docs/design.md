@@ -313,7 +313,6 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - Learning a recipe from the bags showed a blocked-action popup once (`cairn:h57tf`): it matters if it comes back, when the log names the function.
 - A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
 - A friend's find the client cannot check is refused until the next login, when its saved text is read again: a player whose client learns the recipe later in the session meets it, and it matters on a report of a missing source.
-- Whether the client knows every trainer's recipe in the first frames after login, when friends' texts are read, is not measured: a friend's trainer would be missing for that session, and it matters on a `shared find refused` line with `reason=find`.
 - A creature's drop is sent again at each new spot it is looted, since its place is part of the text: friends of a player who farms one recipe meet it, and it matters on a save whose texts reach the kit's limit.
 - A shared quest names one of its two NPCs, the giver when known: a friend never sees the finisher of a quest whose giver is known, and it matters if the panel shows both.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
