@@ -26,9 +26,9 @@
 ## Embedded libraries
 
 - Keep libraries under `Libs/`, loaded in TOC order: nothing is fetched at packaging.
-- The Ace3 set is LibStub 2, CallbackHandler MINOR 8, ChatThrottleLib 32, AceComm MINOR 14 and AceLocale MINOR 6, from commit 075bafb.
+- The Ace3 set is LibStub 2, ChatThrottleLib 32 and AceLocale MINOR 6, from commit 075bafb.
 - Record the Ace3 release tag at the next update: these came from a checkout.
-- `Libs/JigBoltgripToolkit`: change it in the toolkit, raise `MINOR`, copy the two files and the shared `tests/` files.
+- `Libs/JigBoltgripToolkit`: change it in the toolkit, raise `MINOR`, then run the toolkit's `tools/sync-modules.sh`.
 - LibStub runs the highest version installed, possibly another addon's copy.
 
 ## Working build
@@ -38,9 +38,7 @@
 - Work out nothing for a line the build drops: test `log.WORKING` or `log.BETA` first.
 - Only a working build loads `Troubleshooting.lua` and `LayoutViews.lua`: they sit between `#@debug@` and `#@end-debug@` in the TOC, and `.pkgmeta` leaves them out.
 - Test for anything those two files define before calling it from another file.
-- A working build adds `perf`, `scan`, `layout`, `item` and `mockranks`, and the kit's `sharetest` and `shareway`, writes timings at logout, and turns on `scriptErrors`.
-- `sharetest` builds, checks and whispers every reply to the same character. It merges nothing.
-- `shareway` shows how this account sends shared finds, and `shareway group` or `shareway whisper` switches it (kit `docs/sharing.md`, "Group delivery").
+- A working build adds `perf`, `scan`, `layout`, `item` and `mockranks`, writes timings at logout, and turns on `scriptErrors`.
 
 ### Layout records
 
@@ -53,7 +51,7 @@
 
 - `/recipevacuum help` lists them, and a beta or a release has none.
 - `/boltgrip log` shows this session, `log all` adds the saved ones, and `log clear` empties them. The kit keeps the last 20 sessions, up to 2 MB.
-- A working build's log records loot, quest, vendor and trainer sources and every sharing step (`share` lines), saved at `/reload` or logout.
+- A working build's log records loot, quest, vendor and trainer sources and the kit's `share` lines (kit `docs/sharing.md`, "Log"), saved at `/reload` or logout.
 - Log a vendor, trainer, gossip or auctioneer visit once per NPC a session.
 - Log a window's close only when it counted a recipe, waited for one or was not open.
 - `mockranks` adds rank sources for the session, over the recorded ones, so the list's rank rows and their details can be checked without a trainer: Expert Cooking and First Aid books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the open profession's next rank. A second run adds nothing more, and a reload drops them.

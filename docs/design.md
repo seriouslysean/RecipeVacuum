@@ -249,7 +249,7 @@ Build on a departure only once approved.
 - Hold counts to the next transition: a window closing, a new zone, a loading screen, a group change.
 - Credit a sighting to the latest open window, else the bags, and count only the character's professions.
 - Skip a recipe whose source was just recorded: a bought recipe landed in the bags right after (2026-11-28).
-- Count in "Signal received!" every source friends' finds add to the shared layer, whatever the profession: counting only the character's professions said "1 source" for 311 rows merged. A merge of sources only for other professions says the line too.
+- Count in "Signal received!" every source friends' finds add to the shared layer, whatever the profession: counting only the character's professions said "1 source" for 311 finds. Sources only for other professions say the line too.
 
 ## Sources
 
@@ -307,13 +307,15 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A shared object has no name until the player finds it: every player meets it, and it matters if an API names objects by ID.
 - A linked recipe item the seed lacks is recorded but not counted: any player can meet it, and it matters on a report.
 - A save with no schema number starts fresh, whatever it holds. Every save the addon writes carries its number. Only a hand-edited or damaged save meets it, and it matters once a report shows one.
-- A character last played before beta 9 starts its own table fresh and hears that its finds were reset, though the account's finds stay. It matters once a report shows one.
+- A character last played before beta 9 starts its own table fresh without a word, and the account's finds stay. It matters once a report shows one.
 - Alts' lists and counts grow account-wide: players with several characters meet it, and it matters on a report.
-- AceComm buffers a multipart message before our checks: anyone who sends to our prefixes can reach it, and it matters on a measured cost.
 - Options rows on Blizzard's pooled settings list may leave hidden buttons: switching between toolkit pages many times reaches it, and it matters on measured growth.
 - Learning a recipe from the bags showed a blocked-action popup once (`cairn:h57tf`): it matters if it comes back, when the log names the function.
 - A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
-- A shared row the client cannot check is refused and never asked for again: a player whose client later knows the recipe meets it, and it matters on a report of a missing source.
+- A friend's find the client cannot check is refused until the next login, when its saved text is read again: a player whose client learns the recipe later in the session meets it, and it matters on a report of a missing source.
+- Whether the client knows every trainer's recipe in the first frames after login, when friends' texts are read, is not measured: a friend's trainer would be missing for that session, and it matters on a `shared find refused` line with `reason=find`.
+- A creature's drop is sent again at each new spot it is looted, since its place is part of the text: friends of a player who farms one recipe meet it, and it matters on a save whose texts reach the kit's limit.
+- A shared quest names one of its two NPCs, the giver when known: a friend never sees the finisher of a quest whose giver is known, and it matters if the panel shows both.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
 - A profession's first rank granted by a quest is not credited to the quest: a rise of a line the last caps lacked is never credited, as a first learn cannot be told from a profession an incomplete read missed. No book teaches a first rank (`ItemEffect`, 71091: only Expert and Artisan Cooking, First Aid and Fishing books teach a rank), but Mining, Herbalism and Skinning have grant spells (1265947, 1265953, 1265955) that no item or spell in the client's data casts. A player given one of those professions by a quest meets it, and it matters once a quest is seen to grant one.
 - The next rank with no trainer record reads as in reach, white, though its skill may not be met: no client call gives the skill without a trainer open. Its level follows `C_Spell.GetSpellLevelLearned` when that is above 1 (`MakeRank`, `Ranks.lua`), so a level not met greys it. Every character meets it until a trainer offering the rank is visited, and it matters on a report of a white rank that cannot be learned.
@@ -389,5 +391,6 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 
 - Talk to a neutral vendor, such as one in Booty Bay, and note what `UnitFactionGroup("npc")` gives.
 - Install this build over a beta.2 save, and see how it loads.
-- Share finds between two players, and see what arrives.
+- Share finds between two players, and see what arrives: a trainer's skill, a vendor's pin, a quest and a drop.
+- Reload with a friend's finds saved: does the list show them, drawn once, with no "Signal received!" line?
 - On the Deck, time the recipe, trainer and bank reads in one pass each: if each fits the 5 ms bar, the slices in "Departs from Blizzard" go.

@@ -88,7 +88,7 @@ The short form of the shared standards, as they apply here.
 | `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`) |
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
-| `Finds.lua` | The row shape for the toolkit's share: wire rows, validation, merge, export; and the count of sources new to the player, said at the next transition |
+| `Finds.lua` | What the toolkit's share sends and reads: an own find as text, a friend's text checked and added to the shared layer; the export; and the count of sources new to the player, said at the next transition |
 | `Unlearned.lua` | Which recipes the character hasn't learned, and those it has while Already Known is ticked (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`, the rank line, its cap and its spells: `ns.RankLine`, `ns.RankCap`, `ns.RankSpells`); no UI |
 | `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, and the ranks not reached, with the reached ones too while Already Known is ticked, shaped as rows for the list (`ns.BandRanks`) |
 | `RecipePanel.lua` | Map pins for sources (`ns.ShowOnMap`) and the details' source rows (`ns.SourceRows`) |
@@ -112,7 +112,7 @@ Reference material lives in `docs/`; code comments stay short and point there.
 |---|---|
 | [README.md](README.md) | What a player does with it: the project page |
 | [docs/design.md](docs/design.md) | This addon's rules and choices, each with its test or measurement; known gaps; what is not seen in game |
-| [docs/data.md](docs/data.md) | Saved data and the sharing wire |
+| [docs/data.md](docs/data.md) | Saved data and what friends are sent |
 | [docs/sharing-chain.md](docs/sharing-chain.md) | How finds are to travel between players and be labelled; not built |
 | [docs/voice.md](docs/voice.md) | The chat voice: rules, sources, delivery |
 | [docs/dev.md](docs/dev.md) | Setup, checks, the working build, tools, seeding, release |

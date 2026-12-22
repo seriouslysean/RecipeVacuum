@@ -2,8 +2,9 @@
 
 Only a player's own finds are sent, and nothing is passed on.
 
-- Built: each player's report is saved apart with its addon version, an unchanged find is sent again after an update, and a vendor's last whole read is noted ([data.md](data.md), "Reports"). Nothing on screen changes.
+- Built: each player's texts are saved apart by the player's ID ([data.md](data.md), "Sharing"), and a vendor's last whole read is noted on this account. Nothing on screen changes.
 - Not built: the labels on screen, Trusted, passing on, and fixes that travel.
+- A text says neither when a find was seen nor in which game or addon version, so what below needs a time or a version needs a new `format`.
 
 ## The goal
 
@@ -26,7 +27,7 @@ Nearest first. The label is where a find starts. Trusted is where it climbs to.
 | Known | A guild or group member who is not my friend, who told me |
 | Stranger | Anyone further away, passed on by someone else |
 
-- Give old shared finds no label. Hold them as Unknown, below Stranger, until a new report or my own visit replaces them.
+- Give a find no label when what its sender is to me is not known. Hold it as Unknown, below Stranger, until a new report or my own visit replaces them.
 
 ## The rules
 
@@ -61,11 +62,11 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 - Count one person once, by whatever route their report came. A repeat replaces their last report.
 - Count my own visit as one of them, and pass on the other people's reports too.
 - Count Unknown as nobody.
-- Work Trusted out from the saved reports every time. Never save it or send it, so a rejected report moves a find down by itself.
+- Work Trusted out from the saved texts every time. Never save it or send it, so a rejected report moves a find down by itself.
 - Ignore my own find when it comes back to me.
 - Never pass on an Unknown find.
 - Approve only that a source gives a recipe. Keep each price with the person who saw it.
-- Save each person's report apart, with what they saw, when, the game build, the addon version and an ID that never changes. The collection ID can change (`Libs/JigBoltgripToolkit/Share.lua`, `Share:Load`).
+- Save each person's report apart, with what they saw, when, the game build, the addon version and an ID that never changes. The account's ID can change (`Libs/JigBoltgripToolkit/Share.lua`, `Share:Load`).
 - Send a fix or a "not there" report the way a find travels, even when the find no longer has enough people.
 - Let a person's newer report replace their own older one everywhere.
 - Stop passing a find on after one newer "not there" report. Keep showing it.
@@ -97,4 +98,4 @@ Proposed, not decided.
 - A find only one person ever sees is never Trusted, and stops at the people they told. Most drops are like this.
 - One player with two accounts, or with two devices, counts as two people.
 - A bug every copy has passes any number. Only the addon version removes it.
-- Nothing removes a wrong find today except a newer value for the same field.
+- Nothing removes a wrong find today except a later text with another value for the same field.

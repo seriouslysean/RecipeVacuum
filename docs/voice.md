@@ -18,7 +18,7 @@ Every line lives in `Voice.lua`. Its alert level follows it in parentheses.
 - "Hostile contact detected! Refusing to triangulate under fire!": once a session, combat greyed out Map Pin (any level).
 - "Malfunction detected! Memory banks unreadable! Your recipe finds have been reset!", after the noise "sputters and grinds": once, at the login that finds a saved file that is not a table or is from before beta 9, and starts it fresh (always; Chat Alerts does not turn it off).
 - "Mismatch detected! Memory banks tuned to a newer model! Upgrade to resume storing finds!", after the noise "clicks rapidly": at each login while the saved file is from a newer version (always; Chat Alerts does not turn it off).
-- "Newer model detected! Upgrade available!", after the noise "clicks rapidly": once a session, at the next transition after a shared find recorded by a newer release (always; Chat Alerts does not turn it off). Only released versions compare, so a working build neither says it nor sets it off.
+- "Newer model detected! Upgrade available!", after the noise "clicks rapidly": once a session, at the next transition after a friend, guild or group member running a newer release is heard (always; Chat Alerts does not turn it off). Only released versions compare, so a working build neither says it nor sets it off.
 - Add "N recipes traced!" when recipes only seen before got their first source.
 
 ## Counting

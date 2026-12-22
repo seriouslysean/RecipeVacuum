@@ -89,6 +89,7 @@ def main(path, out, label):
 
     npcs, objects = db.get("npcs") or {}, db.get("objects") or {}
     finds, seen_keys = [], set()
+    # Only a save below schema 32 holds a shared layer. A later one has friends' finds as texts, which are not the player's.
     for layer in ("found", "shared"):
         for bucket in ("recipes", "items"):
             for number, entries in ((db.get(layer) or {}).get(bucket) or {}).items():
