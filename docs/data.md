@@ -5,7 +5,9 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
-- Options: `RecipeVacuumDB`, for the whole account (`ns.options`): `sourceLevel`, `selfFound`, `alertLevel`, `openMap`.
+- Options: `RecipeVacuumDB`, for the whole account: `sourceLevel`, `selfFound`, `alertLevel`, `openMap`.
+  - A character with "Character Specific Settings" on (`characterSettings`) keeps its own in `RecipeVacuumCharDB.settings`.
+  - Read and write them through `ns.options`, which goes to the set in use, never through `ns.db`.
 - Panel state: `RecipeVacuumCharDB`, per character (`ns.character`): `panelClosed`, `listFilters`.
 - `panelClosed` is `true` while the player keeps the panel closed; unset is open, so it needs no schema step.
 - `listFilters` holds the filter arrow's boxes set away from their default, by key (`List.lua`, `LIST_FILTERS`): `available`, `unavailable`, `learned`, a source kind, `unknown`; unset is every default, so it needs no schema step.
@@ -22,7 +24,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - `devLayout`: the layout records, one per view (`LayoutViews.lua`) and one per profession and recipe typed (`/recipevacuum layout`), read by `tools/layout-diff.lua`.
   - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
 - Every `RecipeVacuumDB` key is the account's.
-- A new character has the account's options, and its own panel open and unfiltered.
+- A new character uses the account's options, and its own panel open and unfiltered.
 - A saved variable that is not a table, or whose schema is below 26, starts fresh as a first run does. The account and the character are judged apart (kit `LoadSaved`).
 - A save from a newer version is left as it is: the addon runs on empty copies that are not saved or shared.
 - The export holds Found only, with what a working build gathered of it.

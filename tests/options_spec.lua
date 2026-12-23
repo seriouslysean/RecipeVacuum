@@ -1,4 +1,4 @@
--- Options save on the account; the panel's open state and the list's filters stay on the character (docs/data.md, "Layers").
+-- Options save on the account, or on a character that keeps its own; the panel's open state and the list's filters stay on the character (docs/data.md, "Layers").
 local repo = os.getenv("RV_REPO") or "."
 local VERSION = os.getenv("RV_BUILD") == "release" and "v1.0.0" or "@project-version@"
 
@@ -180,5 +180,25 @@ describe("options on the account", function()
 		assert(second.character.panelClosed == nil and second.character.listFilters == nil, "a new character's panel starts closed or filtered")
 		local again = login(ClientG.RecipeVacuumDB, firstSaved)
 		assert(again.character.panelClosed == true and again.character.listFilters.drop == false, "the first character's panel changed")
+	end)
+
+	-- Fails if a character that keeps its own options reads or changes the account's, another character gets them, or finds
+	-- leave the account with them.
+	it("a character can keep its own options, and the account's stay", function()
+		local account = login(nil, nil).db
+		account.sourceLevel, account.alertLevel, account.selfFound, account.openMap = 2, 1, true, true
+		local own = { schema = account.schema, characterSettings = true, settings = { sourceLevel = 1, alertLevel = 0, selfFound = false, openMap = false } }
+		local ns = login(account, own)
+		local options = ns.options
+		assert(options.sourceLevel == 1 and options.alertLevel == 0 and options.selfFound == false and options.openMap == false,
+			"the character does not have its own options")
+		assert(not ns.toolkit.TakesFriends(options), "friends' finds show for a character on its own finds")
+		options.alertLevel = 3
+		assert(own.settings.alertLevel == 3 and account.alertLevel == 1, "the character's change went to the account")
+		assert(ns.db == account and ns.db.found and not own.found, "finds are not on the account")
+		local other = login(account, nil)
+		assert(other.options.sourceLevel == 2 and other.options.alertLevel == 1 and other.options.selfFound == true, "another character has them")
+		own.characterSettings = false
+		assert(login(account, own).options.alertLevel == 1 and own.settings.alertLevel == 3, "off, not the account's, or the character's are gone")
 	end)
 end)

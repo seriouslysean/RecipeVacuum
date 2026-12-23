@@ -180,7 +180,8 @@ function ns.DropTold(db)
 	end
 end
 
--- The options that save on the account. What is about one character stays in its own table (ns.character).
+-- The options, on the account unless a character keeps its own (docs/data.md, "Layers"). A later step that changes one
+-- changes characterDb.settings in characterMigrations too.
 local ACCOUNT_OPTIONS = { "sourceLevel", "selfFound", "alertLevel", "openMap" }
 
 -- What finds held that only building the addon needs: a working build keeps it apart (Gather.lua), a player's build not at all.
@@ -259,7 +260,7 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	end
 	db.found = db.found or ns.NewLayer()
 	if ns.ReturnLimited then ns.ReturnLimited(db) end
-	ns.db, ns.options, ns.character = db, db, character
+	ns.db, ns.options, ns.character = db, toolkit:CharacterSettings(ns.module, db), character
 	ns.InitFinds()
 	ns.InitSettings()
 	if ns.UseKeptScan then ns.UseKeptScan() end -- Troubleshooting.lua, as ns.workingEvents

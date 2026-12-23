@@ -261,7 +261,7 @@ Build on a departure only once approved.
 
 - Offer Self Found and Friends, and Public once shipped finds exist.
 - Start on Friends. Switch to Self Found in the options to avoid spoilers.
-- Keep one answer to each option for the whole account (toolkit decision 0139).
+- Keep one answer to each option for the whole account (toolkit decision 0139), unless a character turns on "Character Specific Settings" (toolkit decision 0144).
 - Offer no Solo Self Found, and keep no mark of which character found or came across a recipe.
 - Show a place or faction only a friend read only while friends' finds show.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
