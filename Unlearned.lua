@@ -197,7 +197,8 @@ function ns.RedoTouched()
 		for recipeID in pairs(ids) do
 			local recipeInfo = summary.byID[recipeID]
 			if recipeInfo then
-				Summary(recipeInfo)
+				-- Only a whole read asks again for a faction still loading.
+				if not Summary(recipeInfo) then return ForgetSummaries() end
 				redone[recipeInfo] = true
 			end
 		end

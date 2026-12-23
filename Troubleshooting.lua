@@ -10,12 +10,12 @@ local LV = toolkit.LogValue -- a logfmt value
 -- Whether the client answers for recipes before a profession is opened, which decides if a list can be read ahead: of some
 -- recipes on record, how many come with a name, as learned and in their own skill line. Once a session, before the first open.
 local CLOSED_READ_DELAY, CLOSED_READ_RECIPES = 10, 20 -- of each kind, about 1 ms in all
-local closedReadDone = false
+local closedReadDone, professionOpened = false, false
 local function MeasureClosedRead()
 	if closedReadDone or not ns.db then return end
 	closedReadDone = true
 	C_Timer.After(CLOSED_READ_DELAY, function()
-		if ProfessionsFrame and ProfessionsFrame:IsShown() or InCombatLockdown() then return end
+		if professionOpened or InCombatLockdown() then return end
 		local started, asked, named, learned, inLine = debugprofilestop(), 0, 0, 0, 0
 		for _, recipes in ipairs({ ns.db.recipeFacts and ns.db.recipeFacts.faction or {}, ns.db.met.recipes }) do
 			local left = CLOSED_READ_RECIPES
@@ -42,6 +42,7 @@ end
 local openStarted, openMs
 toolkit:EventFrame(ns.module, {
 	TRADE_SKILL_SHOW = function()
+		professionOpened = true
 		openStarted, openMs = debugprofilestop(), nil
 	end,
 	TRADE_SKILL_CLOSE = function()
@@ -814,9 +815,10 @@ local function Scan()
 	end
 end
 
-
+local ageFacts = false -- set by nofacts, for the logout
 toolkit:EventFrame(ns.module, {
 	PLAYER_LOGOUT = function()
+		if ageFacts and ns.db.recipeFacts then ns.db.recipeFacts.build = 0 end
 		-- Data of removed probes, so it does not stay in the saved file.
 		if ns.db.devScan then ns.db.devScan.ranks = nil end
 		ns.db.devHover, ns.db.devHoverLog, ns.db.devSpecLines, ns.db.devChatColors = nil, nil, nil, nil
@@ -945,7 +947,7 @@ end, quiet = true })
 -- Drops the facts cache, so the next unlearned-recipe build runs cold.
 -- Compare that build's "unlearned recipes" timing with one after a plain reload.
 table.insert(troubleshooting, { "nofacts", "Age the recipe facts as a game update does, for a timing test", function()
-	if ns.db.recipeFacts then ns.db.recipeFacts.build = 0 end
+	ageFacts = true -- as the session ends, or this session would drop them and answer from memory
 	ns.toolkit:Debug("facts aged=true next=reload")
 end, quiet = true })
 table.insert(troubleshooting, { "perf", "Show how long the window and its lookups took", function()

@@ -3686,12 +3686,20 @@ describe("simulation", function()
 				answer[101] = pns.PlayerFaction()
 				pns.ClearUnlearnedCache()
 				local own = List()
+				-- A find makes 104 one to list while its faction is loading; it turns out the other faction's.
+				answer[104] = "none"
+				pns.db.found.recipes[104] = { { kind = "trainer", count = 1, skill = 30 } }
+				pns.Touch("recipes", 104)
+				pns.RedoTouched()
+				answer[104] = pns.PlayerFaction() == "Horde" and "Alliance" or "Horde"
+				local found = List()
+				assert(not found:find("104"), "a find whose faction came late: " .. found)
 				assert(loading:find("101") and not loadingDone, "a loading faction: " .. loading .. " " .. tostring(loadingDone))
 				assert(not other:find("101") and otherDone, "the other faction's: " .. other .. " " .. tostring(otherDone))
 				assert(own:find("101"), "its own faction's: " .. own)
 				assert(read:find("101") and not read:find("104"), "asked for " .. read)
 			end)
-			pns.GetRecipeFaction = kept
+			pns.GetRecipeFaction, pns.db.found.recipes[104] = kept, nil
 			pns.ClearUnlearnedCache()
 			assert(ok, err)
 		end)
