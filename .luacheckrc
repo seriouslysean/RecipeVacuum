@@ -13,7 +13,7 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 	"C_Item", "C_Map", "C_MerchantFrame", "C_PlayerInfo", "C_QuestLog", "C_Spell", "C_SuperTrack", "C_Texture",
 	"C_Timer", "C_TooltipInfo", "HEADER_COLON", "TooltipDataProcessor", "C_TradeSkillUI", "ChatTypeInfo", "CopyTable",
 	"CreateAtlasMarkup", "CreateColor", "CreateFrame", "date", "debugprofilestop", "DISABLED_FONT_COLOR", "DEFAULT_CHAT_FRAME", "Enum",
-	"EventUtil", "FACTION_LABELS_FROM_STRING", "GameTooltip",
+	"EventRegistry", "EventUtil", "FACTION_LABELS_FROM_STRING", "GameTooltip",
 	"GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine", "GameTooltip_AddDisabledLine",
 	"GameTooltip_AddNormalLine", "GameTooltip_Hide", "GameTooltip_SetTitle", "GetBuildInfo", "GetLocale",
 	"GetLootRollItemLink", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo", "GetMerchantItemID",

@@ -3673,6 +3673,7 @@ describe("simulation", function()
 			pns.db.found.recipes[101] = { { kind = "trainer", count = 1, skill = 30 } }
 			pns.db.met.recipes[102] = pns.LEVEL.FRIENDS
 			PROFESSIONS_NO_JOURNAL_ENTRIES = "There are no results with your current filters."
+			EventRegistry = { TriggerEvent = function(_, event, ...) if pns.rowShown then pns.rowShown(event, ...) end end }
 			pns.heard = function(_, line) traces[#traces + 1] = line end
 			-- The game's navigation lets a spec count what the panel registers with it.
 			SMART_NAV_INPUT_DIRECTION, outgoingRegistered = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }, 0
@@ -4616,6 +4617,46 @@ describe("simulation", function()
 				assert(redraw <= 1 and collects == 1, ("a redraw collected %d times, a pick %d"):format(redraw, collects))
 			end)
 			nav.Sync = sync
+			assert(ok, err)
+		end)
+		-- Fails if a drawn row is not announced with the item it makes, a rank row or a recipe that makes none is announced with
+		-- one, a listener's room does not move the name and narrow it, or the room is not given back.
+		it("a drawn row is announced with the item it makes, and leaves room before its name when asked", function()
+			local list, trade = pns.panel.List, C_TradeSkillUI
+			local schematic, frame, told = trade.GetRecipeSchematic, nil, {}
+			for _, row in pairs(list.frames) do if row.isRow and row.recipe and not row.recipe.isRank then frame = row end end
+			local recipe, profession, names = frame.recipe, pns.panel.profession, list.textWidths.names
+			local saved = { width = names[recipe.name], label = frame.Label, shown = frame.shownWidth }
+			local at, wide
+			frame.Label = setmetatable({ SetPoint = function(_, _, _, _, x) at = x end, SetWidth = function(_, width) wide = width end }, { __index = saved.label })
+			names[recipe.name] = 5000 -- longer than any row
+			pns.rowShown = function(event, row, itemID) told[#told + 1] = { event, row, itemID or false } end
+			local ok, err = pcall(function()
+				wipe(list.craftable.needs)
+				trade.GetRecipeSchematic = function() return { outputItemID = 2851, reagentSlotSchematics = {} } end
+				frame:ShowRecipe(recipe, nil, profession)
+				local full = wide
+				frame:LeaveRoom(17)
+				local marked, markedAt = wide, at
+				frame:ShowRecipe(recipe, nil, profession)
+				local kept = frame.shownWidth
+				frame:LeaveRoom(0)
+				assert(marked == full - 17 and kept == marked and wide == full and markedAt - at == 17,
+					("%s wide, %s with room, %s drawn again, %s after; moved %s"):format(tostring(full), tostring(marked), tostring(kept), tostring(wide), tostring(markedAt - at)))
+				frame:ShowRecipe({ isRank = true, name = recipe.name, recipeID = recipe.recipeID, band = 1 }, nil, profession)
+				wipe(list.craftable.needs)
+				trade.GetRecipeSchematic = function() return { reagentSlotSchematics = {} } end
+				frame:ShowRecipe(recipe, nil, profession)
+				assert(#told == 4, #told .. " rows announced")
+				for index, want in ipairs({ 2851, 2851, false, false }) do
+					assert(told[index][1] == "RecipeVacuum.RowShown" and told[index][2] == frame and told[index][3] == want,
+						index .. ": told " .. tostring(told[index][3]))
+				end
+			end)
+			pns.rowShown, trade.GetRecipeSchematic, frame.Label, names[recipe.name] = nil, schematic, saved.label, saved.width
+			wipe(list.craftable.needs)
+			frame.shownWidth = saved.shown
+			frame:ShowRecipe(recipe, pns.panel.selected, profession)
 			assert(ok, err)
 		end)
 		-- Fails if a bag change draws the list again, or leaves a row's craftable count or the details' held count as they were.

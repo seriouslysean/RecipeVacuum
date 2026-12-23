@@ -219,6 +219,7 @@ function ns.RowMixin:Setup()
 	self.cursorAt = false -- the row's own left, 10 px in
 	self.list.panel.Nav:Prepare(self, self.SkillUps, self.LockedIcon)
 	self.scrollFrame = self.list.scroll
+	self.leftRoom, self.nameRoom, self.nameWidth = 0, 0, 0
 	self.isRow, self.band, self.markCount = true, false, 0 -- false, never nil, where a field has no value
 	self.SkillUps:Hide()
 	self.SkillUps:ClearAllPoints()
@@ -344,6 +345,26 @@ local function SkillUpArrow(recipeInfo, dim)
 	return SKILL_UP_ATLAS[recipeInfo.relativeDifficulty]
 end
 
+local ROW_SHOWN = "RecipeVacuum.RowShown" -- on EventRegistry: the row, and the item its recipe makes or nil
+
+-- A name takes the room its marks, count and what stands left of it leave.
+function ns.RowMixin:FitName()
+	local width = math.min(self.nameRoom - self.leftRoom, self.nameWidth)
+	if self.shownWidth ~= width then
+		self.shownWidth = width
+		self.Label:SetWidth(width)
+	end
+end
+
+-- For an addon that puts a mark of its own before the name: room in px, 0 for none. A row keeps it when it shows another
+-- recipe, so the listener sets it at every ROW_SHOWN.
+function ns.RowMixin:LeaveRoom(room)
+	if self.leftRoom == room then return end
+	self.leftRoom = room
+	self.Label:SetPoint("LEFT", self.SkillUps, "RIGHT", LABEL_GAP + room, 0)
+	self:FitName()
+end
+
 -- What a row shows that does not move it, so a skill rise or a new source needs no rebuild.
 function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	local list = self.list
@@ -419,11 +440,9 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		nameWidth = self.Label:GetStringWidth()
 		widths.names[name] = nameWidth
 	end
-	local width = math.min(LABEL_ROOM - marksWidth - countWidth, nameWidth)
-	if self.shownWidth ~= width then
-		self.shownWidth = width
-		self.Label:SetWidth(width)
-	end
+	self.nameRoom, self.nameWidth = LABEL_ROOM - marksWidth - countWidth, nameWidth
+	self:FitName()
+	EventRegistry:TriggerEvent(ROW_SHOWN, self, not isRank and list.craftable.made[recipeInfo.recipeID] or nil)
 end
 ns.RowMixin.ShowRecipe = ns.toolkit:Timed(ns.module, "list row", ns.RowMixin.ShowRecipe)
 
@@ -466,8 +485,8 @@ function ns.ListMixin:Init(parent)
 	self.toggled = {} -- [professionID .. ":" .. band] = open, for the session only
 	-- A name's and a count's width never change, and reading one asks the client to measure the text.
 	self.textWidths = { names = {}, counts = {} }
-	-- A recipe's reagents are read once, the count held of each until the bags or bank change.
-	self.craftable = { needs = {}, held = {} }
+	-- A recipe's reagents and the item it makes are read once, the count held of each until the bags or bank change.
+	self.craftable = { needs = {}, made = {}, held = {} }
 	self.countsForgotten = false -- the bags or bank changed since the counts drawn
 	self.RunMoved = function() self:Moved() end
 	self.RunWarmStep = function() self:WarmStep() end
@@ -547,7 +566,7 @@ function ns.ListMixin:CraftableCount(recipeID)
 			local reagent = slot.reagentType == Enum.CraftingReagentType.Basic and slot.reagents[1]
 			if reagent and reagent.itemID then needs[#needs + 1] = { reagent.itemID, slot.quantityRequired } end
 		end
-		craftable.needs[recipeID] = needs
+		craftable.needs[recipeID], craftable.made[recipeID] = needs, schematic.outputItemID
 	end
 	if #needs == 0 then return 0 end
 	local count = math.huge
