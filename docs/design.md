@@ -130,6 +130,7 @@ Build on a departure only once approved.
 - Ask for a quest's title when the client has none (`C_QuestLog.RequestLoadQuestByID`). Show `UNKNOWN` until it arrives.
 - Show a specialization lock as the disabled line alone.
 - Show no cost. It changes with the player's reputation.
+- Say "Limited stock" on a gray line under a vendor whose stock is limited, from the player's own visit. Blizzard's strings have no word for it.
 
 ### Details
 
@@ -142,6 +143,8 @@ Build on a departure only once approved.
 ### Map Pin's list of places
 
 - Show at most 8 places, then scroll: the extent of the Menu guide's "Scrolling Menus" example (`11_0_0_MenuImplementationGuide.lua`), passed to `SetScrollMode` by `Blizzard_CurrencyTransfer.lua`, `Blizzard_HousingHouseFinder.lua`, `Blizzard_HousingDashboardHouseDropdown.lua` and `Blizzard_HousingHouseSettings.lua`. Five places reached the Deck's bottom edge; eight is the most seen.
+- Name each place as its kind, its name and where it is, "Vendor: Name (Place)". A drop's spot and a town leave out the kind.
+- Make the list as wide as its longest place, and at least as wide as Map Pin.
 - Never past the screen where it opens, in whole places; the smaller limit wins. One place shows even when neither side has room for it, at an extreme UI scale, and then reaches past the screen.
 - Open below Map Pin, or above when below is short and above has more room. The room test is this addon's: Blizzard flips a menu that overflows the screen, without comparing the room on either side (`Menu.lua`, `FlipPositionIfOffscreen`).
 - Scroll in a `ScrollFrameTemplate` ("Departs from Blizzard": no ScrollBox), its bar shown only while the list scrolls, 10 px from the places (`MenuProxyMixin:InitScrollLayout`); a wheel step is one place.

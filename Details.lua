@@ -374,6 +374,7 @@ function ns.PinsMixin:MakeSourceButton()
 	button:SetScript("OnEnter", function(entry)
 		ns.OwnTooltip(entry)
 		GameTooltip_SetTitle(GameTooltip, entry.source.target.place)
+		if entry.source.note then GameTooltip_AddColoredLine(GameTooltip, entry.source.note, GRAY_FONT_COLOR, false) end
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
 		GameTooltip:Show()
 	end)
@@ -404,6 +405,7 @@ end
 function ns.PinsMixin:MakePlaceMenu()
 	local pins = self
 	local menu = ns.MakeDropList(self.panel, function() pins:Close() end)
+	menu:SetClampedToScreen(true) -- as wide as its longest place, near the panel's right edge
 	menu.scroll:HookScript("OnVerticalScroll", function()
 		pins:FollowScroll()
 		pins:PlaceShields()
@@ -480,7 +482,7 @@ function ns.PinsMixin:MakeMapButton()
 	return button
 end
 
--- Open under Map Pin's list button, the width of it (ns.OpenDropList).
+-- Open under Map Pin's list button, at least the width of it (ns.OpenDropList).
 function ns.PinsMixin:Update()
 	local more = self.mapMore
 	local places = more and more:IsShown() and more.places
@@ -497,7 +499,10 @@ function ns.PinsMixin:Update()
 	ns.OpenDropList(self.placeMenu, more, MENU_OFFSET_X, MENU_OFFSET_Y, more:GetWidth(), self.sourceButtons, #places, self.MakeSourceButton, self,
 		function(button, index)
 			button.source = places[index]
-			button:SetText(places[index].label)
+			local place = places[index]
+			-- A spot or a town names its place already.
+			button:SetText(place.pinOnly and place.label or ns.KindText(place.kind, place.target.label))
+			return button:GetFontString():GetUnboundedStringWidth()
 		end)
 	self:PlaceShields()
 	-- The manager puts the cursor on the first entry; its secure button is the stop that opens the map.

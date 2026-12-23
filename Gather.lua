@@ -163,3 +163,18 @@ function ns.TakeGathered(db)
 		end
 	end
 end
+
+-- Test builds of schema 32 took `limited` off the finds, before the tooltip read it. Remove this once their saves have it back.
+function ns.ReturnLimited(db)
+	local sources = db.devFinds and db.devFinds.sources
+	if not sources then return end
+	for itemID, observations in pairs(db.found.items) do
+		for _, observation in ipairs(observations) do
+			local record = observation.kind == "vendor" and (sources[SourceKey(observation)] or {})[itemID]
+			if record and record.limited ~= nil then
+				if observation.limited == nil then observation.limited = record.limited end
+				record.limited = nil
+			end
+		end
+	end
+end

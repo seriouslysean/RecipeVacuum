@@ -33,7 +33,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - An observation is `{ kind, one identifying field, faction, seen, rev, details }`.
 - A shared one holds only what a friend is told ("Sharing"). It has no time.
 - `trainer`: by `npc`, with the detail `skill`.
-- `vendor`: by `npc`.
+- `vendor`: by `npc`. `limited`: whether the vendor held a set number of it when last seen, never sent.
 - `quest`: by `quest`, with details `npc` (giver), `finisher` and `map`.
   - A quest with no `npc` takes its faction and its sent place from its `finisher`.
 - `drop`: by one of `npc`, `object`, `container` (item ID), `fishing` (map ID), `zone` (map ID, a group roll), `instance` (instance ID, a group roll inside), with details `map`, `x`, `y` and `area`.
@@ -67,7 +67,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Nothing here is shown or sent. An export from a working build adds some of it ("Export").
 - `sources[source][recipe or recipe item]`: what the last sighting of an own find read.
   - The key names the source as `ns.FindSource` tells it apart: kind, field and ID, and a drop's map, area and instance.
-  - `cost` at a trainer, `price`, `limited` and `stock` at a vendor, `choice` at a quest. `stock` is the number left, -1 for no limit.
+  - `cost` at a trainer, `price` and `stock` at a vendor, `choice` at a quest. `stock` is the number left, -1 for no limit.
   - `count`: the loot windows and rolls a drop was seen in.
   - `missed`: the time of the last whole read of the vendor without it, kept once it is seen again. It tells stock that comes and goes.
   - `build`, `interface` and `version`: the game's build and Interface number and the addon's version at that sighting.
@@ -204,7 +204,8 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Export
 
 - `/recipevacuum export` holds every own find with its time.
-- A working build adds the price, whether the stock is limited, choice, build, version, count and finder it gathered.
+- It says whether a vendor's stock is limited.
+- A working build adds the price, choice, build, version, count and finder it gathered.
 - It names fields by the short keys of `ExportRow`, with `x` and `y` as parts of the map.
 
 ## Schema

@@ -74,7 +74,7 @@ end
 
 -- Compared on every sighting; a missing field keeps its
 -- saved value. npc is a detail for quests (the giver).
-local DETAIL_FIELDS = { "faction", "skill", "npc", "finisher", "map", "x", "y", "area", "instance" }
+local DETAIL_FIELDS = { "faction", "skill", "npc", "finisher", "map", "x", "y", "area", "instance", "limited" }
 
 -- Recipes only seen before whose first source was just saved, by kind, for the announcement.
 local located = {}
@@ -768,8 +768,8 @@ local function RecordVendor()
 			if info then
 				NotePendingItem(itemID)
 				if recipes == 0 then changed = ns.NoteVisit(npc) end
-				local news, updated = Save("items", itemID, "vendor", npc, {}, ns.GatherFind and { price = info.price,
-					limited = info.numAvailable >= 0, stock = info.numAvailable } or nil)
+				local news, updated = Save("items", itemID, "vendor", npc, { limited = info.numAvailable >= 0 },
+					ns.GatherFind and { price = info.price, stock = info.numAvailable } or nil)
 				recipes = recipes + 1
 				changed = changed or updated
 				if news then count = count + 1 end

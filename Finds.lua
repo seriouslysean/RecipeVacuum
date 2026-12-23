@@ -274,7 +274,7 @@ local function ExportRow(observation, id, ref)
 		o = observation.object, ci = observation.container, fi = observation.fishing, z = observation.zone, q = observation.quest,
 		m = mapID or observation.map, x = x, y = y,
 		f = observation.faction, s = observation.seen, b = gathered.build, v = gathered.version,
-		sk = observation.skill, c = gathered.cost, p = gathered.price, l = gathered.limited,
+		sk = observation.skill, c = gathered.cost, p = gathered.price, l = observation.limited,
 		ch = gathered.choice, fn = observation.finisher,
 		a = observation.area, di = observation.instance, cn = gathered.count,
 		wc = gathered.finderClass, wr = gathered.finderRace, wl = gathered.finderLevel,

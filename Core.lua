@@ -184,7 +184,7 @@ end
 local ACCOUNT_OPTIONS = { "sourceLevel", "selfFound", "alertLevel", "openMap" }
 
 -- What finds held that only building the addon needs: a working build keeps it apart (Gather.lua), a player's build not at all.
-ns.GATHERED_FIELDS = { "price", "cost", "limited", "count", "choice", "missed", "finderClass", "finderRace", "finderLevel",
+ns.GATHERED_FIELDS = { "price", "cost", "count", "choice", "missed", "finderClass", "finderRace", "finderLevel",
 	"finderSkills", "build", "interface", "version" }
 
 -- One step per schema number above OLDEST. An account's step also gets the table of the character logging in.
@@ -258,6 +258,7 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 		if seeded[itemID] then db.pendingItems[itemID] = nil end
 	end
 	db.found = db.found or ns.NewLayer()
+	if ns.ReturnLimited then ns.ReturnLimited(db) end
 	ns.db, ns.options, ns.character = db, db, character
 	ns.InitFinds()
 	ns.InitSettings()

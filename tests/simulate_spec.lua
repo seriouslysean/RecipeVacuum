@@ -2039,12 +2039,16 @@ describe("simulation", function()
 			shown = { price = 90, numAvailable = 3 }
 			run.touched.items[2160] = nil
 			local again = Visit()
-			local shownAgain = run.touched.items[2160]
-			local kept = record.price == 90 and record.limited and record.stock == 3 and record.version == run.VERSION and record.interface == run.INTERFACE
+			local limitedShown = run.touched.items[2160] and source.limited
+			local kept = record.price == 90 and record.stock == 3 and record.version == run.VERSION and record.interface == run.INTERFACE
+			run.touched.items[2160] = nil
+			shown = { price = 95, numAvailable = 0 }; Visit()
+			local shownAgain, soldOut = run.touched.items[2160], source.limited
 			local base = WORKING and run.db.devFinds.base.items[2160][run.BUILD]
 			local read = Read(1)
 			shown = nil; Visit()
 			shown, items = { price = 100, numAvailable = -1 }, {}; Visit()
+			local keptLimited = source.limited -- a visit without the recipe
 			local partial = Read(1)
 			items, GetMerchantFilter = { 5 }, function() return 2 end; Visit()
 			local other, absent = Read(2), source.seen < at
@@ -2054,7 +2058,8 @@ describe("simulation", function()
 			local missed = at
 			items = { 2160 }; Visit()
 			GetServerTime, GetMerchantFilter = realTime, realFilter
-			assert(not shownAgain, "a new price redrew the player's list")
+			assert(limitedShown == true and soldOut == true and keptLimited == true and source.limited == false, "limited stock is not what the vendor last showed")
+			assert(not shownAgain, "a new price or count redrew the player's list")
 			for _, field in ipairs(run.GATHERED_FIELDS) do assert(source[field] == nil, field .. " is on the find") end
 			assert(again == first, "a new price, stock, version or build sent the find again")
 			if not WORKING then
@@ -2570,6 +2575,29 @@ describe("simulation", function()
 		b.db.npcs[TRAINER], b.db.found.recipes[RECIPE] = nil, nil
 		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, Professions = saved.tip, saved.line, saved.professions
 		ITEM_MIN_SKILL, RED_FONT_COLOR, GRAY_FONT_COLOR = saved.skill, saved.red, saved.gray
+		assert(ok, err)
+	end)
+	-- Fails if a vendor's limited stock is not a gray line under it in the tooltips and Map Pin's rows, or is said of a vendor
+	-- whose stock does not run out, or of one only a friend told of.
+	it("a vendor's limited stock is a gray line under it", function()
+		local ITEM = 9704
+		local saved = { tip = GameTooltip_AddColoredDoubleLine, line = GameTooltip_AddColoredLine, items = b.GetRecipeItems }
+		local lines = {}
+		GameTooltip_AddColoredDoubleLine = function() end
+		GameTooltip_AddColoredLine = function(_, text) lines[#lines + 1] = text end
+		b.GetRecipeItems = function() return { ITEM } end
+		b.db.npcs[7201] = { name = "Vendor Name", positions = { [1429] = { x = 0.1, y = 0.4, seen = now } } }
+		local ok, err = pcall(function()
+			for _, case in ipairs({ { limited = true, want = "Limited stock" }, { limited = false }, {} }) do
+				b.db.found.items[ITEM], lines = { { kind = "vendor", npc = 7201, seen = now, limited = case.limited } }, {}
+				b.AddSourceLines({}, { recipeID = 9705 }, true)
+				local row = b.SourceRows({ recipeID = 9705 })[1]
+				assert(lines[1] == case.want and #lines <= 1 and row.note == case.want and row.kind == "vendor",
+					("limited %s: %s | %s"):format(tostring(case.limited), tostring(lines[1]), tostring(row.note)))
+			end
+		end)
+		b.db.npcs[7201], b.db.found.items[ITEM] = nil, nil
+		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, b.GetRecipeItems = saved.tip, saved.line, saved.items
 		assert(ok, err)
 	end)
 	-- Fails if a drop seen in two zones is not one line with their continent and a note, or its spots are not each a
@@ -3977,7 +4005,7 @@ describe("simulation", function()
 			local function Open(placeCount)
 				local placeRows = {}
 				for index = 1, placeCount do
-					placeRows[index] = { label = "Place " .. index, target = { label = "Place " .. index, mapID = 1400 + index, x = index / 100, y = 0.5 } }
+					placeRows[index] = { kind = "vendor", label = "Place " .. index, target = { label = "Place " .. index, mapID = 1400 + index, x = index / 100, y = 0.5 } }
 				end
 				pns.SourceRows = function() return placeRows end
 				pins:Close() -- a press opens it afresh, at its first place
@@ -4007,6 +4035,7 @@ describe("simulation", function()
 				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession) -- makes Map Pin's controls
 				local more = pins.mapMore
 				more.GetBottom, more.GetTop = function() return screen.bottom end, function() return screen.top end
+				more.GetWidth = function() return 150 end
 				more.GetEffectiveScale = function() return screen.scale end
 				Open(2)
 			end)
@@ -4025,6 +4054,28 @@ describe("simulation", function()
 					assert(menu.scroll:GetVerticalScrollRange() == 0, placeCount .. " places: scroll range " .. menu.scroll:GetVerticalScrollRange())
 					assert(menu.point == "TOPLEFT", placeCount .. " places open below the button")
 				end
+			end)
+			-- Fails if a place on the list does not say where it is, a spot or town says it twice, or the list is narrower than its
+			-- longest place.
+			it("each place names its kind, its name and where it is, and the list is wide enough for it", function()
+				local rows = { { kind = "vendor", label = "Vendor: Ann", target = { label = "Ann (Ironforge)", mapID = 1401, x = 0.1, y = 0.5 } },
+					{ pinOnly = true, label = "Bob (Dun Morogh)", target = { label = "Bob (Dun Morogh)", mapID = 1402, x = 0.1, y = 0.5 } } }
+				Open(2)
+				pns.SourceRows = function() return rows end
+				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
+				local texts, size = {}, menu.SetSize
+				for index = 1, 2 do
+					local entry = pins.sourceButtons[index]
+					entry.SetText = function(_, text) texts[index] = pns.PlainText(text) end
+					entry.GetFontString = function() return { GetUnboundedStringWidth = function() return index * 400 end } end
+				end
+				local width
+				menu.SetSize = function(frame, wide, high) width = wide; return size(frame, wide, high) end
+				pins:Update()
+				menu.SetSize = size
+				for index = 1, 2 do pins.sourceButtons[index].SetText, pins.sourceButtons[index].GetFontString = nil, nil end
+				assert(texts[1] == "Vendor: Ann (Ironforge)" and texts[2] == "Bob (Dun Morogh)", tostring(texts[1]) .. " | " .. tostring(texts[2]))
+				assert(width and width > 800, "the list is " .. tostring(width) .. " wide")
 			end)
 			-- Fails if a long list grows past Blizzard's cap, or past the screen where it opens; if it flips above with less room there
 			-- than below; or if the button's scale is not taken into account against the screen's top.
@@ -5944,8 +5995,8 @@ describe("simulation", function()
 				local filters, pins, sourceRows = Filters(), pns.panel.Details.Pins, pns.SourceRows
 				local ok, err = pcall(function()
 					pns.SourceRows = function()
-						return { { label = "Place 1", target = { label = "Place 1", mapID = 1401, x = 0.1, y = 0.5 } },
-							{ label = "Place 2", target = { label = "Place 2", mapID = 1402, x = 0.2, y = 0.5 } } }
+						return { { kind = "vendor", label = "Place 1", target = { label = "Place 1", mapID = 1401, x = 0.1, y = 0.5 } },
+							{ kind = "vendor", label = "Place 2", target = { label = "Place 2", mapID = 1402, x = 0.2, y = 0.5 } } }
 					end
 					pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
 					Open()

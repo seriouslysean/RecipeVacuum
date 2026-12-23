@@ -851,6 +851,14 @@ function ns.AddSourceLine(tooltip, left, note)
 	GameTooltip_AddColoredDoubleLine(tooltip, left, note or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 end
 
+-- The gray line under a source's own: a quest's giver, or that a vendor's stock runs out. nil for none, and for a vendor
+-- only friends told of, as they do not send it.
+function ns.SourceNote(observation)
+	if observation.kind == "vendor" then return observation.limited and L["Limited stock"] or nil end
+	local questNPC = observation.quest and ns.QuestNPC(observation)
+	return questNPC and ns.NPCName(questNPC) or nil
+end
+
 -- A label without its color codes, for the log.
 function ns.PlainText(text)
 	return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
@@ -901,11 +909,8 @@ function AddKindLines(tooltip, entries, kind, plain)
 			local name = ns.SourceLabel(observation)
 			local mapID = ns.SourcePosition(observation)
 			ns.AddSourceLine(tooltip, ns.KindText(kind, name), ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)))
-			local questNPC = observation.quest and ns.QuestNPC(observation)
-			local questNPCName = questNPC and ns.NPCName(questNPC)
-			if questNPCName then
-				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false)
-			end
+			local note = ns.SourceNote(observation)
+			if note then GameTooltip_AddColoredLine(tooltip, note, GRAY_FONT_COLOR, false) end
 		end
 	end
 	if kind == "drop" and listed > DROP_LINES then

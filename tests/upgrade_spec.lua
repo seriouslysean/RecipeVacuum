@@ -125,7 +125,7 @@ describe("upgrade of an old save", function()
 	end
 
 	-- What the finds held for building the addon alone, by find, taken off them.
-	local GATHERED = { "price", "cost", "limited", "count", "choice", "missed", "finderClass", "finderRace", "finderLevel", "finderSkills",
+	local GATHERED = { "price", "cost", "count", "choice", "missed", "finderClass", "finderRace", "finderLevel", "finderSkills",
 		"build", "interface", "version" }
 	local function TakeOff(found)
 		local taken = {}
@@ -199,6 +199,21 @@ describe("upgrade of an old save", function()
 		end
 		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
+
+	-- Fails if a save a schema 32 test build took `limited` off does not get it back, or loses what else is gathered.
+	if WORKING then
+		it("limited stock comes back to the finds of a test build's save", function()
+			dofile(current)
+			RecipeVacuumCharDB = nil
+			local db = RecipeVacuumDB
+			db.schema = 32
+			db.found.items[90211] = { { kind = "vendor", npc = 90212, seen = 3, rev = 9003 } }
+			db.devFinds = { sources = { ["vendor npc 90212"] = { [90211] = { limited = true, price = 45 } } } }
+			local ns = Login()
+			local record = ns.db.devFinds.sources["vendor npc 90212"][90211]
+			assert(ns.db.found.items[90211][1].limited == true and record.limited == nil and record.price == 45, "limited is not on the find")
+		end)
+	end
 
 	-- Fails if a save from before beta 9 is read as if it were of this shape, or started again without a word.
 	it("a save from before beta 9 starts again, and says so", function()
