@@ -219,18 +219,12 @@ end
 -- Schema 32 drops friends' finds and all they brought, which come again as plain text (Finds.lua), with who reported what and
 -- when each field was learned. The kit drops the exchange they came through. The fields that only build the addon leave the finds.
 migrations[32] = function(db)
+	if ns.TakeGathered then ns.TakeGathered(db) end -- first: a vendor only friends told of can hold a read of the player's own
 	ns.DropTold(db)
 	for _, bucket in pairs(db.found or {}) do
 		for _, observations in pairs(bucket) do
 			for _, observation in ipairs(observations) do
 				observation.at, observation.reports, observation.spellID, observation.giverItem = nil, nil, nil, nil
-			end
-		end
-	end
-	if ns.TakeGathered then ns.TakeGathered(db) end
-	for _, bucket in pairs(db.found or {}) do
-		for _, observations in pairs(bucket) do
-			for _, observation in ipairs(observations) do
 				for _, field in ipairs(ns.GATHERED_FIELDS) do observation[field] = nil end
 			end
 		end

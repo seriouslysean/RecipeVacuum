@@ -587,12 +587,13 @@ local function Report(scan)
 end
 
 -- The faction and the specialization each recipe of the open profession asks for, kept with the scan for the seed: `faction`
--- as ns.GetRecipeFaction gives it, `spec` the made item's own line in this client's language, false for none of either. One
+-- as recipeFacts holds it, `spec` the made item's own line in this client's language, false for none of either. One
 -- the client does not answer is left out, and the next scan asks it again.
 local function ReadFacts(scan, after)
 	local profession = ProfessionsFrame and ProfessionsFrame:IsShown() and Professions.GetProfessionInfo()
 	if not profession then return after() end
-	scan.faction, scan.spec, scan.locale = scan.faction or {}, scan.spec or {}, GetLocale()
+	scan.faction, scan.spec = scan.faction or {}, scan.locale == GetLocale() and scan.spec or {}
+	scan.locale = GetLocale()
 	local waiting, asked = {}, 0
 	local function ReadSpec(recipeID, itemID)
 		local tooltip = C_TooltipInfo.GetItemByID(itemID)
@@ -603,7 +604,10 @@ local function ReadFacts(scan, after)
 		end
 	end
 	local function ReadRecipe(recipeID)
-		if scan.faction[recipeID] == nil then scan.faction[recipeID] = ns.GetRecipeFaction(recipeID) end
+		if scan.faction[recipeID] == nil then
+			ns.GetRecipeFaction(recipeID)
+			scan.faction[recipeID] = ns.db.recipeFacts.faction[recipeID] -- a line it cannot read is "none" for the session alone
+		end
 		if scan.spec[recipeID] ~= nil then return end
 		local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
 		if not schematic then return end
@@ -632,7 +636,7 @@ local function ReadFacts(scan, after)
 			if scan.spec[recipeID] then specs = specs + 1 end
 			if scan.faction[recipeID] == nil or scan.spec[recipeID] == nil then unread = unread + 1 end
 		end
-		log.working("scan facts", "recipes", #recipes, "faction", factions, "specialization", specs, "unread", unread, "items_asked", asked)
+		log.working("scan facts", "id", profession.professionID, "recipes", #recipes, "faction", factions, "specialization", specs, "unread", unread, "items_asked", asked)
 		after()
 	end
 	local ticker

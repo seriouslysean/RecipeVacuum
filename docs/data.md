@@ -25,7 +25,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A new character has the account's options, and its own panel open and unfiltered.
 - A saved variable that is not a table, or whose schema is below 26, starts fresh as a first run does. The account and the character are judged apart (kit `LoadSaved`).
 - A save from a newer version is left as it is: the addon runs on empty copies that are not saved or shared.
-- The export holds Found only.
+- The export holds Found only, with what a working build gathered of it.
 
 ## Observations
 
@@ -74,8 +74,8 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - `finderClass`, `finderRace`, `finderLevel` and `finderSkills` (`164:210,185:75`): who found it first, as what they were, never who.
 - `reads[npcID][filter]`: `{ seen, build, version }` of the last visit that read every row of a vendor's window under that filter (`GetMerchantFilter`).
   - A filter can hide stock. Take a recipe as out of stock only from a read whose filter hides none.
-- `base.items[itemID][build]` and `base.recipes[recipeID][build]`: the highest price seen on that game build. A reputation discount only lowers it.
-- `required[spellID]`: the `skill` and `level` a trainer asks for a recipe or a rank.
+- `base.items[itemID][build]` and `base.recipes[recipeID][build]`: the highest price seen on that game build. A reputation discount only lowers it. A trainer's cost from before schema 32 is in `sources` alone, as its build is not certain.
+- `required[spellID]`: the `skill` a trainer asks for a recipe or a rank, and a rank's `level`.
 - `looted[npcID]`: `bodies` looted of a creature known to drop a recipe, and `held[itemID]`, how many of them held it.
   - A body opened twice counts once a session.
   - The window that first showed the creature drops one is left out.
@@ -203,7 +203,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Export
 
 - `/recipevacuum export` holds every own find with its time.
-- A working build adds the price, stock, choice, build, version, count and finder it gathered.
+- A working build adds the price, whether the stock is limited, choice, build, version, count and finder it gathered.
 - It names fields by the short keys of `ExportRow`, with `x` and `y` as parts of the map.
 
 ## Schema

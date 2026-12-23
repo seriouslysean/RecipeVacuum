@@ -55,12 +55,13 @@ end
 
 local droppers -- [creature ID] = true for one an own find names, NEW until the window that first showed it is over
 local NEW = "new"
-local function Droppers()
+-- added: the find just saved, which the first call would otherwise take for an old one.
+local function Droppers(added)
 	if not droppers then
 		droppers = {}
 		for _, observations in pairs(ns.db.found.items) do
 			for _, observation in ipairs(observations) do
-				if observation.kind == "drop" and observation.npc then droppers[observation.npc] = true end
+				if observation.kind == "drop" and observation.npc and observation ~= added then droppers[observation.npc] = true end
 			end
 		end
 	end
@@ -81,7 +82,7 @@ function ns.GatherFind(observation, bucket, id, visit, isNew, facts)
 	end
 	if observation.kind == "drop" then
 		record.count = (record.count or 0) + 1 -- each loot window is one more time seen
-		if isNew and observation.npc and not Droppers()[observation.npc] then droppers[observation.npc] = NEW end
+		if isNew and observation.npc and not Droppers(observation)[observation.npc] then droppers[observation.npc] = NEW end
 	elseif observation.kind == "vendor" then
 		-- Back after a whole read without it: stock that comes and goes. This sighting would hide that read.
 		local reads = Gathered(db, "reads")[observation.npc]
@@ -147,7 +148,8 @@ function ns.TakeGathered(db)
 						record[field], observation[field] = observation[field], nil
 					end
 				end
-				if record then NoteBase(db, bucket, id, record.price or record.cost, record.build) end
+				-- A trainer's cost can be older than its build: a learned row shows none and still moved the build.
+				if record then NoteBase(db, bucket, id, record.price, record.build) end
 				if observation.kind == "trainer" then NoteRequired(db, id, tonumber(observation.skill)) end
 			end
 		end

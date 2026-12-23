@@ -1554,8 +1554,8 @@ describe("simulation", function()
 				loot = { { type = 1, link = link, sources = { guid, 1 } } }
 				looter.script(looter, "LOOT_READY"); looter.script(looter, "LOOT_CLOSED")
 			end
-			open("Creature-0-1-0-1-905-A", "item:5")
-			open("Creature-0-1-0-1-905-B", "item:2000")
+			open("Creature-0-1-0-1-905-B", "item:2000") -- the session's first window
+			open("Creature-0-1-0-1-906-A", "item:2000")
 			assert(run.db.devFinds.looted == nil, "counted before the creature was known")
 			open("Creature-0-1-0-1-905-B", "item:5")
 			open("Creature-0-1-0-1-905-C", "item:5")
@@ -7010,9 +7010,14 @@ describe("simulation", function()
 				for _ = 1, 9 do if not ticker.done then waits[#waits + 1] = function() if not ticker.done then fn() end end end end
 				return ticker
 			end, After = function(_, fn) waits[#waits + 1] = fn end }
-			c.GetRecipeFaction = function(id) return id == 2 and "Horde" or false end
+			-- 3's faction line cannot be read: "none" for the session, and not saved.
+			c.db.recipeFacts = { faction = {}, spec = {} }
+			c.GetRecipeFaction = function(id)
+				if id ~= 3 then c.db.recipeFacts.faction[id] = id == 2 and "Horde" or false end
+				return c.db.recipeFacts.faction[id] or false
+			end
 			c.ResetRecipeItems, c.SourcesChanged = nop, nop
-			c.db.devScan = { build = select(2, GetBuildInfo()), items = {}, teaches = {} }
+			c.db.devScan = { build = select(2, GetBuildInfo()), items = {}, teaches = {}, spec = { [1] = "Rüstungsschmied" }, locale = "deDE" }
 			local ok, err = pcall(function()
 				for _, command in ipairs(c.commands) do if command.action == "scan" then command.run("") end end
 				while #waits > 0 do table.remove(waits, 1)() end
@@ -7020,7 +7025,7 @@ describe("simulation", function()
 			for name, value in pairs(kept) do _G[name] = value end
 			assert(ok, err)
 			local scan = c.db.devScan
-			assert(scan.faction[1] == false and scan.faction[2] == "Horde" and scan.faction[4] == nil, "factions")
+			assert(scan.faction[1] == false and scan.faction[2] == "Horde" and scan.faction[3] == nil and scan.faction[4] == nil, "factions")
 			assert(scan.spec[1] == false and scan.spec[2] == "Armorsmith" and scan.spec[3] == nil and scan.spec[4] == nil, "specializations")
 			assert(cancelled == 1 and scan.timing.totalSeconds, "the scan did not end")
 		end)

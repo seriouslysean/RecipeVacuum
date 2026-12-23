@@ -2,7 +2,7 @@
 
 Only a player's own finds are sent, and nothing is passed on.
 
-- Built: each player's texts are saved apart by the player's ID ([data.md](data.md), "Sharing"), and a vendor's last whole read is noted on this account. Nothing on screen changes.
+- Built: each player's texts are saved apart by the player's ID ([data.md](data.md), "Sharing"). Nothing on screen changes.
 - Not built: the labels on screen, Trusted, passing on, and fixes that travel.
 - A text says neither when a find was seen nor in which game or addon version, so what below needs a time or a version needs a new `format`.
 

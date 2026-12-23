@@ -93,6 +93,8 @@ describe("upgrade of an old save", function()
 			finderRace = 7, finderLevel = 20, finderSkills = "164:210", seen = 2, rev = 9002 } }
 		account.found.items[90211] = { { kind = "vendor", npc = 90212, price = 45, limited = true, missed = 7, spellID = 3, seen = 3, rev = 9003 } }
 		account.npcs[90212] = { positions = {}, reads = { [1] = { seen = 4, build = 71139, version = "v1" } } }
+		-- A vendor only a friend told of, whose window the player read whole.
+		account.npcs[90213] = { faction = "Horde", factionUnverified = true, positions = { [1453] = told }, reads = { [1] = { seen = 8 } } }
 		account.ranks[185][150] = { npcs = { [205] = 5 }, items = {}, quests = {}, spell = 3413, skill = 125, level = 20 }
 		account.exchange = { id = "1795400000-12345", revision = 9001, received = { peerA = 12 }, reread = 1 }
 		if schema < 31 then
@@ -174,8 +176,8 @@ describe("upgrade of an old save", function()
 					end
 				end
 				if not Same(gathered, taken) then Wrong("what was gathered") end
-				if not Same(db.devFinds.reads[90212], reads) then Wrong("a vendor's reads") end
-				if db.devFinds.base.recipes[90210][71139] ~= 90 or not Same(db.devFinds.required[90210], { skill = 75 })
+				if not Same(db.devFinds.reads[90212], reads) or not db.devFinds.reads[90213] then Wrong("a vendor's reads") end
+				if db.devFinds.base.recipes or not Same(db.devFinds.required[90210], { skill = 75 })
 					or not Same(db.devFinds.required[3413], { skill = 125, level = 20 }) then Wrong("what a trainer asks") end
 			elseif db.devFinds then Wrong("a player's build gathers") end
 			for id, npc in pairs(before.npcs) do
@@ -185,7 +187,8 @@ describe("upgrade of an old save", function()
 			if not Same(db.npcs[90205], { name = "Looked Up", locale = "enUS", positions = {} }) then Wrong("a name read here") end
 			if not db.objects[90208] then Wrong("an own find's object") end
 			if not db.npcs[90209] then Wrong("a rank's trainer") end
-			if db.npcs[90204] or db.objects[90206] then Wrong("what only friends told is kept") end
+			if db.npcs[90212].reads then Wrong("a vendor's reads are still on it") end
+			if db.npcs[90204] or db.npcs[90213] or db.objects[90206] then Wrong("what only friends told is kept") end
 			if next(db.shared.items) or next(db.shared.recipes) then Wrong("a friend's find is kept") end
 			local exchange = db.exchange
 			if exchange.format ~= "3h" or exchange.received or exchange.last ~= #own or next(exchange.players) then Wrong("the old exchange is kept") end
