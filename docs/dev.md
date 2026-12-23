@@ -21,7 +21,7 @@
 - Run `scripts/deploy-deck` to check and copy the working build to the Deck.
 - It stamps the TOC version `<short>@<seconds> <hash> <UTC time>`.
 - A `+` marks uncommitted work, kept under `refs/deck/`.
-- The panel title shows the first word, and a checkout loaded from the repository shows "dev".
+- The code in the bottom-left corner names every working build running, and `/boltgrip builds` prints the list.
 
 ## Embedded libraries
 
