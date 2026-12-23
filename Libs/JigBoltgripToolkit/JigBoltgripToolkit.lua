@@ -7,7 +7,7 @@
 -- The module record's fields this file reads: addon, title, short, workingSection, tester (a player's build), release, once,
 -- saved, savedHeld, openOptions, state and stateCVars. It writes category and layout (RegisterModule). A field it reads is
 -- part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 158
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 159
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -143,11 +143,13 @@ end
 
 -- Temporary CVars shared by the modules. The client keeps one temporary value for a CVar, whoever set it, and removing it
 -- raises no event (docs/game.md, "Temporary CVars"), so each module's demand is kept here and the value goes with the last
--- one. The highest demand wins, and nothing is set where the player's own value is already as high. On the gamepad interface
--- Blizzard sets and removes the same values itself (Blizzard_Gamepad/Core.lua), so nothing is held there.
-lib.cvarDemands = lib.cvarDemands or {} -- [cvar][addon] = value
+-- one. The highest "at least" and the lowest "at most" win, "at most" beats "at least", and nothing is set where the player's
+-- own value already fits. On the gamepad interface Blizzard sets and removes the same values itself
+-- (Blizzard_Gamepad/Core.lua), so nothing is held there.
+lib.cvarDemands = lib.cvarDemands or {} -- [cvar][addon] = { ["at least"] = value, ["at most"] = value }; a value alone up to MINOR 158
 lib.cvarRaised = lib.cvarRaised or {} -- [cvar] = the addon whose save keeps the claim through a reload
 lib.cvarSet = lib.cvarSet or {} -- [cvar] = the value the kit set; none for a claim taken back after a reload
+lib.cvarFor = lib.cvarFor or {} -- [cvar] = the bounds that value was set for, where one was an "at most"
 
 local function CVarNumber(name)
 	return tonumber((C_CVar.GetCVar(name))) or 0
@@ -158,33 +160,53 @@ local function CVarLocked(name)
 	return InCombatLockdown() and (select(6, C_CVar.GetCVarInfo(name))) == true
 end
 
--- Returns the value before it was raised, when this call raised it.
+-- The lowest and highest value the modules allow, nil for no bound, and the addon behind each.
+local function CVarBounds(demands)
+	local low, lowBy, high, highBy
+	for addon, demand in pairs(demands or {}) do
+		local least, most = demand, nil
+		if type(demand) == "table" then least, most = demand["at least"], demand["at most"] end
+		if least and (not low or least > low) then low, lowBy = least, addon end
+		if most and (not high or most < high) then high, highBy = most, addon end
+	end
+	if low and high and low > high then low, lowBy = high, highBy end
+	return low, high, lowBy, highBy
+end
+
+-- Returns the value before it was raised, when this call raised it. The player's own value coming back is not a raise, as a
+-- module says a raise in chat.
 function lib:UpdateCVar(name)
 	-- A claim stays, and is settled as the keyboard's interface comes back.
 	if GamepadUI() then return end
-	local wanted, holder
-	for addon, value in pairs(self.cvarDemands[name] or {}) do
-		if not wanted or value > wanted then wanted, holder = value, addon end
+	local low, high, lowBy, highBy = CVarBounds(self.cvarDemands[name])
+	local current, set, under = CVarNumber(name), self.cvarSet[name], self.cvarFor[name]
+	local before = current
+	local fits = not (low and current < low) and not (high and current > high)
+	local bounds = high and tostring(low) .. " to " .. high or nil
+	-- Another addon's value, put in place of the kit's, is theirs to keep and to remove.
+	if set and (current > set or (high or under) and current ~= set and fits) then
+		self.cvarRaised[name], self.cvarSet[name], self.cvarFor[name] = nil, nil, nil
 	end
-	local current = CVarNumber(name)
-	-- A value above the one the kit set is another addon's, put in its place: theirs to keep and to remove.
-	if self.cvarSet[name] and current > self.cvarSet[name] then
-		self.cvarRaised[name], self.cvarSet[name] = nil, nil
+	local reset = false
+	if self.cvarRaised[name] then
+		-- Without an "at most" a value still high enough stays. With one it may be the player's own, lowered, so any change of
+		-- the bounds starts from the player's own again.
+		if high or under then reset = under ~= bounds else reset = not low or current > low end
 	end
-	local over = self.cvarRaised[name] and (not wanted or current > wanted)
-	if not over and not (wanted and current < wanted) or CVarLocked(name) then return end
-	if over then
-		-- A higher demand has gone: back to the player's own, which may be high enough for what is left.
+	if fits and not reset or CVarLocked(name) then return end
+	if reset then
 		C_CVar.RemoveTempCVar(name)
-		self.cvarRaised[name], self.cvarSet[name] = nil, nil
+		self.cvarRaised[name], self.cvarSet[name], self.cvarFor[name] = nil, nil, nil
 		current = CVarNumber(name)
 	end
-	if wanted and current < wanted then
-		-- Noted first: setting it raises CVAR_UPDATE, which comes back here.
-		self.cvarRaised[name], self.cvarSet[name] = holder, wanted
-		C_CVar.SetTempCVar(name, tostring(wanted))
-		return current
-	end
+	local value, holder
+	if low and current < low then value, holder = low, lowBy elseif high and current > high then value, holder = high, highBy end
+	if not value then return end
+	-- Noted first: setting it raises CVAR_UPDATE, which comes back here.
+	self.cvarRaised[name], self.cvarSet[name], self.cvarFor[name] = holder, value, bounds
+	C_CVar.SetTempCVar(name, tostring(value))
+	if not (high or under) then before = current end
+	if value > before then return before end
 end
 
 function lib:UpdateCVars()
@@ -210,7 +232,7 @@ function lib:LeaveCVars()
 		if GamepadUI() or CVarLocked(name) then
 			if module then
 				module.saved.heldCVars = module.saved.heldCVars or {}
-				module.saved.heldCVars[name] = true
+				module.saved.heldCVars[name] = self.cvarFor[name] or true
 			end
 		else
 			C_CVar.RemoveTempCVar(name)
@@ -224,7 +246,11 @@ function lib:ReclaimCVars(reloading)
 		local held = type(module.saved) == "table" and module.saved.heldCVars
 		if type(held) == "table" then
 			module.saved.heldCVars = nil
-			for name in pairs(reloading and held or {}) do self.cvarRaised[name] = self.cvarRaised[name] or module.addon end
+			for name, bounds in pairs(reloading and held or {}) do
+				if not self.cvarRaised[name] then
+					self.cvarRaised[name], self.cvarFor[name] = module.addon, type(bounds) == "string" and bounds or nil
+				end
+			end
 		end
 	end
 	self:UpdateCVars()
@@ -257,12 +283,15 @@ if not lib.cvarFrame then
 	end
 end
 
--- Asking again is safe, and puts back a value another addon removed.
-function lib:HoldCVar(module, name, value)
+-- Asking again is safe, and puts back a value another addon removed. The kind is "at least", the default, or "at most", which
+-- may lower the player's own value until it is let go. A module that needs one exact value asks for both.
+function lib:HoldCVar(module, name, value, kind)
 	-- Only a session that holds something hears every setting change.
 	if not next(self.cvarDemands) then self.cvarFrame:RegisterEvent("CVAR_UPDATE") end
-	self.cvarDemands[name] = self.cvarDemands[name] or {}
-	self.cvarDemands[name][module.addon] = value
+	local demands = self.cvarDemands[name] or {}
+	self.cvarDemands[name] = demands
+	if type(demands[module.addon]) ~= "table" then demands[module.addon] = { ["at least"] = demands[module.addon] } end
+	demands[module.addon][kind or "at least"] = value
 	return self:UpdateCVar(name)
 end
 

@@ -134,6 +134,7 @@ NORMAL_FONT_COLOR = { WrapTextInColorCode = function(_, text) return text end }
 HIGHLIGHT_FONT_COLOR = NORMAL_FONT_COLOR
 RED_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cffff2020" .. text .. "|r" end }
 GRAY_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cff808080" .. text .. "|r" end }
+GREEN_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cff19ff19" .. text .. "|r" end }
 LIGHTGRAY_FONT_COLOR = { r = 0.75, g = 0.75, b = 0.75 }
 -- Gamepad key names, which addon code builds binding keys from: a stub would drop out of a joined string.
 -- Blizzard_SharedXML/Shared/GamepadConstants.lua.
