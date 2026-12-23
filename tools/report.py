@@ -76,7 +76,18 @@ def parse(text):
 
 FIELDS = {"kind", "npc", "object", "container", "fishing", "zone", "quest", "faction", "skill", "cost", "price", "limited", "spellID", "choice",
           "finisher", "giverItem", "map", "x", "y", "area", "instance", "count", "seen", "build", "rev", "at",
-          "finderClass", "finderRace", "finderLevel", "finderSkills"}
+          "finderClass", "finderRace", "finderLevel", "finderSkills", "interface", "version", "missed"}
+
+
+def gathered_key(entry):
+    """The key a working build keeps what it gathered of a find under (Gather.lua, SourceKey)."""
+    for field in ("quest", "npc", "object", "container", "fishing", "zone", "instance"):
+        if entry.get(field) is not None:
+            key = "%s %s %d" % (entry.get("kind"), field, entry[field])
+            if entry.get("kind") != "drop":
+                return key
+            return key + " map %s area %s instance %s" % tuple("nil" if entry.get(place) is None else entry[place] for place in ("map", "area", "instance"))
+    return str(entry.get("kind"))
 
 
 def main(path, out, label):
@@ -89,6 +100,8 @@ def main(path, out, label):
 
     npcs, objects = db.get("npcs") or {}, db.get("objects") or {}
     finds, seen_keys = [], set()
+    # From schema 32 a working build's save holds count, build and finder here, and a player's save does not hold them.
+    gathered = (db.get("devFinds") or {}).get("sources") or {}
     # Only a save below schema 32 holds a shared layer. A later one has friends' finds as texts, which are not the player's.
     for layer in ("found", "shared"):
         for bucket in ("recipes", "items"):
@@ -97,6 +110,8 @@ def main(path, out, label):
                     where = "%s %s %s" % (layer, bucket, number)
                     for field in set(entry) - FIELDS:
                         issues.append("%s: unknown field %s" % (where, field))
+                    if layer == "found":
+                        entry = {**(gathered.get(gathered_key(entry)) or {}).get(number, {}), **entry}
                     source = next(((f, entry[f]) for f in ("npc", "object", "container", "fishing", "zone", "quest", "instance") if entry.get(f) is not None), (None, None))
                     if entry.get("kind") == "quest":
                         source = ("quest", entry.get("quest"))
