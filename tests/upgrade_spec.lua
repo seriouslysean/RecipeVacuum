@@ -177,7 +177,7 @@ describe("upgrade of an old save", function()
 				end
 				if not Same(gathered, taken) then Wrong("what was gathered") end
 				if not Same(db.devFinds.reads[90212], reads) or not db.devFinds.reads[90213] then Wrong("a vendor's reads") end
-				if db.devFinds.base.recipes or not Same(db.devFinds.required[90210], { skill = 75 })
+				if (db.devFinds.base or {}).recipes or not Same(db.devFinds.required[90210], { skill = 75 })
 					or not Same(db.devFinds.required[3413], { skill = 125, level = 20 }) then Wrong("what a trainer asks") end
 			elseif db.devFinds then Wrong("a player's build gathers") end
 			for id, npc in pairs(before.npcs) do

@@ -310,7 +310,6 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A character last played before beta 9 starts its own table fresh without a word, and the account's finds stay. It matters once a report shows one.
 - Alts' lists and counts grow account-wide: players with several characters meet it, and it matters on a report.
 - Options rows on Blizzard's pooled settings list may leave hidden buttons: switching between toolkit pages many times reaches it, and it matters on measured growth.
-- Learning a recipe from the bags showed a blocked-action popup once (`cairn:h57tf`): it matters if it comes back, when the log names the function.
 - A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
 - A friend's find the client cannot check is refused until the next login, when its saved text is read again: a player whose client learns the recipe later in the session meets it, and it matters on a report of a missing source.
 - A creature's drop is sent again at each new spot it is looted, since its place is part of the text: friends of a player who farms one recipe meet it, and it matters on a save whose texts reach the kit's limit.
