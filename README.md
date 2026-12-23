@@ -40,6 +40,8 @@ Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recip
 
 You'll find these under AddOns, in Jig Boltgrip's Toolkit.
 
+**Character Specific Settings** lets one character keep its own settings.
+
 **Track Recipes From** lets you pick whose recipes you want to see.
 
 - **Friends** includes recipes your friends, guild and group have found

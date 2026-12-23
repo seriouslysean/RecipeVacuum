@@ -1,4 +1,4 @@
-local addonName, ns = ...
+local _, ns = ...
 local L = ns.L
 local log = ns.module.log
 local FRAME_INSET, CONTENT_TOP, PANEL_WIDTH = ns.layout.FRAME_INSET, ns.layout.CONTENT_TOP, ns.layout.PANEL_WIDTH
@@ -690,12 +690,7 @@ function ns.PanelMixin:Init()
 	end
 	Mixin(self.CloseButton, ns.NavStopMixin)
 	self.CloseButton.navKind = "close"
-	-- The template's title is one string, so the version is a color escape in it.
-	local version = C_AddOns.GetAddOnMetadata(addonName, "Version")
-	-- A Deck copy's version is "<short>[+]@SS <full> <UTC>", and the title shows the first word.
-	-- Only the packager's unfilled token, which starts with "@", is a checkout with no version.
-	version = version and not version:find("^@") and version:match("^%S+") or L["dev"]
-	self:SetTitle(ns.module.title .. " " .. DISABLED_FONT_COLOR:WrapTextInColorCode(version))
+	self:SetTitle(ns.module.title)
 	self:SetPortraitToAsset(PORTRAIT_ICON)
 
 	-- The window's own page art under everything: its background, no top streaks, and the

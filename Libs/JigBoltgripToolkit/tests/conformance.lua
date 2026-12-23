@@ -322,8 +322,10 @@ function RULES.titleCase(text)
 		first = false
 	end
 end
+-- Where one sentence ends and the next begins: an end mark, a space and the next one's first character.
+local SENTENCE_BREAK = "[.?!][\")]*%s+[%u%d(%%\"]"
 function RULES.oneSentence(text)
-	if text:find("[%.!?]%s+%u") then return "is more than one sentence" end
+	if text:find(SENTENCE_BREAK) then return "is more than one sentence" end
 end
 function RULES.gameTerms(text)
 	local lower = text:lower()
@@ -571,9 +573,15 @@ end
 table.insert(FORBIDDEN, { "[GN][ew][tw]Locale%(%s*\"", "a locale table is named by the addon's name from the TOC, not a string" })
 
 -- Player text goes through the addon's locale table, so it can be translated; a working build's own file writes in place.
-local LITERAL_TEXT = { "%f[%w_]label%s*=%s*\"%a", "%f[%w_]tooltip%s*=%s*\"%a", "%f[%w_]note%s*=%s*\"%a",
-	"%f[%w_]description%s*=%s*\"%a", "%f[%w_]heading%s*=%s*\"%a", "%f[%w_]text%s*=%s*\"%a",
-	"%f[%w_]noise%s*=%s*\"%a", "%f[%w_]report%s*=%s*\"%a" }
+local LITERAL_TEXT = {}
+for _, field in ipairs({ "label", "tooltip", "note", "description", "heading", "text" }) do
+	table.insert(LITERAL_TEXT, "%f[%w_]" .. field .. "%s*=%s*[\"']%a")
+end
+-- A voiced line's words may start with a quoted setting's name, so any first character counts.
+for _, field in ipairs({ "noise", "report", "notice" }) do
+	table.insert(LITERAL_TEXT, "%f[%w_]" .. field .. "%s*=%s*\"[^\"]")
+	table.insert(LITERAL_TEXT, "%f[%w_]" .. field .. "%s*=%s*'[^']")
+end
 for _, file in ipairs(files) do
 	if file:find("%.xml$") then
 		check(file .. ": no XML of the addon's own", false, "build frames in Lua on Blizzard's templates")
@@ -1646,8 +1654,7 @@ local OPTION_RULES = {
 		if tooltip and (#tooltip > 120 or not tooltip:find("^%u") or not tooltip:find("%.$")) then
 			Flag(found, name, "is over 120 characters, or does not start with a capital and end with a period")
 		end
-		-- A sentence ends at a period, question mark or exclamation mark, then a space and the next one's first character.
-		if tooltip and select(2, tooltip:gsub("[.?!][\")]*%s+[%u%d(%%\"]", "")) > 1 then Flag(found, name, "has a tooltip of more than two sentences") end
+		if tooltip and select(2, tooltip:gsub(SENTENCE_BREAK, "")) > 1 then Flag(found, name, "has a tooltip of more than two sentences") end
 	end },
 	{ "Tooltips 10: a tooltip and a note never state the default", function(row, _, _, found, name)
 		for _, text in ipairs({ Str(row.tooltip) or "", Str(row.note) or "" }) do
@@ -1687,7 +1694,10 @@ local OPTION_RULES = {
 			for _, above in ipairs(sections) do
 				if above == section then break end
 				for _, other in ipairs(above.rows) do
-					if other.key == row.under and other.kind == "checkbox" then return end
+					if other.key == row.under and other.kind == "checkbox" then
+						if other.under and other.under ~= "enabled" then Flag(found, name, "is a child of a child") end
+						return
+					end
 				end
 			end
 			Flag(found, name, "has no parent switch in a section above")
@@ -1701,8 +1711,20 @@ local OPTION_RULES = {
 				-- A key binding sits straight after its switch, above that switch's children (docs/options.md, "Order and grouping" 4).
 				local first = parent + 1
 				while first < position and section.rows[first].kind == "keybinding" do first = first + 1 end
+				-- The Enable checkbox is no level, so a sibling under it may have its own key and children (docs/options.md).
+				local level = section.rows[parent].under
+				if level and level ~= "enabled" then Flag(found, name, "is a child of a child") return end
+				local siblings, afterSwitch = {}, false
 				for between = first, position - 1 do
-					if section.rows[between].under ~= row.under then Flag(found, name, "is separated from its parent") return end
+					local above = section.rows[between]
+					local key = above.kind == "keybinding" and afterSwitch
+					if above.under == row.under then
+						siblings[above.key or above] = true
+					elseif row.under ~= "enabled" or not (siblings[above.under] or key) then
+						Flag(found, name, "is separated from its parent")
+						return
+					end
+					afterSwitch = key or above.kind == "checkbox"
 				end
 			end
 		end
@@ -1762,6 +1784,11 @@ check("the addon's voiced lines were found", not speaks or #voiced > 0,
 	"it calls Say, but keeps no { noise = , report = } table in its namespace")
 for _, line in ipairs(voiced) do
 	Text("voiced line", line.noise .. ". " .. line.report, { "gameTerms" })
+	Text("notice", line.notice, { "oneSentence" })
+	if type(line.notice) == "string" then
+		check(("notice %q: words that end in a period, with no parentheses of their own"):format(line.notice),
+			line.notice:find("%a.*%.$") ~= nil and not line.notice:find("[()]"))
+	end
 	check(("voiced %q: noise without an end mark, report in beats ending \"!\""):format(line.noise),
 		not line.noise:find("[%.!?]$") and line.report:find("!$") ~= nil)
 end

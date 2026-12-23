@@ -64,18 +64,23 @@ local function DeviceName(module)
 	return InDeviceColor(module, module.title)
 end
 
--- line is a Voice.lua entry ({ noise, report, reportOne }): the arguments format the report, and a first argument of 1
--- picks reportOne.
+-- line is a Voice.lua entry ({ noise, report, reportOne, notice }): the arguments format the report, and a first argument
+-- of 1 picks reportOne. The notice, the game's side of it, ends the line in light grey parentheses (toolkit decision 0146).
 function work:Say(module, line, ...)
-	local noise, report = line, ...
+	local noise, words, notice = line, (...), nil
+	local report = words
 	if type(line) == "table" then
-		noise = line.noise
-		report = (... == 1 and line.reportOne) or line.report
-		if type(report) == "string" and select("#", ...) > 0 then report = report:format(...) end
+		noise, notice = line.noise, line.notice
+		words = (... == 1 and line.reportOne) or line.report
+		report = type(words) == "string" and select("#", ...) > 0 and words:format(...) or words
 	end
 	assert(type(noise) == "string" and noise ~= "" and type(report) == "string" and report ~= "",
 		("%s: a voiced line needs a noise and a report (docs/rules.md, \"Voice\")"):format(tostring(module.title)))
-	core:Print(("%s %s"):format(L["Boltgrip's %s %s."]:format(DeviceName(module), noise), report), core.LINE_COLOR)
+	local text = ("%s %s"):format(L["Boltgrip's %s %s."]:format(DeviceName(module), noise), report)
+	if notice then text = ("%s %s"):format(text, LIGHTGRAY_FONT_COLOR:WrapTextInColorCode(("(%s)"):format(notice))) end
+	core:Print(text, core.LINE_COLOR)
+	-- The words before the arguments go in, so no player's name reaches the log.
+	if module.log then module.log.beta("said", "line", words, "notice", notice) end
 end
 
 -- An item in a chat line, as the game names items in chat: its link, else its name while it loads.
@@ -130,6 +135,7 @@ end
 
 function work:Print(text)
 	core:Print(text)
+	if self.speaker then self.speaker.log.beta("said", "notice", text) end
 end
 
 function work:Debug(text)
@@ -212,6 +218,7 @@ function work:NewModule(addonName, class, command)
 		SetLevel(module)
 		self.records[addonName] = module
 	end
+	self.speaker = module -- whose log a plain notice goes in, LoadSaved's before RegisterModule too
 	module.class = class or module.class
 	module.command = command or module.command or addonName:lower()
 	return module
@@ -316,6 +323,7 @@ function work:RegisterModule(addonName, class)
 	-- The core's addon menu handler opens the page through this, since the core calls only its own code.
 	module.openOptions = function() work:OpenOptions(module) end
 	self.records[addonName] = module
+	self.speaker = module
 	module.class = class or module.class
 	return module
 end
@@ -324,7 +332,7 @@ end
 -- page is instead.
 function work:OpenOptions(module)
 	if core.IsGamepadUI() then
-		core:Print(L["Find it in Options, then %s, %s, %s."]:format(ADDONS, core.title, module.title))
+		self:Print(L["Find it in Options, then %s, %s, %s."]:format(ADDONS, core.title, module.title))
 	else
 		Settings.OpenToCategory(module.category:GetID())
 	end
@@ -428,12 +436,14 @@ function work:Place(module)
 	return unpack(pairsList)
 end
 
--- The character's level and profession ranks, which the game does not have yet when the session line is written.
+-- The character's level and profession ranks and the UI scale, which the game does not have yet when the session line is
+-- written: it reads no ranks and a scale of 1.
 local characterLines = {}
 local function LogCharacter(module)
 	if not core:IsLogging(module) then return end
 	local _, _, level, skills = work.CharacterFacts()
-	local line = core.LogLine("character", "level", level, "skills", skills ~= "" and skills or nil)
+	local line = core.LogLine("character", "level", level, "skills", skills ~= "" and skills or nil,
+		"ui_scale", UIParent and UIParent:GetEffectiveScale())
 	if line == characterLines[module.addon] then return end
 	characterLines[module.addon] = line
 	core:Log(module, line)
@@ -479,8 +489,7 @@ end
 local function Device()
 	local width, height = GetPhysicalScreenSize()
 	local pad = C_GamePad and C_GamePad.IsEnabled()
-	return "locale", GetLocale(), "screen", ("%sx%s"):format(tostring(width), tostring(height)),
-		"ui_scale", UIParent and UIParent:GetEffectiveScale(), "gamepad", pad and "on" or "off",
+	return "locale", GetLocale(), "screen", ("%sx%s"):format(tostring(width), tostring(height)), "gamepad", pad and "on" or "off",
 		"pad_device", pad and C_GamePad.GetActiveDeviceID() or nil
 end
 
@@ -1210,13 +1219,11 @@ local function CharacterRow(module, sections, settings)
 		end }
 end
 
--- Last among the rows that act on the whole page, or alone above the rest.
+-- First on the page, as Blizzard's is on Keybindings (Keybindings.lua:303), because the Enable checkbox is in the set too.
 local function AddCharacterRow(module, ordered, settings)
 	local row = CharacterRow(module, ordered, settings)
 	local lead = ordered[1] and ordered[1].place == "lead" and table.remove(ordered, 1)
-	local rows = lead and { unpack(lead.rows) } or {}
-	rows[#rows + 1] = row
-	table.insert(ordered, 1, { place = "lead", rows = rows })
+	table.insert(ordered, 1, { place = "lead", rows = { row, unpack(lead and lead.rows or {}) } })
 end
 
 -- The page in its one order. A working section is held until FinishModule has added Commands, so it sits at the very
@@ -1307,7 +1314,9 @@ function work:PrintHelp(name)
 	local rows = {}
 	AddEntries(rows, command, false)
 	AddEntries(rows, command, true)
-	core:PrintBlock(L["%s commands:"]:format(command.title), rows)
+	local header = L["%s commands:"]:format(command.title)
+	core:PrintBlock(header, rows)
+	if self.speaker then self.speaker.log.beta("said", "notice", header) end
 end
 
 function work:Dispatch(name, message)

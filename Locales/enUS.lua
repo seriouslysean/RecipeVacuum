@@ -62,7 +62,6 @@ L["No recipes found yet"] = true
 L["Visit a trainer or vendor to find recipes."] = true
 L["Recipes you have found and can still learn in this profession."] = true
 L["Press to mark this place on your map."] = true
-L["dev"] = true
 
 -- Options (Settings.lua)
 L["Recipe Sources"] = true

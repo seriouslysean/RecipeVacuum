@@ -7,7 +7,7 @@
 -- The module record's fields this file reads: addon, title, short, workingSection, tester (a player's build), release, once,
 -- saved, savedHeld, openOptions, state and stateCVars. It writes category and layout (RegisterModule). A field it reads is
 -- part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 159
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 160
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -890,7 +890,13 @@ local LOG_ROWS = {
 	"/boltgrip log [all|clear] - Show every addon's log; \"all\" shows everything kept, \"clear\" empties them",
 }
 
+local BUILDS_ROW = "/boltgrip builds - Show the version of every working build"
+
 local function KitCommand(name, word)
+	if name == "builds" and lib.buildText then
+		lib:Debug(("%s: %s"):format(lib:Builds()))
+		return true
+	end
 	if #lib.logOrder == 0 or name ~= "log" then
 		return false
 	end
@@ -901,6 +907,10 @@ local function KitCommand(name, word)
 			-- The first line stays, since it says which build and session the next ones are from.
 			log.saved.log, log.lines, log.viewStart = {}, { log.lines[1] }, nil
 			log.state = nil -- the player's settings go in again beside the next fault
+		end
+		if lib.buildText then
+			lib.buildsLogged = nil
+			lib:LogBuilds()
 		end
 		RefreshLogWindow()
 		lib:Print("Logs purged!")
@@ -992,11 +1002,11 @@ function lib:ResetOnce()
 	return cleared
 end
 
--- Working builds name themselves in the top-left corner as "jbg57 / rv.a81c4ef@08 / sc.7bd31fa+@42": kit MINOR, then
--- each module's short name (module.short, else the capitals of its title) and the first word of its TOC Version.
-function lib:ShowBuilds()
-	local parts = { "jbg" .. MINOR }
-	for _, name in ipairs(self.logOrder or {}) do
+-- Every working build running: its short name (module.short, else the capitals of its title) and the first word of its TOC
+-- Version, as "rv.a81c4ef@08 sc.7bd31fa+@42". The code is the kit's MINOR and four characters that change with that list.
+function lib:Builds()
+	local parts = {}
+	for _, name in ipairs(self.logOrder) do
 		local module = self.logs[name] and self.logs[name].module
 		if module and module.workingSection then
 			local short = module.short or (module.title or name):gsub("[^%u]", ""):lower()
@@ -1004,12 +1014,35 @@ function lib:ShowBuilds()
 			table.insert(parts, short .. "." .. stamp)
 		end
 	end
-	if not self.buildText then
-		self.buildText = UIParent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-		self.buildText:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 4, -4)
-	end
-	self.buildText:SetText(table.concat(parts, " / "))
+	table.sort(parts)
+	local list, sum = table.concat(parts, " "), 0
+	for index = 1, #list do sum = (sum * 31 + list:byte(index)) % 65536 end
+	return ("jbg%d.%04x"):format(MINOR, sum), list
 end
+
+-- Every working log keeps the code beside the list, so a screenshot names its builds.
+function lib:LogBuilds()
+	local code, list = self:Builds()
+	if list == "" or list == self.buildsLogged then return end
+	self.buildsLogged = list
+	self:LogAll("builds", "code", code, "list", list)
+end
+
+-- Working builds show the code in the bottom-left corner.
+function lib:ShowBuilds()
+	self.buildText = self.buildText or UIParent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	-- Cleared first: a copy up to MINOR 159 put its line in the top-left corner.
+	self.buildText:ClearAllPoints()
+	self.buildText:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 4, 4)
+	self.buildText:SetText((self:Builds()))
+	-- By login nearly every addon has joined. One that joins later changes the list, and its call here logs the new one. A frame
+	-- later, since an addon asks before it writes its session line, which has to stay its log's first.
+	EventUtil.ContinueOnPlayerLogin(function()
+		C_Timer.After(0, function() lib:LogBuilds() end)
+	end)
+end
+-- An older copy's text, when only a player's build brings this one.
+if lib.buildText then lib:ShowBuilds() end
 
 -- Escape closes the copy window through UISpecialFrames. refresh: replace the text of a window already open, without
 -- taking focus or reselecting.
@@ -1079,6 +1112,7 @@ SlashCmdList.BOLTGRIP = function(message)
 			table.insert(rows, row)
 		end
 	end
+	if lib.buildText then table.insert(rows, BUILDS_ROW) end
 	lib:PrintBlock(lib.title .. ": /boltgrip <name> <command>", rows)
 end
 
