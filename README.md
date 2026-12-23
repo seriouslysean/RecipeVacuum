@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/github/v/tag/seriouslysean/RecipeVacuum?label=version&sort=semver)](https://github.com/seriouslysean/RecipeVacuum/releases)
 [![GitHub stars](https://img.shields.io/github/stars/seriouslysean/RecipeVacuum?style=social)](https://github.com/seriouslysean/RecipeVacuum)
 
-Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recipe Vacuum remembers every recipe you come across and where you saw it.
+Ever spot a recipe you couldn't use, then forget who had it? Recipe Vacuum siphons up every recipe you come across and where you saw it!
 
 ![The panel, where a recipe comes from, the map pin and the chat alert](docs/media/main.png)
 
