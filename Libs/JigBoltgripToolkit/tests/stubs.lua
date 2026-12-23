@@ -318,7 +318,7 @@ function client.NewSetting(kind, _, ...)
 		local variable, key, store, _, label, default = ...
 		if store[key] == nil then store[key] = default end -- AddOnSettingMixin:Init writes the default where none is saved
 		setting = { variable = variable, key = key, label = label }
-		function setting:GetValueDerived() if store[key] == nil then return default end return store[key] end
+		function setting:GetValueDerived() return store[key] end
 		function setting:SetValueDerived(value) store[key] = value end
 		function setting:GetDefaultValueDerived() return default end
 	else
@@ -335,7 +335,13 @@ function client.NewSetting(kind, _, ...)
 		if self:GetValueDerived() ~= value then self:SetValueDerived(value) end
 		if self.callback then self.callback(self, value) end
 	end
-	function setting:SetValueToDefault() self:SetValue(self:GetDefaultValueDerived()) end -- ignores a modify predicate
+	-- Ignores a modify predicate, and leaves a setting with no default alone (Blizzard_Setting.lua, SetValueToDefault).
+	function setting:SetValueToDefault()
+		if self:GetDefaultValueDerived() == nil then return false end
+		self:SetValue(self:GetDefaultValueDerived())
+		return true
+	end
+	function setting:NotifyUpdate() if self.callback then self.callback(self, self:GetValueDerived()) end end
 	function setting:SetValueChangedCallback(callback) self.callback = callback end
 	local view = ReadOnly(setting)
 	client.settings[setting.key] = view

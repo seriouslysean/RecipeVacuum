@@ -1438,7 +1438,7 @@ check("the TOC loads the kit's sharing file when the addon shares, and only then
 	shares and "list Libs\\JigBoltgripToolkit\\Share.lua after Work.lua" or "nothing calls NewShare: drop Libs\\JigBoltgripToolkit\\Share.lua")
 local kit = ns.toolkit or {}
 -- One page and one command table per module: a second call replaces the first, so nothing is checked twice.
-local pages, commandTables = {}, {}
+local pages, commandTables, characterPages = {}, {}, {}
 local buildOptions, registerCommands, loadSaved = kit.BuildOptions, kit.RegisterCommands, kit.LoadSaved
 local savedAsked = {}
 function kit:LoadSaved(module, name, spec)
@@ -1448,6 +1448,7 @@ function kit:LoadSaved(module, name, spec)
 end
 function kit:BuildOptions(module, db, sections)
 	pages[module.addon] = sections
+	characterPages[module.addon] = module.characterOptions ~= nil
 	return buildOptions(self, module, db, sections)
 end
 function kit:RegisterCommands(module, name, entries)
@@ -1528,8 +1529,20 @@ end
 
 local ROW_KINDS = { checkbox = true, choice = true, keybinding = true }
 local pageCount, commandCount = 0, 0
-for _, sections in pairs(pages) do
+for addon, sections in pairs(pages) do
 	pageCount = pageCount + 1
+	-- ns.db holds the account's value whatever the character chose (docs/rules.md, "Saved data"). A table passed on under
+	-- another name, or a key put together as it runs, is not seen here.
+	for _, section in ipairs(characterPages[addon] and sections or {}) do
+		for _, row in ipairs(section.place ~= "working" and section.rows or {}) do
+			for _, file in ipairs(row.key and files or {}) do
+				if ((Read(addonDir .. "/" .. file) or ""):gsub("%-%-[^\n]*", "") .. " "):find("ns%.db%." .. row.key .. "[^%w_]") then
+					check(("option %s is read from the table CharacterSettings returned"):format(row.key), false,
+						("%s reads ns.db.%s, the account's value"):format(file, row.key))
+				end
+			end
+		end
+	end
 	for _, section in ipairs(sections) do
 		Text("heading", section.heading, { "titleCase", "gameTerms" })
 		Text("heading tooltip", section.tooltip, { "gameTerms" })
