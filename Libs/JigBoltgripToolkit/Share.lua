@@ -315,8 +315,13 @@ function Share:Hear(text, channel, sender)
 	-- A player's own messages come back to them, and "G" names the one who is asked.
 	if (id == self.saved.id) ~= (kind == "G") then return end
 	if not self:Trusts(sender) then
-		-- Before the guild's roster has come its members look like strangers; their next message is taken.
-		if channel == "WHISPER" then self:Refuse(sender, channel, "stranger") end
+		-- Before the guild's roster has come its members look like strangers; their next message is taken. A friend who comes
+		-- back can say hello before the friend list shows them, so they are greeted again once it does. Only for a hello, or
+		-- each find refused while the list was short would have the two start over.
+		if channel == "WHISPER" then
+			if kind == "H" then self.greeted[sender] = nil end
+			self:Refuse(sender, channel, "stranger")
+		end
 		return
 	end
 	if not kind or #id > MAX_ID then return self:Refuse(sender, channel, "unreadable") end
@@ -526,7 +531,8 @@ function Share:ReadBattleNet()
 	if names ~= self.battleNet then self.battleNet, self.friendsDirty = names, true end
 end
 
--- Each friend outside the group and guild gets a hello when first seen online. One who comes back greets this player.
+-- Each friend outside the group and guild gets a hello when first seen online. One who comes back greets this player. A name
+-- that leaves the list stays greeted: the list can come back short for a moment, and nobody is greeted anew for that.
 function Share:RefreshFriends()
 	self.friendsDirty = nil
 	local online, greeted = {}, self.greeted

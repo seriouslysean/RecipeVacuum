@@ -830,8 +830,8 @@ local tocText = Read(tocPath)
 -- Every saved variable the TOC names, on its SavedVariables and its SavedVariablesPerCharacter line alike.
 local function SavedNames(toc)
 	local names = {}
-	for list in (toc or ""):gmatch("## SavedVariables[%w]*:%s*([^\r\n]+)") do
-		for name in list:gmatch("[%w_]+") do names[#names + 1] = name end
+	for scope, list in (toc or ""):gmatch("## (SavedVariables%w*):%s*([^\r\n]+)") do
+		for name in list:gmatch("[%w_]+") do names[#names + 1], names[name] = name, scope end
 	end
 	return names
 end
@@ -1298,10 +1298,18 @@ for _, field in ipairs({ { "Title", "." }, { "Notes", "." }, { "Author", "." }, 
 end
 -- IconTexture is one of Blizzard's icons, or the module's own texture inside its folder: the file has to exist and ship,
 -- so the packager's ignore list is read from .pkgmeta (rules.md, "Repository").
-local pkgmeta = Read(addonDir .. "/.pkgmeta") or ""
+local ignored, inIgnore = {}, false
+for line in ((Read(addonDir .. "/.pkgmeta") or "") .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+	local entry = inIgnore and line:match("^%s+%-%s+(.-)%s*$")
+	if entry then
+		ignored[#ignored + 1], ignored[entry] = entry, true
+	elseif line:find("^%S") and not line:find("^#") then
+		inIgnore = line:find("^ignore:") ~= nil
+	end
+end
 -- The .pkgmeta entry that keeps a file out of the zip, or nil.
 local function LeftOut(path)
-	for entry in (pkgmeta:match("\nignore:[^\n]*\n(.*)") or ""):gmatch("\n%s*%- ([^\r\n]+)") do
+	for _, entry in ipairs(ignored) do
 		if path == entry or path:find("^" .. entry:gsub("%p", "%%%0") .. "/") then return entry end
 	end
 end
@@ -1341,12 +1349,18 @@ check("the TOC has the fields every module sets", #fields == 0, table.concat(fie
 local workflow = Read(addonDir .. "/.github/workflows/ci.yml") or ""
 check("CI calls the toolkit's workflow at one pinned commit",
 	workflow:find("uses: seriouslysean/JigBoltgripToolkit/%.github/workflows/module%-ci%.yml@" .. ("%x"):rep(40) .. "%s") ~= nil)
-local unpackaged = {}
-for _, entry in ipairs({ "AGENTS.md", "CLAUDE.md", "docs", "scripts", "tests", "tools", "Libs/JigBoltgripToolkit/tests",
-	Read(addonDir .. "/Troubleshooting.lua") and "Troubleshooting.lua" or nil }) do
-	if not pkgmeta:find("\n%s*%- " .. entry:gsub("%p", "%%%0") .. "%s*\n") then unpackaged[#unpackaged + 1] = entry end
+local unpackaged, listed = {}, {}
+for _, file in ipairs(libraries) do listed[file] = true end
+local repositoryOnly = { "AGENTS.md", "CLAUDE.md", "docs", "scripts", "tests", "tools", "Libs/JigBoltgripToolkit/tests" }
+if Read(addonDir .. "/Troubleshooting.lua") then table.insert(repositoryOnly, "Troubleshooting.lua") end
+-- Every module embeds the kit's sharing file, and only one that shares loads it.
+if not listed["Libs/JigBoltgripToolkit/Share.lua"] then table.insert(repositoryOnly, "Libs/JigBoltgripToolkit/Share.lua") end
+for _, entry in ipairs(repositoryOnly) do
+	if not ignored[entry] then unpackaged[#unpackaged + 1] = entry end
 end
 check(".pkgmeta leaves out everything that is not the addon", #unpackaged == 0, table.concat(unpackaged, ", "))
+-- LeftOut reads whole names, so a wildcard or a quoted name could drop a loaded file unseen.
+check(".pkgmeta names each path in full", not table.concat(ignored, "\n"):find("[*?%[\"']"), "write no wildcard and no quotes under ignore")
 -- A file the TOC loads and .pkgmeta leaves out is missing from the zip alone.
 local lost = {}
 for _, list in ipairs({ files, libraries }) do
@@ -1411,6 +1425,9 @@ for index, file in ipairs(libraries) do
 		throttled = throttled or file:find("ChatThrottleLib%.lua$") ~= nil
 	end
 end
+local debugLibraries = {}
+for _, file in ipairs(libraries) do debugLibraries[#debugLibraries + 1] = debugFiles[file] and file or nil end
+check("the TOC's debug block holds no library", #debugLibraries == 0, table.concat(debugLibraries, ", ") .. " would be missing from a player's build")
 check("the TOC loads the kit's core, then its work file", coreAt ~= nil and workAt ~= nil and coreAt < workAt,
 	"list Libs\\JigBoltgripToolkit\\JigBoltgripToolkit.lua and then Libs\\JigBoltgripToolkit\\Work.lua")
 local shares = false
@@ -1425,7 +1442,8 @@ local pages, commandTables = {}, {}
 local buildOptions, registerCommands, loadSaved = kit.BuildOptions, kit.RegisterCommands, kit.LoadSaved
 local savedAsked = {}
 function kit:LoadSaved(module, name, spec)
-	savedAsked[name], savedAsked[spec.character or name] = true, true
+	savedAsked[name] = "SavedVariables"
+	if spec.character then savedAsked[spec.character] = "SavedVariablesPerCharacter" end
 	return loadSaved(self, module, name, spec)
 end
 function kit:BuildOptions(module, db, sections)
@@ -1457,13 +1475,17 @@ end
 
 -- A saved variable the TOC does not name is lost at every logout, with no error.
 do
-	local named, wrong = {}, {}
+	local wrong = {}
 	for _, name in ipairs(savedNames) do
-		named[name] = true
 		if not savedAsked[name] then wrong[#wrong + 1] = name .. " is in the TOC and never loaded" end
 	end
-	for name in pairs(savedAsked) do
-		if not named[name] then wrong[#wrong + 1] = name .. " is loaded and not in the TOC" end
+	for name, scope in pairs(savedAsked) do
+		if not savedNames[name] then
+			wrong[#wrong + 1] = name .. " is loaded and not in the TOC"
+		elseif savedNames[name] ~= scope then
+			-- On the other line each character would get its own options, or all of them one character's facts.
+			wrong[#wrong + 1] = name .. " belongs on the TOC's " .. scope .. " line"
+		end
 	end
 	table.sort(wrong)
 	check("the TOC names the saved variables LoadSaved is given", #wrong == 0, table.concat(wrong, "; "))
