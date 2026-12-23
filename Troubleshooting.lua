@@ -7,6 +7,30 @@ local toolkit = ns.toolkit
 local log = ns.module.log
 local LV = toolkit.LogValue -- a logfmt value
 
+-- Whether the game fills TradeSkillRecipeInfo.sourceType, a nilable number, for unlearned recipes: how many carry each
+-- value, `none` for nil, and how many have source text. Once a profession a session.
+local sourceTypesMeasured = {}
+function ns.MeasureSourceTypes(professionID, candidates)
+	if sourceTypesMeasured[professionID] then return end
+	sourceTypesMeasured[professionID] = true
+	local counts, keys, withText = {}, {}, 0
+	local SourceText = C_TradeSkillUI.GetRecipeSourceText -- not in the client's API documentation
+	for _, recipeInfo in ipairs(candidates) do
+		local key = recipeInfo.sourceType or "none"
+		if not counts[key] then
+			counts[key] = 0
+			keys[#keys + 1] = key
+		end
+		counts[key] = counts[key] + 1
+		local text = SourceText and SourceText(recipeInfo.recipeID)
+		if text and text ~= "" then withText = withText + 1 end
+	end
+	table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+	for index, key in ipairs(keys) do keys[index] = key .. ":" .. counts[key] end
+	log.working("source types", "id", professionID, "unlearned", #candidates, "types", table.concat(keys, ","),
+		"has_text", SourceText ~= nil, "with_text", withText)
+end
+
 local function PerfLines()
 	return toolkit:TimingLines(ns.module)
 end
@@ -155,6 +179,7 @@ end
 
 -- Group loot measurement: it goes, with its merge into the watch below, once a log answers these
 -- (docs/design.md, "Not seen or measured").
+-- question source types: does the game give unlearned recipes a source type or source text?
 -- question group loot: can another player's corpse loot be told from a container, chest or lockbox?
 -- question opening seen: does an opening line show another player opening a container, chest or lockbox?
 -- question loot rules: which loot methods does the client offer, and which does a dungeon group run on?

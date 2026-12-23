@@ -317,6 +317,7 @@ local function Read(professionID, job, withLearned)
 		read = ReadClient(professionID, job)
 		-- An incomplete answer is not kept: names or factions are still loading.
 		if read.complete then reads[professionID] = read end
+		if read.complete and ns.MeasureSourceTypes then ns.MeasureSourceTypes(professionID, read.candidates) end
 	end
 	Stage(job, "summaries")
 	return Summarize(professionID, read, job, withLearned), read.complete and linksComplete
