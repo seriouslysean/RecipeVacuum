@@ -260,9 +260,10 @@ function ns.SayShared()
 	end
 end
 
--- An export holds what is saved about the player's own finds, far more than a friend is sent (docs/data.md, "Export").
+-- An export holds what is saved about the player's own finds, more than a friend is sent, and a working build adds what it
+-- gathered (docs/data.md, "Export").
 local function ExportRow(observation, id, ref)
-	local db = ns.db
+	local db, gathered = ns.db, ns.GetGathered and ns.GetGathered(observation, id) or {}
 	local named = observation.object and db.objects[observation.object] or ns.GetNPC(ns.SourceNPC(observation)) or {}
 	local mapID, position = ns.NewestPosition(named.positions, true)
 	if observation.kind == "drop" then mapID, position = observation.fishing or observation.map, observation end
@@ -272,11 +273,11 @@ local function ExportRow(observation, id, ref)
 		n = observation.npc, nf = not (observation.object or named.factionUnverified) and named.faction or nil,
 		o = observation.object, ci = observation.container, fi = observation.fishing, z = observation.zone, q = observation.quest,
 		m = mapID or observation.map, x = x, y = y,
-		f = observation.faction, s = observation.seen, b = observation.build, v = observation.version,
-		sk = observation.skill, c = observation.cost, p = observation.price, l = observation.limited,
-		sp = observation.spellID, ch = observation.choice, fn = observation.finisher, gi = observation.giverItem,
-		a = observation.area, di = observation.instance, cn = observation.count,
-		wc = observation.finderClass, wr = observation.finderRace, wl = observation.finderLevel,
+		f = observation.faction, s = observation.seen, b = gathered.build, v = gathered.version,
+		sk = observation.skill, c = gathered.cost, p = gathered.price, l = gathered.limited,
+		ch = gathered.choice, fn = observation.finisher,
+		a = observation.area, di = observation.instance, cn = gathered.count,
+		wc = gathered.finderClass, wr = gathered.finderRace, wl = gathered.finderLevel,
 	}
 end
 

@@ -36,8 +36,8 @@
 - The TOC's version says which log level runs: a tag with `alpha` or `beta` is a beta, any other tag is a release, and a checkout or test copy is a working build (toolkit rules, "Working build").
 - Write each log line at the least build that keeps it: `log.release`, `log.beta` or `log.working`.
 - Work out nothing for a line the build drops: test `log.WORKING` or `log.BETA` first.
-- Only a working build loads `Troubleshooting.lua` and `LayoutViews.lua`: they sit between `#@debug@` and `#@end-debug@` in the TOC, and `.pkgmeta` leaves them out.
-- Test for anything those two files define before calling it from another file.
+- Only a working build loads `Gather.lua`, `LayoutViews.lua` and `Troubleshooting.lua`: they sit between `#@debug@` and `#@end-debug@` in the TOC, and `.pkgmeta` leaves them out.
+- Test for anything those files define before calling it from another file.
 - A working build adds `perf`, `scan`, `layout`, `item` and `mockranks`, writes timings at logout, and turns on `scriptErrors`.
 
 ### Layout records

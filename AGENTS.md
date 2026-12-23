@@ -97,6 +97,7 @@ The short form of the shared standards, as they apply here.
 | `Details.lua` | The chosen recipe's or rank's details on their frame (`panel.Details`): the made item, reagents, background and the sources; and Map Pin's buttons and list of places (`details.Pins`), on the dropped list the filter arrow shares (`ns.OpenDropList`) |
 | `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar and its filter arrow (`panel.Filters`) and the empty list's reason, rebuilds only when its content changes; closes by its X; its toggle right of the window's link button shows and hides it, kept per character; holds the hooks and events that run before the panel exists |
 | `Settings.lua` | Options page and player commands |
+| `Gather.lua` | Working build only: keeps what only building the addon needs of each visit apart from the finds, in `devFinds` (docs/data.md, "Gathered") |
 | `LayoutViews.lua` | Working build only: records each named view of the layout once per session |
 | `Art/Icon.tga` | The module's logo, the TOC's `IconTexture` for the AddOns list and the addon menu; the panel's portrait is the stock `INV_Gizmo_01` (`PORTRAIT_ICON` in `Panel.lua`) |
 | `Locales/enUS.lua` | Player text, keyed by its English words (AceLocale) |

@@ -17,7 +17,8 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Facts: `RecipeVacuumDB.recipeFacts`: a tooltip cache, rebuilt on a new game build.
 - Log: `RecipeVacuumDB.log`, one text a session, and `logLevel`, the kind of build that wrote it. Every build keeps one (toolkit rules, "Working build").
 - Development tables, written by the working build alone:
-  - `devScan`: `/recipevacuum scan`'s recipe items, laid over the seed for the session. `tools/seed.lua` reads it.
+  - `devFinds`: what only building the addon needs of a visit ("Gathered").
+  - `devScan`: `/recipevacuum scan`'s recipe items, laid over the seed for the session. `tools/seed.lua` reads them. Also `faction` and `spec` by recipe, for the professions scanned, with the `locale` the specialization's line is in. A recipe the client did not answer is left out.
   - `devLayout`: the layout records, one per view (`LayoutViews.lua`) and one per profession and recipe typed (`/recipevacuum layout`), read by `tools/layout-diff.lua`.
   - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
 - Every `RecipeVacuumDB` key is the account's.
@@ -29,17 +30,16 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Observations
 
 - Found and Shared share one layout: `recipes[recipeID]` and `items[recipe itemID]`, each a list of observations.
-- An observation is `{ kind, one identifying field, faction, seen, build, rev, details }`.
-- A shared one holds only what a friend is told ("Sharing"). It has no time, price, build or finder.
-- `trainer`: by `npc`, with details `skill` and `cost`.
-- `vendor`: by `npc`, with details `price`, `limited` and `spellID`.
-- `quest`: by `quest`, with details `npc` (giver), `finisher`, `giverItem`, `choice` and `map`.
+- An observation is `{ kind, one identifying field, faction, seen, rev, details }`.
+- A shared one holds only what a friend is told ("Sharing"). It has no time.
+- `trainer`: by `npc`, with the detail `skill`.
+- `vendor`: by `npc`.
+- `quest`: by `quest`, with details `npc` (giver), `finisher` and `map`.
   - A quest with no `npc` takes its faction and its sent place from its `finisher`.
-- `drop`: by one of `npc`, `object`, `container` (item ID), `fishing` (map ID), `zone` (map ID, a group roll), `instance` (instance ID, a group roll inside), with details `map`, `x`, `y`, `area` and `count`. Nothing shows `count` yet. It is kept for a drop rate.
+- `drop`: by one of `npc`, `object`, `container` (item ID), `fishing` (map ID), `zone` (map ID, a group roll), `instance` (instance ID, a group roll inside), with details `map`, `x`, `y` and `area`.
 - `faction`: the faction of the first character who saw it. A shared find has it only when the finder read no faction of the NPC.
 - `seen`: server time.
 - `rev`: the number friends know the find by, in Found only.
-- `interface` and `version`: the game's Interface number and the addon's version at the last sighting, in Found only. A find saved before schema 25 has neither until it is seen again.
 - Send a find again only when a sighting changes what friends are told of it ("When a find is sent").
 - A later sighting updates details and never deletes.
 
@@ -53,16 +53,33 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Never hide a find this faction's own character made because of a peer's faction for its NPC.
 - Send a find again when its NPC's place or faction is first read here. A later reading a step away sends nothing.
 - Save an NPC only when a source names it.
-- `reads[filter]` on a vendor: `{ seen, build, version }` of the last visit that read every row of its window under that filter (`GetMerchantFilter`). A recipe of that vendor last seen before it was not listed.
-- A filter can hide stock. Take a recipe as out of stock only from a read whose filter hides none.
-- `missed` on an own vendor source: the time of the last such read without it, kept once it is seen again. It tells stock that comes and goes.
-- All local, never sent.
 - A name is this client's own reading, saved with the `locale` it was read in, and never crosses between players.
 - A name with no `locale` counts as read here.
 - `fight`: `"held"` for an encounter's name saved but not shown, `"shown"` once the creature's lookups end with no name.
 - `ns.NameStanding` gives `own`, `held`, `fallback`, `other_locale` or `none`.
 - Show a name only when it is `own` or `fallback` (`ns.NameShown`).
 - A name read here replaces a fallback and clears `fight`. A fallback never replaces a name read here.
+
+## Gathered
+
+- `RecipeVacuumDB.devFinds` holds what only building the addon needs, apart from the finds (`Gather.lua`).
+- Only a working build writes it. A player's save has none of it.
+- Nothing here is shown or sent. An export from a working build adds some of it ("Export").
+- `sources[source][recipe or recipe item]`: what the last sighting of an own find read.
+  - The key names the source as `ns.FindSource` tells it apart: kind, field and ID, and a drop's map, area and instance.
+  - `cost` at a trainer, `price`, `limited` and `stock` at a vendor, `choice` at a quest. `stock` is the number left, -1 for no limit.
+  - `count`: the loot windows and rolls a drop was seen in.
+  - `missed`: the time of the last whole read of the vendor without it, kept once it is seen again. It tells stock that comes and goes.
+  - `build`, `interface` and `version`: the game's build and Interface number and the addon's version at that sighting.
+  - `finderClass`, `finderRace`, `finderLevel` and `finderSkills` (`164:210,185:75`): who found it first, as what they were, never who.
+- `reads[npcID][filter]`: `{ seen, build, version }` of the last visit that read every row of a vendor's window under that filter (`GetMerchantFilter`).
+  - A filter can hide stock. Take a recipe as out of stock only from a read whose filter hides none.
+- `base.items[itemID][build]` and `base.recipes[recipeID][build]`: the highest price seen on that game build. A reputation discount only lowers it.
+- `required[spellID]`: the `skill` and `level` a trainer asks for a recipe or a rank.
+- `looted[npcID]`: `bodies` looted of a creature known to drop a recipe, and `held[itemID]`, how many of them held it.
+  - A body opened twice counts once a session.
+  - The window that first showed the creature drops one is left out.
+  - A body with no loot opens no window, so a rate from these reads high.
 
 ## Recipe items
 
@@ -87,13 +104,6 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Finds, sightings and trainer reads keep no character.
 - `RecipeVacuum.lua`, the file a player sends, holds no character GUID, and a spec fails if one is saved.
 - A friend's text holds only what `Write` puts in it, and an export only `ExportRow`'s fields (`Finds.lua`).
-
-## Finder
-
-- A find records who found it first as what they were, never who: class and race IDs, level, and each profession's skill line and rank (the kit's `CharacterFacts`).
-- Saved as `finderClass`, `finderRace`, `finderLevel` and `finderSkills` (`164:210,185:75`).
-- Set when the source is first recorded.
-- Never sent. An export holds the first three.
 
 ## Ranks
 
@@ -166,7 +176,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - a quest's giver, or its finisher while no giver is known
   - a drop's map, place, area or dungeon
   - the first place read of its NPC on a map, or a new faction read of it
-- Send nothing for a new price, stock, build, addon version, count or time.
+- Send nothing for a new time, or for anything gathered.
 
 ### Reading a friend's text
 
@@ -188,11 +198,12 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A drop or fishing find carries where the player stood.
 - Own finds are always sent and friends' always taken in. The level sets what shows (kit decision 0126).
 - A message says up to when its finds go, as their numbers follow the server's clock.
-- Not sent: who found it, price, stock, build, version, count, a vendor's `reads`, `missed`, `met`, ranks, trainer spells, learned reads, names.
+- Not sent: what is gathered, `met`, ranks, trainer spells, learned reads, names.
 
 ## Export
 
-- `/recipevacuum export` holds every own find with its price, stock, time, build, version, count and finder ("Finder").
+- `/recipevacuum export` holds every own find with its time.
+- A working build adds the price, stock, choice, build, version, count and finder it gathered.
 - It names fields by the short keys of `ExportRow`, with `x` and `y` as parts of the map.
 
 ## Schema
@@ -208,4 +219,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 29 | `levelPicked` removed and every character moves to Friends as its own table comes up to 29; the account's `newCharacter.sourceLevel` removed |
 | 30 | `trainerSpells` kept by service name and skill, so emptied; `learnedReads` emptied, its entries `true` from now on; `unsourcedKnown` removed |
 | 31 | Options move to the account from the first character that logs in, or from `newCharacter` when that character is new, and `newCharacter` is removed; a level saved before 29 becomes Friends; each character's own copies are removed as its table comes up to 31 |
-| 32 | `shared` is no longer saved, and every friend's find in it goes; `reports`, `at` and `factionSeen` removed; places and factions only friends gave removed, with the NPCs and objects only they told of; the kit drops the old `exchange` and numbers own finds again |
+| 32 | `shared` is no longer saved, and every friend's find in it goes; `reports`, `at` and `factionSeen` removed; places and factions only friends gave removed, with the NPCs and objects only they told of; the kit drops the old `exchange` and numbers own finds again; what only building the addon needs leaves the finds and vendors, into `devFinds` in a working build; `spellID` and `giverItem` removed |

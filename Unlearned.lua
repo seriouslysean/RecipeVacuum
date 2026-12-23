@@ -31,23 +31,18 @@ local function SkillSnapshot()
 end
 local skillSnapshot
 
-local clearedFor = {} -- [reason] = true once its line is written this session
-local function ForgetSummaries(reason)
+local function ForgetSummaries()
 	for _, ids in pairs(touched) do wipe(ids) end
 	if not (next(cache) or next(jobs) or next(partial)) then return end
 	wipe(cache)
 	wipe(jobs) -- a running read sees its job gone and stops
 	wipe(partial)
-	if not clearedFor[reason] then
-		clearedFor[reason] = true
-		log.working("summaries cleared", "reason", reason)
-	end
 end
 
 ns.toolkit:EventFrame(ns.module, {
 	NEW_RECIPE_LEARNED = function()
 		wipe(reads)
-		ForgetSummaries("NEW_RECIPE_LEARNED")
+		ForgetSummaries()
 		ns.ClearRecipeLocks()
 	end,
 	SKILL_LINES_CHANGED = function()
@@ -62,14 +57,14 @@ ns.toolkit:EventFrame(ns.module, {
 })
 
 function ns.ClearUnlearnedCache()
-	ForgetSummaries("new sources")
+	ForgetSummaries()
 end
 
 -- A picked specialization's recipe no longer reads met. Only a profession's read of the client
 -- finds the new pick, and the reads are kept by the window's skill line, not the pick's profession.
 function ns.ForgetSpecialization()
 	wipe(reads)
-	ForgetSummaries("a specialization changed")
+	ForgetSummaries()
 	if ns.RequestPanel then ns.RequestPanel() end
 end
 
@@ -188,7 +183,7 @@ end
 function ns.RedoTouched()
 	if not next(cache) and not next(jobs) and not next(partial) then return ForgetSummaries() end
 	local ids = not (next(jobs) or next(partial)) and TouchedRecipes()
-	if not ids then return ForgetSummaries("new sources") end
+	if not ids then return ForgetSummaries() end
 	for _, bucket in pairs(touched) do wipe(bucket) end
 	for professionID, summary in pairs(cache) do
 		local redone = {}

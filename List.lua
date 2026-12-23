@@ -604,7 +604,6 @@ function ns.ListMixin:Reveal()
 	scroll.revealed = true
 	self:ShowEmpty()
 	scroll:SetAlpha(1)
-	log.working("list visible", "frames", self.made, "ms", self.ms)
 end
 
 -- The chosen recipe's row in the middle of the view, though no frame is made for it yet.
@@ -615,9 +614,7 @@ function ns.ListMixin:PickOffset()
 	if not selected or not room or room <= 0 then return 0 end
 	for _, item in ipairs(self.items) do
 		if item.recipe and item.recipe.recipeID == selected.recipeID then
-			local offset = math.max(0, math.min(item.top - (room - ROW_HEIGHT) / 2, self.child:GetHeight() - room))
-			log.working("list scroll", "offset", offset, "recipe", selected.recipeID)
-			return offset
+			return math.max(0, math.min(item.top - (room - ROW_HEIGHT) / 2, self.child:GetHeight() - room))
 		end
 	end
 	return 0
@@ -859,8 +856,6 @@ function ns.ListMixin:WarmStep()
 	local rows, headings = self.rows, self.headings
 	local rowsWanted, headingsWanted = self.rowsWanted, self.headingsWanted
 	local started, held = debugprofilestop(), {}
-	local madeBefore = self.made
-	self.makeMs, self.initMs = 0, 0
 	for _, kind in ipairs({ { rows, rowsWanted }, { headings, headingsWanted } }) do
 		local framePool, target = kind[1], kind[2]
 		for _ = 1, target - framePool:GetNumActive() do
@@ -875,7 +870,6 @@ function ns.ListMixin:WarmStep()
 	for _, kind in ipairs({ { rows, rowsWanted }, { headings, headingsWanted } }) do
 		if kind[1]:GetNumActive() + self:IdleCount(kind[1]) < kind[2] then more = true end
 	end
-	log.working("window warm", "made", self.made - madeBefore, "frames", self.made, "ms", debugprofilestop() - started, "make_ms", self.makeMs, "init_ms", self.initMs, "more", more)
 	if more then
 		RunNextFrame(self.RunWarmStep)
 	else
@@ -943,7 +937,6 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 		scroll:SetAlpha(0)
 		scroll.revealed = false
 	end
-	log.working("list build", "id", self.panel.profession.professionID, "rows", rowCount, "shown", keepShown and "kept" or "hidden_until_placed")
 	if not sameProfession then scroll:SetVerticalScroll(self:PickOffset()) end
 	self.settingUp = false
 	self:Fill(frameStart)

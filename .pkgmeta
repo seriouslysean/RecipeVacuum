@@ -14,5 +14,6 @@ ignore:
   - tests
   - tools
   - Libs/JigBoltgripToolkit/tests
+  - Gather.lua
   - LayoutViews.lua
   - Troubleshooting.lua

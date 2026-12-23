@@ -71,6 +71,7 @@ function ns.SaveTrainerRank(npcID, rank)
 	sources.spell = rank.spell -- names the rank
 	if rank.level then sources.level = rank.level end
 	if rank.skill then sources.skill = rank.skill end
+	if ns.GatherRank then ns.GatherRank(rank) end -- Gather.lua
 	ns.RanksChanged()
 end
 

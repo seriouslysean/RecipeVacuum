@@ -25,7 +25,6 @@ function ns.GetPlayerLocation()
 end
 local GetPlayerLocation = ns.GetPlayerLocation
 
-local BUILD, INTERFACE, VERSION = ns.BUILD, ns.INTERFACE, ns.VERSION
 local Readable, GUID = ns.toolkit.Readable, ns.toolkit.GUID
 -- A hidden value is nil here: a bare test of one is a Lua error on this client.
 local function Visible(value)
@@ -75,15 +74,14 @@ end
 
 -- Compared on every sighting; a missing field keeps its
 -- saved value. npc is a detail for quests (the giver).
-local DETAIL_FIELDS = { "faction", "skill", "cost", "price", "limited", "spellID", "choice", "npc",
-	"finisher", "giverItem", "map", "x", "y", "area", "instance" }
+local DETAIL_FIELDS = { "faction", "skill", "npc", "finisher", "map", "x", "y", "area", "instance" }
 
 -- Recipes only seen before whose first source was just saved, by kind, for the announcement.
 local located = {}
 
 -- Returns whether the source is news, new here and not yet on the player's list, and whether anything besides the seen
--- time changed.
-local function Save(bucket, id, kind, npc, details)
+-- time changed. facts: what only building the addon needs, read by a working build alone (Gather.lua).
+local function Save(bucket, id, kind, npc, details, facts)
 	local observations = ns.db.found[bucket][id]
 	if not observations then
 		observations = {}
@@ -94,16 +92,10 @@ local function Save(bucket, id, kind, npc, details)
 	local isNew = observation == nil
 	if isNew then
 		observation = { kind = kind, [npc.field] = npc.value }
-		npc.finder = npc.finder or { ns.toolkit.CharacterFacts() } -- read once a visit
-		local class, race, level, skills = unpack(npc.finder)
-		-- A level the client has not answered yet is left out: a peer refuses a row whose level is 0.
-		observation.finderClass, observation.finderRace, observation.finderLevel = class, race, level > 0 and level or nil
-		observation.finderSkills = skills ~= "" and skills or nil
 		table.insert(observations, observation)
 	end
 	details.faction = observation.faction or npc.faction -- the first visitor's: an account of both factions would send it at each turn
 	local changed = isNew
-	if kind == "drop" then observation.count = (observation.count or 0) + 1 end -- each loot window is one more time seen
 	local told -- what friends hold of it, read before its first change
 	for _, field in ipairs(DETAIL_FIELDS) do
 		if details[field] ~= nil and observation[field] ~= details[field] then
@@ -115,11 +107,9 @@ local function Save(bucket, id, kind, npc, details)
 	-- Asked once the giver is on it: a quest's is a detail.
 	local news = isNew and not ns.WasListed(bucket, id, observation)
 	if news and ns.Traces(bucket, id, observation, ns.VisibleLayers()) then located[kind] = (located[kind] or 0) + 1 end
-	-- Back after a whole read without it: stock that comes and goes. This sighting would hide that read.
-	if npc.lastRead and observation.seen and observation.seen < npc.lastRead then observation.missed = npc.lastRead end
-	-- Nothing is deleted on absence: a visit only refreshes seen time, build and versions.
-	observation.seen, observation.build, observation.interface, observation.version = npc.seen, BUILD, INTERFACE, VERSION
-	if changed then ns.Touch(bucket, id) end -- a price or a stock friends are not told still shows here
+	if ns.GatherFind then ns.GatherFind(observation, bucket, id, npc, isNew, facts or {}) end
+	observation.seen = npc.seen -- nothing is deleted on absence
+	if changed then ns.Touch(bucket, id) end
 	if changed and ns.FindText(observation, id) ~= told then
 		ns.MarkFind(observation, bucket == "items" and "item" or "recipe", id)
 	end
@@ -298,7 +288,6 @@ local function ReadTrainerService(job, index)
 		Skip(job, "no category")
 	else
 		local _, skillRank = GetTrainerServiceSkillReq(index)
-		local cost = GetTrainerServiceCost(index)
 		local spellID, tooltipMs = ReadServiceSpell(npc.npcID, name, skillRank, index)
 		job.tooltipMs = job.tooltipMs + tooltipMs
 		if not spellID then
@@ -306,13 +295,11 @@ local function ReadTrainerService(job, index)
 		elseif job.professionTrainer or C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID) then
 			-- Blizzard hides a learned row's cost and skill, so 0 on a
 			-- "used" row is "not shown" and never saved over a real value.
-			local details = { skill = skillRank, cost = cost }
-			if serviceType == "used" then
-				if not (skillRank and skillRank > 0) then details.skill = nil end
-				if not (cost and cost > 0) then details.cost = nil end
-			end
+			local details, used = { skill = skillRank }, serviceType == "used"
+			if used and not (skillRank and skillRank > 0) then details.skill = nil end
 			NoteTrainerVisit(job)
-			local news, updated = Save("recipes", spellID, "trainer", npc, details)
+			local cost = ns.GatherFind and GetTrainerServiceCost(index)
+			local news, updated = Save("recipes", spellID, "trainer", npc, details, cost and not (used and cost == 0) and { cost = cost } or nil)
 			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
 			job.recipes = job.recipes + 1
 			job.changed = job.changed or updated
@@ -572,7 +559,8 @@ local function LearnedPass(job)
 				end
 				job.done[row.name] = true
 				if spellID then
-					resolved[#resolved + 1] = { spellID = spellID, skill = skillRank, cost = GetTrainerServiceCost(row.index) }
+					resolved[#resolved + 1] = { spellID = spellID, skill = skillRank,
+						cost = ns.GatherFind and GetTrainerServiceCost(row.index) or 0 }
 				else
 					job.gap = true
 					Skip(job, "no spell")
@@ -601,8 +589,7 @@ local function LearnedPass(job)
 			-- 0 is "not shown", never a value to save over a real one.
 			local details = {}
 			if row.skill and row.skill > 0 then details.skill = row.skill end
-			if row.cost and row.cost > 0 then details.cost = row.cost end
-			local news, updated = Save("recipes", row.spellID, "trainer", npc, details)
+			local news, updated = Save("recipes", row.spellID, "trainer", npc, details, row.cost > 0 and { cost = row.cost } or nil)
 			job.saved = job.saved + 1
 			job.changed = job.changed or updated
 			if news then job.count = job.count + 1 end
@@ -769,11 +756,6 @@ local function RecordVendor()
 	local changed = false
 	local items = GetMerchantNumItems()
 	local whole = items > 0
-	-- By filter, as one can hide stock: the client resets it on each opening to a value no source gives.
-	local filter = GetMerchantFilter()
-	local known = ns.db.npcs[npc.npcID]
-	local last = known and known.reads and known.reads[filter]
-	npc.lastRead = last and last.seen
 	for index = 1, items do
 		local itemID = GetMerchantItemID(index)
 		if not itemID then whole = false end
@@ -786,23 +768,15 @@ local function RecordVendor()
 			if info then
 				NotePendingItem(itemID)
 				if recipes == 0 then changed = ns.NoteVisit(npc) end
-				local news, updated = Save("items", itemID, "vendor", npc, {
-					spellID = info.spellID,
-					price = info.price,
-					limited = info.numAvailable >= 0,
-				})
+				local news, updated = Save("items", itemID, "vendor", npc, {}, ns.GatherFind and { price = info.price,
+					limited = info.numAvailable >= 0, stock = info.numAvailable } or nil)
 				recipes = recipes + 1
 				changed = changed or updated
 				if news then count = count + 1 end
 			end
 		end
 	end
-	-- A recipe of this vendor last seen before this read was not listed.
-	local entry = whole and ns.db.npcs[npc.npcID]
-	if entry then
-		entry.reads = entry.reads or {}
-		entry.reads[filter] = { seen = npc.seen, build = BUILD, version = VERSION }
-	end
+	if whole and ns.GatherRead and ns.db.npcs[npc.npcID] then ns.GatherRead(npc) end
 	return count, npc, items > 0, changed
 end
 
@@ -1323,6 +1297,7 @@ local function ReadLoot()
 	if changed then
 		ns.FindsChanged()
 	end
+	if ns.GatherLoot then ns.GatherLoot() end
 end
 
 -- QUEST_DETAIL has the giver, QUEST_COMPLETE the finisher;
@@ -1335,7 +1310,7 @@ local function ReadQuest(event)
 	if not questID or questID == 0 then
 		return
 	end
-	local details, questNPC = {}, nil
+	local details, questNPC, giverItem = {}, nil, nil
 	local guid = UnitGUID("questnpc")
 	local unitType, id = GUID(guid)
 	if unitType then
@@ -1347,7 +1322,7 @@ local function ReadQuest(event)
 			-- A quest's place is where it is given; the turn-in may be elsewhere.
 			if event == "QUEST_DETAIL" then details.map = mapID end
 		elseif unitType == "Item" and event == "QUEST_DETAIL" then
-			details.giverItem = C_Item.GetItemIDByGUID(guid)
+			giverItem = C_Item.GetItemIDByGUID(guid)
 		end
 	end
 	local count, changed = 0, false
@@ -1356,22 +1331,21 @@ local function ReadQuest(event)
 		for index = 1, total do
 			local _, _, _, _, _, itemID = GetQuestItemInfo(kind, index)
 			if IsRecipeItem(itemID) then
-				if ns.ProbeQuestGiver then ns.ProbeQuestGiver(event, questID, guid, unitType, details.giverItem) end -- Troubleshooting.lua
+				if ns.ProbeQuestGiver then ns.ProbeQuestGiver(event, questID, guid, unitType, giverItem) end -- Troubleshooting.lua
 				NotePendingItem(itemID)
 				if questNPC then
 					changed = ns.NoteVisit(questNPC)
 					questNPC = nil
 				end
-				local rowDetails = CopyTable(details)
-				rowDetails.choice = kind == "choice"
-				local news, updated = Save("items", itemID, "quest", Source("quest", questID), rowDetails)
+				local news, updated = Save("items", itemID, "quest", Source("quest", questID), CopyTable(details),
+					ns.GatherFind and { choice = kind == "choice" } or nil)
 				changed = changed or updated
 				if news then count = count + 1 end
 			end
 		end
 	end
 	local npcID = details.npc or details.finisher
-	local giver = ns.NPCName(npcID) or details.giverItem and C_Item.GetItemNameByID(details.giverItem)
+	local giver = ns.NPCName(npcID) or giverItem and C_Item.GetItemNameByID(giverItem)
 	-- A quest named for its reward reads as the recipe, so its title comes last.
 	if not giver and not (npcID and InDungeon()) then giver = C_QuestLog.GetTitleForQuestID(questID) end
 	Announce(count, giver, nil, "quest")

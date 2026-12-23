@@ -183,6 +183,10 @@ end
 -- The options that save on the account. What is about one character stays in its own table (ns.character).
 local ACCOUNT_OPTIONS = { "sourceLevel", "selfFound", "alertLevel", "openMap" }
 
+-- What finds held that only building the addon needs: a working build keeps it apart (Gather.lua), a player's build not at all.
+ns.GATHERED_FIELDS = { "price", "cost", "limited", "count", "choice", "missed", "finderClass", "finderRace", "finderLevel",
+	"finderSkills", "build", "interface", "version" }
+
 -- One step per schema number above OLDEST. An account's step also gets the table of the character logging in.
 local migrations = {}
 
@@ -213,15 +217,25 @@ migrations[31] = function(db, character)
 end
 
 -- Schema 32 drops friends' finds and all they brought, which come again as plain text (Finds.lua), with who reported what and
--- when each field was learned. The kit drops the exchange they came through.
+-- when each field was learned. The kit drops the exchange they came through. The fields that only build the addon leave the finds.
 migrations[32] = function(db)
 	ns.DropTold(db)
 	for _, bucket in pairs(db.found or {}) do
 		for _, observations in pairs(bucket) do
-			for _, observation in ipairs(observations) do observation.at, observation.reports = nil, nil end
+			for _, observation in ipairs(observations) do
+				observation.at, observation.reports, observation.spellID, observation.giverItem = nil, nil, nil, nil
+			end
 		end
 	end
-	for _, npc in pairs(db.npcs or {}) do npc.factionSeen = nil end
+	if ns.TakeGathered then ns.TakeGathered(db) end
+	for _, bucket in pairs(db.found or {}) do
+		for _, observations in pairs(bucket) do
+			for _, observation in ipairs(observations) do
+				for _, field in ipairs(ns.GATHERED_FIELDS) do observation[field] = nil end
+			end
+		end
+	end
+	for _, npc in pairs(db.npcs or {}) do npc.factionSeen, npc.reads = nil, nil end
 end
 
 -- Each character's own table comes up to the schema on that character's login.

@@ -432,7 +432,6 @@ function ns.PanelMixin:Update()
 		-- Kept up while its recipes are read again (a learned recipe or an option clears the summaries), so a craft
 		-- never blanks it; the read's end refreshes the same content in place.
 		if self.built == self.profession.professionID and self.shownSignature and self.List.scroll.revealed then
-			log.working("list kept", "id", self.profession.professionID, "reason", "reread")
 			return
 		end
 		self.List.scroll:SetAlpha(0)
@@ -654,7 +653,7 @@ function ns.PanelMixin:Shown()
 	self.List.placedKey = false -- the window may have changed size
 	self.DiscoveryBar.shownKey = false
 	self:RequestAndNav()
-	self.Nav:Glow("panel shown")
+	self.Nav:Glow()
 end
 
 -- Made under the window, so it shows and hides with it and the Gamepad UI treats it as part of it.
@@ -930,8 +929,8 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	hooksecurefunc(page, "Init", OnInit)
 	local glow = ProfessionsFrame.FrameGlow
 	if type(glow) == "table" then
-		glow:HookScript("OnShow", function() if panel then panel.Nav:Glow("OnShow") end end)
-		glow:HookScript("OnHide", function() if panel then panel.Nav:Glow("OnHide") end end)
+		glow:HookScript("OnShow", function() if panel then panel.Nav:Glow() end end)
+		glow:HookScript("OnHide", function() if panel then panel.Nav:Glow() end end)
 	end
 	page.RecipeList.SearchBox:HookScript("OnTextChanged", Request)
 	-- The overview page has no profession to list.

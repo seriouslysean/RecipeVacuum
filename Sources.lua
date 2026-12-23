@@ -499,7 +499,8 @@ function ns.IsRecipeItem(item)
 	return classID == Enum.ItemClass.Recipe and itemID or nil
 end
 
--- The nearest level at which a recipe, or an item that teaches it, was come across; nil if never.
+-- The nearest level at which a recipe, or an item that teaches it, was come across; nil if never. Only Self is written now,
+-- but older saves hold farther ones.
 local function MetLevel(recipeID)
 	local met = ns.db.met
 	local level = met.recipes[recipeID]
@@ -569,7 +570,7 @@ function ns.GetProfessionCaps()
 	return caps
 end
 
--- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75. Kept here for the migrations, which file rank records by band.
+-- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75.
 ns.RANK_BAND = 75
 
 -- The band whose rank a character learns next at this cap: the first band whose top the cap has not reached. Cap 75
@@ -1035,6 +1036,12 @@ local loadingItems = {}
 -- so the list's filters ask these again (ns.KnownRecipeLock).
 local unfilled = {}
 
+-- A made item's requirement of a skill with no number is a specialization.
+function ns.IsSpecializationLine(line)
+	return line.type == Enum.TooltipDataLineType.UsageRequirement and line.leftText ~= nil
+		and line.requirementType == Enum.TooltipDataUsageRequirementType.Skill and not line.leftText:find("%d")
+end
+
 -- recipeSpecs: false for no specialization requirement, MET, or the requirement text when unmet.
 -- specialized: [profession] = a recipe whose made item's line the character meets, the only sign of a picked
 -- specialization; that recipe is read again to tell the pick still holds.
@@ -1100,9 +1107,7 @@ function ns.ReadSpecialization(recipeID)
 	local hasLine
 	state = false
 	for _, line in ipairs(lines) do
-		if line.type == Enum.TooltipDataLineType.UsageRequirement and line.leftText
-			and line.requirementType == Enum.TooltipDataUsageRequirementType.Skill
-			and not line.leftText:find("%d") then
+		if ns.IsSpecializationLine(line) then
 			hasLine = true
 			-- The line's own flag when it has one, else its color; with neither it says nothing.
 			if line.usable == false or IsUnmet(line.leftColor) then

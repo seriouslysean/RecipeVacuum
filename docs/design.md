@@ -127,7 +127,7 @@ Build on a departure only once approved.
 - Keep the quest giver's name on a gray line under its quest.
 - Ask for a quest's title when the client has none (`C_QuestLog.RequestLoadQuestByID`). Show `UNKNOWN` until it arrives.
 - Show a specialization lock as the disabled line alone.
-- Show no cost. The price kept is the finder's after a reputation discount.
+- Show no cost. It changes with the player's reputation.
 
 ### Details
 

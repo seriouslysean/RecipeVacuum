@@ -582,13 +582,12 @@ ns.NavigationMixin.Sync = ns.toolkit:Timed(ns.module, "nav sync", ns.NavigationM
 
 -- The panel's own FrameGlow, from PortraitFrameTemplate, shows while the Professions window's does,
 -- so the two read as one window in focus. Blizzard's is only read, by hooks that replace nothing.
-function ns.NavigationMixin:Glow(by)
+function ns.NavigationMixin:Glow()
 	local ours, theirs = self.panel.FrameGlow, ProfessionsFrame and ProfessionsFrame.FrameGlow
 	if type(ours) ~= "table" or type(theirs) ~= "table" then return end
 	local shown = theirs:IsShown() and self.panel:IsShown()
 	if ours:IsShown() == shown then return end
 	ours:SetShown(shown)
-	log.working("glow", "shown", shown, "by", by)
 	self:Hints()
 end
 

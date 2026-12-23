@@ -216,6 +216,7 @@ describe("simulation", function()
 		  if type(saved) == "table" then RecipeVacuumDB = saved elseif saved then dofile(saved) end
 		  local ns = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
+		  if WORKING then load("Gather.lua", ns) end
 		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
 		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
 		  ns.redraws = 0
@@ -335,7 +336,7 @@ describe("simulation", function()
 		fire("LOOT_READY"); fire("LOOT_READY"); fire("LOOT_OPENED"); fire("LOOT_CLOSED")
 		obs = db.found.items[1000]
 		assert(obs and #obs == 1 and obs[1].kind == "drop"
-			and obs[1].npc == 732 and obs[1].count == 1, "creature drop saved once, as one sighting per loot window")
+			and obs[1].npc == 732 and (not WORKING or a.GetGathered(obs[1], 1000).count == 1), "creature drop saved once, as one sighting per loot window")
 	end)
 	it("non-recipe item ignored", function()
 		assert(db.found.items[5] == nil, "non-recipe item ignored")
@@ -446,7 +447,7 @@ describe("simulation", function()
 		target.questnpc, target.questnpcname = "Creature-0-1-1-1-1444-EEEE", "Brother Kristoff"
 		fire("QUEST_COMPLETE")
 		q = db.found.items[2000]
-		assert(q and #q == 1 and q[1].quest == 1199 and q[1].npc == 4784 and q[1].finisher == 1444 and q[1].choice == true,
+		assert(q and #q == 1 and q[1].quest == 1199 and q[1].npc == 4784 and q[1].finisher == 1444 and (not WORKING or a.GetGathered(q[1], 2000).choice == true),
 			"quest saved once with giver and finisher")
 		assert(#messages == earlier + 1, "a turn-in with no new source says nothing new")
 	end)
@@ -726,7 +727,7 @@ describe("simulation", function()
 			GetTrainerServiceSkillReq = function() return "Engineering", 35 end
 			visit(9090)
 			GetTrainerServiceSkillReq, GetTrainerServiceCost = skill, cost
-			assert(found[#found].npc == 9090 and found[#found].cost == 95 and found[#found].skill == 35, "the find was not refreshed")
+			assert(found[#found].npc == 9090 and (not WORKING or a.GetGathered(found[#found], 9001).cost == 95) and found[#found].skill == 35, "the find was not refreshed")
 			assert(same == number, "a new price sent the find again")
 			assert(db.exchange.last == number + 1, "a new skill was sent " .. db.exchange.last - number .. " times")
 		end)
@@ -919,7 +920,7 @@ describe("simulation", function()
 		noMap(36, function() fire("START_LOOT_ROLL", 3); fire("START_LOOT_ROLL", 3) end)
 		local dungeon = db.found.items[3100]
 		assert(dungeon and #dungeon == 1 and dungeon[1].kind == "drop" and dungeon[1].instance == 36 and dungeon[1].npc == nil
-			and dungeon[1].zone == nil and dungeon[1].count == 2, "a roll in a dungeon saves one drop placed by the dungeon")
+			and dungeon[1].zone == nil and (not WORKING or a.GetGathered(dungeon[1], 3100).count == 2), "a roll in a dungeon saves one drop placed by the dungeon")
 		local said = messages[#messages]
 		assert(said and said:find("1 source siphoned in Instance36!", 1, true), "said " .. tostring(said))
 	end)
@@ -1287,14 +1288,14 @@ describe("simulation", function()
 	-- 5. Sharing (docs/data.md, "Sharing"): two copies of the addon and the texts between them.
 	local b, s
 	-- Fails if a find loses its finder's facts, or keeps which character found it.
-	it("a find says its finder, never which character", function()
+	if WORKING then it("what is gathered of a find says its finder, never which character", function()
 		local kept
 		for _, o in ipairs(a.db.found.items[1000]) do
-			if o.finderClass then kept = o end
+			if a.GetGathered(o, 1000).finderClass then kept = a.GetGathered(o, 1000) end
 		end
 		assert(kept and kept.by == nil, "the find keeps no character")
 		assert(kept.finderClass == 1 and kept.finderRace == 7 and kept.finderLevel == 1, "the find says its finder's class, race and level")
-	end)
+	end) end
 	-- Fails if the account's saved table, the file a player sends, holds a character's GUID anywhere.
 	it("the saved table holds no character ID", function()
 		local function clean(value)
@@ -1348,7 +1349,7 @@ describe("simulation", function()
 			want.faction = case.faction
 			if case.npc then mine.db.npcs[own.npc or own.finisher] = Copy(case.npc) end
 			for field, value in pairs({ faction = "Alliance", seen = 500, build = 71346, interface = 16001, version = "v1", cost = 9, price = 8,
-				limited = true, spellID = 7, choice = true, count = 3, finderClass = 11, finderRace = 4, finderLevel = 60, finderSkills = "185:75" }) do
+				limited = true, count = 3, finderClass = 11 }) do -- as a save kept them before schema 32
 				own[field] = value
 			end
 			mine.db.found[which][case.id] = { own }
@@ -1452,25 +1453,27 @@ describe("simulation", function()
 		end
 		assert(after.redraws == 1 and after.share:News() == 0, ("drawn %d times"):format(after.redraws))
 	end)
-	-- Fails if the file a player sends loses a field of an own find or the place of a quest known only by its finisher, or
-	-- holds a friend's find.
+	-- Fails if the file a player sends loses a field of an own find, what a working build gathered of it or the place of a quest
+	-- known only by its finisher, or holds a friend's find; or if a player's build has more to say than the find.
 	it("an export holds every own find whole, and no friend's", function()
 		local run, sent = boot(nil), nil
 		run.db.npcs[9009] = { faction = "Horde", positions = { [1429] = { x = 0.605, y = 0.038, seen = 500 } } }
-		run.db.found.items[1005] = { { kind = "quest", quest = 79, finisher = 9009, faction = "Horde", seen = 500, build = 71346, version = "v1",
-			choice = true, giverItem = 6, finderClass = 11, finderRace = 4, finderLevel = 60, finderSkills = "185:75", rev = 3 } }
-		run.db.found.recipes[7003] = { { kind = "trainer", npc = 9003, skill = 75, cost = 9, seen = 400, rev = 1 } }
-		run.db.found.items[1010] = { { kind = "drop", container = 10456, seen = 600, count = 2, rev = 2 } }
+		run.db.found.items[1005] = { { kind = "quest", quest = 79, finisher = 9009, faction = "Horde", seen = 500, rev = 3 } }
+		run.db.found.recipes[7003] = { { kind = "trainer", npc = 9003, skill = 75, seen = 400, rev = 1 } }
+		run.db.found.items[1010] = { { kind = "drop", container = 10456, seen = 600, rev = 2 } }
+		local gathered = { [1005] = { build = 71346, version = "v1", choice = true, finderClass = 11, finderRace = 4, finderLevel = 60 },
+			[7003] = { cost = 9 }, [1010] = { count = 2 } }
+		if WORKING then run.GetGathered = function(_, id) return gathered[id] end end
 		Hear(run, "v5:rs")
 		C_EncodingUtil = { SerializeJSON = function(value) sent = value return "" end }
 		run.toolkit.ShowText = function() end
 		run.ExportFinds()
 		C_EncodingUtil = nil
 		local where = Differs(sent, { format = "RecipeVacuum", version = 3, exportBuild = 71037, locale = "enUS", observations = {
-			{ k = "trainer", r = 7003, n = 9003, sk = 75, c = 9, s = 400 },
-			{ k = "drop", i = 1010, ci = 10456, s = 600, cn = 2 },
-			{ k = "quest", i = 1005, q = 79, fn = 9009, nf = "Horde", m = 1429, x = 0.605, y = 0.038, f = "Horde", s = 500, b = 71346, v = "v1",
-				ch = true, gi = 6, wc = 11, wr = 4, wl = 60 } } })
+			{ k = "trainer", r = 7003, n = 9003, sk = 75, c = WORKING and 9 or nil, s = 400 },
+			{ k = "drop", i = 1010, ci = 10456, s = 600, cn = WORKING and 2 or nil },
+			{ k = "quest", i = 1005, q = 79, fn = 9009, nf = "Horde", m = 1429, x = 0.605, y = 0.038, f = "Horde", s = 500, b = WORKING and 71346 or nil,
+				v = WORKING and "v1" or nil, ch = WORKING or nil, wc = WORKING and 11 or nil, wr = WORKING and 4 or nil, wl = WORKING and 60 or nil } } })
 		assert(not where, tostring(where))
 	end)
 	-- A name is the client's own reading: the source shows as an unnamed one does until the client's own, asked for by ID,
@@ -1539,8 +1542,28 @@ describe("simulation", function()
 		it("a drop keeps its subzone, its own spot and a count", function()
 			seen = d.db.found.items[2000]
 			assert(seen and #seen == 1 and seen[1].area == 41 and seen[1].map == 1429
-				and seen[1].x == 0.5 and seen[1].count == 2, "a drop keeps its subzone, its own spot and a count")
+				and seen[1].x == 0.5 and (not WORKING or d.GetGathered(seen[1], 2000).count == 2), "a drop keeps its subzone, its own spot and a count")
 		end)
+		-- Fails if a body without the recipe is not counted, one opened twice is counted twice, or the window that first showed the
+		-- creature drops it is counted: a rate from that one would read too high.
+		if WORKING then it("bodies of a creature known to drop a recipe are counted, with and without it", function()
+			local run, looter = boot(nil), nil
+			run.options.selfFound = true
+			for _, f in ipairs(frames) do if f.events.LOOT_READY then looter = f end end
+			local function open(guid, link)
+				loot = { { type = 1, link = link, sources = { guid, 1 } } }
+				looter.script(looter, "LOOT_READY"); looter.script(looter, "LOOT_CLOSED")
+			end
+			open("Creature-0-1-0-1-905-A", "item:5")
+			open("Creature-0-1-0-1-905-B", "item:2000")
+			assert(run.db.devFinds.looted == nil, "counted before the creature was known")
+			open("Creature-0-1-0-1-905-B", "item:5")
+			open("Creature-0-1-0-1-905-C", "item:5")
+			open("Creature-0-1-0-1-905-C", "item:5")
+			open("Creature-0-1-0-1-905-D", "item:2000")
+			local looted = run.db.devFinds.looted[905]
+			assert(looted.bodies == 2 and looted.held[2000] == 1, ("%s bodies, %s held it"):format(tostring(looted.bodies), tostring(looted.held and looted.held[2000])))
+		end) end
 		it("the same creature in another subzone is a separate sighting", function()
 			kill("Creature-0-1-0-1-900-A", 42)
 			assert(#d.db.found.items[2000] == 2, "the same creature in another subzone is a separate sighting")
@@ -1941,9 +1964,9 @@ describe("simulation", function()
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
 		end)
-		-- Fails if a visit that finds nothing a friend is told goes out again, or does not reach the player's own list; or if a vendor
-		-- counts as read from an empty or half-loaded window, not at all once its recipe is gone, or under
-		-- another filter's read; or if a recipe back after a whole read without it keeps no word of that.
+		-- Fails if a visit that finds nothing new goes out again or redraws the list, or if a price, stock or build is written on the
+		-- find; or if a working build does not gather them, counts a vendor as read from an empty or half-loaded window, not at all
+		-- once its recipe is gone, or under another filter's read, or keeps no word of a recipe back after a whole read without it.
 		it("a vendor's revisit is not sent again, and only a whole read is noted", function()
 			local run = bootRun()
 			local visit
@@ -1961,31 +1984,40 @@ describe("simulation", function()
 				return run.db.exchange.last
 			end
 			local first = Visit()
-			local source, vendor = run.db.found.items[2160][1], run.db.npcs[951]
-			source.version, source.interface, source.build = "older", 16000, 1
+			local source = run.db.found.items[2160][1]
+			local record = WORKING and run.GetGathered(source, 2160) or {}
+			local function Read(filter) return WORKING and run.db.devFinds.reads[951][filter].seen or 0 end
+			record.version, record.interface, record.build = "older", 16000, 1
 			shown = { price = 90, numAvailable = 3 }
 			run.touched.items[2160] = nil
 			local again = Visit()
 			local shownAgain = run.touched.items[2160]
-			local kept = source.price == 90 and source.limited and source.version == run.VERSION and source.interface == run.INTERFACE
-			local read = vendor.reads[1].seen
+			local kept = record.price == 90 and record.limited and record.stock == 3 and record.version == run.VERSION and record.interface == run.INTERFACE
+			local base = WORKING and run.db.devFinds.base.items[2160][run.BUILD]
+			local read = Read(1)
 			shown = nil; Visit()
 			shown, items = { price = 100, numAvailable = -1 }, {}; Visit()
-			local partial = vendor.reads[1].seen
+			local partial = Read(1)
 			items, GetMerchantFilter = { 5 }, function() return 2 end; Visit()
-			local other, absent = vendor.reads[2].seen, source.seen < at
+			local other, absent = Read(2), source.seen < at
 			items = { 2160 }; GetMerchantFilter = realFilter; Visit()
-			local steady = source.missed
+			local steady = record.missed
 			items = { 5 }; Visit()
 			local missed = at
 			items = { 2160 }; Visit()
 			GetServerTime, GetMerchantFilter = realTime, realFilter
-			assert(kept, "a later visit did not refresh the find")
-			assert(shownAgain, "a new price did not reach the player's own list")
+			assert(not shownAgain, "a new price redrew the player's list")
+			for _, field in ipairs(run.GATHERED_FIELDS) do assert(source[field] == nil, field .. " is on the find") end
 			assert(again == first, "a new price, stock, version or build sent the find again")
+			if not WORKING then
+				assert(run.db.devFinds == nil and run.db.npcs[951].reads == nil, "a player's build gathers")
+				return
+			end
+			assert(kept, "a later visit did not refresh what is gathered")
+			assert(base == 100, "the base price is " .. tostring(base))
 			assert(partial == read, "a window not read whole was noted")
-			assert(other > read and absent and vendor.reads[1].seen == at, "a whole read without the recipe was not noted by its filter")
-			assert(steady == nil and source.missed == missed, "missed is " .. tostring(source.missed))
+			assert(other > read and absent and Read(1) == at, "a whole read without the recipe was not noted by its filter")
+			assert(steady == nil and record.missed == missed, "missed is " .. tostring(record.missed))
 		end)
 		-- Fails if a find is not sent again, once, for each thing a friend is told that changed, or is for anything else.
 		it("a find is sent again once for each change a friend is told of", function()
@@ -6901,19 +6933,6 @@ describe("simulation", function()
 			for _, name in ipairs(Names()) do assert(name ~= "Plans: Later Expansion", "shows a recipe of another skill line") end
 			CreateFrame = realCreateFrame
 		end)
-		-- Fails if a clear for a reason already logged this session writes its line again, or a reason's first clear is not logged.
-		-- The specs above learn recipes and add sources many times with the list read between.
-		it("the summaries' clear is logged once per reason a session", function()
-			local seen, cleared = {}, 0
-			for _, line in ipairs(traces) do
-				if line:find("^summaries cleared ") then
-					assert(not seen[line], "logged again: " .. line)
-					seen[line], cleared = true, cleared + 1
-				end
-			end
-			-- The specs above clear for every reason, so each reason logs once.
-			assert(cleared == 3, ("logged %d reasons, not 3"):format(cleared))
-		end)
 	end)
 
 	-- 7. Reload is stable
@@ -6958,6 +6977,52 @@ describe("simulation", function()
 				{ "the scan", saved.devScan ~= nil and saved.devScan.ranks == nil },
 			}) do if not case[2] then wrong[#wrong + 1] = case[1] end end
 			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
+	end
+	-- Fails if the scan loses a recipe's faction or specialization, keeps one the client did not answer as "none", or never ends.
+	if WORKING then
+		it("a scan keeps each recipe's faction and specialization, and leaves out what the client did not answer", function()
+			local c, nop = boot(nil), function() end
+			c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
+			c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
+			load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
+			local kept = {}
+			for _, name in ipairs({ "ProfessionsFrame", "Professions", "C_TradeSkillUI", "C_TooltipInfo", "C_Timer", "Item" }) do kept[name] = _G[name] end
+			local waits, cancelled = {}, 0
+			ProfessionsFrame = { IsShown = function() return true end }
+			Professions = { GetProfessionInfo = function() return { professionID = 164, professionName = "Blacksmithing" } end }
+			-- 1 makes nothing, 2 needs a specialization, 3's item never answers, 4 is another skill line's.
+			C_TradeSkillUI = setmetatable({ GetAllRecipeIDs = function() return { 1, 2, 3, 4 } end,
+				IsRecipeInSkillLine = function(id) return id ~= 4 end, GetRecipeInfo = nop,
+				GetRecipeSchematic = function(id) return { outputItemID = id > 1 and id * 10 or nil } end }, { __index = kept.C_TradeSkillUI })
+			C_TooltipInfo = setmetatable({ GetItemByID = function()
+				return { lines = { { type = Enum.TooltipDataLineType.UsageRequirement, leftText = "Armorsmith",
+					requirementType = Enum.TooltipDataUsageRequirementType.Skill } } }
+			end }, { __index = kept.C_TooltipInfo })
+			Item = { CreateFromItemID = function(_, id)
+				return { ContinueWithCancelOnItemLoad = function(_, fn)
+					if id ~= 30 then fn() end
+					return function() cancelled = cancelled + 1 end
+				end }
+			end }
+			C_Timer = { NewTicker = function(_, fn)
+				local ticker = { Cancel = function(self) self.done = true end }
+				for _ = 1, 9 do if not ticker.done then waits[#waits + 1] = function() if not ticker.done then fn() end end end end
+				return ticker
+			end, After = function(_, fn) waits[#waits + 1] = fn end }
+			c.GetRecipeFaction = function(id) return id == 2 and "Horde" or false end
+			c.ResetRecipeItems, c.SourcesChanged = nop, nop
+			c.db.devScan = { build = select(2, GetBuildInfo()), items = {}, teaches = {} }
+			local ok, err = pcall(function()
+				for _, command in ipairs(c.commands) do if command.action == "scan" then command.run("") end end
+				while #waits > 0 do table.remove(waits, 1)() end
+			end)
+			for name, value in pairs(kept) do _G[name] = value end
+			assert(ok, err)
+			local scan = c.db.devScan
+			assert(scan.faction[1] == false and scan.faction[2] == "Horde" and scan.faction[4] == nil, "factions")
+			assert(scan.spec[1] == false and scan.spec[2] == "Armorsmith" and scan.spec[3] == nil and scan.spec[4] == nil, "specializations")
+			assert(cancelled == 1 and scan.timing.totalSeconds, "the scan did not end")
 		end)
 	end
 	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.

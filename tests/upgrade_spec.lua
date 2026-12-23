@@ -4,7 +4,8 @@
 local repo = os.getenv("RV_REPO") or "."
 local tooOld = os.getenv("RV_OLD_SAVE") or repo .. "/tests/fixtures/schema2.lua"
 local current = os.getenv("RV_SAVE") or repo .. "/tests/fixtures/current.lua"
-local VERSION = os.getenv("RV_BUILD") == "release" and "v1.0.0" or "@project-version@"
+local WORKING = os.getenv("RV_BUILD") ~= "release"
+local VERSION = WORKING and "@project-version@" or "v1.0.0"
 
 -- The client's globals must be the real ones: the addon files read them from there, while busted gives
 -- each spec function a private environment that would hide them.
@@ -24,7 +25,7 @@ describe("upgrade of an old save", function()
 	local function Login()
 		loaded, said = {}, {}
 		local ns = { InitSettings = function() end }
-		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua" }) do
+		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", WORKING and "Gather.lua" or nil }) do
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 			if f:find("Work.lua", 1, true) then ns.toolkit.StartLog = function() end end -- it needs the whole client
 		end
@@ -88,6 +89,11 @@ describe("upgrade of an old save", function()
 		account.objects[90208] = { positions = {} }
 		account.npcs[90209], account.ranks[185][75] = { positions = {} }, { npcs = { [90209] = 6 }, items = {}, quests = {} }
 		account.found.items[90207][1].at, account.found.items[90207][1].reports = { finisher = 1 }, {}
+		account.found.recipes[90210] = { { kind = "trainer", npc = 200, skill = 75, cost = 90, build = 71139, version = "v1", interface = 16001, finderClass = 1,
+			finderRace = 7, finderLevel = 20, finderSkills = "164:210", seen = 2, rev = 9002 } }
+		account.found.items[90211] = { { kind = "vendor", npc = 90212, price = 45, limited = true, missed = 7, spellID = 3, seen = 3, rev = 9003 } }
+		account.npcs[90212] = { positions = {}, reads = { [1] = { seen = 4, build = 71139, version = "v1" } } }
+		account.ranks[185][150] = { npcs = { [205] = 5 }, items = {}, quests = {}, spell = 3413, skill = 125, level = 20 }
 		account.exchange = { id = "1795400000-12345", revision = 9001, received = { peerA = 12 }, reread = 1 }
 		if schema < 31 then
 			for _, key in ipairs({ "sourceLevel", "selfFound", "alertLevel", "openMap" }) do account[key] = nil end
@@ -116,8 +122,27 @@ describe("upgrade of an old save", function()
 		return list
 	end
 
+	-- What the finds held for building the addon alone, by find, taken off them.
+	local GATHERED = { "price", "cost", "limited", "count", "choice", "missed", "finderClass", "finderRace", "finderLevel", "finderSkills",
+		"build", "interface", "version" }
+	local function TakeOff(found)
+		local taken = {}
+		for bucket, ids in pairs(found) do
+			for id, observations in pairs(ids) do
+				for index, observation in ipairs(observations) do
+					local record = {}
+					for _, field in ipairs(GATHERED) do record[field], observation[field] = observation[field], nil end
+					observation.spellID, observation.giverItem = nil, nil
+					if next(record) then taken[bucket .. id .. " " .. index] = record end
+				end
+			end
+		end
+		return taken
+	end
+
 	-- Fails if an upgrade from any shape a player has drops or changes what the player found, the places and names of it, the
-	-- ranks, what was come across or an option; keeps a friend's find, or anything only friends told; leaves the old exchange,
+	-- ranks, what was come across or an option; loses in a working build what a find held for building the addon, or keeps it in a
+	-- player's; keeps a friend's find, or anything only friends told; leaves the old exchange,
 	-- by which no one is heard any more; or says a reset.
 	it("a save from beta 9, beta 10 or the last working build keeps every own find and nothing of friends'", function()
 		local KEPT = { "ranks", "met", "itemRecipe", "recipeItems", "pendingItems", "characters" }
@@ -134,8 +159,25 @@ describe("upgrade of an old save", function()
 				if before[key] == nil or not Same(db[key], before[key]) then Wrong(key) end
 			end
 			before.found.items[90207][1].at, before.found.items[90207][1].reports = nil, nil
+			local taken, reads = TakeOff(before.found), before.npcs[90212].reads
+			for _, npc in pairs(before.npcs) do npc.reads = nil end
 			local own = Numbered(before.found)
 			if not Same(Numbered(db.found), own) then Wrong("found") end
+			if WORKING then
+				local gathered = {}
+				for bucket, ids in pairs(db.found) do
+					for id, observations in pairs(ids) do
+						for index, observation in ipairs(observations) do
+							local record = ns.GetGathered(observation, id)
+							if next(record) then gathered[bucket .. id .. " " .. index] = record end
+						end
+					end
+				end
+				if not Same(gathered, taken) then Wrong("what was gathered") end
+				if not Same(db.devFinds.reads[90212], reads) then Wrong("a vendor's reads") end
+				if db.devFinds.base.recipes[90210][71139] ~= 90 or not Same(db.devFinds.required[90210], { skill = 75 })
+					or not Same(db.devFinds.required[3413], { skill = 125, level = 20 }) then Wrong("what a trainer asks") end
+			elseif db.devFinds then Wrong("a player's build gathers") end
 			for id, npc in pairs(before.npcs) do
 				if id < 90000 and not Same(db.npcs[id], npc) then Wrong("npc " .. id) end
 			end

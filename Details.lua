@@ -610,7 +610,6 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	more.places = data.places
 
 	self:Update() -- the list floats: it never takes height from the details
-	if ns.NoteMapControls then ns.NoteMapControls(self, data) end -- Troubleshooting.lua
 end
 ns.PinsMixin.Fill = ns.toolkit:Timed(ns.module, "details map", ns.PinsMixin.Fill)
 

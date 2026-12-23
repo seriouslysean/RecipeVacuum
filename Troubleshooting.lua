@@ -465,24 +465,6 @@ function ns.ProbeQuestGiver(event, questID, guid, unitType, giverItem)
 		"name_readable", Readable(name) and name ~= "", "giver_item", giverItem ~= nil, "instance", (InstanceID()))
 end
 
--- Written only when it changes: each details draw calls it, most with the same controls.
-function ns.NoteMapControls(pins, data)
-	local button, more = pins.mapButton, pins.mapMore
-	local function Changed(...)
-		local key = strjoin("|", tostringall(...))
-		if key == pins.mapControlsLine then return end
-		pins.mapControlsLine = key
-		log.working("map controls", ...)
-	end
-	Changed("sources", #data.sources, "places", #data.places, "button_shown", button:IsShown(),
-		"button_visible", button:IsVisible(), "more_shown", more:IsShown(), "detail_visible", pins.details:IsVisible(),
-		"top", button:GetTop(), "bottom", button:GetBottom(), "alpha", button:GetEffectiveAlpha(),
-		"more_visible", more:IsVisible(), "more_left", more:GetLeft(), "more_top", more:GetTop(), "more_width", more:GetWidth(),
-		"more_height", more:GetHeight(), "more_alpha", more:GetEffectiveAlpha(), "more_level", more:GetFrameLevel(),
-		"button_level", button:GetFrameLevel(), "more_atlas", more.Background:GetAtlas(),
-		"more_text_shown", more:GetFontString() and more:GetFontString():IsShown())
-end
-
 -- Where the cursor goes when it leaves the made item. After a d-pad move the outgoing callbacks name the direction; any
 -- other move is named "other" a frame after the made item is deselected.
 function ns.WatchMadeItem(nav, output)
@@ -604,6 +586,70 @@ local function Report(scan)
 	Say(SCAN_DONE, withItem, unlearned, profession.professionName or UNKNOWN, timing.totalSeconds)
 end
 
+-- The faction and the specialization each recipe of the open profession asks for, kept with the scan for the seed: `faction`
+-- as ns.GetRecipeFaction gives it, `spec` the made item's own line in this client's language, false for none of either. One
+-- the client does not answer is left out, and the next scan asks it again.
+local function ReadFacts(scan, after)
+	local profession = ProfessionsFrame and ProfessionsFrame:IsShown() and Professions.GetProfessionInfo()
+	if not profession then return after() end
+	scan.faction, scan.spec, scan.locale = scan.faction or {}, scan.spec or {}, GetLocale()
+	local waiting, asked = {}, 0
+	local function ReadSpec(recipeID, itemID)
+		local tooltip = C_TooltipInfo.GetItemByID(itemID)
+		if not (tooltip and tooltip.lines and tooltip.lines[1]) then return end
+		scan.spec[recipeID] = false
+		for _, line in ipairs(tooltip.lines) do
+			if ns.IsSpecializationLine(line) then scan.spec[recipeID] = line.leftText end
+		end
+	end
+	local function ReadRecipe(recipeID)
+		if scan.faction[recipeID] == nil then scan.faction[recipeID] = ns.GetRecipeFaction(recipeID) end
+		if scan.spec[recipeID] ~= nil then return end
+		local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
+		if not schematic then return end
+		local itemID = schematic.outputItemID
+		if not itemID then
+			scan.spec[recipeID] = false
+			return
+		end
+		asked = asked + 1
+		local answered = false
+		local cancel = Item:CreateFromItemID(itemID):ContinueWithCancelOnItemLoad(function()
+			answered, waiting[recipeID] = true, nil
+			ReadSpec(recipeID, itemID)
+		end)
+		if not answered then waiting[recipeID] = cancel end
+	end
+	local recipes, at = {}, 0
+	for _, recipeID in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do
+		if C_TradeSkillUI.IsRecipeInSkillLine(recipeID, profession.professionID) then recipes[#recipes + 1] = recipeID end
+	end
+	local function Finish()
+		local factions, specs, unread = 0, 0, 0
+		for _, cancel in pairs(waiting) do cancel() end
+		for _, recipeID in ipairs(recipes) do
+			if scan.faction[recipeID] then factions = factions + 1 end
+			if scan.spec[recipeID] then specs = specs + 1 end
+			if scan.faction[recipeID] == nil or scan.spec[recipeID] == nil then unread = unread + 1 end
+		end
+		log.working("scan facts", "recipes", #recipes, "faction", factions, "specialization", specs, "unread", unread, "items_asked", asked)
+		after()
+	end
+	local ticker
+	ticker = C_Timer.NewTicker(LOAD_INTERVAL, function()
+		local started = debugprofilestop()
+		while at < #recipes and debugprofilestop() - started < SCAN_FRAME_MS do
+			at = at + 1
+			local ok, problem = pcall(ReadRecipe, recipes[at])
+			if not ok then log.working("scan facts failed", "id", recipes[at], "problem", (Describe(problem))) end
+		end
+		if at >= #recipes then
+			ticker:Cancel()
+			C_Timer.After(next(waiting) and LOAD_TIMEOUT or 0, Finish)
+		end
+	end)
+end
+
 -- An item is asked once per build.
 local function ReadTaught(scan)
 	local pending = {}
@@ -614,10 +660,16 @@ local function ReadTaught(scan)
 	end
 	local timing = Timing(scan)
 	timing.asked, timing.answered, timing.loadSeconds = #pending, 0, 0
-	if #pending == 0 then
-		Report(scan)
-		return
+	local function Facts()
+		ReadFacts(scan, function()
+			local ok, problem = pcall(Report, scan)
+			if not ok then
+				scanning = nil
+				Say(SCAN_FAILED, Describe(problem))
+			end
+		end)
 	end
+	if #pending == 0 then return Facts() end
 	local requested, answered, finished, started = 0, 0, false, GetTime()
 	-- Loads still waiting at the end are cancelled, so no
 	-- callback stays registered, and remembered as unanswered.
@@ -632,11 +684,7 @@ local function ReadTaught(scan)
 		end
 		timing.answered, timing.loadSeconds = answered, GetTime() - started
 		log.working("scan load", "asked", #pending, "answered", answered, "seconds", timing.loadSeconds)
-		local ok, problem = pcall(Report, scan)
-		if not ok then
-			scanning = nil
-			Say(SCAN_FAILED, Describe(problem))
-		end
+		Facts()
 	end
 	local ticker
 	ticker = C_Timer.NewTicker(LOAD_INTERVAL, function()
