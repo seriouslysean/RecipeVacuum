@@ -605,6 +605,7 @@ end
 -- A recipe with no known source within the player's level, and not come across within it, is left out.
 -- That drops the client's later-expansion recipes without a list of them.
 function ns.IsListed(recipeInfo)
+	if recipeInfo.otherFaction then return false end -- Blizzard never lists other-faction versions
 	return recipeInfo.sourceTypes ~= nil or (recipeInfo.met ~= nil and recipeInfo.met <= ns.options.sourceLevel)
 end
 
@@ -980,7 +981,10 @@ local function Facts()
 	local build = ns.BUILD
 	local facts = ns.db.recipeFacts
 	if not facts or facts.build ~= build then
-		facts = { build = build, faction = {}, spec = {} }
+		local again = facts and facts.again or {} -- [recipeID] = whether its specialization is read too
+		for recipeID in pairs(facts and facts.faction or {}) do again[recipeID] = again[recipeID] or false end
+		for recipeID in pairs(facts and facts.spec or {}) do again[recipeID] = true end
+		facts = { build = build, faction = {}, spec = {}, again = next(again) and again or nil }
 		ns.db.recipeFacts = facts
 	end
 	return facts
@@ -1128,6 +1132,43 @@ function ns.ReadSpecialization(recipeID)
 	facts.spec[recipeID], recipeSpecs[recipeID] = hasLine or false, state
 	return state
 end
+
+-- A new game build drops the facts, and asking for them all in a profession's first open took 2 s (Tailoring, Deck,
+-- 71619). So those kept for the last build are read again after login, a few a frame: about 0.4 ms a recipe there.
+local AGAIN_DELAY, AGAIN_A_FRAME = 5, 4
+local againRunning, againRead, againMs = false, 0, 0
+
+local function ReadAgain()
+	local facts = Facts()
+	if not facts.again or InCombatLockdown() then
+		againRunning = false
+		return
+	end
+	local started = debugprofilestop()
+	for _ = 1, AGAIN_A_FRAME do
+		local recipeID, withSpec = next(facts.again)
+		if not recipeID then break end
+		facts.again[recipeID] = nil
+		ns.GetRecipeFaction(recipeID)
+		if withSpec then ns.ReadSpecialization(recipeID) end
+		againRead = againRead + 1
+	end
+	againMs = againMs + debugprofilestop() - started
+	ns.toolkit:Time(ns.module, "facts read again", started)
+	if not next(facts.again) then
+		facts.again, againRunning = nil, false
+		log.working("facts read again", "recipes", againRead, "ms", againMs)
+		return
+	end
+	RunNextFrame(ReadAgain)
+end
+
+local function QueueAgain()
+	if againRunning or not Facts().again then return end
+	againRunning = true
+	C_Timer.After(AGAIN_DELAY, ReadAgain)
+end
+ns.toolkit:EventFrame(ns.module, { PLAYER_ENTERING_WORLD = QueueAgain, PLAYER_REGEN_ENABLED = QueueAgain })
 
 function ns.HasSpecialization(recipeID)
 	local profession = Profession(recipeID)

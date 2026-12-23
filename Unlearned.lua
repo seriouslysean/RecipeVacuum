@@ -147,10 +147,17 @@ local function BuildListed(professionID, rows, learnedRows, learned, withLearned
 	return entry
 end
 
+-- False while the recipe's faction is loading. Its tooltips are read only for a recipe the list would show: the client
+-- holds more than twice as many (Engineering 259 for 113 rows, Deck, 71619).
 local function Summary(recipeInfo)
+	recipeInfo.otherFaction = nil
 	ns.SummarizeSources(recipeInfo)
+	if recipeInfo.learned or not ns.IsListed(recipeInfo) then return true end
+	local faction = ns.GetRecipeFaction(recipeInfo.recipeID)
+	recipeInfo.otherFaction = faction and faction ~= ns.PlayerFaction() or nil
 	-- Read here, across slices, for the reach filters (docs/design.md, "Filter arrow"); nil while its item loads.
-	if not recipeInfo.learned and ns.IsListed(recipeInfo) then recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil end
+	if not recipeInfo.otherFaction then recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil end
+	return faction ~= nil
 end
 
 -- The recipes the finds name, nil when an item's recipe is not linked yet: only a whole read links it.
@@ -218,12 +225,10 @@ function ns.RedoTouched()
 	end
 end
 
--- Stage one: the client's unlearned candidates (another faction's
--- left out) and its learned recipes.
+-- Stage one: the client's unlearned candidates and its learned recipes.
 local function ReadClient(professionID, job)
 	local candidates = {}
-	local playerFaction = ns.PlayerFaction()
-	local indexComplete, factionsComplete = true, true
+	local indexComplete = true
 	local knownCount, knownNew = 0, 0
 	local learnedChains, learnedCount = {}, 0 -- one per recipe chain, as a candidate is, so a rank's versions count once
 	local learnedRecipes = {} -- the chains' first recipes, listed with Already Known
@@ -257,33 +262,26 @@ local function ReadClient(professionID, job)
 					learnedRecipes[learnedCount] = recipeInfo
 				end
 			elseif recipeInfo then
-				local faction = ns.GetRecipeFaction(recipeInfo.recipeID)
-				if faction == nil then
-					factionsComplete = false
-				end
-				-- Blizzard never lists other-faction versions.
-				if not (faction and faction ~= playerFaction) then
-					table.insert(candidates, recipeInfo)
-				end
+				table.insert(candidates, recipeInfo)
 			end
 		end
 	end
 	log.working("known", "id", professionID, "found", knownCount, "new", knownNew)
 	return { candidates = candidates, learnedRecipes = learnedRecipes, learned = learnedCount,
-		complete = indexComplete and factionsComplete }
+		complete = indexComplete }
 end
 
 -- Learned recipes are summarized only for Already Known: with the filter off nothing reads them.
 local function Summarize(professionID, read, job, withLearned)
 	local locksAt = skillChanges -- a skill-up while this runs has the locks read again (ReadLocks)
-	local byID, rows = {}, {}
+	local byID, rows, factionsComplete = {}, {}, true
 	for _, recipeInfo in ipairs(read.candidates) do
 		Yield(job)
 		if not byID[recipeInfo.recipeID] then
 			byID[recipeInfo.recipeID] = recipeInfo
 			-- The game's own fold (case and accents, any language); string.lower knows only A to Z.
 			recipeInfo.searchName = CaseAccentInsensitiveParse(recipeInfo.name)
-			Summary(recipeInfo)
+			if not Summary(recipeInfo) then factionsComplete = false end
 			table.insert(rows, recipeInfo)
 		end
 	end
@@ -302,7 +300,7 @@ local function Summarize(professionID, read, job, withLearned)
 	end
 
 	BuildListed(professionID, rows, learnedRows, read.learned, withLearned, job, locksAt)
-	return { rows = rows, learned = learnedRows, byID = byID }
+	return { rows = rows, learned = learnedRows, byID = byID }, factionsComplete
 end
 
 -- Returns the summary and whether the client's data was complete; job is nil outside a sliced run.
@@ -315,12 +313,12 @@ local function Read(professionID, job, withLearned)
 	if not read then
 		Stage(job, "client")
 		read = ReadClient(professionID, job)
-		-- An incomplete answer is not kept: names or factions are still loading.
+		-- An incomplete answer is not kept: names are still loading.
 		if read.complete then reads[professionID] = read end
-		if read.complete and ns.MeasureSourceTypes then ns.MeasureSourceTypes(professionID, read.candidates) end
 	end
 	Stage(job, "summaries")
-	return Summarize(professionID, read, job, withLearned), read.complete and linksComplete
+	local summary, factionsComplete = Summarize(professionID, read, job, withLearned)
+	return summary, read.complete and linksComplete and factionsComplete
 end
 
 local function StagePairs(job)

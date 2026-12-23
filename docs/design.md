@@ -104,6 +104,8 @@ Build on a departure only once approved.
 - Show the skill-up arrow from `relativeDifficulty` and `canSkillUp`: both are real for unlearned recipes (Alchemy 206, Deck, 2026-11-27).
 - Ignore Have Materials and Show Unlearned: the latter emptied the panel (Deck, 2026-11-26).
 - Read in slices: at 2 ms Enchanting took 78 frames, and at 4 ms slices reached 6.1 ms (Deck, beta build).
+- Read a recipe's faction and specialization tooltips only when the list would show it. On the Deck, 71619, the client held 259 unlearned Engineering recipes for 113 rows.
+- Read the tooltip facts again after a game update, soon after login: a profession's first open waited for them, 1.95 s for Tailoring against 0.21 to 0.37 s with them kept (Deck, 71619 and 71542).
 - Refresh rows in place on an equal layout signature: otherwise 22 rows rebuilt every 2 to 30 s with no input (Deck).
 - Never blank a shown list for its own profession: each craft blanked it 0.25 s (Deck, 2026-11-27).
 - Place rows in 4 ms turns behind a transparent list: the prototype froze the window 6 s on 518 rows.
@@ -391,4 +393,5 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Install this build over a beta.2 save, and see how it loads.
 - Share finds between two players, and see what arrives: a trainer's skill, a vendor's pin, a quest and a drop.
 - Reload with a friend's finds saved: does the list show them, drawn once, with no "Signal received!" line?
+- Log in, wait 15 s, then open a profession: the `closed read` line says whether a list can be read before its profession opens, which would take away the rest of a first open's wait.
 - On the Deck, time the recipe, trainer and bank reads in one pass each: if each fits the 5 ms bar, the slices in "Departs from Blizzard" go.

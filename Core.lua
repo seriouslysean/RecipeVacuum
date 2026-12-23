@@ -44,7 +44,7 @@ local defaults = {
 	learnedReads = {},
 	-- Auctioneers this player opened: [npcID] = { faction = the game's reading or false, map, x, y, area, seen }
 	auctioneers = {},
--- recipeFacts: per-build facts from recipe tooltips, rebuilt on a new game build.
+-- recipeFacts: per-build facts from recipe tooltips, read again on a new game build.
 }
 
 -- The game can place the player on a continent map with no zone (Odd Child, map 1415).

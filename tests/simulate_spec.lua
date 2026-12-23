@@ -1275,6 +1275,54 @@ describe("simulation", function()
 				and a2.ReadSpecialization(3) == true and a2.GetRecipeLock(1) == "Requires Goblin Engineer" and itemReads == 2,
 				"kept facts spare the lookups")
 		end)
+		-- Fails if a game update leaves the facts to a profession's first open, reads more than a few a frame, reads in combat,
+		-- loses what is left at a logout, or reads a specialization that was not on record.
+		it("facts from an older game build are read again after login, a few a frame and out of combat", function()
+			local spell, frame, timer, combat = C_TooltipInfo.GetSpellByID, RunNextFrame, C_Timer, InCombatLockdown
+			local asked, queue, waits, fighting = 0, {}, {}, false
+			C_TooltipInfo.GetSpellByID = function() asked = asked + 1 return { lines = { { type = 0, leftText = "Recipe" } } } end
+			RunNextFrame = function(fn) queue[#queue + 1] = fn end
+			C_Timer = setmetatable({ After = function(_, fn) waits[#waits + 1] = fn end }, { __index = timer })
+			InCombatLockdown = function() return fighting end
+			local function Boot(facts)
+				local addon = boot(nil)
+				local own = frames
+				addon.db.recipeFacts = facts
+				local function Fire(event)
+					for _, heard in ipairs(own) do
+						if heard.events and heard.events[event] and heard.script then heard.script(heard, event) end
+					end
+				end
+				return addon, Fire
+			end
+			local ok, err = pcall(function()
+				local old = { build = 1, faction = {}, spec = { [2] = false } }
+				for id = 1, 10 do old.faction[id] = false end
+				local first, Fire = Boot(old)
+				Fire("PLAYER_ENTERING_WORLD")
+				assert(asked == 0 and #waits == 1, "read during the loading screen, or not queued once: " .. asked .. " " .. #waits)
+				waits[1]()
+				local aFrame = asked
+				assert(aFrame > 0 and aFrame < 10 and #queue == 1, "read " .. aFrame .. " in one frame")
+				fighting = true
+				table.remove(queue, 1)()
+				assert(asked == aFrame and #queue == 0, "read in combat")
+				-- Logged out here, and the game updates again: the next login reads what is left and what was read, all of it.
+				fighting, first.db.recipeFacts.build = false, 2
+				local second
+				second, Fire = Boot(first.db.recipeFacts)
+				Fire("PLAYER_ENTERING_WORLD")
+				waits[#waits]()
+				while #queue > 0 do table.remove(queue, 1)() end
+				local facts, factions, specs = second.db.recipeFacts, 0, 0
+				for _ in pairs(facts.faction) do factions = factions + 1 end
+				for _ in pairs(facts.spec) do specs = specs + 1 end
+				assert(factions == 10 and asked == 10 + aFrame and facts.again == nil and specs == 1 and facts.spec[2] == false,
+					("%d factions of 10 in %d reads, %d specializations"):format(factions, asked, specs))
+			end)
+			C_TooltipInfo.GetSpellByID, RunNextFrame, C_Timer, InCombatLockdown = spell, frame, timer, combat
+			assert(ok, err)
+		end)
 		-- Also fails if a recipe with no source gets a mark.
 		it("a locked recipe gets the lock mark first, left of the source marks", function()
 			local marks = {}
@@ -3605,6 +3653,47 @@ describe("simulation", function()
 			pns.SourcesChanged, pns.FindsChanged = pns.ownSourcesChanged, pns.ownFindsChanged
 			for _, entry in ipairs(loaded) do if entry[1] == "Blizzard_Professions" then entry[2]() end end
 			init = function(skill) ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 164, professionName = "Blacksmithing", skillLevel = skill or 40, maxSkillLevel = 75 }) end
+		end)
+		-- Fails if the read asks the tooltip of a recipe the list does not show, lists the other faction's version, or keeps a
+		-- list whose factions were still loading.
+		it("a faction is read only for a recipe the list would show", function()
+			local kept, asked, answer = pns.GetRecipeFaction, {}, { [101] = "none" }
+			pns.GetRecipeFaction = function(id)
+				asked[#asked + 1] = id
+				if answer[id] == "none" then return nil end
+				return answer[id] or false
+			end
+			local function List()
+				local ids = {}
+				wipe(asked)
+				local list, complete = pns.GetListedRecipes({ professionID = 164 })
+				for _ = 1, 9 do
+					if list then break end
+					Flush()
+					list, complete = pns.GetListedRecipes({ professionID = 164 })
+				end
+				for _, recipeInfo in ipairs(list) do ids[#ids + 1] = recipeInfo.recipeID end
+				table.sort(ids)
+				return table.concat(ids, ","), complete
+			end
+			local ok, err = pcall(function()
+				pns.ClearUnlearnedCache()
+				local loading, loadingDone = List()
+				answer[101] = pns.PlayerFaction() == "Horde" and "Alliance" or "Horde"
+				local other, otherDone = List()
+				table.sort(asked)
+				local read = table.concat(asked, ",")
+				answer[101] = pns.PlayerFaction()
+				pns.ClearUnlearnedCache()
+				local own = List()
+				assert(loading:find("101") and not loadingDone, "a loading faction: " .. loading .. " " .. tostring(loadingDone))
+				assert(not other:find("101") and otherDone, "the other faction's: " .. other .. " " .. tostring(otherDone))
+				assert(own:find("101"), "its own faction's: " .. own)
+				assert(read:find("101") and not read:find("104"), "asked for " .. read)
+			end)
+			pns.GetRecipeFaction = kept
+			pns.ClearUnlearnedCache()
+			assert(ok, err)
 		end)
 		-- Fails if the page's first Init in combat makes a frame under the window, if the panel is not made once combat ends, or
 		-- if Blizzard does not read the window's buttons again for the toggle made with a closed panel (nothing else asks then).

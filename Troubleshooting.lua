@@ -7,28 +7,31 @@ local toolkit = ns.toolkit
 local log = ns.module.log
 local LV = toolkit.LogValue -- a logfmt value
 
--- Whether the game fills TradeSkillRecipeInfo.sourceType, a nilable number, for unlearned recipes: how many carry each
--- value, `none` for nil, and how many have source text. Once a profession a session.
-local sourceTypesMeasured = {}
-function ns.MeasureSourceTypes(professionID, candidates)
-	if sourceTypesMeasured[professionID] then return end
-	sourceTypesMeasured[professionID] = true
-	local counts, keys, withText = {}, {}, 0
-	local SourceText = C_TradeSkillUI.GetRecipeSourceText -- not in the client's API documentation
-	for _, recipeInfo in ipairs(candidates) do
-		local key = recipeInfo.sourceType or "none"
-		if not counts[key] then
-			counts[key] = 0
-			keys[#keys + 1] = key
+-- Whether the client answers for recipes before a profession is opened, which decides if a list can be read ahead: of some
+-- recipes on record, how many come with a name, as learned and in their own skill line. Once a session, before the first open.
+local CLOSED_READ_DELAY, CLOSED_READ_RECIPES = 10, 20 -- of each kind, about 1 ms in all
+local closedReadDone = false
+local function MeasureClosedRead()
+	if closedReadDone or not ns.db then return end
+	closedReadDone = true
+	C_Timer.After(CLOSED_READ_DELAY, function()
+		if ProfessionsFrame and ProfessionsFrame:IsShown() or InCombatLockdown() then return end
+		local started, asked, named, learned, inLine = debugprofilestop(), 0, 0, 0, 0
+		for _, recipes in ipairs({ ns.db.recipeFacts and ns.db.recipeFacts.faction or {}, ns.db.met.recipes }) do
+			local left = CLOSED_READ_RECIPES
+			for recipeID in pairs(recipes) do
+				if left == 0 then break end
+				left, asked = left - 1, asked + 1
+				local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
+				if info and info.name then named = named + 1 end
+				if info and info.learned then learned = learned + 1 end
+				local line = C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID)
+				if line and C_TradeSkillUI.IsRecipeInSkillLine(recipeID, line) then inLine = inLine + 1 end
+			end
 		end
-		counts[key] = counts[key] + 1
-		local text = SourceText and SourceText(recipeInfo.recipeID)
-		if text and text ~= "" then withText = withText + 1 end
-	end
-	table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
-	for index, key in ipairs(keys) do keys[index] = key .. ":" .. counts[key] end
-	log.working("source types", "id", professionID, "unlearned", #candidates, "types", table.concat(keys, ","),
-		"has_text", SourceText ~= nil, "with_text", withText)
+		log.working("closed read", "asked", asked, "named", named, "learned", learned, "in_line", inLine,
+			"all_ids", #(C_TradeSkillUI.GetAllRecipeIDs() or {}), "ready", C_TradeSkillUI.IsTradeSkillReady(), "ms", debugprofilestop() - started)
+	end)
 end
 
 local function PerfLines()
@@ -179,7 +182,7 @@ end
 
 -- Group loot measurement: it goes, with its merge into the watch below, once a log answers these
 -- (docs/design.md, "Not seen or measured").
--- question source types: does the game give unlearned recipes a source type or source text?
+-- question closed read: does the client answer for recipes, learned ones too, before a profession is opened?
 -- question group loot: can another player's corpse loot be told from a container, chest or lockbox?
 -- question opening seen: does an opening line show another player opening a container, chest or lockbox?
 -- question loot rules: which loot methods does the client offer, and which does a dungeon group run on?
@@ -511,6 +514,8 @@ function ns.WatchMadeItem(nav, output)
 		RunNextFrame(function() if not noted then Left("other") end end)
 	end
 end
+
+handlers.PLAYER_ENTERING_WORLD = MeasureClosedRead
 
 -- Read by Core.lua as the log starts. Their lines go to the log only, and the toolkit reports an error as a malfunction.
 ns.workingEvents = {}
@@ -939,11 +944,9 @@ end, quiet = true })
 
 -- Drops the facts cache, so the next unlearned-recipe build runs cold.
 -- Compare that build's "unlearned recipes" timing with one after a plain reload.
-table.insert(troubleshooting, { "nofacts", "Drop the recipe facts cache for a timing test", function()
-	ns.db.recipeFacts = nil
-	ns.ClearRecipeLocks()
-	ns.SourcesChanged()
-	ns.toolkit:Debug("facts cache dropped=true next=reload")
+table.insert(troubleshooting, { "nofacts", "Age the recipe facts as a game update does, for a timing test", function()
+	if ns.db.recipeFacts then ns.db.recipeFacts.build = 0 end
+	ns.toolkit:Debug("facts aged=true next=reload")
 end, quiet = true })
 table.insert(troubleshooting, { "perf", "Show how long the window and its lookups took", function()
 	local function Ms(value)

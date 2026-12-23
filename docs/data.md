@@ -14,7 +14,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - Make it again at each login from the texts they came in, which the kit saves in `exchange`.
   - Drop it at logout, so the save holds friends' finds once.
 - Links: `RecipeVacuumDB.itemRecipe`, `recipeItems`: recipe item links the seed lacks, dropped at load once the seed covers them.
-- Facts: `RecipeVacuumDB.recipeFacts`: a tooltip cache, rebuilt on a new game build.
+- Facts: `RecipeVacuumDB.recipeFacts`: a tooltip cache, read again on a new game build.
 - Log: `RecipeVacuumDB.log`, one text a session, and `logLevel`, the kind of build that wrote it. Every build keeps one (toolkit rules, "Working build").
 - Development tables, written by the working build alone:
   - `devFinds`: what only building the addon needs of a visit ("Gathered").
@@ -90,6 +90,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 - `recipeFacts` keeps what tooltips say for one game build, stamped with the build.
 - `faction[recipeID]`: `"Alliance"`, `"Horde"` or `false`.
+- `again[recipeID]`: a recipe whose facts are from an older build, `true` when its specialization is read too. Read them again 5 s after login, 4 a frame, out of combat. It goes once none is left.
 - `spec[recipeID]`: `true` when the made item needs a specialization, and such recipes are read again each session.
 
 ## Come across
