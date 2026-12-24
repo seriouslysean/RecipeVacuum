@@ -1897,8 +1897,8 @@ describe("simulation", function()
 				local shown = {}
 				for index = 2, #auctionRows do
 					local row = auctionRows[index]
-					shown[#shown + 1] = ("%s@%s"):format(tostring(row.town), tostring(row.target and row.target.x))
-					assert(row.pinOnly and row.label == "Auction House (" .. row.town .. ")" and row.target.place == row.town,
+					shown[#shown + 1] = ("%s@%s"):format(tostring(row.place), tostring(row.target and row.target.x))
+					assert(row.pinOnly and row.label == "Auction House" and row.target.place == row.place,
 						"a town is not a pin-only place: " .. row.label)
 				end
 				assert(table.concat(shown, ",") == "Area35@0.2,Map1446@0.6", "towns: " .. table.concat(shown, ","))
@@ -3508,7 +3508,7 @@ describe("simulation", function()
 					scripts[name] = earlier and function(...) earlier(...); fn(...) end or fn -- a hook runs after what was there
 				end end
 				if key == "CreateFontString" or key == "CreateTexture" or key == "CreateMaskTexture" or key == "GetFontString" then return function(o) local f = Fake(o); strings[#strings + 1] = f; return f end end
-				if key == "GetStringHeight" then return function() return 0 end end
+				if key == "GetStringHeight" or key == "GetUnboundedStringWidth" then return function() return 0 end end
 				if key == "GetFrameLevel" then return function() return 1 end end
 				return function() end
 			end
@@ -3935,14 +3935,14 @@ describe("simulation", function()
 			local sourceRows, details = pns.SourceRows, pns.panel.Details
 			local spot = { mapID = 1429, x = 0.25, y = 0.5 }
 			pns.SourceRows = function()
-				return { { label = "Vendor", target = { label = "Vendor", mapID = spot.mapID, x = spot.x, y = spot.y } } }
+				return { { label = "Vendor", target = { name = "Vendor", place = "Zone", mapID = spot.mapID, x = spot.x, y = spot.y } } }
 			end
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			spot.x, spot.y = 0.75, 0.125
 			details:Fill(pns.panel.selected, pns.panel.profession)
 			local pinned = details.Pins.mapButton.single
 			-- Fails if a place named more closely since, at the same spot, keeps its old text.
-			for _, spotShown in ipairs({ { label = "Vendor", mapID = 1429, x = 0.1, y = 0.1 }, false }) do
+			for _, spotShown in ipairs({ { name = "Vendor", place = "Zone", mapID = 1429, x = 0.1, y = 0.1 }, false }) do
 				local said = "Elwynn Forest"
 				pns.SourceRows = function() return { { label = "Vendor", place = said, target = spotShown or nil } } end
 				details:Fill(pns.panel.selected, pns.panel.profession)
@@ -3968,8 +3968,7 @@ describe("simulation", function()
 		it("Map Pin lists the towns and keeps the Neutral line its one source", function()
 			local sourceRows, details = pns.SourceRows, pns.panel.Details
 			local function Town(name, x)
-				local label = "Auction House (" .. name .. ")"
-				return { label = label, town = name, pinOnly = true, target = { label = label, place = name, mapID = 1434, x = x, y = 0.5 } }
+				return { label = "Auction House", place = name, pinOnly = true, target = { name = "Auction House", place = name, mapID = 1434, x = x, y = 0.5 } }
 			end
 			pns.SourceRows = function() return { { label = "Auction House", place = "Neutral" }, Town("Booty Bay", 0.2), Town("Everlook", 0.6) } end
 			local ok, err = pcall(function()
@@ -3982,7 +3981,7 @@ describe("simulation", function()
 				pns.SourceRows = function() return { { label = "Auction House", place = "Neutral" }, Town("Booty Bay", 0.2) } end
 				details:Fill(pns.panel.selected, pns.panel.profession)
 				local said, addLine, own, tip = {}, GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip
-				GameTooltip_AddColoredDoubleLine = function(_, left) said[#said + 1] = left end
+				GameTooltip_AddColoredDoubleLine = function(_, left, right) said[#said + 1] = left .. "|" .. right end
 				local blank, normal = GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine
 				pns.OwnTooltip, GameTooltip = function() end, { Show = function() end }
 				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = function() end, function() end
@@ -3990,7 +3989,7 @@ describe("simulation", function()
 				GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip = addLine, own, tip
 				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = blank, normal
 				assert(tipOk, tipErr)
-				assert(table.concat(said, "/") == "Auction House/Auction House (Booty Bay)", "said: " .. table.concat(said, "/"))
+				assert(table.concat(said, "/") == "Auction House|Neutral/Auction House|Booty Bay", "said: " .. table.concat(said, "/"))
 			end)
 			pns.SourceRows = sourceRows
 			details:Fill(pns.panel.selected, pns.panel.profession)
@@ -4006,7 +4005,7 @@ describe("simulation", function()
 			local function Open(placeCount)
 				local placeRows = {}
 				for index = 1, placeCount do
-					placeRows[index] = { kind = "vendor", label = "Place " .. index, target = { label = "Place " .. index, mapID = 1400 + index, x = index / 100, y = 0.5 } }
+					placeRows[index] = { kind = "vendor", label = "Place " .. index, target = { name = "Place " .. index, place = "Zone", mapID = 1400 + index, x = index / 100, y = 0.5 } }
 				end
 				pns.SourceRows = function() return placeRows end
 				pins:Close() -- a press opens it afresh, at its first place
@@ -4059,24 +4058,29 @@ describe("simulation", function()
 			-- Fails if a place on the list does not say where it is, a spot or town says it twice, or the list is narrower than its
 			-- longest place.
 			it("each place names its kind, its name and where it is, and the list is wide enough for it", function()
-				local rows = { { kind = "vendor", label = "Vendor: Ann", target = { label = "Ann (Ironforge)", mapID = 1401, x = 0.1, y = 0.5 } },
-					{ pinOnly = true, label = "Bob (Dun Morogh)", target = { label = "Bob (Dun Morogh)", mapID = 1402, x = 0.1, y = 0.5 } } }
+				local rows = { { kind = "vendor", label = "Vendor: Ann", target = { name = "Ann", place = "Ironforge", mapID = 1401, x = 0.1, y = 0.5 } },
+					{ pinOnly = true, label = "Bob", place = "Dun Morogh", target = { name = "Bob", place = "Dun Morogh", mapID = 1402, x = 0.1, y = 0.5 } } }
 				Open(2)
 				pns.SourceRows = function() return rows end
 				pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
-				local texts, size = {}, menu.SetSize
+				local texts, size, places = {}, menu.SetSize, {}
 				for index = 1, 2 do
 					local entry = pins.sourceButtons[index]
 					entry.SetText = function(_, text) texts[index] = pns.PlainText(text) end
+					places[index] = entry.Place
+					entry.Place = { SetText = function(_, text) texts[index] = texts[index] .. "|" .. text end, GetUnboundedStringWidth = function() return 100 end }
 					entry.GetFontString = function() return { GetUnboundedStringWidth = function() return index * 400 end } end
 				end
 				local width
 				menu.SetSize = function(frame, wide, high) width = wide; return size(frame, wide, high) end
 				pins:Update()
 				menu.SetSize = size
-				for index = 1, 2 do pins.sourceButtons[index].SetText, pins.sourceButtons[index].GetFontString = nil, nil end
-				assert(texts[1] == "Vendor: Ann (Ironforge)" and texts[2] == "Bob (Dun Morogh)", tostring(texts[1]) .. " | " .. tostring(texts[2]))
-				assert(width and width > 800, "the list is " .. tostring(width) .. " wide")
+				for index = 1, 2 do
+					local entry = pins.sourceButtons[index]
+					entry.SetText, entry.GetFontString, entry.Place = nil, nil, places[index]
+				end
+				assert(texts[1] == "Vendor: Ann|Ironforge" and texts[2] == "Bob|Dun Morogh", tostring(texts[1]) .. " | " .. tostring(texts[2]))
+				assert(width and width > 900, "the list is " .. tostring(width) .. " wide")
 			end)
 			-- Fails if a long list grows past Blizzard's cap, or past the screen where it opens; if it flips above with less room there
 			-- than below; or if the button's scale is not taken into account against the screen's top.
@@ -4620,15 +4624,17 @@ describe("simulation", function()
 			assert(ok, err)
 		end)
 		-- Fails if a drawn row is not announced with the item it makes, a rank row or a recipe that makes none is announced with
-		-- one, a listener's room does not move the name and narrow it, or the room is not given back.
-		it("a drawn row is announced with the item it makes, and leaves room before its name when asked", function()
+		-- one, a listener's room does not move the arrow, the check and with them the name, and narrow it, or the room is not given back.
+		it("a drawn row is announced with the item it makes, and leaves room before its arrow when asked", function()
 			local list, trade = pns.panel.List, C_TradeSkillUI
 			local schematic, frame, told = trade.GetRecipeSchematic, nil, {}
 			for _, row in pairs(list.frames) do if row.isRow and row.recipe and not row.recipe.isRank then frame = row end end
 			local recipe, profession, names = frame.recipe, pns.panel.profession, list.textWidths.names
-			local saved = { width = names[recipe.name], label = frame.Label, shown = frame.shownWidth }
-			local at, wide
-			frame.Label = setmetatable({ SetPoint = function(_, _, _, _, x) at = x end, SetWidth = function(_, width) wide = width end }, { __index = saved.label })
+			local saved = { width = names[recipe.name], label = frame.Label, shown = frame.shownWidth, slot = frame.SkillUps, known = frame.Known }
+			local at, checkAt, wide
+			frame.Label = setmetatable({ SetWidth = function(_, width) wide = width end }, { __index = saved.label })
+			frame.SkillUps = setmetatable({ SetPoint = function(_, _, _, _, x) at = x end }, { __index = saved.slot })
+			frame.Known = setmetatable({ SetPoint = function(_, _, _, _, x) checkAt = x end }, { __index = saved.known })
 			names[recipe.name] = 5000 -- longer than any row
 			pns.rowShown = function(event, row, itemID) told[#told + 1] = { event, row, itemID or false } end
 			local ok, err = pcall(function()
@@ -4637,11 +4643,11 @@ describe("simulation", function()
 				frame:ShowRecipe(recipe, nil, profession)
 				local full = wide
 				frame:LeaveRoom(17)
-				local marked, markedAt = wide, at
+				local marked, markedAt, checkedAt = wide, at, checkAt
 				frame:ShowRecipe(recipe, nil, profession)
 				local kept = frame.shownWidth
 				frame:LeaveRoom(0)
-				assert(marked == full - 17 and kept == marked and wide == full and markedAt - at == 17,
+				assert(marked == full - 17 and kept == marked and wide == full and markedAt - at == 17 and checkedAt - checkAt == 17,
 					("%s wide, %s with room, %s drawn again, %s after; moved %s"):format(tostring(full), tostring(marked), tostring(kept), tostring(wide), tostring(markedAt - at)))
 				frame:ShowRecipe({ isRank = true, name = recipe.name, recipeID = recipe.recipeID, band = 1 }, nil, profession)
 				wipe(list.craftable.needs)
@@ -4654,6 +4660,7 @@ describe("simulation", function()
 				end
 			end)
 			pns.rowShown, trade.GetRecipeSchematic, frame.Label, names[recipe.name] = nil, schematic, saved.label, saved.width
+			frame.SkillUps, frame.Known = saved.slot, saved.known
 			wipe(list.craftable.needs)
 			frame.shownWidth = saved.shown
 			frame:ShowRecipe(recipe, pns.panel.selected, profession)
@@ -6036,8 +6043,8 @@ describe("simulation", function()
 				local filters, pins, sourceRows = Filters(), pns.panel.Details.Pins, pns.SourceRows
 				local ok, err = pcall(function()
 					pns.SourceRows = function()
-						return { { kind = "vendor", label = "Place 1", target = { label = "Place 1", mapID = 1401, x = 0.1, y = 0.5 } },
-							{ kind = "vendor", label = "Place 2", target = { label = "Place 2", mapID = 1402, x = 0.2, y = 0.5 } } }
+						return { { kind = "vendor", label = "Place 1", target = { name = "Place 1", place = "Zone", mapID = 1401, x = 0.1, y = 0.5 } },
+							{ kind = "vendor", label = "Place 2", target = { name = "Place 2", place = "Zone", mapID = 1402, x = 0.2, y = 0.5 } } }
 					end
 					pns.panel.Details:Fill(pns.panel.selected, pns.panel.profession)
 					Open()
@@ -6204,7 +6211,7 @@ describe("simulation", function()
 			it("a pin whose name arrives later redraws the details", function()
 				local realRows, label = pns.SourceRows, "Unknown (Area41)"
 				pns.SourceRows = function()
-					return { { label = "Drop: Several", place = "Map1429", target = { label = label, mapID = 1429, x = 0.1, y = 0.2 } } }
+					return { { label = "Drop: Several", place = "Map1429", target = { name = label, place = "Map1429", mapID = 1429, x = 0.1, y = 0.2 } } }
 				end
 				local ok, err = pcall(function()
 					local recipe = { recipeID = 9704, name = "x", isRank = true }

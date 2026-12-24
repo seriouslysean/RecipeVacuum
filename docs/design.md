@@ -106,7 +106,7 @@ Build on a departure only once approved.
 - Read in slices: at 2 ms Enchanting took 78 frames, and at 4 ms slices reached 6.1 ms (Deck, beta build).
 - Read a recipe's faction and specialization tooltips only when the list would show it. On the Deck, 71619, the client held 259 unlearned Engineering recipes for 113 rows.
 - Read the tooltip facts again after a game update, soon after login: a profession's first open waited for them, 1.95 s for Tailoring against 0.21 to 0.37 s with them kept (Deck, 71619 and 71542).
-- Announce each row drawn on `EventRegistry` as `RecipeVacuum.RowShown`, with the row and the item its recipe makes, or nil. An addon that marks items can draw before the name and make room with `row:LeaveRoom(px)`. Nothing changes with no listener.
+- Announce each row drawn on `EventRegistry` as `RecipeVacuum.RowShown`, with the row and the item its recipe makes, or nil. An addon that marks items can draw before the skill-up arrow and make room with `row:LeaveRoom(px)`, which moves the arrow and the name. Nothing changes with no listener.
 - Refresh rows in place on an equal layout signature: otherwise 22 rows rebuilt every 2 to 30 s with no input (Deck).
 - Never blank a shown list for its own profession: each craft blanked it 0.25 s (Deck, 2026-11-27).
 - Place rows in 4 ms turns behind a transparent list: the prototype froze the window 6 s on 518 rows.
@@ -144,8 +144,8 @@ Build on a departure only once approved.
 ### Map Pin's list of places
 
 - Show at most 8 places, then scroll: the extent of the Menu guide's "Scrolling Menus" example (`11_0_0_MenuImplementationGuide.lua`), passed to `SetScrollMode` by `Blizzard_CurrencyTransfer.lua`, `Blizzard_HousingHouseFinder.lua`, `Blizzard_HousingDashboardHouseDropdown.lua` and `Blizzard_HousingHouseSettings.lua`. Five places reached the Deck's bottom edge; eight is the most seen.
-- Name each place as its kind, its name and where it is, "Vendor: Name (Place)". One of a drop's several spots, and a town, leave out the kind.
-- Make the list as wide as its longest place, and at least as wide as Map Pin.
+- Name each place as its kind and its name, "Vendor: Name", with where it is at the right, as the source tooltip has it. One of a drop's several spots, and a town, leave out the kind.
+- Make the list as wide as its longest name and place with the gap between, and at least as wide as Map Pin.
 - Never past the screen where it opens, in whole places; the smaller limit wins. One place shows even when neither side has room for it, at an extreme UI scale, and then reaches past the screen.
 - Open below Map Pin, or above when below is short and above has more room. The room test is this addon's: Blizzard flips a menu that overflows the screen, without comparing the room on either side (`Menu.lua`, `FlipPositionIfOffscreen`).
 - Scroll in a `ScrollFrameTemplate` ("Departs from Blizzard": no ScrollBox), its bar shown only while the list scrolls, 10 px from the places (`MenuProxyMixin:InitScrollLayout`); a wheel step is one place.

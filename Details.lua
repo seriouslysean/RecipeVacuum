@@ -89,6 +89,7 @@ local DROP_ENTRY_HEIGHT = 20 -- one entry of Blizzard's menus (11_0_0_MenuImplem
 -- Blizzard_CurrencyTransfer.lua, Blizzard_HousingHouseFinder.lua and the housing dashboard's and settings' house dropdowns.
 local DROP_SCROLL_EXTENT = 8 * DROP_ENTRY_HEIGHT
 local DROP_SCROLLBAR_PAD = 10 -- between the entries and the bar (Menu.lua, MenuProxyMixin:InitScrollLayout)
+local PLACE_GAP = 40 -- a tooltip's left text to its right (SharedTooltipTemplates.xml, TextRight1)
 local MENU_OFFSET_X, MENU_OFFSET_Y = 6, 2 -- WowStyle1FilterDropdownTemplate's menuPointX and menuPointY
 -- A menu entry's hover (Blizzard_Menu MenuVariants.lua).
 local MENU_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
@@ -364,8 +365,10 @@ end
 function ns.PinsMixin:MakeSourceButton()
 	local pins = self
 	local button, text = ns.MakeDropEntry(self.placeMenu, "place")
+	button.Place = button:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	button.Place:SetPoint("RIGHT")
 	text:SetPoint("LEFT")
-	text:SetPoint("RIGHT")
+	text:SetPoint("RIGHT", button.Place, "LEFT", -PLACE_GAP, 0)
 	button:SetScript("OnClick", function(entry)
 		log.working("source pressed", "label", (ns.PlainText(entry.source.label)))
 		ns.ShowOnMap(entry.source.target)
@@ -394,7 +397,7 @@ function ns.PinsMixin:ShowTooltip(control)
 		end
 	end
 	-- A town is only a place, never a source line: with one, its name is said here, as the list of several says it.
-	if control.single and control.single.pinOnly then ns.AddSourceLine(GameTooltip, control.single.label) end
+	if control.single and control.single.pinOnly then ns.AddSourceLine(GameTooltip, control.single.label, control.single.place) end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
@@ -500,9 +503,9 @@ function ns.PinsMixin:Update()
 		function(button, index)
 			button.source = places[index]
 			local place = places[index]
-			-- A spot or a town names its place already.
-			button:SetText(place.pinOnly and place.label or ns.KindText(place.kind, place.target.label))
-			return button:GetFontString():GetUnboundedStringWidth()
+			button:SetText(place.pinOnly and place.label or ns.KindText(place.kind, place.target.name))
+			button.Place:SetText(place.target.place)
+			return button:GetFontString():GetUnboundedStringWidth() + PLACE_GAP + button.Place:GetUnboundedStringWidth()
 		end)
 	self:PlaceShields()
 	-- The manager puts the cursor on the first entry; its secure button is the stop that opens the map.
@@ -852,7 +855,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s-%s"):format(source.label, source.place or "", source.note or "") end
 	for _, source in ipairs(data.places) do
 		local target = source.target
-		parts[#parts + 1] = ("%s+%s+%d:%s:%s:%s:%s"):format(source.label, target.label, target.mapID, target.x, target.y, source.place or "", source.note or "")
+		parts[#parts + 1] = ("%s+%s+%s+%d:%s:%s:%s:%s"):format(source.label, target.name, target.place, target.mapID, target.x, target.y, source.place or "", source.note or "")
 	end
 	parts[#parts + 1] = ("%s:%d"):format(recipeInfo.requiredSkill or "", profession.skillLevel or 0)
 	return data, table.concat(parts, ",")

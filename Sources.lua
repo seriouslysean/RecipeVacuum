@@ -457,12 +457,11 @@ function ns.AuctionRows(entries)
 		if C_Map.CanSetUserWaypointOnMap(mapID) then
 			local auctioneer = ns.db.auctioneers[npcID]
 			local town = ns.PlaceName(auctioneer, C_Map.GetMapInfo(mapID))
-			local label = ("%s (%s)"):format(name, town)
-			towns[#towns + 1] = { label = label, town = town, pinOnly = true,
-				target = { label = label, name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y } }
+			towns[#towns + 1] = { label = name, place = town, pinOnly = true,
+				target = { name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y } }
 		end
 	end
-	table.sort(towns, function(left, right) return left.town < right.town end)
+	table.sort(towns, function(left, right) return left.place < right.place end)
 	local rows = { { label = ns.KeyText(name), place = FACTION_NEUTRAL } }
 	for _, row in ipairs(towns) do rows[#rows + 1] = row end
 	return rows
