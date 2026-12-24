@@ -108,12 +108,13 @@ local function Band(a, b)
 			end
 		end
 	end
-	local value, scale = 0, 1
-	for _ = 1, 4 do
-		value = value + AND[a % 256][b % 256] * scale
-		a, b, scale = math.floor(a / 256), math.floor(b / 256), scale * 256
-	end
-	return value
+	-- A byte at a time, written out: this is most of a run's work.
+	local a0, b0 = a % 256, b % 256
+	a, b = (a - a0) / 256, (b - b0) / 256
+	local a1, b1 = a % 256, b % 256
+	a, b = (a - a1) / 256, (b - b1) / 256
+	local a2, b2 = a % 256, b % 256
+	return AND[a0][b0] + AND[a1][b1] * 256 + AND[a2][b2] * 65536 + AND[(a - a2) / 256][(b - b2) / 256] * 16777216
 end
 local function Bxor(a, b) return a + b - 2 * Band(a, b) end
 local function Rotate(x, n) return math.floor(x / 2 ^ n) + (x % 2 ^ n) * 2 ^ (32 - n) end
@@ -505,6 +506,9 @@ end
 -- JBT_BUILD=beta or release: the addon as the packager ships that tag, its version the tag's and the TOC's debug block gone.
 local BUILD = os.getenv("JBT_BUILD")
 assert(BUILD == nil or BUILD == "beta" or BUILD == "release", "JBT_BUILD is beta or release")
+-- Docs, comments and the embedded kit are the same files whichever class or build a run stands for, so the plain run alone
+-- reads them (module-check.sh runs it first).
+local PLAIN = not BUILD and not os.getenv("JBT_CLASS")
 
 -- The addon's own files, in load order, from its TOC (the library and other embedded libraries excluded). debugFiles are
 -- those between "#@debug@" and "#@end-debug@", a working build's only: every build's checks read them, and only it loads them.
@@ -1176,18 +1180,16 @@ local pin = #pins == 1 and pins[1] or nil
 local hasCheckout = Read(toolkitCheckout .. "/JigBoltgripToolkit.lua") ~= nil
 -- A file of the toolkit at the pin, from git's objects, so the checkout's own branch and edits play no part.
 local function Pinned(file)
-	local spec = ("%q"):format(pin .. ":" .. file)
-	if os.execute(("git -C %q cat-file -e %s 2>/dev/null"):format(toolkitCheckout, spec)) ~= 0 then return nil end
-	local pipe = assert(io.popen(("git -C %q show %s"):format(toolkitCheckout, spec)))
+	local pipe = assert(io.popen(("git -C %q show %q 2>/dev/null"):format(toolkitCheckout, pin .. ":" .. file)))
 	local text = pipe:read("*a")
 	pipe:close()
-	return text
+	return text ~= "" and text or nil -- git writes nothing for a file the commit lacks, and no kit file is empty
 end
-local compared = hasCheckout and pin
+local compared = PLAIN and hasCheckout and pin
 	and os.execute(("git -C %q cat-file -e %s^{commit} 2>/dev/null"):format(toolkitCheckout, pin)) == 0
-if not hasCheckout then
+if PLAIN and not hasCheckout then
 	print("SKIP the embedded kit against the toolkit: no checkout beside the addon")
-else
+elseif PLAIN then
 	check("the module's workflows pin one kit commit", pin ~= nil, #pins .. " pins")
 	if pin then
 		check("the toolkit's checkout has the pinned commit", compared, pin .. "; fetch the toolkit's checkout")
@@ -1232,6 +1234,7 @@ end
 -- One check over the tracked files of the given kinds, the embedded libraries left out.
 local PROSE_FILES = '"*.md" "*.lua" "*.sh" "scripts/*" ".githooks/*"'
 local function Tracked(what, kinds, rule)
+	if not PLAIN then return end
 	local problems = {}
 	-- Libs is left out here, not by an exclude pathspec: git 2.54 lists nothing for "tools/*" ":!Libs".
 	for path in assert(io.popen('git -C "' .. addonDir .. '" ls-files -- ' .. kinds .. ' 2>/dev/null')):lines() do

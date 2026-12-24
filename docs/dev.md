@@ -9,7 +9,7 @@
 ## Checks
 
 - Run `scripts/check [an old save] [a current save]`: the pre-push hook and CI run the same.
-- Turn the hook on once per clone: `git config core.hooksPath .githooks`.
+- Turn on the pre-push hook once per clone with `git config core.hooksPath .githooks`, unless the machine's own pre-push hook already runs `scripts/check`.
 - The steps are the toolkit's `module-check.sh`: syntax, shell, XML, file modes, luacheck, conformance as each build, and the specs as a working build.
 - `scripts/check` then runs the specs as a release (`RV_BUILD=release`).
 - The saves reach the specs as `RV_OLD_SAVE` and `RV_SAVE`, and without them the specs use `tests/fixtures`. The old save is one below schema 26, and the current one is from 26 on.

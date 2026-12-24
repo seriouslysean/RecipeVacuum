@@ -15,8 +15,11 @@ This is a module of Jig Boltgrip's Toolkit.
 
 Check.
 
-- Run `scripts/check` before every push, which runs everything CI runs.
-- Turn the hook on once per clone with `git config core.hooksPath .githooks`, and never skip it.
+- Run only the specs that cover your change while you work.
+- Leave `scripts/check`, which runs everything CI runs, to the push, whose hook runs it once.
+- Turn the hook on once per clone with `git config core.hooksPath .githooks`, unless the machine's own pre-push hook already runs `scripts/check`.
+- Never skip the hook.
+- Run `scripts/check` by hand only where no hook runs it.
 - Copy a build into the game with `scripts/deploy-deck` or `scripts/deploy-mac`, never a link.
 - Give a new script its bit with `git update-index --chmod=+x`.
 
@@ -120,4 +123,4 @@ Reference material lives in `docs/`; code comments stay short and point there.
 | [docs/media/](docs/media/) | The page images: two initial images, mouse and gamepad, then what the addon does (toolkit rules, "Repository") |
 | [Toolkit docs/decisions/](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/decisions/README.md) | Every choice, Recipe Vacuum's included, one file each with dates, cited reasons, versions and tests; add Recipe Vacuum's there |
 
-Run `scripts/check` before every commit (docs/dev.md, "Checks").
+The push runs `scripts/check` (docs/dev.md, "Checks").

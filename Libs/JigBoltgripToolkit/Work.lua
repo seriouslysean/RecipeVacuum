@@ -1246,7 +1246,8 @@ end
 -- A working build turns on the toolkit page's Working Build rows. Its own development commands are typed in chat
 -- (`/command help` lists them), with no rows on its page.
 function work:AddWorkingSection(module)
-	if module.workingSection or not module.finished then return end
+	-- A player's build that starts its log before its page is built is logging here too.
+	if module.workingSection or not (module.finished and module.log.WORKING) then return end
 	local command = self.commands[module.command or ""]
 	local hasCommands = false
 	for _, entry in ipairs(command and command.entries or {}) do
