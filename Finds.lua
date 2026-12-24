@@ -3,7 +3,7 @@ local L = ns.L
 local log = ns.module.log
 local Base36, FromBase36 = ns.toolkit.Base36, ns.toolkit.FromBase36
 
--- What Recipe Vacuum's finds say to friends and what it makes of theirs (docs/data.md, "Sharing"). The kit keeps the
+-- What Recipe Vacuum's finds say to friends and what it makes of theirs (docs/data.md, "Sharing"). The toolkit keeps the
 -- numbers, the messages and the friends' texts. A source is one text and each recipe from it another:
 --   <kind><id>.<map>.<place>.<side>.<a quest's NPC, or a drop's area>.<dungeon> : <recipe or recipe item>[.<skill>]
 -- with the empty fields at its end left out, and every number in base 36.
@@ -49,7 +49,7 @@ local function KindLetter(observation)
 	end
 end
 
--- The kit's spec.write: the source and the find as texts, nil for a find with no source. What only a friend read of an NPC is
+-- The toolkit's spec.write: the source and the find as texts, nil for a find with no source. What only a friend read of an NPC is
 -- left out.
 local function Write(observation, id)
 	local letter, from = KindLetter(observation)
@@ -173,7 +173,7 @@ local function Joined(held, added)
 	return joined
 end
 
--- The kit's spec.read: whether anything changed, how many sources are new to the shared layer and how many of those trace a
+-- The toolkit's spec.read: whether anything changed, how many sources are new to the shared layer and how many of those trace a
 -- recipe come across.
 local function Read(source, finds, saved)
 	local observation, npc = ReadSource(source)
@@ -209,7 +209,7 @@ local function Read(source, finds, saved)
 					shared[id], list[index or #list + 1], changed = list, joined, true
 					ns.Touch(which, id)
 				end
-				-- Every source new to the shared layer counts, whatever the profession (docs/voice.md, "Counting"). The kit takes
+				-- Every source new to the shared layer counts, whatever the profession (docs/voice.md, "Counting"). The toolkit takes
 				-- no count of a saved text.
 				if not (held or saved or ns.HoldsTwin(list, observation)) then
 					sources = sources + 1
@@ -236,7 +236,7 @@ function ns.MarkFind(observation, ref, id)
 end
 
 function ns.InitFinds()
-	ns.db.shared = ns.NewLayer() -- filled again from the friends' texts the kit saved
+	ns.db.shared = ns.NewLayer() -- filled again from the friends' texts the toolkit saved
 	ns.share:Load(ns.db, EachFind)
 end
 

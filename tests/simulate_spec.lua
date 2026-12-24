@@ -3,7 +3,7 @@
 -- The specs build one addon instance step by step: `it` blocks run in file order and later ones read
 -- what earlier ones set up.
 local repo = os.getenv("RV_REPO") or "."
--- A build's level comes from the TOC's Version (kit, Work.lua): RV_BUILD=release runs the specs as a player's build.
+-- A build's level comes from the TOC's Version (toolkit, Work.lua): RV_BUILD=release runs the specs as a player's build.
 local WORKING = os.getenv("RV_BUILD") ~= "release"
 local VERSION = WORKING and "@project-version@" or "v1.0.0"
 local function Metadata(_, field) return field == "Version" and VERSION or "Recipe Vacuum" end
@@ -41,7 +41,7 @@ describe("simulation", function()
 	local Base36, Hear, Give, TextOf, Copy, Differs, load, boot, relog, count -- defined in setup, where the client's globals are the real ones
 
 	setup(function()
-		-- A friend's next message, saved and read as the kit takes it. Returns whether the list changed.
+		-- A friend's next message, saved and read as the toolkit takes it. Returns whether the list changed.
 		function Hear(ns, text, friend)
 			friend = friend or "friend"
 			local changed, spec = false, ns.share.spec
@@ -156,7 +156,7 @@ describe("simulation", function()
 		geterrorhandler = geterrorhandler or function() return error end
 		dofile(repo .. "/Libs/AceLocale-3.0/AceLocale-3.0.lua")
 		assert(loadfile(repo .. "/Locales/enUS.lua"))("RecipeVacuum", {})
-		-- A wait is over at once, by its own clock: the kit's delayed work asks whether its time has come. One longer than a
+		-- A wait is over at once, by its own clock: the toolkit's delayed work asks whether its time has come. One longer than a
 		-- minute never ends here.
 		C_Timer = { NewTimer = function() return { Cancel = function() end } end, After = function(seconds, fn)
 			if seconds > 60 then return end
@@ -178,11 +178,11 @@ describe("simulation", function()
 		  function f:RegisterEvent(e) self.events[e] = true end
 		  function f:UnregisterEvent(e) self.events[e] = nil end
 		  function f:SetScript(name, fn) if name == "OnUpdate" then self.onUpdate = fn else self.script = fn end end
-		  -- A shown frame's OnUpdate runs on the next frame, and each one after until it hides (the kit's delayed work).
+		  -- A shown frame's OnUpdate runs on the next frame, and each one after until it hides (the toolkit's delayed work).
 		  local function Step() if f.shown then f.onUpdate(); if f.shown then RunNextFrame(Step) end end end
 		  function f:Show() if not self.shown then self.shown = true; if self.onUpdate then RunNextFrame(Step) end end end
 		  function f:Hide() self.shown = false end
-		  function f:HookScript() end -- the kit's working-build event log hooks every frame
+		  function f:HookScript() end -- the toolkit's working-build event log hooks every frame
 		  frames[#frames + 1] = f; return f end
 		dofile(repo .. "/Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua")
 		GetNumLootItems = function() return #loot end
@@ -197,7 +197,7 @@ describe("simulation", function()
 		  return "", 1, 1, 1, true, id end
 
 		debugprofilestop = function() return 0 end -- the checkout build times itself
-		-- The kit writes no line until a log is open, so a malformed one would pass; these build every line with the kit's own
+		-- The toolkit writes no line until a log is open, so a malformed one would pass; these build every line with the toolkit's own
 		-- LogLine, which refuses a bad key, so each line any spec reaches is checked, and hand it to ns.heard for a spec that
 		-- reads it. BETA and WORKING stay the build's own, so work done only for a line runs as it does there.
 		function load(file, ns)
@@ -2936,8 +2936,8 @@ describe("simulation", function()
 				Event("AUCTION_HOUSE_CLOSED")
 				assert(#said == 0, "nothing new says nothing")
 			end)
-			-- Fails if a linked profession's or a whisper's line is not the owner's words (docs/voice.md, "Lines"), singular and plural.
-			it("a linked profession and a whisper say the owner's words", function()
+			-- Fails if a linked profession's or a whisper's line is not as written (docs/voice.md, "Lines"), singular and plural.
+			it("a linked profession and a whisper say their own lines", function()
 				local cases = {
 					{ key = "seenLinked", total = 1, want = "1 recipe read from another crafter!" },
 					{ key = "seenLinked", total = 14, want = "14 recipes read from another crafter!" },
@@ -3161,7 +3161,7 @@ describe("simulation", function()
 					said[#said + 1] = (first == 1 and line.reportOne or line.report):format(first, ...)
 				end }, { __index = h.toolkit })
 			end)
-			-- Fails if Chat Alerts at None hides the upgrade line, or if it comes twice in a session. The kit compares the releases
+			-- Fails if Chat Alerts at None hides the upgrade line, or if it comes twice in a session. The toolkit compares the releases
 			-- (its tests/share_spec.lua) and News says it once.
 			it("a player on a newer release says the upgrade line once, whatever Chat Alerts says", function()
 				Begin()
@@ -4782,7 +4782,7 @@ describe("simulation", function()
 			assert(not hidden and Builds() == builds + 2, "a content change keeps the shown list up while it rebuilds")
 		end)
 		-- Fails if the player's close does not hold or the toggle does not undo it: the panel comes back on the next page,
-		-- its close button would hide it through HideUIPanel (taint, kit game.md D4), a closed panel still reads and lays out its
+		-- its close button would hide it through HideUIPanel (taint, toolkit game.md D4), a closed panel still reads and lays out its
 		-- list, or the toggle leaves it closed.
 		it("a closed panel stays closed and builds nothing until the toggle opens it", function()
 			local panel, page = pns.panel, ProfessionsFrame.CraftingPage
@@ -7226,7 +7226,7 @@ describe("simulation", function()
 			assert(cancelled == 1 and scan.timing.totalSeconds, "the scan did not end")
 		end)
 	end
-	-- Fails if a character's saved variable that is not a table stops the addon at load, before the kit's loader can run it on empty copies.
+	-- Fails if a character's saved variable that is not a table stops the addon at load, before the toolkit's loader can run it on empty copies.
 	it("a character save that is not a table loads", function()
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
 		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }

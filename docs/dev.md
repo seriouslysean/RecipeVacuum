@@ -3,7 +3,7 @@
 ## Setup
 
 - Link the repository into the client and `/reload` after each change: `ln -s "$PWD" "/Applications/World of Warcraft/_forever_/Interface/AddOns/RecipeVacuum"`.
-- Run checks on PUC Lua 5.1, built by the toolkit's `tools/setup-lua.sh` (kit decision 0082).
+- Run checks on PUC Lua 5.1, built by the toolkit's `tools/setup-lua.sh` (toolkit decision 0082).
 - Run repository tools (`tools/*.lua`) on Homebrew's `luajit`.
 
 ## Checks
@@ -50,8 +50,8 @@
 ## Development commands
 
 - `/recipevacuum help` lists them, and a beta or a release has none.
-- `/boltgrip log` shows this session, `log all` adds the saved ones, and `log clear` empties them. The kit keeps the last 20 sessions, up to 2 MB.
-- A working build's log records loot, quest, vendor and trainer sources and the kit's `share` lines (kit `docs/sharing.md`, "Log"), saved at `/reload` or logout.
+- `/boltgrip log` shows this session, `log all` adds the saved ones, and `log clear` empties them. The toolkit keeps the last 20 sessions, up to 2 MB.
+- A working build's log records loot, quest, vendor and trainer sources and the toolkit's `share` lines (toolkit `docs/sharing.md`, "Log"), saved at `/reload` or logout.
 - Log a vendor, trainer, gossip or auctioneer visit once per NPC a session.
 - Log a window's close only when it counted a recipe, waited for one or was not open.
 - `mockranks` adds rank sources for the session, over the recorded ones, so the list's rank rows and their details can be checked without a trainer: Expert Cooking and First Aid books with their vendors, Artisan Fishing's quest, and a trainer where the player stands for the open profession's next rank. A second run adds nothing more, and a reload drops them.

@@ -72,7 +72,7 @@ describe("upgrade of an old save", function()
 	end
 
 	-- The current save as the given schema held it: friends' finds beside the player's own, what they told of NPCs and an object,
-	-- each player's report, and the exchange of that kit.
+	-- each player's report, and the exchange of that toolkit.
 	local function Older(schema)
 		dofile(current)
 		local account = RecipeVacuumDB

@@ -385,7 +385,7 @@ end
 -- and always at least one, so it never starves (docs/design.md, "Trainers").
 -- Each further pass costs two more filter calls, more than the tooltips it puts off (docs/design.md, "Trainers").
 local LEARNED_PASS_MS = 20
-local FRAME_BAR_MS = 5 -- the kit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
+local FRAME_BAR_MS = 5 -- the toolkit's frame bar; a pass whose filter calls alone are over it is the named atomic exception
 local LEARNED_MAX_PASSES = 300 -- no trainer lists this many services
 local learned = {} -- [npcID] = { attempts, done, visit }, this session only
 -- A trainer is done for the account once that read and the scan together saw its whole list, whatever each character has
@@ -871,7 +871,7 @@ end
 
 local loggedAuctioneers = {} -- once per auctioneer per session, as vendors
 
--- Own auctioneers only: sharing them waits on cairn:y6259. The faction is the game's reading, false when it gives none,
+-- Own auctioneers only: the text friends get has no kind for one yet. The faction is the game's reading, false when it gives none,
 -- as a Blackwater auctioneer's is (docs/design.md, "The other faction's vendors").
 local function RecordAuctioneer()
 	local npcID = TalkedNPCID()

@@ -8,7 +8,7 @@ table.insert(ns.commands, 1, { action = "export", label = L["Copy Recipe Sources
 	ns.ExportFinds()
 end })
 
--- The kit's source row.
+-- The toolkit's source row.
 function ns.LevelRow()
 	return ns.toolkit:SourceRows(ns.module, ns.options, { label = L["Track Recipes From"],
 		self = L["Only track recipes you find yourself."],

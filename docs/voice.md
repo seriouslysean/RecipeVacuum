@@ -48,7 +48,7 @@ Say "from" a giver and "in" a place, as Blizzard's strings do: `TALENT_GRANTED_B
 
 ## Rules
 
-1. Follow the toolkit's shape: the noise, then the report (kit rules, "Voice").
+1. Follow the toolkit's shape: the noise, then the report (toolkit rules, "Voice").
 2. Keep facts exact. Count the recipes that gained a source this visit and say "sources": "recipes" read as all the source has (Deck, 2026-11-29). Say "recipes traced" for a first source, never a claim that all are known.
 3. Keep development lines (watch, log, scan, perf) plain and checkout-only.
 

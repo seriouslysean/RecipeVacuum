@@ -2,7 +2,7 @@
 
 Rules and choices, each with its test or measurement.
 
-- What the game does: the kit's [game.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/game.md).
+- What the game does: the toolkit's [game.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/game.md).
 
 ## Departs from Blizzard
 
@@ -24,14 +24,14 @@ Build on a departure only once approved.
 
 ## Gamepad
 
-- Write nothing into Blizzard's frames, lists, menus or panels: its secure code refuses what an addon wrote (kit `docs/game.md`, "Gamepad").
+- Write nothing into Blizzard's frames, lists, menus or panels: its secure code refuses what an addon wrote (toolkit `docs/game.md`, "Gamepad").
 - Never add rows or marks to its recipe list, lines to its recipe pane, a filter-menu section, a help tip or a list refresh.
 - Never use a menu or dropdown: `MenuUtil.CreateContextMenu` and `Menu.ModifyMenu` entries taint, and `DropdownButton` sets one up.
 - Rows we inserted stopped the d-pad (`Navigate`, `SelectButton`, `EnsureIsSecure`), forbade `SetPreferredGamepadInteractTarget` and broke the radial's character window on a tainted "secret number" (Deck).
-- Open the map only by Map Pin, the game's `/mappin` on a secure button, clean (Deck, 91a2101): from addon code the map taints, as do moving it open and `/run` in a secure macro (kit decision 0068, Deck, 2026-11-27).
+- Open the map only by Map Pin, the game's `/mappin` on a secure button, clean (Deck, 91a2101): from addon code the map taints, as do moving it open and `/run` in a secure macro (toolkit decision 0068, Deck, 2026-11-27).
 - Raise the secure button to `FULLSCREEN_DIALOG` under the mouse: the window's raised level covered it (Deck, 3300b40).
 - Hide and disable the secure buttons on `PLAYER_REGEN_DISABLED`, place them on `PLAYER_REGEN_ENABLED`: protected frames cannot move or change in combat.
-- Step the panel aside while the profession window leaves the left slot: the map pushed it off screen (kit decision 0077).
+- Step the panel aside while the profession window leaves the left slot: the map pushed it off screen (toolkit decision 0077).
 - Move a position saved on a continent to its zone as it is read: Odd Child was saved on map 1415, 1 of 83.
 - Set jump overrides only out of combat and clear them on `PLAYER_REGEN_DISABLED`: a stale one shows the blocked-action message in combat.
 - Mark, clear or refresh nothing in combat: `SecureHelper.lua:25-27` refuses overrides and `RefreshButtonGroups`.
@@ -89,7 +89,7 @@ Build on a departure only once approved.
 - Sit the toggle 3 px after the link button (`TOGGLE_GAP`), so its square is as far from the link button's as the link button's is from the rank bar's art. From the client's art at alpha over half (`UiTextureAtlasMember`, build 71346; textures 4417031 and 5534021): `Professions-skillbar-frame` is clear 5 px at its right, drawn at its 451 px; `common-button-tertiary-square-normal` is clear 3 of its 34 texels at each side, 2 px drawn at 23. The link button's frame starts at the bar art's right edge (layout record: bar art left 110, width 451, link button left 561), so its square is 5 + 2 = 7 px from the bar's art, and the toggle's 2 + 3 + 2. Where the Gamepad UI hides the link button, sit the toggle in its place, x -2 and y -4 from the bar's right: its 2 px under the HIGH strata bar are clear in both arts, so its square is 7 px from the bar's art in both modes.
 - Hold the square's `-pressed` while the panel is open, from the saved choice, under `-hover` while the mouse or the cursor is on it, as the link button always shows its hover, as a micro button stays pushed while its window is open (`Blizzard_MicroMenu/Mainline/MainMenuBarMicroButtons.lua:482`, `SetButtonState("PUSHED", true)`); the square family has no `-selected` of its own. Tried and not kept: the checked glow of a square icon CheckButton (`Interface\Buttons\CheckButtonHilight`; Deck, 60c09e8, 2026-12-08: a bright, thick frame), no state at all (Deck, d6f0eb4, 2026-12-09) and the `-hover` square, as the concentration toggle checks with its highlight art (`Blizzard_ProfessionsTemplates.xml:362-363`; Deck, 06cad83, 2026-12-09: the border barely changes). Seen again and kept: open reads as pressed (Deck, 78edde6, 2026-12-09).
 - Draw the panel's portrait icon cut as an item icon (`ItemButtonTemplate.xml`, 0.078125 a side), at three quarters of the square rounded to odd (17 px in the 23 px button), centred on `ARTWORK` as the chat-link icon. It is the largest square icon that leaves the square's 1 px border seen on all four sides and keeps its corners inside the square's cut corners, by eye in screen pixels on a Deck capture (Deck, 80c02dc, 2026-12-08): the art about 28 across, its border about 13 from the middle, its corners cut about 3 (10.5 + 10.5 under 13 + 13 - 3); the button is 23 units. The square family has no mask Blizzard uses to clip an icon to its cut corners, so the icon is sized, not masked. Odd, so by arithmetic it centres on whole pixels in the 23 unit button, where 20 would centre on half a pixel; neither is seen. The stock icon stays: the flat glyphs Blizzard draws on small buttons were looked at and not used (2026-12-08). 15 px drew small and dim (Deck, 80c02dc, 2026-12-08). At frame level 510 as the character window's side-pane toggle (`Camelot/CharacterFrame.xml`), with a tooltip at its right that a press refreshes.
-- Title the tooltip with the addon's name over `SHOW` or `HIDE`: the character window's `CHARACTER_FRAME_SHOW_DETAILS_TOOLTIP` and `CHARACTER_FRAME_HIDE_DETAILS_TOOLTIP` are not in the kit's list of this client's global strings.
+- Title the tooltip with the addon's name over `SHOW` or `HIDE`: the character window's `CHARACTER_FRAME_SHOW_DETAILS_TOOLTIP` and `CHARACTER_FRAME_HIDE_DETAILS_TOOLTIP` are not in the toolkit's list of this client's global strings.
 - Read and write only `panelClosed`, as the X does.
 - Make it a child of `ProfessionsFrame` with the panel, never of `UIParent` or the panel: Blizzard's navigation looks for buttons only among the open window's descendants (`Blizzard_GamepadSmartNavigation/Utility.lua`, `FindButtons`), and a closed panel hides its own. Have Blizzard read the window's buttons again once it is made, the panel closed or not.
 - Show it while this character's crafting page shows, with the panel open, closed or stepped aside.
@@ -217,8 +217,8 @@ Build on a departure only once approved.
 
 ## Addon menu
 
-- Open only our own page through the kit's menu functions. The menu runs them tainted by design (`forceinsecure()`).
-- Under the Gamepad UI, say where the page is (kit `docs/game.md`, trap D14).
+- Open only our own page through the toolkit's menu functions. The menu runs them tainted by design (`forceinsecure()`).
+- Under the Gamepad UI, say where the page is (toolkit `docs/game.md`, trap D14).
 
 ## Requirements
 
@@ -318,7 +318,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - Options rows on Blizzard's pooled settings list may leave hidden buttons: switching between toolkit pages many times reaches it, and it matters on measured growth.
 - A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
 - A friend's find the client cannot check is refused until the next login, when its saved text is read again: a player whose client learns the recipe later in the session meets it, and it matters on a report of a missing source.
-- A creature's drop is sent again at each new spot it is looted, since its place is part of the text: friends of a player who farms one recipe meet it, and it matters on a save whose texts reach the kit's limit.
+- A creature's drop is sent again at each new spot it is looted, since its place is part of the text: friends of a player who farms one recipe meet it, and it matters on a save whose texts reach the toolkit's limit.
 - A shared quest names one of its two NPCs, the giver when known: a friend never sees the finisher of a quest whose giver is known, and it matters if the panel shows both.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
 - A profession's first rank granted by a quest is not credited to the quest: a rise of a line the last caps lacked is never credited, as a first learn cannot be told from a profession an incomplete read missed. No book teaches a first rank (`ItemEffect`, 71091: only Expert and Artisan Cooking, First Aid and Fishing books teach a rank), but Mining, Herbalism and Skinning have grant spells (1265947, 1265953, 1265955) that no item or spell in the client's data casts. A player given one of those professions by a quest meets it, and it matters once a quest is seen to grant one.

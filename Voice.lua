@@ -66,9 +66,9 @@ ns.voice = {
 	pinned = { noise = NOISE, report = L["Coordinates locked! %s triangulated in %s! %s deployed!"] },
 	-- The same for a source with no name. Arguments: where, the link.
 	pinnedPlace = { noise = NOISE, report = L["Coordinates locked! %s triangulated! %s deployed!"] },
-	-- Saved finds this version cannot read, started again; said by the kit at the login that finds them.
+	-- Saved finds this version cannot read, started again; said by the toolkit at the login that finds them.
 	savedFresh = { noise = L["sputters and grinds"], report = L["Malfunction detected! Memory banks unreadable! Your recipe finds have been reset!"] },
-	-- A save from a newer version, left as it is; said by the kit at each login while it is there.
+	-- A save from a newer version, left as it is; said by the toolkit at each login while it is there.
 	savedNewer = { noise = L["clicks rapidly"], report = L["Mismatch detected! Memory banks tuned to a newer model! Upgrade to resume storing finds!"] },
 	-- Once a session, when a friend, guild or group member runs a newer release; Chat Alerts does not turn it off.
 	newerRelease = { noise = L["clicks rapidly"], report = L["Newer model detected! Upgrade available!"] },

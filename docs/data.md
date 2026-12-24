@@ -13,7 +13,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - `listFilters` holds the filter arrow's boxes set away from their default, by key (`List.lua`, `LIST_FILTERS`): `available`, `unavailable`, `learned`, a source kind, `unknown`; unset is every default, so it needs no schema step.
 - Found: `RecipeVacuumDB.found`: what this account saw in play.
 - Shared: `ns.db.shared`: finds from friends, guild and group.
-  - Make it again at each login from the texts they came in, which the kit saves in `exchange`.
+  - Make it again at each login from the texts they came in, which the toolkit saves in `exchange`.
   - Drop it at logout, so the save holds friends' finds once.
 - Links: `RecipeVacuumDB.itemRecipe`, `recipeItems`: recipe item links the seed lacks, dropped at load once the seed covers them.
 - Facts: `RecipeVacuumDB.recipeFacts`: a tooltip cache, read again on a new game build.
@@ -25,7 +25,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - `devItems`: `/recipevacuum item`'s tooltip lines for an item.
 - Every `RecipeVacuumDB` key is the account's.
 - A new character uses the account's options, and its own panel open and unfiltered.
-- A saved variable that is not a table, or whose schema is below 26, starts fresh as a first run does. The account and the character are judged apart (kit `LoadSaved`).
+- A saved variable that is not a table, or whose schema is below 26, starts fresh as a first run does. The account and the character are judged apart (toolkit `LoadSaved`).
 - A save from a newer version is left as it is: the addon runs on empty copies that are not saved or shared.
 - The export holds Found only, with what a working build gathered of it.
 
@@ -129,15 +129,15 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Auctioneers
 
 - `auctioneers[npcID]` holds each auction house the player opened: `faction`, the game's reading or `false` when it gives none, then `map`, `x`, `y`, `area` and `seen`.
-- They stay on this account and are never sent (`cairn:y6259`).
+- They stay on this account and are never sent: the text friends get has no kind for one yet.
 - Only one whose `faction` is not the player's names a town on the other faction's recipes.
 
 ## Sharing
 
 - Send hidden addon messages only.
-- The kit's share carries them, asks for what is missing and saves what comes ([docs/sharing.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/sharing.md)).
+- The toolkit's share carries them, asks for what is missing and saves what comes ([docs/sharing.md](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/sharing.md)).
 - `Finds.lua` writes a find as text, reads a friend's, and counts what is new.
-- The prefix is `RecipeVacuum3h`: format 3 of the text, then the kit's letter. No release with another one hears it.
+- The prefix is `RecipeVacuum3h`: format 3 of the text, then the toolkit's letter. No release with another one hears it.
 - Raise `format` when what a text means changes.
 - Saved in `exchange`: `format`, this account's `id` and `last` number, and `players`, each with their `last` number, `heard`, `size` and texts.
 
@@ -199,7 +199,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - One ID for the account goes out with every message, so players running the addon can tell two characters are one player.
 - A friend's save links that ID to where the account found what.
 - A drop or fishing find carries where the player stood.
-- Own finds are always sent and friends' always taken in. The level sets what shows (kit decision 0126).
+- Own finds are always sent and friends' always taken in. The level sets what shows (toolkit decision 0126).
 - A message says up to when its finds go, as their numbers follow the server's clock.
 - Not sent: what is gathered, `met`, ranks, trainer spells, learned reads, names.
 
@@ -223,4 +223,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 29 | `levelPicked` removed and every character moves to Friends as its own table comes up to 29; the account's `newCharacter.sourceLevel` removed |
 | 30 | `trainerSpells` kept by service name and skill, so emptied; `learnedReads` emptied, its entries `true` from now on; `unsourcedKnown` removed |
 | 31 | Options move to the account from the first character that logs in, or from `newCharacter` when that character is new, and `newCharacter` is removed; a level saved before 29 becomes Friends; each character's own copies are removed as its table comes up to 31 |
-| 32 | `shared` is no longer saved, and every friend's find in it goes; `reports`, `at` and `factionSeen` removed; places and factions only friends gave removed, with the NPCs and objects only they told of; the kit drops the old `exchange` and numbers own finds again; what only building the addon needs leaves the finds and vendors, into `devFinds` in a working build; `spellID` and `giverItem` removed |
+| 32 | `shared` is no longer saved, and every friend's find in it goes; `reports`, `at` and `factionSeen` removed; places and factions only friends gave removed, with the NPCs and objects only they told of; the toolkit drops the old `exchange` and numbers own finds again; what only building the addon needs leaves the finds and vendors, into `devFinds` in a working build; `spellID` and `giverItem` removed |
