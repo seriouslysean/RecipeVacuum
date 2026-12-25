@@ -411,8 +411,8 @@ handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 end
 -- Vendors and trainers are recorded on window open, so the
 -- watch logs the visit once per NPC a session: who and how many items or services.
--- Only the Recipe class is recorded, so the visit counts its items by class.
--- The recipe check is that class check (Sources.lua, ns.IsRecipeItem): the two cannot disagree.
+-- The visit counts its items by class: class spell books are of the Recipe class and are not recorded (Sources.lua,
+-- ns.IsRecipeItem).
 -- The vendor's faction answers an open question (docs/design.md, "Saves, sharing and speed").
 -- A GUID with no NPC ID logs every visit, so one unread GUID does not hide later NPCs.
 local function NewVisit(kind)

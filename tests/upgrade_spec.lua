@@ -20,6 +20,7 @@ describe("upgrade of an old save", function()
 	local function setup(fn) busted_setup(real(fn)) end
 
 	local loaded, said
+	local GRIMOIRE, BLUEPRINT = 9214, 273097 -- in Data/Seed.lua: only the blueprint's spell asks for a skill
 
 	-- One load of the addon's files a migration reads, in TOC order, then its saved variables.
 	local function Login()
@@ -40,6 +41,11 @@ describe("upgrade of an old save", function()
 		GetBuildInfo = function() return "1.60.1", "71037" end
 		GetServerTime = function() return 1795470000 end
 		C_Map = { GetMapInfo = function(id) return { name = "Map" .. id } end }
+		-- A class spell's book, a book that teaches a craft and, from 990000, items the client does not know; the rest are recipe items.
+		Enum = { ItemClass = { Recipe = 9 }, ItemRecipeSubclass = { Book = 0, Tailoring = 2 } }
+		C_Item = { GetItemInfoInstant = function(id)
+			if id < 990000 then return id, nil, nil, nil, nil, 9, (id == GRIMOIRE or id == BLUEPRINT) and 0 or 2 end
+		end }
 		CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end, HookScript = function() end, Hide = function() end } end
 		C_Timer = { After = function() end } -- a friend's texts are read on a later frame, which never comes here
 		wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
@@ -156,7 +162,7 @@ describe("upgrade of an old save", function()
 			RecipeVacuumCharDB = { schema = schema, character = 1, sourceLevel = 2, alertLevel = 2, panelClosed = true }
 			local ns = Login()
 			local db = ns.db
-			if db.schema ~= 32 or RecipeVacuumDB ~= db then Wrong("not upgraded") end
+			if db.schema ~= 33 or RecipeVacuumDB ~= db then Wrong("not upgraded") end
 			for _, key in ipairs(KEPT) do
 				if before[key] == nil or not Same(db[key], before[key]) then Wrong(key) end
 			end
@@ -200,6 +206,24 @@ describe("upgrade of an old save", function()
 		assert(#wrong == 0, table.concat(wrong, "; "))
 	end)
 
+	-- Fails if a class spell's book stays among the finds, or a craft's book or an item this client does not know is lost with it.
+	it("class spell books leave a save, and nothing else does", function()
+		dofile(current)
+		RecipeVacuumCharDB = nil
+		local db = RecipeVacuumDB
+		db.schema = 32
+		local before = Copy(db.found)
+		for rev, itemID in ipairs({ GRIMOIRE, BLUEPRINT, 990001 }) do
+			db.found.items[itemID] = { { kind = "vendor", npc = 201, seen = 3, rev = 9000 + rev } }
+			if itemID ~= GRIMOIRE then before.items[itemID] = Copy(db.found.items[itemID]) end
+			db.met.items[itemID], db.pendingItems[itemID] = 2, {}
+		end
+		local after = Login().db
+		assert(after.schema == 33 and Same(after.found, before), "the finds are not the ones to keep")
+		assert(not after.met.items[GRIMOIRE] and not after.pendingItems[GRIMOIRE], "a class spell's book still waits")
+		assert(after.met.items[BLUEPRINT] and after.met.items[990001] and after.pendingItems[990001] and after.met.items[5002], "a recipe item was lost")
+	end)
+
 	-- Fails if a save a schema 32 test build took `limited` off does not get it back, or loses what else is gathered.
 	if WORKING then
 		it("limited stock comes back to the finds of a test build's save", function()
@@ -220,7 +244,7 @@ describe("upgrade of an old save", function()
 		dofile(tooOld)
 		RecipeVacuumCharDB = nil
 		local db = Login().db
-		assert(db.schema == 32 and db.sources == nil and next(db.found.items) == nil and next(db.found.recipes) == nil, "the old save was read")
+		assert(db.schema == 33 and db.sources == nil and next(db.found.items) == nil and next(db.found.recipes) == nil, "the old save was read")
 		assert(#said == 1 and said[1]:find("Your recipe finds have been reset!", 1, true), "said " .. tostring(said[1]))
 	end)
 
@@ -231,6 +255,6 @@ describe("upgrade of an old save", function()
 		RecipeVacuumCharDB = { schema = 23, character = 2, sourceLevel = 1, panelClosed = true }
 		local ns = Login()
 		assert(Same(ns.db.found, found), "the account's finds changed")
-		assert(ns.character.schema == 32 and ns.character.panelClosed == nil and ns.options.sourceLevel == 2, "the old character table was read")
+		assert(ns.character.schema == 33 and ns.character.panelClosed == nil and ns.options.sourceLevel == 2, "the old character table was read")
 	end)
 end)

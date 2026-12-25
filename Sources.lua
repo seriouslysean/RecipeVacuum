@@ -493,9 +493,13 @@ function ns.GetItemSources(itemID)
 	return DropPlaceOnly(list)
 end
 
+-- A class spell's book, such as a warlock's grimoire, is of the recipe class too. Of the 900 items filed as books, only the 11
+-- whose spell asks for a skill can teach a craft (build 71619; docs/design.md, "Sources").
 function ns.IsRecipeItem(item)
-	local itemID, _, _, _, _, classID = C_Item.GetItemInfoInstant(item)
-	return classID == Enum.ItemClass.Recipe and itemID or nil
+	local itemID, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(item)
+	if classID ~= Enum.ItemClass.Recipe then return nil end
+	if subclassID == Enum.ItemRecipeSubclass.Book and not ns.seed.learnSkill[ns.GetSeededRecipe(itemID) or 0] then return nil end
+	return itemID
 end
 
 -- The nearest level at which a recipe, or an item that teaches it, was come across; nil if never. Only Self is written now,

@@ -269,6 +269,8 @@ Build on a departure only once approved.
 - Keep one answer to each option for the whole account (toolkit decision 0139), unless a character turns on "Character Specific Settings" (toolkit decision 0144).
 - Offer no Solo Self Found, and keep no mark of which character found or came across a recipe.
 - Show a place or faction only a friend read only while friends' finds show.
+- Take no class spell's book for a recipe item. Grimoires, tomes and codices share the recipe item class. 38 of a demon trainer's grimoires were saved and told as sources (Deck, 71619, 2026-12-25).
+- Tell them by the item's subclass, Book, and by the seed. Of 900 books, 11 teach a spell that asks for a skill, and only those can teach a craft, such as "Blueprint: Rock Garden" (`Item` and `ItemSparse`, 71619). Every rank book is filed under its profession.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
 ### The other faction's vendors
@@ -304,6 +306,7 @@ Build on a departure only once approved.
 
 Each gap: what is missing, who meets it, and what would make it matter.
 
+- A craft's book the seed does not hold is not recorded: a player meets it when a game update adds one, until the seed is read again.
 - A profession first opened in combat shows neither the panel nor its toggle until the fight ends: a player who opens it mid-fight after a login or reload meets it. Making both off the window and moving them in showed them, and in the next fight the game refused 386 of its own gamepad and action bar calls, naming Recipe Vacuum (Deck, 71346, 2026-12-12, reverted in aaa4a62). The step that taints is not known: it is the only one of 1,153 logged fights with a refused call of ours, and the only one in which the cursor entered the panel during the fight, so the log cannot tell the making from the walk. Blizzard's own reads of a selected button go through its taint barrier (`SmartNavigation.lua:680-710`). It matters once a test character can try each step apart.
 - A faction the client does not answer for reads as "Reputation" and counts as short: whether it answers for one the character has not met is not measured, and it matters if a recipe in reach shows as Unavailable.
 - A rank's skill requirement shows only after a trainer offering that rank is visited: no client call or seed table gives it. Every character meets it for a rank no trainer has offered yet; its level still shows from the rank spell's data where that gives one above 1. A client call or a table of the client's that names it would close it.

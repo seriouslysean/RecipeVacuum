@@ -1,7 +1,7 @@
 local _, ns = ...
 local log = ns.module.log
 
--- Only Enum.ItemClass.Recipe items are kept, so other loot costs one item-class check.
+-- Only recipe items are kept (Sources.lua, ns.IsRecipeItem), so other loot costs one item-class check.
 
 local COORDINATE_PRECISION = 1000
 

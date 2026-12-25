@@ -27,6 +27,7 @@ describe("simulation", function()
 	local UNKNOWN_MAP = 999999
 	local TAILORING, TAILORING_PATTERN = 7, 2
 	local nonRecipes = { [5] = true, [7] = true, [777] = true, [10456] = true } -- every other item is a recipe item
+	local books = { [97101] = true, [97102] = true, [97103] = true } -- of the recipe class, filed as books
 	-- Places: outdoors unless a test sets an instance; the subzone at any spot is area 40 unless set.
 	local place = { instance = nil, area = 40 }
 	local itemNames = { [10456] = "A Bulging Coin Purse" } -- names the client has loaded
@@ -108,7 +109,7 @@ describe("simulation", function()
 		function strsplit(sep, s) local out = {} for part in (s .. sep):gmatch("(.-)%" .. sep) do out[#out + 1] = part end return unpack(out) end
 		issecretvalue = function() return false end
 		Enum = { TooltipDataType = { Item = 0, Spell = 1 }, ItemClass = { Recipe = 9 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
-		  ItemRecipeSubclass = { Tailoring = TAILORING_PATTERN },
+		  ItemRecipeSubclass = { Book = 0, Tailoring = TAILORING_PATTERN },
 		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {}, UIMapType = { Continent = 2 } }
 		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end,
 			GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end }
@@ -123,7 +124,7 @@ describe("simulation", function()
 		function tostringall(...) local out = {} for i = 1, select("#", ...) do out[i] = tostring((select(i, ...))) end return unpack(out) end
 		function strjoin(sep, ...) return table.concat({ ... }, sep) end
 		C_Item = { GetItemInfoInstant = function(x) local id = tonumber(x) or tonumber(tostring(x):match("item:(%d+)"))
-		    return id, nil, nil, nil, nil, nonRecipes[id] and 7 or 9, TAILORING_PATTERN end,
+		    return id, nil, nil, nil, nil, nonRecipes[id] and 7 or 9, books[id] and 0 or TAILORING_PATTERN end,
 		  GetItemIDByGUID = function(guid) return guid == "Item-1-0-ABC" and 10456 or nil end,
 		  GetItemNameByID = function(id) return itemNames[id] end,
 		  RequestLoadItemDataByID = function() end }
@@ -236,12 +237,12 @@ describe("simulation", function()
 
 	-- 1. A save brought up to the current schema
 	local a, db, before, beforeRecipes, beforeItems
-	it("schema is 32", function()
+	it("schema is 33", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 32, "schema is 32")
+		assert(db.schema == 33, "schema is 33")
 	end)
 	-- Fails if the creature side does not read the name, then Several, then Many, by creature types alone.
 	it("a drop's creature side widens from its name to Several to Many", function()
@@ -2012,6 +2013,27 @@ describe("simulation", function()
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
 		end)
+		-- Fails if a class spell's book at a vendor, such as a warlock's grimoire, is taken for a recipe item, or a book that
+		-- teaches a craft is not.
+		it("a class spell's book is no recipe source, a craft's book is", function()
+			local run = bootRun()
+			run.options.alertLevel = run.ALERT.SOURCES
+			local realSeed = run.seed
+			run.seed = { taught = { [97101] = 701, [97102] = 702 }, learnSkill = { [702] = 50 }, tradable = {} } -- 97103 is not in it
+			run.ResetRecipeItems()
+			local visit
+			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+			GetMerchantNumItems, GetMerchantItemID = function() return 4 end, function(index) return 97099 + index end
+			C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
+			target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
+			visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+			target.npc, target.npcname = nil, nil
+			local items, said = run.db.found.items, Report(messages[#messages])
+			run.seed = realSeed
+			assert(items[97100] and items[97102], "a recipe item was not saved")
+			assert(not items[97101] and not items[97103], "a class spell's book was saved")
+			assert(said:find("2 sources siphoned", 1, true), "said " .. said)
+		end)
 		-- Fails if a visit that finds nothing new goes out again or redraws the list, or if a price, stock or build is written on the
 		-- find; or if a working build does not gather them, counts a vendor as read from an empty or half-loaded window, not at all
 		-- once its recipe is gone, or under another filter's read, or keeps no word of a recipe back after a whole read without it.
@@ -2700,7 +2722,7 @@ describe("simulation", function()
 	-- Seed data answers before item data loads and stays out of the saved data. Fails if a seeded pair is ignored, or a seeded item gets a saved link or waits in pending.
 	local d
 	it("seed links an item with no item data loaded", function()
-		local seedSave = { schema = 32, found = { recipes = {}, items = {} },
+		local seedSave = { schema = 33, found = { recipes = {}, items = {} },
 			itemRecipe = { [7777] = 888, [9999] = 111 }, recipeItems = { [888] = { 7777 }, [111] = { 9999 } },
 			pendingItems = { [7778] = {} }, npcs = {}, objects = {} }
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, nil
@@ -7315,7 +7337,7 @@ describe("simulation", function()
 		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 32 and c.db.exchange.id == id and c.db.exchange.last == last, "the reload changed them")
+		assert(c.db.schema == 33 and c.db.exchange.id == id and c.db.exchange.last == last, "the reload changed them")
 	end)
 
 	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes

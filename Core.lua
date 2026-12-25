@@ -7,7 +7,7 @@ ns.module = toolkit:NewModule(addonName, "DRUID")
 local log = ns.module.log
 
 -- OLDEST: beta 9's, the oldest save still read.
-local SCHEMA, OLDEST = 32, 26
+local SCHEMA, OLDEST = 33, 26
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -231,6 +231,15 @@ migrations[32] = function(db)
 		end
 	end
 	for _, npc in pairs(db.npcs or {}) do npc.factionSeen, npc.reads = nil, nil end
+end
+
+-- Schema 33 drops the class spell books taken for recipe items. An item this client does not know stays.
+migrations[33] = function(db)
+	for _, items in ipairs({ db.found and db.found.items or {}, db.met and db.met.items or {}, db.pendingItems or {} }) do
+		for itemID in pairs(items) do
+			if C_Item.GetItemInfoInstant(itemID) and not ns.IsRecipeItem(itemID) then items[itemID] = nil end
+		end
+	end
 end
 
 -- Each character's own table comes up to the schema on that character's login.
