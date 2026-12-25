@@ -305,18 +305,46 @@ function ns.NavigationMixin:StickFor(zone)
 	self:Hints()
 end
 
-function ns.NavigationMixin:Evaluate()
+-- Where the cursor is now, shown or not.
+function ns.NavigationMixin:CursorZone()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	if cursor and cursor:IsForbidden() then cursor = nil end -- a forbidden button errors on any other method (game.md, clean paths)
-	local frame, zone = cursor and (cursor.control or cursor), "outside"
+	local frame = cursor and (cursor.control or cursor)
 	local lists = self:DropLists()
 	while frame do
-		if frame == self.panel.List then zone = "list" break end
-		if frame == lists.places then zone = "places" break end
-		if frame == lists.filters then zone = "filters" break end
-		if frame == self.panel.Details or frame == self.panel then zone = "details" break end
+		if frame == self.panel.List then return "list" end
+		if frame == lists.places then return "places" end
+		if frame == lists.filters then return "filters" end
+		if frame == self.panel.Details or frame == self.panel then return "details" end
 		frame = frame:GetParent()
 	end
+	return "outside"
+end
+
+-- A panel hidden under the cursor gives it to the toggle that shows the panel again, as Blizzard's menus give focus back to
+-- the control that opened them. With the page or the window gone, or another window in focus, there is nothing to give back.
+function ns.NavigationMixin:ReturnToToggle()
+	local panel, info = self.panel, SmartNavigation and SmartNavigation.activeInfo
+	if panel:IsVisible() or not (panel.wanted and panel.Toggle:IsVisible()) then return end
+	if not info or info.frame ~= ProfessionsFrame or self:CursorZone() == "outside" then return end
+	log.working("panel left", "to", "toggle", "moved", ns.Retarget(panel.Toggle))
+end
+
+-- A fight hides and unplaces Map Pin's secure button, and a cursor on a button with no place sends the next press to the
+-- window's top left (SmartNavigation.lua, Navigate): the cursor waits on Map Pin itself, and goes back once the fight ends.
+function ns.NavigationMixin:LeavePinShield()
+	local button = self.panel.Details.Pins.mapButton
+	if button and button:IsVisible() and SmartNavigation and SmartNavigation.currentButton == ns.PinShieldOf(button) then ns.Retarget(button) end
+end
+
+function ns.NavigationMixin:CursorAfterCombat()
+	self:ReturnToToggle()
+	local button = self.panel.Details.Pins.mapButton
+	if button and button:IsVisible() and SmartNavigation and SmartNavigation.currentButton == button then ns.Retarget(ns.PinNavFrame(button)) end
+end
+
+function ns.NavigationMixin:Evaluate()
+	local zone = self:CursorZone()
 	if zone == self.zone then return end
 	self.zone = zone
 	self:ApplyIgnore()

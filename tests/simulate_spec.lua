@@ -4817,27 +4817,30 @@ describe("simulation", function()
 			GameTooltip_SetTitle, GameTooltip_AddNormalLine = function() end, function(_, text) line = text end
 			SHOW, HIDE = "Show", "Hide"
 			local function Press() toggle.scripts.OnClick(toggle); Flush() end
-			init(301)
-			Flush()
-			assert(panel:IsShown() and toggle:IsShown(), "open, the toggle shows")
-			toggle.scripts.OnEnter(toggle)
-			assert(line == "Hide", "open, the tooltip says Hide")
-			Press()
-			assert(not panel:IsShown() and pns.character.panelClosed == true, "the toggle closes the panel and keeps it closed")
-			assert(line == "Show", "the hovered tooltip says Show after the press")
-			Press()
-			assert(panel:IsShown() and pns.character.panelClosed == nil, "the toggle opens the panel again")
-			panel.onCloseCallback(panel.CloseButton)
-			assert(not panel:IsShown() and pns.character.panelClosed == true, "the X keeps the panel closed")
-			Press()
-			assert(panel:IsShown() and pns.character.panelClosed == nil, "the toggle opens a panel the X closed")
-			pns.character.panelClosed = true -- a character's saved close, read by the next page
-			init(301)
-			Flush()
-			assert(not panel:IsShown() and toggle:IsShown(), "a saved close keeps the panel closed, the toggle shown")
-			Press()
-			assert(panel:IsShown(), "the toggle opens it")
-			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved)
+			local ok, err = pcall(function()
+				init(301)
+				Flush()
+				assert(panel:IsShown() and toggle:IsShown(), "open, the toggle shows")
+				toggle.scripts.OnEnter(toggle)
+				assert(line == "Hide", "open, the tooltip says Hide")
+				Press()
+				assert(not panel:IsShown() and pns.character.panelClosed == true, "the toggle closes the panel and keeps it closed")
+				assert(line == "Show", "the hovered tooltip says Show after the press")
+				Press()
+				assert(panel:IsShown() and pns.character.panelClosed == nil, "the toggle opens the panel again")
+				panel.onCloseCallback(panel.CloseButton)
+				assert(not panel:IsShown() and pns.character.panelClosed == true, "the X keeps the panel closed")
+				Press()
+				assert(panel:IsShown() and pns.character.panelClosed == nil, "the toggle opens a panel the X closed")
+				pns.character.panelClosed = true -- a character's saved close, read by the next page
+				init(301)
+				Flush()
+				assert(not panel:IsShown() and toggle:IsShown(), "a saved close keeps the panel closed, the toggle shown")
+				Press()
+				assert(panel:IsShown(), "the toggle opens it")
+			end)
+			GameTooltip, GameTooltip_SetTitle, GameTooltip_AddNormalLine, SHOW, HIDE = unpack(saved, 1, 5)
+			assert(ok, err)
 		end)
 		-- Fails if the toggle's square does not follow the link button's states (Blizzard_ProfessionsCrafting.lua:31-51), the
 		-- mouse or the gamepad cursor on it (both run OnEnter), in a dropdown's order: pressed over hover, hover, held down off
@@ -4938,6 +4941,101 @@ describe("simulation", function()
 			local ok, err = pcall(nav.Evaluate, nav)
 			SmartNavigation = saved
 			assert(ok and nav.zone == "outside", "zone " .. tostring(nav.zone) .. ": " .. tostring(err))
+		end)
+		-- Fails if rows are made ahead in a frame that has already drawn the list: the two added up to 10 ms (Deck, 2026-12-24).
+		it("a frame that draws the list makes no rows ahead", function()
+			local list, queued, run = pns.panel.List, {}, RunNextFrame
+			local taken, kept = 0, { list.Take, list.budgetAt, list.warmed, list.rowsWanted, list.headingsWanted }
+			list.Take = function(...) taken = taken + 1 return kept[1](...) end
+			RunNextFrame = function(fn) queued[#queued + 1] = fn end
+			list.rowsWanted, list.headingsWanted = list.rows:GetNumActive() + list:IdleCount(list.rows) + 1, 0
+			local ok, err = pcall(function()
+				list.budgetAt = GetTime()
+				list:WarmStep()
+				assert(taken == 0 and queued[1] == list.RunWarmStep, "rows made in the frame that drew: " .. taken)
+				list.budgetAt = GetTime() - 1
+				list:WarmStep()
+				assert(taken > 0, "no row is made in the next frame")
+			end)
+			RunNextFrame = run
+			list.Take, list.budgetAt, list.warmed, list.rowsWanted, list.headingsWanted = kept[1], kept[2], kept[3], kept[4], kept[5]
+			assert(ok, err)
+		end)
+		-- Fails if the cursor stays on a control the panel hid with itself, in or after a fight, or is taken from a window that
+		-- is gone or not in focus, or from a button that is not the panel's.
+		it("a panel hidden under the cursor gives it to the toggle", function()
+			local panel, toggle, nav = pns.panel, pns.panel.Toggle, SmartNavigation
+			local lockdown, own = InCombatLockdown, { toggle.IsVisible, toggle.OnSmartNavSelect }
+			init(301)
+			Flush()
+			local row = panel.List.frames[2]
+			local cases = {
+				{ name = "a row, the X pressed", at = row, moves = true },
+				{ name = "the X itself", at = panel.CloseButton, moves = true },
+				{ name = "a button of the window's", at = CreateFrame("Button", nil, ProfessionsFrame) },
+				{ name = "another window in focus", at = row, focus = {} },
+				{ name = "the page gone", at = row, wanted = false },
+				{ name = "a fight on, then over", at = row, combat = true, moves = true },
+			}
+			toggle.OnSmartNavSelect = function() end
+			local wrong = {}
+			local ok, err = pcall(function()
+				for _, case in ipairs(cases) do
+					local fighting = case.combat or false
+					case.at.control = false -- a stand-in answers every key, where the game's Button has none
+					InCombatLockdown = function() return fighting end
+					panel:SetShown(false)
+					panel.IsVisible = function() return false end
+					toggle.IsVisible = function() return true end
+					panel.wanted = case.wanted ~= false
+					SmartNavigation = { activeInfo = { frame = case.focus or ProfessionsFrame }, currentButton = case.at,
+						SetTargetButtonForFrame = function(game, _, button) game.currentButton = button or game.currentButton end }
+					panel:Hidden()
+					if fighting then
+						if SmartNavigation.currentButton ~= case.at then wrong[#wrong + 1] = case.name .. ": moved in the fight" end
+						fighting = false
+						panel.Nav:CursorAfterCombat()
+					end
+					if (SmartNavigation.currentButton == toggle) ~= (case.moves or false) then wrong[#wrong + 1] = case.name end
+				end
+			end)
+			SmartNavigation, InCombatLockdown = nav, lockdown
+			panel.IsVisible, toggle.IsVisible, toggle.OnSmartNavSelect, panel.wanted = nil, own[1], own[2], true
+			panel:SetOpen(true)
+			Flush()
+			assert(ok, err)
+			assert(#wrong == 0, table.concat(wrong, "; "))
+		end)
+		-- Fails if a fight leaves the cursor on Map Pin's secure button, hidden with no place, where the next press lands at the
+		-- window's top left, or if the fight's end leaves it on Map Pin, where A pins the place and opens no map.
+		it("a fight moves the cursor from Map Pin's secure button to Map Pin, and back once it ends", function()
+			local panel, nav = pns.panel, SmartNavigation
+			local button = panel.Details.Pins.mapButton
+			local shield = { control = button }
+			local kept = { pns.PinShieldOf, pns.PinNavFrame, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState }
+			pns.PinShieldOf = function(control) return control == button and shield or nil end
+			pns.PinNavFrame = function(control) return control == button and shield or control end
+			C_RestrictedActions = { IsAddOnRestrictionActive = function() return false end }
+			Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = { Combat = 0 }, { Inactive = 0, Activating = 1, Active = 2 }
+			button.IsVisible = function() return true end
+			local function State(state)
+				for _, frame in ipairs(made) do
+					local scripts = rawget(frame, "scripts")
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "ADDON_RESTRICTION_STATE_CHANGED", 0, state) end
+				end
+			end
+			SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = shield,
+				SetTargetButtonForFrame = function(game, _, to) game.currentButton = to or game.currentButton end }
+			local ok, err = pcall(function()
+				State(1)
+				assert(SmartNavigation.currentButton == button, "the fight leaves the cursor on the secure button")
+				State(0)
+				assert(SmartNavigation.currentButton == shield, "the fight's end leaves the cursor on Map Pin")
+			end)
+			button.IsVisible, SmartNavigation = nil, nav
+			pns.PinShieldOf, pns.PinNavFrame, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = kept[1], kept[2], kept[3], kept[4], kept[5]
+			Flush()
+			assert(ok, err)
 		end)
 		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into

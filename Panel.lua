@@ -639,6 +639,7 @@ function ns.PanelMixin:Hidden()
 	self.Nav:Clear()
 	-- A list already unseen here runs no OnHide as it is hidden, and its OnHide's order against this is not seen.
 	ns.ReleaseDropLists()
+	self.Nav:ReturnToToggle()
 end
 ns.PanelMixin.Hidden = ns.toolkit:Timed(ns.module, "panel hidden", ns.PanelMixin.Hidden)
 
@@ -882,8 +883,10 @@ ns.toolkit:EventFrame(ns.module, {
 		if state == states.Activating and panel then
 			panel.Details.Pins:Close()
 			panel.Filters:Close()
+			panel.Nav:LeavePinShield()
 		elseif state == states.Inactive then
 			ns.ReleaseDropLists()
+			if panel then panel.Nav:CursorAfterCombat() end
 		end
 	end,
 	PLAYER_REGEN_ENABLED = function()
@@ -891,6 +894,7 @@ ns.toolkit:EventFrame(ns.module, {
 		if panel then panel.Details.Pins:Unlock() end
 		ns.RestorePinShields()
 		if panel then panel.Nav:CombatEnded() end
+		if panel then panel.Nav:CursorAfterCombat() end
 		local list = panel and panel.List
 		if list and list.finished then list:Warm() end
 		if panel then panel.Details.Resume() end

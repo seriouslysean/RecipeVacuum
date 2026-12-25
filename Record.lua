@@ -115,6 +115,7 @@ local function Save(bucket, id, kind, npc, details, facts)
 	end
 	return news, changed
 end
+Save = ns.toolkit:Timed(ns.module, "find saved", Save)
 
 -- A source with no name is said by where the player stands, never as "Unknown".
 local function InDungeon()
@@ -157,6 +158,7 @@ local function Announce(count, giver, place, ...)
 		end
 	end
 end
+Announce = ns.toolkit:Timed(ns.module, "find said", Announce)
 
 local function NotePendingItem(itemID)
 	if not ns.db.itemRecipe[itemID] and not ns.GetSeededRecipe(itemID) then

@@ -878,6 +878,11 @@ function ns.ListMixin:WarmStep()
 		self.warming = false -- PLAYER_REGEN_ENABLED asks again
 		return
 	end
+	-- A frame that has already drawn the list makes none, so the two never add up in one frame.
+	if self.budgetAt == GetTime() then
+		RunNextFrame(self.RunWarmStep)
+		return
+	end
 	local rows, headings = self.rows, self.headings
 	local rowsWanted, headingsWanted = self.rowsWanted, self.headingsWanted
 	local started, held = debugprofilestop(), {}
