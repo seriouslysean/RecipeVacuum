@@ -544,7 +544,7 @@ local handlers = {
 		SayHeard() -- into or out of a dungeon, or through a loading screen
 	end,
 	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() WalkBrowse() end,
-	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = WalkBrowse, -- up to 8.6 ms read in its own frame (Deck, 2026-12-23)
+	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = WalkBrowse, -- a page read whole takes up to 8.6 ms (Deck, build 71619)
 	PLAYERBANKSLOTS_CHANGED = function() BankChanged("bank") end,
 	GUILDBANKBAGSLOTS_CHANGED = function() BankChanged("guildbank") end,
 	BAG_CLOSED = QueueBagSync,

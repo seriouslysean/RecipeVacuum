@@ -327,7 +327,7 @@ function ns.NavigationMixin:ReturnToToggle()
 	local panel, info = self.panel, SmartNavigation and SmartNavigation.activeInfo
 	if panel:IsVisible() or not (panel.wanted and panel.Toggle:IsVisible()) then return end
 	if not info or info.frame ~= ProfessionsFrame or self:CursorZone() == "outside" then return end
-	log.working("panel left", "to", "toggle", "moved", ns.Retarget(panel.Toggle))
+	log.working("panel left", "to", "toggle", "moved", (ns.Retarget(panel.Toggle)))
 end
 
 -- A fight hides and unplaces Map Pin's secure button, and a cursor on a button with no place sends the next press to the
