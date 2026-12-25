@@ -2899,7 +2899,7 @@ describe("simulation", function()
 		-- if a recipe already seen or one of another profession is counted, if nothing new says anything, or if a hover with no window open says anything.
 		describe("seen line", function()
 			local said, bagsOpen
-			local function Event(event) frames[#frames].script(frames[#frames], event) end
+			local function Event(event, ...) frames[#frames].script(frames[#frames], event, ...) end
 			it("closing the auction house says one line with the new recipes of the character's professions", function()
 				said = {}
 				h.toolkit = setmetatable({ Say = function(_, _, line, total) said[#said + 1] = (total == 1 and line.reportOne or line.report):format(total) end },
@@ -2985,12 +2985,16 @@ describe("simulation", function()
 				-- A new search before the first one's list is read through.
 				AuctionHouseFrame.BrowseResultsFrame.browseResults = { table.remove(results) }
 				Event("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+				-- The next page of a search comes with its own results.
+				h.scanned[2135] = 7035
+				Event("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = { itemID = 2135 } } })
+				local atAdded = h.db.met.recipes[7035]
 				Event("AUCTION_HOUSE_CLOSED")
 				RunNextFrame, debugprofilestop, C_AuctionHouse, AuctionHouseFrame = run, clockNow, house, nil
 				for _, fn in ipairs(queued) do fn() end
 				assert(built == 0, "the client built the list again")
-				assert(atEvent == nil and first == 1 and second == nil, "the list was not read a slice a frame")
-				assert(#said == 1 and said[1] == "5 recipes seen at the auction house!", "said " .. tostring(said[1]))
+				assert(atEvent == nil and atAdded == nil and first == 1 and second == nil, "the list was not read a slice a frame")
+				assert(#said == 1 and said[1] == "6 recipes seen at the auction house!", "said " .. tostring(said[1]))
 			end)
 			-- Fails if a window that counted nothing logs its close, or one that counted a recipe or was never open does not.
 			it("a window's close is logged only when it counted a recipe or was not open", function()

@@ -20,7 +20,7 @@ Check.
 Build.
 
 - Find Blizzard's form for a job first, from its source.
-- Get a measured reason and approval before a departure, and record it in `docs/design.md`, "Departs from Blizzard".
+- Get a measured reason and the maintainer's approval before a departure, and record it in `docs/design.md`, "Departs from Blizzard".
 - Check mouse and keyboard and gamepad in game before a release.
 - Read saved data and the game's data before stating a game fact or asking for one.
 - Put decisions in the toolkit's [docs/decisions](https://github.com/seriouslysean/JigBoltgripToolkit/tree/main/docs/decisions).

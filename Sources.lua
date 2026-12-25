@@ -1213,14 +1213,16 @@ function ns.ClearRecipeLocks(keepPicked)
 end
 
 -- The reputation a recipe item asks for before it teaches, by ID from the client's item table (docs/data.md, "Reputation").
-local standings = {} -- [factionID] = the character's standing, 1 Hated to 8 Exalted
+local standings = {} -- [factionID] = the character's standing, 1 Hated to 8 Exalted; 0, short, until the client answers
+
+local function ReadStanding(factionID)
+	local data = C_Reputation.GetFactionDataByID(factionID)
+	return data and data.reaction or 0
+end
 
 local function Standing(factionID)
-	if not standings[factionID] then
-		local data = C_Reputation.GetFactionDataByID(factionID)
-		standings[factionID] = data and data.reaction
-	end
-	return standings[factionID] or 0 -- short until the client answers
+	standings[factionID] = standings[factionID] or ReadStanding(factionID)
+	return standings[factionID]
 end
 
 -- Whether the character may learn the recipe, then the faction and standing asked: nothing asked where a trainer teaches it
@@ -1228,8 +1230,10 @@ end
 function ns.ReputationMet(recipeInfo)
 	local asked = ns.seed and ns.seed.reputation
 	if not asked or recipeInfo.isRank or (recipeInfo.sourceTypes and recipeInfo.sourceTypes.trainer) then return true end
+	local items = ns.GetRecipeItems(recipeInfo.recipeID)
+	if not items then return true end
 	local met, faction, standing = false, nil, nil
-	for _, itemID in ipairs(ns.GetRecipeItems(recipeInfo.recipeID) or {}) do
+	for _, itemID in ipairs(items) do
 		if not asked[itemID] then return true end
 		local factionID, needs = math.floor(asked[itemID] / 10), asked[itemID] % 10
 		local has = Standing(factionID) >= needs
@@ -1238,8 +1242,14 @@ function ns.ReputationMet(recipeInfo)
 	return met or not faction, faction, standing
 end
 
-function ns.ForgetStandings()
-	wipe(standings)
+-- Whether a standing read so far has changed: most reputation gains change none.
+function ns.StandingsMoved()
+	local moved = false
+	for factionID, held in pairs(standings) do
+		local now = ReadStanding(factionID)
+		if now ~= held then standings[factionID], moved = now, true end
+	end
+	return moved
 end
 
 -- As the item's tooltip says it, in the client's words; a faction the client does not name reads as "Reputation".

@@ -966,7 +966,7 @@ local VAR_TYPES = { boolean = "Boolean", number = "Number", string = "String" }
 
 -- One order on every page; each section says its place. The lead block is first and has no header, as the rows that
 -- open Blizzard's Controls page have none (Controls.lua). A section still titled Keybindings comes after the rest, then
--- Commands, then a working build's own section at the very bottom (cairn:9yrkm).
+-- Commands, then a working build's own section at the very bottom.
 local SECTION_PLACES = { lead = 0, sources = 1, features = 2, blizzard = 3, keys = 4, working = 5 }
 
 -- Blizzard's sections in the order of its own Settings pages, read from the game's order table

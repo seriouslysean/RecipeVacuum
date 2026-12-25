@@ -26,7 +26,7 @@ Check.
 Build.
 
 - Find Blizzard's form for a job first, from its source.
-- Get a measured reason and approval before a departure, and record it in `docs/design.md`, "Departs from Blizzard".
+- Get a measured reason and the maintainer's approval before a departure, and record it in `docs/design.md`, "Departs from Blizzard".
 - Check mouse and keyboard and gamepad in game before a release.
 - Read saved data and the game's data before stating a game fact or asking for one.
 - Put decisions in the toolkit's [docs/decisions](https://github.com/seriouslysean/JigBoltgripToolkit/tree/main/docs/decisions).
@@ -88,7 +88,7 @@ The short form of the shared standards, as they apply here.
 | `Data/Seed.lua` | Seed data read from the game client; generated, never edited by hand |
 | `tools/seed.lua` | Generates `Data/Seed.lua` from the item scan (repository only) |
 | `Voice.lua` | Every chat line the addon says, with the voice rules |
-| `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`) |
+| `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`); whether a recipe item's reputation is met (`ns.ReputationMet`) |
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
 | `Finds.lua` | What the toolkit's share sends and reads: an own find as text, a friend's text checked and added to the shared layer; the export; and the count of sources new to the player, said at the next transition |

@@ -56,8 +56,7 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 	-- The reputation window's own refresh (Blizzard_UIPanels_Game/Camelot/ReputationFrame.lua).
 	UPDATE_FACTION = function()
-		ns.ForgetStandings()
-		if not ns.panel then return end
+		if not (ns.StandingsMoved() and ns.panel) then return end
 		ns.panel:AskAgain()
 		ns.RequestPanel()
 	end,
