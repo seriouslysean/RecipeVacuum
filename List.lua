@@ -295,7 +295,7 @@ end
 -- What the row greys and the reach filters split: Available, else Unavailable.
 local function InReach(recipeInfo, profession)
 	local skill = profession and profession.skillLevel or 0
-	return not (recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill)
+	return not (recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill) and (ns.ReputationMet(recipeInfo))
 end
 
 -- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill. Three states: learned in

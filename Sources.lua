@@ -1211,3 +1211,39 @@ function ns.ClearRecipeLocks(keepPicked)
 		ns.ReadSpecialization(recipeID)
 	end
 end
+
+-- The reputation a recipe item asks for before it teaches, by ID from the client's item table (docs/data.md, "Reputation").
+local standings = {} -- [factionID] = the character's standing, 1 Hated to 8 Exalted
+
+local function Standing(factionID)
+	if not standings[factionID] then
+		local data = C_Reputation.GetFactionDataByID(factionID)
+		standings[factionID] = data and data.reaction
+	end
+	return standings[factionID] or 0 -- short until the client answers
+end
+
+-- Whether the character may learn the recipe, then the faction and standing asked: nothing asked where a trainer teaches it
+-- or one of its items asks for none. Of several, the one met, else the lowest.
+function ns.ReputationMet(recipeInfo)
+	local asked = ns.seed and ns.seed.reputation
+	if not asked or recipeInfo.isRank or (recipeInfo.sourceTypes and recipeInfo.sourceTypes.trainer) then return true end
+	local met, faction, standing = false, nil, nil
+	for _, itemID in ipairs(ns.GetRecipeItems(recipeInfo.recipeID) or {}) do
+		if not asked[itemID] then return true end
+		local factionID, needs = math.floor(asked[itemID] / 10), asked[itemID] % 10
+		local has = Standing(factionID) >= needs
+		if not faction or (has and not met) or (has == met and needs < standing) then met, faction, standing = has, factionID, needs end
+	end
+	return met or not faction, faction, standing
+end
+
+function ns.ForgetStandings()
+	wipe(standings)
+end
+
+-- As the item's tooltip says it, in the client's words; a faction the client does not name reads as "Reputation".
+function ns.ReputationText(factionID, standing)
+	local data = C_Reputation.GetFactionDataByID(factionID)
+	return ITEM_REQ_REPUTATION:format(data and data.name or REPUTATION, GetText("FACTION_STANDING_LABEL" .. standing, UnitSex("player")))
+end

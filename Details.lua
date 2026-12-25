@@ -832,6 +832,12 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	if recipeInfo.isRank then
 		parts[#parts + 1] = ("%s:%s:%s:%d"):format(tostring(recipeInfo.learned), recipeInfo.skillReq or "", recipeInfo.levelReq or "", UnitLevel("player"))
 	end
+	-- Red while the standing is short, as the skill (Fill).
+	local met, factionID, standing = ns.ReputationMet(recipeInfo)
+	if factionID then
+		data.reputation = (met and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR):WrapTextInColorCode(ns.ReputationText(factionID, standing))
+		parts[#parts + 1] = data.reputation
+	end
 	for _, slot in ipairs(schematic and schematic.reagentSlotSchematics or {}) do
 		local reagent = slot.reagentType == Enum.CraftingReagentType.Basic and slot.reagents[1]
 		if reagent and reagent.itemID then
@@ -928,6 +934,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 		end
 		sub = #lines > 0 and table.concat(lines, "\n") or nil
 	end
+	if data.reputation then sub = sub and sub .. "\n" .. data.reputation or data.reputation end
 	self.Sub:SetShown(sub ~= nil)
 	if sub then self.Sub:SetText(sub) end
 	local description = data.description or ""

@@ -168,7 +168,7 @@ Build on a departure only once approved.
 - Draw each box in the loaded family's menu checkbox (`Blizzard_Menu/Mainline/MenuVariants.lua:11`, a tick over the square; `Cata/MenuVariants.lua:16-18`, one texture swapped), read from the same state constants as the list's art.
 - List, each ticked to show: Available, Unavailable and Already Known in the trainer's filter words and colors (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265`, `AVAILABLE`, `UNAVAILABLE`, `USED`), in its order. Then a section of Blizzard's menus, a divider and the `SOURCES` title (`Blizzard_Menu/MenuVariants.lua:22-29`, `CreateDivider`; `MenuTemplates.lua:294-303`, `CreateTitle`), neither a cursor stop, and the sources in the order the Professions window's Sources filter lists them, by source index (`Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272`, `BATTLE_PET_SOURCE_1` to `_4`): Drop, Quest, Vendor, then Trainer where Profession stands, then the other faction's name (`FACTION_HORDE` or `FACTION_ALLIANCE`) for a recipe only its vendors sell, then `UNKNOWN` for a recipe with no source. Taking Profession's place for Trainer is our mapping: no source index names a trainer. All start ticked but Already Known, as the trainer's filter starts with used services hidden. Set no 8-entry cap on this list: Blizzard's filter menus set no scroll mode, so it scrolls only when the screen has no room.
 - Show each source box's row mark (`ns.sourceTypes`) at full strength at the entry's right, centred in one column as wide as the widest mark, so marks of different widths share a centre line, and every label at the checkbox's usual place, as the minimap's tracking menu draws a checkbox's icon beside entries without one (`Blizzard_Minimap/Mainline/Minimap.lua:784-818`, `CreateCheckboxWithIcon`; the label's right at the icon's left). The reach boxes and Unknown have no mark, so their labels line up with the source boxes' by sharing that place. The list's width adds the column and an 8 px gap, set by eye, to a marked label.
-- Count a recipe available when the row draws it in reach: not disabled, not locked to another specialization, its skill met (`InReach` in `List.lua`, the row's color and arrow too).
+- Count a recipe available when the row draws it in reach: not disabled, not locked to another specialization, its skill met and the reputation its recipe item asks for reached (`InReach` in `List.lua`, the row's color and arrow too).
 - Read each listed recipe's specialization lock in the sliced read (`Unlearned.lua`, `Summarize`), where its cost, a schematic and the made item's tooltip for a recipe with a specialization line, falls within the read's slices. Filter on the lock read last and read none: the filters run for every recipe in one call, and a skill event clears the read locks, so reading there would put a tooltip read per such recipe in one frame. The one exception is a recipe whose made item loaded but whose tooltip came back without lines: no load is left to answer it, so the filters ask it again at each draw until it answers.
 - A lock whose made item loads later moves its recipe to its reach box: the load asks the panel to draw again while one reach box alone is ticked, once on the next frame however many items load in this one (`ns.LocksRead`).
 - Show a recipe when any of its source types is ticked; one with none follows Unknown. Rank rows ignore every box but Already Known, which adds the ranks reached ("Ranks"): they are no recipe.
@@ -227,6 +227,9 @@ Build on a departure only once approved.
 - Read the other faction's version from the tooltip's `Faction` requirement line.
 - Treat a specialization as picked once any made item meets one: the line carries no ID.
 - Test unmet against the tooltip's red, `ffff2020`, not `RED_FONT_COLOR`.
+- Say the reputation a recipe item asks for under the skill in the details, in the item tooltip's words (`ITEM_REQ_REPUTATION`), red while short.
+- Ask for no reputation where a trainer teaches the recipe or one of its items asks for none. Of several items, name the one met, else the one that asks for the lowest standing.
+- Read standings again on `UPDATE_FACTION`, as the reputation window does (`Blizzard_UIPanels_Game/Camelot/ReputationFrame.lua:97,149`).
 - Cache tooltip facts per game build: without it a cold build took 29.7 ms against 8.9 (71091, 2026-11-25).
 
 ## Trainers
@@ -301,6 +304,7 @@ Build on a departure only once approved.
 
 Each gap: what is missing, who meets it, and what would make it matter.
 
+- A faction the client does not answer for reads as "Reputation" and counts as short: whether it answers for one the character has not met is not measured, and it matters if a recipe in reach shows as Unavailable.
 - A rank's skill requirement shows only after a trainer offering that rank is visited: no client call or seed table gives it. Every character meets it for a rank no trainer has offered yet; its level still shows from the rank spell's data where that gives one above 1. A client call or a table of the client's that names it would close it.
 - The made item's ring covers the rows below it by 6 px: every player meets it, and it waits on a choice to hang the ring from the line or start rows right of it.
 - At a trainer the learned read can leave the cursor one row off, open a collapsed category and rebuild the list twice a pass: players at a trainer meet it, and it matters on a report or a trace. The two rebuilds are Blizzard's own answer to the filter (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:280-287`) and take 18 to 31 ms of one frame, once a trainer for the account (Deck, 6 reads, 2026-12-20 to 12-23); split over two frames the list would flicker.
@@ -369,6 +373,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Professions and ranks
 
 - Open every profession, Cooking and Fishing included: does any show gear slots? Computed from the XML, `Prof0Gear1Slot` starts near x 619 of the page.
+- Pick a recipe sold for a reputation the character lacks: do the details say the faction and standing in red, and does the row go when Unavailable is unticked?
 - On a specialized character, see whether its own specialization's requirement lines come back met, in white (71037).
 - Open a profession another player links: does the `shown profession` line's `learned` count match what that player knows?
 - Use a rank book, to see whether the cap rises within 5 s and the rank is recorded.

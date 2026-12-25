@@ -5558,6 +5558,81 @@ describe("simulation", function()
 				Filters():Close()
 				assert(#wrong == 0, table.concat(wrong, "; "))
 			end)
+			-- Fails if a recipe whose item asks for a standing the character lacks counts as Available, if one that a trainer or
+			-- another item teaches without it does not, if the details do not say the standing asked, red while short, or if a new
+			-- standing changes neither.
+			it("a recipe's reputation splits Available and Unavailable, and the details say it", function()
+				local FRIENDLY, HONORED = 5, 6
+				local kept = { pns.seed.reputation, pns.GetRecipeItems, C_Reputation, ITEM_REQ_REPUTATION, GetText, UnitSex, REPUTATION, RED_FONT_COLOR, HIGHLIGHT_FONT_COLOR }
+				local standing, items = {}, nil
+				C_Reputation = { GetFactionDataByID = function(id) return standing[id] and { name = "Faction " .. id, reaction = standing[id] } or nil end }
+				ITEM_REQ_REPUTATION, REPUTATION = "Requires %s - %s", "Reputation"
+				GetText, UnitSex = function(key) return key:match("%d$") end, function() return 2 end
+				local function Color(name) return { WrapTextInColorCode = function(_, text) return name .. " " .. text end, GetRGB = function() return 1, 1, 1 end } end
+				RED_FONT_COLOR, HIGHLIGHT_FONT_COLOR = Color("red"), Color("white")
+				pns.seed.reputation = { [1] = 5290 + HONORED, [2] = 590 + FRIENDLY }
+				pns.GetRecipeItems = function() return items end
+				local wrong = {}
+				for _, case in ipairs({
+					{ name = "short", items = { 1 }, standing = { [529] = FRIENDLY }, says = "red Requires Faction 529 - 6" },
+					{ name = "met", items = { 1 }, standing = { [529] = HONORED }, met = true, says = "white Requires Faction 529 - 6" },
+					{ name = "a faction the client does not name", items = { 1 }, standing = {}, says = "red Requires Reputation - 6" },
+					{ name = "another item asks for none", items = { 1, 3 }, standing = {}, met = true },
+					{ name = "a trainer teaches it", items = { 1 }, standing = {}, trainer = true, met = true },
+					{ name = "either of two, one met", items = { 1, 2 }, standing = { [529] = HONORED }, met = true, says = "white Requires Faction 529 - 6" },
+					{ name = "either of two, none met", items = { 1, 2 }, standing = { [529] = FRIENDLY, [59] = 4 }, says = "red Requires Faction 59 - 5" },
+				}) do
+					items, standing = case.items, case.standing
+					for _, frame in ipairs(made) do
+						local scripts = rawget(frame, "scripts")
+						if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "UPDATE_FACTION") end
+					end
+					local recipe = { recipeID = 1, sourceTypes = { vendor = true, trainer = case.trainer } }
+					local met, faction, needs = pns.ReputationMet(recipe)
+					local color = faction and (met and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR)
+					local says = faction and color:WrapTextInColorCode(pns.ReputationText(faction, needs)) or nil
+					if (met and true or false) ~= (case.met or false) or says ~= case.says then
+						wrong[#wrong + 1] = ("%s: %s, %s"):format(case.name, tostring(met), tostring(says))
+					end
+				end
+				-- In the panel: the vendor's recipe leaves Available, and comes back with the standing.
+				local sub
+				local ok, err = pcall(function()
+					standing = { [529] = FRIENDLY }
+					pns.GetRecipeItems = function(recipeID) return kept[2](recipeID) end
+					local high
+					for _, item in ipairs(pns.panel.List.items) do if item.recipe and item.recipe.name == "Plans: High" then high = item.recipe end end
+					pns.GetRecipeItems = function(recipeID) if recipeID == high.recipeID then return { 1 } end return kept[2](recipeID) end
+					local function Standing(value)
+						standing = { [529] = value }
+						for _, frame in ipairs(made) do
+							local scripts = rawget(frame, "scripts")
+							if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "UPDATE_FACTION") end
+						end
+						Flush()
+					end
+					Open()
+					Press("unavailable")
+					Standing(FRIENDLY)
+					assert(not Listed():find("Plans: High", 1, true), "short, it is still Available: " .. Listed())
+					Standing(HONORED)
+					assert(Listed():find("Plans: High", 1, true), "met, it is not Available: " .. Listed())
+					local details = pns.panel.Details
+					local setText = details.Sub.SetText
+					details.Sub.SetText = function(_, text) sub = text end
+					details:Fill(high, pns.panel.profession)
+					details.Sub.SetText = setText
+					assert(sub and sub:find("white Requires Faction 529 - 6", 1, true), "the details say " .. tostring(sub))
+				end)
+				Filters():Close()
+				pns.character.listFilters = nil
+				pns.seed.reputation, pns.GetRecipeItems, C_Reputation, ITEM_REQ_REPUTATION, GetText, UnitSex, REPUTATION, RED_FONT_COLOR, HIGHLIGHT_FONT_COLOR = unpack(kept, 1, 9)
+				pns.panel.Details:Invalidate()
+				init(20)
+				Flush()
+				assert(ok, err)
+				assert(#wrong == 0, table.concat(wrong, "; "))
+			end)
 			-- Fails if a box is labelled other than in the trainer's or the source marks' words, in another order, or starts other than
 			-- ticked but Already Known; if a box does not hide what it names (a recipe of two source types shows while either is
 			-- ticked, one with no source follows Unknown); if ticking it again does not bring the list back and save nothing; if a

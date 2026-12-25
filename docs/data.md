@@ -88,6 +88,13 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A recipe item links to its recipe by ID, from the seed (`ns.seed.taught[itemID]`), a scan this session (`ns.scanned`), or the item's tooltip, and only the tooltip's link is saved.
 - `pendingItems[itemID]` holds a recipe item whose data has not loaded.
 
+## Reputation
+
+- `ns.seed.reputation[itemID]`: the faction's ID times 10, plus the standing a recipe item asks for, 1 Hated to 8 Exalted as `C_Reputation` counts it.
+- Add 1 to the client table's standing, which counts from 0. Timbermaw Hold's 13484 holds 4 and asks for Friendly, Argent Dawn's 13482 holds 5 and asks for Honored (71091).
+- Seed no character level: no item that asks for a profession skill asks for one above 1 (71091 and 71619).
+- Save nothing: read the character's standing when it is needed.
+
 ## Facts
 
 - `recipeFacts` keeps what tooltips say for one game build, stamped with the build.
