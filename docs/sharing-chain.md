@@ -8,10 +8,10 @@ Only a player's own finds are sent, and nothing is passed on.
 
 ## The goal
 
-- Label every find by how near the person who saw it is to me.
+- Label every find by how near the person who saw it is to the player.
 - Move a find up as more people see it, until it is Trusted.
 - Pass a find on once it is Trusted.
-- Never turn another player's find into mine.
+- Never turn another player's find into the player's own.
 - Keep false data from being passed on.
 - Let a player see when a find came from someone they do not know.
 
@@ -21,25 +21,25 @@ Nearest first. The label is where a find starts. Trusted is where it climbs to.
 
 | Label | Who saw it |
 |---|---|
-| Me | I did, on my own visit |
-| Friend | My friend, who told me |
-| Friend's friend | A friend of my friend, passed on by my friend |
-| Known | A guild or group member who is not my friend, who told me |
+| Firsthand | The player, on their own visit |
+| Friend | The player's friend, who told the player |
+| Friend's friend | A friend of the player's friend, passed on by the player's friend |
+| Known | A guild or group member who is not the player's friend, who told the player |
 | Stranger | Anyone further away, passed on by someone else |
 
-- Give a find no label when what its sender is to me is not known. Hold it as Unknown, below Stranger, until a new report or my own visit replaces them.
+- Give a find no label when what its sender is to the player is not known. Hold it as Unknown, below Stranger, until a new report or the player's own visit replaces it.
 
 ## The rules
 
 - Take every client as honest. No one falsifies addon data.
-- Send my own finds always.
+- Send the player's own finds always.
 - Let every new person who saw it move a find up, from any label.
 - Make a find Trusted once two different people saw it, whatever their labels. Start at two, and settle the number from real counts.
 - Pass on another player's find only once it is Trusted.
-- Show one Friend's report as Friend. It is not Trusted, and not mine.
+- Show one Friend's report as Friend. It is not Trusted, and not Firsthand.
 - Keep the starting label on a Trusted find, so a Stranger's find still shows as one.
 - Never hide or remove a find because people missed it. Show when it was last seen.
-- Keep Trusted below Me. Only my own visit makes a find mine.
+- Keep Trusted below Firsthand. Only the player's own visit makes a find Firsthand.
 - Let the nearer label win where two reports differ.
 - Send the addon version that recorded a find with the find. Let a release reject a bad version.
 
@@ -49,7 +49,7 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 
 | Player | Label |
 |---|---|
-| A | Me |
+| A | Firsthand |
 | B | Friend |
 | C | Friend's friend |
 | D, E | Stranger |
@@ -60,10 +60,10 @@ A saw it, and enough others did for it to be Trusted. The table gives the label 
 
 - Count the people who saw it, never the people who passed it on.
 - Count one person once, by whatever route their report came. A repeat replaces their last report.
-- Count my own visit as one of them, and pass on the other people's reports too.
+- Count the player's own visit as one of them, and pass on the other people's reports too.
 - Count Unknown as nobody.
 - Work Trusted out from the saved texts every time. Never save it or send it, so a rejected report moves a find down by itself.
-- Ignore my own find when it comes back to me.
+- Ignore the player's own find when it comes back to the player.
 - Never pass on an Unknown find.
 - Approve only that a source gives a recipe. Keep each price with the person who saw it.
 - Save each person's report apart, with what they saw, when, the game build, the addon version and an ID that never changes. The account's ID can change (`Libs/JigBoltgripToolkit/Share.lua`, `Share:Load`).

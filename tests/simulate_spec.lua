@@ -3536,7 +3536,7 @@ describe("simulation", function()
 				made[#made + 1] = f
 				if kind == "Button" then f.shown = true; buttons[#buttons + 1] = f end
 				for _, key in ipairs(parts[template] or {}) do f[key] = Fake(f) end
-				-- Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.lua: the hint moves to its owner.
+				-- Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.lua: the hint moves under the frame it is given.
 				if template == "GamepadScrollBarHintTemplate" then f.SetOwner = function(self, owner) self:SetParent(owner) end end
 				if template == "ScrollFrameTemplate" then
 					-- A scroll frame with a view of 400 and the child's height as its range, as the engine's methods answer.
