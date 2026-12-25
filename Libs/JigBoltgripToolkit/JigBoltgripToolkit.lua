@@ -7,7 +7,7 @@
 -- The module record's fields this file reads: addon, title, short, workingSection, tester (a player's build), release, once,
 -- saved, savedHeld, openOptions, state and stateCVars. It writes category and layout (RegisterModule). A field it reads is
 -- part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 161
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 162
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -271,7 +271,8 @@ function lib:OnCVarEvent(event, first, second)
 		end
 		return
 	end
-	-- A fight's end, or the interface style switched: a frame later, once Blizzard has set or removed its own.
+	-- A fight's end, the interface style switched, or the game's settings loaded, which can come after the world entry a module
+	-- holds at: a frame later, once Blizzard has set or removed its own (Blizzard_Gamepad/Core.lua).
 	C_Timer.After(0, function() lib:UpdateCVars() end)
 end
 
@@ -279,9 +280,11 @@ end
 if not lib.cvarFrame then
 	lib.cvarFrame = CreateFrame("Frame")
 	lib.cvarFrame:SetScript("OnEvent", function(_, ...) lib:OnCVarEvent(...) end)
-	for _, event in ipairs({ "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "INPUT_DEVICE_INTERFACE_TRANSITION" }) do
-		lib.cvarFrame:RegisterEvent(event)
-	end
+end
+-- Outside the check: an older copy's frame may not hear them all.
+for _, event in ipairs({ "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "INPUT_DEVICE_INTERFACE_TRANSITION",
+	"VARIABLES_LOADED" }) do
+	lib.cvarFrame:RegisterEvent(event)
 end
 
 -- Asking again is safe, and puts back a value another addon removed. The kind is "at least", the default, or "at most", which

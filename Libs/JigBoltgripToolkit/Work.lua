@@ -186,6 +186,13 @@ function work.GUID(guid)
 	return kind, tonumber(id)
 end
 
+-- A game object's ID, nil for anything else.
+function work.ObjectID(guid)
+	local kind, id = work.GUID(guid)
+	return kind == "GameObject" and id or nil
+end
+work.BOBBER_ID = 35591 -- the fishing bobber's object ID, read in game
+
 -- What a build logs, read once from the TOC's Version. A tag that names an alpha or a beta is a beta, the packager's own rule
 -- for a pre-release (BigWigsMods/packager release.sh, file_type), and any other tag is a release. The packager's token unfilled,
 -- as in a checkout, and the commit a copy is stamped with (tests/deploy.sh) are a working build.
@@ -1138,9 +1145,15 @@ local function BuildRows(module, db, sections, settings, checkboxes)
 				initializer:AddEvaluateStateFrameEvent("CHAT_DISABLED_CHANGED")
 				initializer:AddEvaluateStateFrameEvent("CHAT_DISABLED_CHANGE_FAILED")
 			end
-			if setting and row.onChange then
+			if setting then
+				local was = setting:GetValue()
 				setting:SetValueChangedCallback(function(_, value)
-					row.onChange(row.kind == "choice" and row.values[value].value or value)
+					local changed = value ~= was -- the page's Defaults button calls this for every row
+					was = value
+					if row.kind == "choice" then value = row.values[value].value end
+					if row.onChange then row.onChange(value) end
+					-- The state line has the options at world entry only. A row with its own store writes its own line (CharacterRow).
+					if changed and not row.store then module.log.beta("setting changed", "key", row.key, "value", value) end
 				end)
 			end
 			if row.under then
