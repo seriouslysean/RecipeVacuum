@@ -7,7 +7,7 @@
 -- The module record's fields this file reads: addon, title, short, workingSection, tester (a player's build), release, once,
 -- saved, savedHeld, openOptions, state and stateCVars. It writes category and layout (RegisterModule). A field it reads is
 -- part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 162
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 163
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -522,6 +522,40 @@ local function NewBurst(name, stack, addon, isError, again, ...)
 	end
 end
 
+-- A working build's picture of a moment it noticed, so whoever is testing has no key to press. The game saves it in its
+-- Screenshots folder, and every log has the file's name (Work.lua, SCREENSHOT_SUCCEEDED). A picture can hold up a frame, so
+-- there are few, and none in a fight.
+local PICTURE_GAP, PICTURE_LIMIT = 10, 20
+lib.pictures = lib.pictures or { count = 0 }
+
+-- taken, if given, runs once the picture is.
+function lib:TakePicture(module, why, taken)
+	local log, pictures = self.logs[module.addon], self.pictures
+	if not log or log.tester then return end
+	local function Skip(reason) lib:Log(module, lib.LogLine("picture skipped", "why", why, "reason", reason)) end
+	if InCombatLockdown() then return Skip("fight") end
+	if pictures.count >= PICTURE_LIMIT then return Skip("limit") end
+	if pictures.waits or pictures.at and GetTime() - pictures.at < PICTURE_GAP then return Skip("just_taken") end
+	pictures.waits = true
+	-- A frame later, once what was noticed is on the screen. The line says what the picture cost: the longer of the two
+	-- frames after it, beside a usual one.
+	C_Timer.After(0, function()
+		pictures.waits = nil
+		if InCombatLockdown() then return Skip("fight") end
+		pictures.at, pictures.count = GetTime(), pictures.count + 1
+		local count, usual, started = pictures.count, 1000 / math.max(GetFramerate(), 1), debugprofilestop()
+		Screenshot()
+		if taken then taken() end
+		C_Timer.After(0, function()
+			local first = debugprofilestop()
+			C_Timer.After(0, function()
+				lib:Log(module, lib.LogLine("picture", "why", why, "count", count,
+					"frame_ms", math.max(first - started, debugprofilestop() - first), "usual_ms", usual))
+			end)
+		end)
+	end)
+end
+
 -- Methods, so a newer copy's handler replaces an older copy's on the one listener.
 function lib:OnBlocked(event, addon, action)
 	local stack = debugstack(3, STACK_TOP, STACK_BOTTOM)
@@ -537,6 +571,7 @@ function lib:OnBlocked(event, addon, action)
 		extra, lib.reportAfterFight = { lib.LogLine("tainted fields", "reason", "after_fight") }, true
 	end
 	burst.module = LogBlamed(line, stack, addon, extra)
+	if burst.module then self:TakePicture(burst.module, "blocked") end
 end
 
 function lib:TaintReport()
@@ -610,6 +645,7 @@ function lib:OnInterfaceBlocked(text, stack, heard)
 	local burst = NewBurst("interface", stack, nil, false, "interface blocked again")
 	if not burst then return end
 	burst.module = LogBlamed(lib.LogLine("interface blocked", "text", text), stack)
+	if burst.module then self:TakePicture(burst.module, "interface_blocked") end
 	C_Timer.After(0, function() lib:WatchTaint("interface_blocked") end)
 end
 
@@ -617,7 +653,9 @@ function lib:OnLuaError(message, stack)
 	-- An error in an update repeats each frame; a run of one is a full report, then a count each time it doubles.
 	stack = stack or tostring(message)
 	local burst = NewBurst("lua error" .. tostring(message), stack, nil, true, "lua error again", "message", message)
-	if burst then burst.module = LogBlamed(lib.LogLine("lua error", "message", message), stack, nil, nil, true) end
+	if not burst then return end
+	burst.module = LogBlamed(lib.LogLine("lua error", "message", message), stack, nil, nil, true)
+	if burst.module then self:TakePicture(burst.module, "lua_error") end
 end
 
 -- The listener's events in a full build, beside the blocks every working build hears.

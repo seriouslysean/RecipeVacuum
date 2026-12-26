@@ -93,6 +93,7 @@ debugprofilestop = os.clock
 GetBuildInfo = function() return "1.60.1", "71091", "", 16001 end
 GetTime = os.clock
 GetServerTime = os.time
+GetFramerate = function() return 60 end
 UnitName = function() return "Tester" end
 UnitLevel = function() return 1 end
 -- The player's class, a warrior unless JBT_CLASS names another: module-check.sh runs a module once as each class its code
