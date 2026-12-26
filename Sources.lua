@@ -673,25 +673,30 @@ function ns.ResetRecipeItems()
 	wipe(joinedItems)
 end
 
-function ns.GetRecipeItems(recipeID)
-	if not seededItems then
-		seededItems = {}
-		for _, source in ipairs({ ns.seed and ns.seed.taught or {}, ns.scanned or {} }) do
-			for itemID, taughtID in pairs(source) do
-				local held = seededItems[taughtID]
-				if not held then
-					seededItems[taughtID] = itemID
-				elseif type(held) == "table" then
-					if not tContains(held, itemID) then table.insert(held, itemID) end
-				elseif held ~= itemID then
-					seededItems[taughtID] = { held, itemID }
-				end
+-- Run as the saves load, behind the loading screen, not at the first new source in play (docs/data.md, "Recipe items").
+function ns.IndexRecipeItems()
+	if seededItems then return end -- a friend's find read with the saves needed it first
+	seededItems = {}
+	for _, source in ipairs({ ns.seed and ns.seed.taught or {}, ns.scanned or {} }) do
+		for itemID, taughtID in pairs(source) do
+			local held = seededItems[taughtID]
+			if not held then
+				seededItems[taughtID] = itemID
+			elseif type(held) == "table" then
+				if not tContains(held, itemID) then table.insert(held, itemID) end
+			elseif held ~= itemID then
+				seededItems[taughtID] = { held, itemID }
 			end
 		end
-		for _, items in pairs(seededItems) do
-			if type(items) == "table" then table.sort(items) end
-		end
 	end
+	for _, items in pairs(seededItems) do
+		if type(items) == "table" then table.sort(items) end
+	end
+end
+ns.IndexRecipeItems = ns.toolkit:Timed(ns.module, "recipe items indexed", ns.IndexRecipeItems)
+
+function ns.GetRecipeItems(recipeID)
+	if not seededItems then ns.IndexRecipeItems() end
 	if type(seededItems[recipeID]) == "number" then seededItems[recipeID] = { seededItems[recipeID] } end
 	local seeded, saved = seededItems[recipeID], ns.db.recipeItems[recipeID]
 	if not (seeded and saved) then

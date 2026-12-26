@@ -33,6 +33,8 @@ describe("options on the account", function()
 	end
 
 	setup(function()
+		function tContains(t, v) for _, x in ipairs(t) do if x == v then return true end end end
+		debugprofilestop = function() return 0 end -- the checkout build times itself
 		function tDeleteItem(t, v) for i = #t, 1, -1 do if t[i] == v then table.remove(t, i) end end end
 		EventUtil = { ContinueOnAddOnLoaded = function(_, fn) loaded[#loaded + 1] = fn end }
 		C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and VERSION or "Recipe Vacuum" end }

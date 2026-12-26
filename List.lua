@@ -878,7 +878,8 @@ function ns.ListMixin:WarmStep()
 		self.warming = false -- PLAYER_REGEN_ENABLED asks again
 		return
 	end
-	-- A frame that has already drawn the list makes none, so the two never add up in one frame.
+	-- A frame that has already drawn the list makes none. A list that arrives later in the frame still draws: 10.8 ms
+	-- together (Deck, 71619), inside one display frame, and waiting would show the list later.
 	if self.budgetAt == GetTime() then
 		RunNextFrame(self.RunWarmStep)
 		return

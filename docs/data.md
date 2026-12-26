@@ -86,6 +86,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Recipe items
 
 - A recipe item links to its recipe by ID, from the seed (`ns.seed.taught[itemID]`), a scan this session (`ns.scanned`), or the item's tooltip, and only the tooltip's link is saved.
+- The way back, from a recipe to its items, is made as the saves load. Left to a session's first new source, that save took 4.1 ms and the next at most 0.3 (Deck, 71619).
 - `pendingItems[itemID]` holds a recipe item whose data has not loaded.
 
 ## Reputation

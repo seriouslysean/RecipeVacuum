@@ -273,5 +273,6 @@ EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	ns.InitFinds()
 	ns.InitSettings()
 	if ns.UseKeptScan then ns.UseKeptScan() end -- Troubleshooting.lua, as ns.workingEvents
+	ns.IndexRecipeItems()
 	toolkit:StartLog(ns.module, db, { working = ns.workingEvents })
 end)
