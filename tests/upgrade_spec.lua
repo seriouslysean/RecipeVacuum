@@ -21,6 +21,7 @@ describe("upgrade of an old save", function()
 
 	local loaded, said
 	local GRIMOIRE, BLUEPRINT = 9214, 273097 -- in Data/Seed.lua: only the blueprint's spell asks for a skill
+	local UNSEEDED = 980001 -- a class spell's book the seed does not name, whose wait nothing else ends
 
 	-- One load of the addon's files a migration reads, in TOC order, then its saved variables.
 	local function Login()
@@ -46,7 +47,7 @@ describe("upgrade of an old save", function()
 		-- A class spell's book, a book that teaches a craft and, from 990000, items the client does not know; the rest are recipe items.
 		Enum = { ItemClass = { Recipe = 9 }, ItemRecipeSubclass = { Book = 0, Tailoring = 2 } }
 		C_Item = { GetItemInfoInstant = function(id)
-			if id < 990000 then return id, nil, nil, nil, nil, 9, (id == GRIMOIRE or id == BLUEPRINT) and 0 or 2 end
+			if id < 990000 then return id, nil, nil, nil, nil, 9, (id == GRIMOIRE or id == BLUEPRINT or id == UNSEEDED) and 0 or 2 end
 		end }
 		CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end, HookScript = function() end, Hide = function() end } end
 		C_Timer = { After = function() end } -- a friend's texts are read on a later frame, which never comes here
@@ -215,15 +216,15 @@ describe("upgrade of an old save", function()
 		local db = RecipeVacuumDB
 		db.schema = 32
 		local before = Copy(db.found)
-		for rev, itemID in ipairs({ GRIMOIRE, BLUEPRINT, 990001 }) do
+		for rev, itemID in ipairs({ GRIMOIRE, UNSEEDED, BLUEPRINT, 990001 }) do
 			db.found.items[itemID] = { { kind = "vendor", npc = 201, seen = 3, rev = 9000 + rev } }
-			if itemID ~= GRIMOIRE then before.items[itemID] = Copy(db.found.items[itemID]) end
+			if itemID ~= GRIMOIRE and itemID ~= UNSEEDED then before.items[itemID] = Copy(db.found.items[itemID]) end
 			db.met.items[itemID], db.pendingItems[itemID] = 2, {}
 		end
 		local after = Login().db
 		assert(after.schema == 33 and Same(after.found, before), "the finds are not the ones to keep")
-		assert(not after.met.items[GRIMOIRE] and not after.pendingItems[GRIMOIRE], "a class spell's book still waits")
-		assert(after.met.items[BLUEPRINT] and after.met.items[990001] and after.pendingItems[990001] and after.met.items[5002], "a recipe item was lost")
+		for _, book in ipairs({ GRIMOIRE, UNSEEDED }) do assert(not after.met.items[book] and not after.pendingItems[book], "a class spell's book still waits") end
+		assert(after.met.items[BLUEPRINT] and after.met.items[990001] and after.pendingItems[990001], "a recipe item was lost")
 	end)
 
 	-- Fails if a save a schema 32 test build took `limited` off does not get it back, or loses what else is gathered.

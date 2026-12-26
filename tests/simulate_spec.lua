@@ -2026,9 +2026,10 @@ describe("simulation", function()
 			GetMerchantNumItems, GetMerchantItemID = function() return 4 end, function(index) return 97099 + index end
 			C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
 			target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
+			local earlier = #messages
 			visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
 			target.npc, target.npcname = nil, nil
-			local items, said = run.db.found.items, Report(messages[#messages])
+			local items, said = run.db.found.items, #messages > earlier and Report(messages[#messages]) or "nothing"
 			run.seed = realSeed
 			assert(items[97100] and items[97102], "a recipe item was not saved")
 			assert(not items[97101] and not items[97103], "a class spell's book was saved")
