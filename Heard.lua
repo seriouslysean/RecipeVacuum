@@ -462,6 +462,7 @@ local browseWalks = {}
 
 local function ReadBrowseStep(walk, whole)
 	if not browseWalks[walk] then return end -- read whole at the close
+	local started = debugprofilestop()
 	if not walk.results then
 		local page = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
 		local list = page and page.browseResults or C_AuctionHouse.GetBrowseResults()
@@ -474,7 +475,7 @@ local function ReadBrowseStep(walk, whole)
 		end
 		walk.results = list
 	end
-	local started, results = debugprofilestop(), walk.results
+	local results = walk.results
 	while walk.at <= #results do
 		local itemKey = results[walk.at].itemKey
 		if itemKey and itemKey.itemID then NoteSeenItem(itemKey.itemID) end
@@ -496,12 +497,12 @@ local function WalkBrowse(results)
 end
 
 -- Only reads the item ID; never touches the tooltip.
-TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(_, data)
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, ns.toolkit:Timed(ns.module, "item tooltip", function(_, data)
 	local itemID = ns.db and data and data.id
 	if Readable(itemID) then -- a hidden ID errors on a bare test, so Readable asks first
 		NoteSeenItem(itemID)
 	end
-end)
+end))
 
 local handlers = {
 	ITEM_DATA_LOAD_RESULT = function(itemID, loaded)

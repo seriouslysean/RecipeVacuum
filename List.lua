@@ -181,6 +181,7 @@ function ns.RowMixin:OnRowEnter()
 	end
 	GameTooltip:Show()
 end
+ns.RowMixin.OnRowEnter = ns.toolkit:Timed(ns.module, "row tooltip", ns.RowMixin.OnRowEnter)
 
 -- The game builds an item's tooltip again when its data arrives (TOOLTIP_DATA_UPDATE) and drops any line added
 -- after the first build; a post call runs on every build (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua;
@@ -193,6 +194,7 @@ local function AddRowSources(tooltip)
 	ns.AddSourceLines(tooltip, owner.recipe, true)
 	tooltip:Show() -- sizes the tooltip to the added lines
 end
+AddRowSources = ns.toolkit:Timed(ns.module, "row sources", AddRowSources)
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, AddRowSources)
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, AddRowSources)
 
