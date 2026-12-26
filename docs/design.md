@@ -107,7 +107,7 @@ Build on a departure only once approved.
 - Read in slices: at 2 ms Enchanting took 78 frames, and at 4 ms slices reached 6.1 ms (Deck, beta build).
 - Read a recipe's faction and specialization tooltips only when the list would show it. On the Deck, 71619, the client held 259 unlearned Engineering recipes for 113 rows.
 - Read the tooltip facts again after a game update, soon after login: a profession's first open waited for them, 1.95 s for Tailoring against 0.21 to 0.37 s with them kept (Deck, 71619 and 71542).
-- Announce each row drawn on `EventRegistry` as `RecipeVacuum.RowShown`, with the row and the item its recipe makes, or nil. An addon that marks items can draw before the skill-up arrow and make room with `row:LeaveRoom(px)`, which moves the arrow and the name. Nothing changes with no listener.
+- Announce each row drawn on `EventRegistry` as `RecipeVacuum.RowShown`, with the row and the item its recipe makes, or nil. An addon that marks items can draw in the gap left of the skill-up arrow. The row makes no room for it, so nothing in it moves.
 - Refresh rows in place on an equal layout signature: otherwise 22 rows rebuilt every 2 to 30 s with no input (Deck).
 - Never blank a shown list for its own profession: each craft blanked it 0.25 s (Deck, 2026-11-27).
 - Place rows in 4 ms turns behind a transparent list: the prototype froze the window 6 s on 518 rows.

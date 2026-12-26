@@ -219,9 +219,7 @@ function ns.RowMixin:Setup()
 	self.cursorAt = false -- the row's own left, 10 px in
 	self.list.panel.Nav:Prepare(self, self.SkillUps, self.LockedIcon)
 	self.scrollFrame = self.list.scroll
-	self.leftRoom, self.nameRoom, self.nameWidth = 0, 0, 0
 	self.isRow, self.band, self.markCount = true, false, 0 -- false, never nil, where a field has no value
-	self.slotLift = 0
 	self.SkillUps:Hide()
 	self.SkillUps:ClearAllPoints()
 	self.Label:ClearAllPoints()
@@ -230,7 +228,10 @@ function ns.RowMixin:Setup()
 	self.Known = self:CreateTexture(nil, "ARTWORK")
 	self.Known:SetAtlas(KNOWN_ATLAS, false)
 	self.Known:SetSize(SKILL_HEIGHT, SKILL_HEIGHT)
-	self:PlaceSlot()
+	self.SkillUps:SetPoint("LEFT", self, "LEFT", SKILL_X, 0)
+	-- Where the slot's arrow sits (Blizzard_ProfessionsRecipeList.xml, the SkillUps Icon's anchor), from the row and not the
+	-- slot, which an Optimal arrow lifts a pixel and a recycled row keeps.
+	self.Known:SetPoint("RIGHT", self, "LEFT", SKILL_X + SKILL_WIDTH, -1)
 	self.Known:Hide()
 
 	-- Marks stack from the right edge, in display order from the left.
@@ -345,32 +346,6 @@ end
 
 local ROW_SHOWN = "RecipeVacuum.RowShown" -- on EventRegistry: the row, and the item its recipe makes or nil
 
--- A name takes the room its marks, count and what stands left of it leave.
-function ns.RowMixin:FitName()
-	local width = math.min(self.nameRoom - self.leftRoom, self.nameWidth)
-	if self.shownWidth ~= width then
-		self.shownWidth = width
-		self.Label:SetWidth(width)
-	end
-end
-
--- The arrow and the check share the slot, and the name follows it.
-function ns.RowMixin:PlaceSlot()
-	self.SkillUps:SetPoint("LEFT", self, "LEFT", SKILL_X + self.leftRoom, self.slotLift)
-	-- Where the slot's arrow sits (Blizzard_ProfessionsRecipeList.xml, the SkillUps Icon's anchor), from the row and not the
-	-- slot, which an Optimal arrow lifts a pixel and a recycled row keeps.
-	self.Known:SetPoint("RIGHT", self, "LEFT", SKILL_X + SKILL_WIDTH + self.leftRoom, -1)
-end
-
--- For an addon that puts a mark of its own before the arrow: room in px, 0 for none. A row keeps it when it shows another
--- recipe, so the listener sets it at every ROW_SHOWN.
-function ns.RowMixin:LeaveRoom(room)
-	if self.leftRoom == room then return end
-	self.leftRoom = room
-	self:PlaceSlot()
-	self:FitName()
-end
-
 -- What a row shows that does not move it, so a skill rise or a new source needs no rebuild.
 function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	local list = self.list
@@ -409,8 +384,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.SkillUps:SetShown(arrow ~= nil)
 		if arrow then
 			-- Blizzard lifts the Optimal arrow one pixel.
-			self.slotLift = recipeInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Optimal and 1 or 0
-			self:PlaceSlot()
+			self.SkillUps:SetPoint("LEFT", self, "LEFT", SKILL_X, recipeInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Optimal and 1 or 0)
 			self.SkillUps.Icon:SetAtlas(arrow, TextureKitConstants.UseAtlasSize)
 			self.SkillUps.Text:Hide()
 		end
@@ -446,8 +420,11 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		nameWidth = self.Label:GetStringWidth()
 		widths.names[name] = nameWidth
 	end
-	self.nameRoom, self.nameWidth = LABEL_ROOM - marksWidth - countWidth, nameWidth
-	self:FitName()
+	local width = math.min(LABEL_ROOM - marksWidth - countWidth, nameWidth)
+	if self.shownWidth ~= width then
+		self.shownWidth = width
+		self.Label:SetWidth(width)
+	end
 	EventRegistry:TriggerEvent(ROW_SHOWN, self, not isRank and list.craftable.made[recipeInfo.recipeID] or nil)
 end
 ns.RowMixin.ShowRecipe = ns.toolkit:Timed(ns.module, "list row", ns.RowMixin.ShowRecipe)

@@ -4650,46 +4650,30 @@ describe("simulation", function()
 			nav.Sync = sync
 			assert(ok, err)
 		end)
-		-- Fails if a drawn row is not announced with the item it makes, a rank row or a recipe that makes none is announced with
-		-- one, a listener's room does not move the arrow, the check and with them the name, and narrow it, or the room is not given back.
-		it("a drawn row is announced with the item it makes, and leaves room before its arrow when asked", function()
+		-- Fails if a drawn row is not announced with the item it makes, or a rank row or a recipe that makes none is announced
+		-- with one.
+		it("a drawn row is announced with the item it makes", function()
 			local list, trade = pns.panel.List, C_TradeSkillUI
 			local schematic, frame, told = trade.GetRecipeSchematic, nil, {}
 			for _, row in pairs(list.frames) do if row.isRow and row.recipe and not row.recipe.isRank then frame = row end end
-			local recipe, profession, names = frame.recipe, pns.panel.profession, list.textWidths.names
-			local saved = { width = names[recipe.name], label = frame.Label, shown = frame.shownWidth, slot = frame.SkillUps, known = frame.Known }
-			local at, checkAt, wide
-			frame.Label = setmetatable({ SetWidth = function(_, width) wide = width end }, { __index = saved.label })
-			frame.SkillUps = setmetatable({ SetPoint = function(_, _, _, _, x) at = x end }, { __index = saved.slot })
-			frame.Known = setmetatable({ SetPoint = function(_, _, _, _, x) checkAt = x end }, { __index = saved.known })
-			names[recipe.name] = 5000 -- longer than any row
+			local recipe, profession = frame.recipe, pns.panel.profession
 			pns.rowShown = function(event, row, itemID) told[#told + 1] = { event, row, itemID or false } end
 			local ok, err = pcall(function()
 				wipe(list.craftable.needs)
 				trade.GetRecipeSchematic = function() return { outputItemID = 2851, reagentSlotSchematics = {} } end
 				frame:ShowRecipe(recipe, nil, profession)
-				local full = wide
-				frame:LeaveRoom(17)
-				local marked, markedAt, checkedAt = wide, at, checkAt
-				frame:ShowRecipe(recipe, nil, profession)
-				local kept = frame.shownWidth
-				frame:LeaveRoom(0)
-				assert(marked == full - 17 and kept == marked and wide == full and markedAt - at == 17 and checkedAt - checkAt == 17,
-					("%s wide, %s with room, %s drawn again, %s after; moved %s"):format(tostring(full), tostring(marked), tostring(kept), tostring(wide), tostring(markedAt - at)))
 				frame:ShowRecipe({ isRank = true, name = recipe.name, recipeID = recipe.recipeID, band = 1 }, nil, profession)
 				wipe(list.craftable.needs)
 				trade.GetRecipeSchematic = function() return { reagentSlotSchematics = {} } end
 				frame:ShowRecipe(recipe, nil, profession)
-				assert(#told == 4, #told .. " rows announced")
-				for index, want in ipairs({ 2851, 2851, false, false }) do
+				assert(#told == 3, #told .. " rows announced")
+				for index, want in ipairs({ 2851, false, false }) do
 					assert(told[index][1] == "RecipeVacuum.RowShown" and told[index][2] == frame and told[index][3] == want,
 						index .. ": told " .. tostring(told[index][3]))
 				end
 			end)
-			pns.rowShown, trade.GetRecipeSchematic, frame.Label, names[recipe.name] = nil, schematic, saved.label, saved.width
-			frame.SkillUps, frame.Known = saved.slot, saved.known
+			pns.rowShown, trade.GetRecipeSchematic = nil, schematic
 			wipe(list.craftable.needs)
-			frame.shownWidth = saved.shown
 			frame:ShowRecipe(recipe, pns.panel.selected, profession)
 			assert(ok, err)
 		end)
