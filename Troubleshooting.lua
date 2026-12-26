@@ -419,17 +419,15 @@ local function NewVisit(kind)
 	local npcID = select(2, toolkit.GUID(UnitGUID("npc")))
 	return npcID == nil or NewShape(kind, npcID)
 end
-local spellBooks, spellBookRecipes -- the open vendor's class spell books and recipes; nil with no such book
 handlers.MERCHANT_SHOW = function()
-	local recipes, books, byClass, classes = 0, 0, {}, {}
+	local recipes, byClass, classes = 0, {}, {}
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
 		local class = itemID and select(6, C_Item.GetItemInfoInstant(itemID)) or "none"
 		if not byClass[class] then classes[#classes + 1] = class end
 		byClass[class] = (byClass[class] or 0) + 1
-		if IsRecipeItem(itemID) then recipes = recipes + 1 elseif class == Enum.ItemClass.Recipe then books = books + 1 end
+		if IsRecipeItem(itemID) then recipes = recipes + 1 end
 	end
-	spellBooks, spellBookRecipes = books > 0 and books or nil, recipes
 	if NewVisit("vendor") then
 		table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
 		for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
@@ -437,12 +435,6 @@ handlers.MERCHANT_SHOW = function()
 			"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
 	end
 	WatchFound(recipes)
-end
--- The visit's chat line is said as it ends, so this is written then too.
-handlers.MERCHANT_CLOSED = function()
-	if not spellBooks then return end
-	log.working("books vendor closed", "books", spellBooks, "recipes", spellBookRecipes)
-	spellBooks = nil
 end
 -- To tell an NPC that only talks from one that sells, trains or gives quests.
 handlers.GOSSIP_SHOW = function()
@@ -1462,11 +1454,6 @@ ns.toolkit:PictureWhen(ns.module, {
 	{ "rv-zone", "places opened", zone = "first", zone_changed = true },
 	{ "rv-zone-wrong", "places opened", zone = "later" },
 	{ "rv-places2", "places opened" },
-	{ "rv-grimoire", "books vendor closed" },
-	{ "rv-source", "said", line = ns.voice.intake.reportOne },
-	{ "rv-source", "said", line = ns.voice.intake.report },
-	{ "rv-source", "said", line = ns.voice.intakeLocated.reportOne },
-	{ "rv-source", "said", line = ns.voice.intakeLocated.report },
 })
 
 -- The game's own refusal of a move it cannot trust (EnsureIsSecure), logged
