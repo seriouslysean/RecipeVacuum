@@ -690,15 +690,26 @@ describe("simulation", function()
 			a.GetProfessionCaps = function() return { [heldLine] = 75 } end
 		end)
 		teardown(function() a.GetProfessionCaps = caps end)
-		-- Fails if a character without the trainer's profession flips the window's filter for rows that cannot exist, or if that
-		-- visit marks the trainer done for a character who has the profession.
-		it("a trainer of a profession the character lacks reads no learned services until one who has it visits", function()
-			toggles, heldLine = 0, trainerLine + 1
-			visit(1247)
-			local lacking = toggles
-			heldLine = trainerLine
-			visit(1247)
-			assert(lacking == 0 and toggles == 1, ("none without the profession, one with it (%d, %d)"):format(lacking, toggles))
+		-- Fails if a character without the trainer's profession flips the window's filter for rows that cannot exist, if one who
+		-- has it flips it again for a list the first was shown whole (16.6 to 32.2 ms each: Deck, 2026-12-15 to 2026-12-26), or
+		-- if a rank past the next one is lost: kept where the seed places it, else left to that second read.
+		it("a trainer seen whole without the profession is not read again", function()
+			local kept, wrong = services, {}
+			for npcID, case in pairs({ [1247] = { reads = 0 }, [1288] = { reads = 0, spell = 3564, line = 186, cap = 150 }, [1289] = { reads = 1, spell = 4037 } }) do
+				services = { unpack(kept) }
+				if case.spell then services[#services + 1] = { name = "A further rank", type = "unavailable", spell = case.spell } end
+				toggles, heldLine = 0, trainerLine + 1
+				visit(npcID)
+				local lacking = toggles
+				heldLine = trainerLine
+				visit(npcID)
+				if lacking ~= 0 or toggles ~= case.reads then wrong[#wrong + 1] = ("%d: %d without it, %d in all"):format(npcID, lacking, toggles) end
+				local rank = case.line and db.ranks[case.line] and db.ranks[case.line][case.cap]
+				if case.line and not (rank and rank.npcs[npcID]) then wrong[#wrong + 1] = npcID .. ": the further rank is not kept" end
+				if case.line then db.ranks[case.line] = nil end
+			end
+			services = kept
+			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if a service bought just after the learned-service read ends is missed: that update looked like our own.
 		it("a service the trainer lists just after the read is kept in the same visit", function()

@@ -130,7 +130,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 ## Learned reads
 
-- `RecipeVacuumDB.learnedReads[npcID] = true`: a trainer whose whole list was read, learned services too. One with a service type hidden, or a service that gave no name or spell, is read again next session.
+- `RecipeVacuumDB.learnedReads[npcID] = true`: a trainer whose whole list was read, learned services too, or shown to a character without the profession. One with a service type hidden, or a service that gave no name or spell, is read again next session.
 - Never read a finished trainer again: 13 repeat reads found nothing (Deck, 2026-12-21).
 - Local, never sent.
 

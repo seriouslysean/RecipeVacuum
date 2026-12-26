@@ -287,7 +287,15 @@ local function ReadTrainerService(job, index)
 	elseif index == job.stepIndex then
 		Skip(job, "rank step")
 	elseif not category or category == "" then
-		Skip(job, "no category")
+		-- A rank past the next one. Only the seed places it: the caps name the next rank's band alone.
+		local rank = job.professionTrainer and ns.ReadTrainerRank(index)
+		if rank and ns.SeededRank(rank.spell) then
+			ns.SaveTrainerRank(npc.npcID, rank)
+			NoteTrainerVisit(job)
+			job.ranks = job.ranks + 1
+		else
+			Skip(job, "no category")
+		end
 	else
 		local _, skillRank = GetTrainerServiceSkillReq(index)
 		local spellID, tooltipMs = ReadServiceSpell(npc.npcID, name, skillRank, index)
@@ -326,7 +334,7 @@ local function TrainerStep(job)
 		end
 		log.working("trainer list changed", "service", job.index, "of", job.services, "restart", job.restarts)
 		job.services, job.stepIndex = GetNumTrainerServices(), GetTrainerServiceStepIndex()
-		job.index, job.first, job.recipes, job.tooltipMs = 1, 1, 0, 0
+		job.index, job.first, job.recipes, job.ranks, job.tooltipMs = 1, 1, 0, 0, 0
 		wipe(job.skipped)
 	end
 	job.steps = job.steps + 1
@@ -373,11 +381,15 @@ local function TrainerStep(job)
 			if log.WORKING then
 				log.working("trainer scan", "services", job.services, "steps", job.steps, "ms", job.ms,
 					"tooltip_ms", job.tooltipMs or 0, "worst_step_ms", job.worstMs, "close_ms", job.closingMs, "finish_ms", ms,
-					"recipes", job.recipes, "new", job.count, "filters_off", HiddenTypes(), "restarts", job.restarts,
+					"recipes", job.recipes, "ranks", job.ranks, "new", job.count, "filters_off", HiddenTypes(), "restarts", job.restarts,
 					unpack(SkippedPairs(job.skipped)))
 			end
-			QueueLearned(job.npc, job.recipes > 0, job.line, false,
-				ShowsUnlearned() and not (job.skipped["no name yet"] or job.skipped["no spell"]))
+			local whole = ShowsUnlearned() and not (job.skipped["no name yet"] or job.skipped["no spell"])
+			-- Nothing is learned without the profession, so this was the trainer's whole list.
+			if whole and job.recipes > 0 and job.line and not job.skipped["no category"] and not ns.GetProfessionCaps()[job.line] then
+				ns.db.learnedReads[job.npc.npcID] = true
+			end
+			QueueLearned(job.npc, job.recipes > 0, job.line, false, whole)
 		end)
 	end)
 end
@@ -681,7 +693,7 @@ end
 
 function QueueLearned(npc, hadRecipes, line, unproven, whole)
 	if learnedQueued then return end
-	-- No learned row can exist without the profession. Not kept as done, so a character who has it still reads.
+	-- No learned row can exist without the profession.
 	if line and not ns.GetProfessionCaps()[line] then
 		log.working("trainer read skipped", "npc", npc.npcID, "reason", "no_profession", "line", line)
 		return
@@ -731,7 +743,7 @@ local function RecordTrainer()
 	end
 	local job = { npc = npc, professionTrainer = professionTrainer, index = 1, first = 1, services = services,
 		-- A profession rank has no category.
-		stepIndex = GetTrainerServiceStepIndex(), count = 0, recipes = 0, changed = false, steps = 0, ms = 0, worstMs = 0, tooltipMs = 0, closingMs = 0, restarts = 0, skipped = {} }
+		stepIndex = GetTrainerServiceStepIndex(), count = 0, recipes = 0, ranks = 0, changed = false, steps = 0, ms = 0, worstMs = 0, tooltipMs = 0, closingMs = 0, restarts = 0, skipped = {} }
 	trainerJob = job
 	local hidden = HiddenTypes()
 	if hidden ~= "none" then
