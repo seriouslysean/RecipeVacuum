@@ -25,7 +25,7 @@ function ns.NavigationMixin:Init(parent)
 	self.holding, self.stickAt = false, false -- the stick's scroll frame is ours; which of ours it points at
 	self.hints = {} -- [list or details] = the right-stick hint on that scroll bar's thumb
 	self.created = false -- frames were adopted since Blizzard's button list was read
-	self.refreshedAt, self.refreshMs = false, 0
+	self.refreshMs = 0
 	self.toggleAdded = false
 	self.at = false -- the stop the cursor is on, as it last entered one of ours
 	self.arrowFrom = false -- the list stop the cursor left for the arrow: { frame, recipe, band }; a pooled frame may show another row
@@ -573,16 +573,15 @@ function ns.NavigationMixin:Sync()
 	if not NavAvailable() or self:Deferred() then return end
 	self.pending = false
 	-- Blizzard keeps a window's buttons until asked to look again, and only newly made frames are
-	-- missing. At most once a frame: it walks the whole window's frames. The panel's toggle is
+	-- missing. It walks the whole window's frames, so never in a frame that draws the list. The panel's toggle is
 	-- made while the panel may be closed, so this runs before the closed panel's return.
 	if self:ReadDue() and SmartNavigation and SmartNavigation.RefreshButtonGroups then
-		local now = GetTime()
-		if self.refreshedAt == now then
+		local refreshStart = debugprofilestop()
+		if not self.panel.List:OpenBudget(refreshStart) then
 			RunNextFrame(self.RunSync)
 			return
 		end
-		self.refreshedAt, self.created, self.toggleAdded = now, false, false
-		local refreshStart = debugprofilestop()
+		self.created, self.toggleAdded = false, false
 		SmartNavigation:RefreshButtonGroups()
 		self.refreshMs = self.refreshMs + debugprofilestop() - refreshStart
 		ns.toolkit:Time(ns.module, "nav buttons read", refreshStart)

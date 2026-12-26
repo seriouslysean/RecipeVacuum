@@ -774,15 +774,23 @@ function ns.ListMixin:Range()
 	return viewLow, viewHigh, math.max(1, viewLow - WINDOW_BUFFER), math.min(count, viewHigh + WINDOW_BUFFER), offset, view
 end
 
+-- One budget a frame, for a fill, one more queued into it, the spare frames and Blizzard's read of the buttons: added up,
+-- they took 10.3 to 12.0 ms as professions changed (Deck, 71619). Returns whether this frame's was still unopened.
+function ns.ListMixin:OpenBudget(started)
+	local now = GetTime()
+	if self.budgetAt == now then return false end
+	self.budgetAt, self.budgetStart = now, started
+	return true
+end
+
 -- Frames that stay are never reassigned, so the cursor's button keeps showing its recipe.
 function ns.ListMixin:Fill(frameStart)
 	local host, scroll = self.panel, self.scroll
 	if not (self.rows and host:IsShown()) then return end
 	local frames, items, nav = self.frames, self.items, host.Nav
 	local started = debugprofilestop()
-	-- One budget a frame: a queued fill can run in the frame of an update's own.
 	local now = GetTime()
-	if self.budgetAt ~= now then self.budgetAt, self.budgetStart = now, frameStart or started end
+	self:OpenBudget(frameStart or started)
 	local budgetStart = self.budgetStart
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local viewLow, viewHigh, low, high, offset = self:Range()
@@ -874,19 +882,18 @@ function ns.ListMixin:Warm()
 end
 
 function ns.ListMixin:WarmStep()
-	if InCombatLockdown() then
-		self.warming = false -- PLAYER_REGEN_ENABLED asks again
+	-- PLAYER_REGEN_ENABLED asks again, or Finish once the list is drawn.
+	if InCombatLockdown() or not self.finished then
+		self.warming = false
 		return
 	end
-	-- A frame that has already drawn the list makes none. A list that arrives later in the frame still draws: 10.8 ms
-	-- together (Deck, 71619), inside one display frame, and waiting would show the list later.
-	if self.budgetAt == GetTime() then
+	local started, held = debugprofilestop(), {}
+	if not self:OpenBudget(started) then
 		RunNextFrame(self.RunWarmStep)
 		return
 	end
 	local rows, headings = self.rows, self.headings
 	local rowsWanted, headingsWanted = self.rowsWanted, self.headingsWanted
-	local started, held = debugprofilestop(), {}
 	for _, kind in ipairs({ { rows, rowsWanted }, { headings, headingsWanted } }) do
 		local framePool, target = kind[1], kind[2]
 		for _ = 1, target - framePool:GetNumActive() do

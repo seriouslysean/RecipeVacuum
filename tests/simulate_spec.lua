@@ -4969,10 +4969,13 @@ describe("simulation", function()
 			SmartNavigation = saved
 			assert(ok and nav.zone == "outside", "zone " .. tostring(nav.zone) .. ": " .. tostring(err))
 		end)
-		-- Fails if rows are made ahead in a frame that has already drawn the list: the two added up to 10 ms (Deck, 2026-12-24).
-		it("a frame that draws the list makes no rows ahead", function()
+		-- Fails if the list is drawn, rows are made ahead or Blizzard reads the window's buttons in one frame, whichever comes
+		-- first: they added up to 12 ms as professions changed (Deck, 2026-12-25).
+		it("a frame does one of drawing the list, making rows ahead and reading the buttons", function()
 			local list, queued, run = pns.panel.List, {}, RunNextFrame
-			local taken, kept = 0, { list.Take, list.budgetAt, list.warmed, list.rowsWanted, list.headingsWanted }
+			local nav, reads = pns.panel.Nav, 0
+			local navigation = { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
+			local taken, kept = 0, { list.Take, list.budgetAt, list.warmed, list.rowsWanted, list.headingsWanted, list.finished }
 			list.Take = function(...) taken = taken + 1 return kept[1](...) end
 			RunNextFrame = function(fn) queued[#queued + 1] = fn end
 			list.rowsWanted, list.headingsWanted = list.rows:GetNumActive() + list:IdleCount(list.rows) + 1, 0
@@ -4981,11 +4984,24 @@ describe("simulation", function()
 				list:WarmStep()
 				assert(taken == 0 and queued[1] == list.RunWarmStep, "rows made in the frame that drew: " .. taken)
 				list.budgetAt = GetTime() - 1
+				list.finished = false
+				list:WarmStep()
+				assert(taken == 0 and not list.warming, "rows made ahead of a list still being drawn")
+				list.finished = true
 				list:WarmStep()
 				assert(taken > 0, "no row is made in the next frame")
+				SmartNavigation = { RefreshButtonGroups = function() reads = reads + 1 end }
+				SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = function() end, function() end
+				nav.created, list.warmed = true, true
+				nav:Sync()
+				assert(reads == 0 and queued[#queued] == nav.RunSync, "the buttons are read in the frame that made rows")
+				list.budgetAt = GetTime() - 1
+				nav:Sync()
+				assert(reads == 1 and not list:OpenBudget(0), "the read is not made in a free frame, or leaves it free")
 			end)
 			RunNextFrame = run
-			list.Take, list.budgetAt, list.warmed, list.rowsWanted, list.headingsWanted = kept[1], kept[2], kept[3], kept[4], kept[5]
+			SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(navigation, 1, 3)
+			list.Take, list.budgetAt, list.warmed, list.rowsWanted, list.headingsWanted, list.finished = unpack(kept, 1, 6)
 			assert(ok, err)
 		end)
 		-- Fails if the cursor stays on a control the panel hid with itself, in or after a fight, or is taken from a window that
