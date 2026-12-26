@@ -43,6 +43,7 @@
 ### Layout records
 
 - A working build records each named view once a session (`LayoutViews.lua`, `LAYOUT_VIEWS` in `Troubleshooting.lua`): `empty`, `details`, `places`.
+- A working build takes a screenshot at each open step of the test page, by the rows given to `PictureWhen` in `Troubleshooting.lua` (toolkit decision 0150). Take a row out when its step passes.
 - Records land in `RecipeVacuumDB.devLayout`, and `/recipevacuum layout` takes another on demand, replacing the last for that profession and recipe.
 - Compare with `luajit tools/layout-diff.lua <SavedVariables/RecipeVacuum.lua> [view | --list]`: Blizzard, ours and the difference in px, flagged over 1 px.
 - It cannot measure art inside a texture or anything that needs a click.

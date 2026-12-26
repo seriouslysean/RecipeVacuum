@@ -419,15 +419,17 @@ local function NewVisit(kind)
 	local npcID = select(2, toolkit.GUID(UnitGUID("npc")))
 	return npcID == nil or NewShape(kind, npcID)
 end
+local spellBooks, spellBookRecipes -- the open vendor's class spell books and recipes; nil with no such book
 handlers.MERCHANT_SHOW = function()
-	local recipes, byClass, classes = 0, {}, {}
+	local recipes, books, byClass, classes = 0, 0, {}, {}
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
 		local class = itemID and select(6, C_Item.GetItemInfoInstant(itemID)) or "none"
 		if not byClass[class] then classes[#classes + 1] = class end
 		byClass[class] = (byClass[class] or 0) + 1
-		if IsRecipeItem(itemID) then recipes = recipes + 1 end
+		if IsRecipeItem(itemID) then recipes = recipes + 1 elseif class == Enum.ItemClass.Recipe then books = books + 1 end
 	end
+	spellBooks, spellBookRecipes = books > 0 and books or nil, recipes
 	if NewVisit("vendor") then
 		table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
 		for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
@@ -435,6 +437,12 @@ handlers.MERCHANT_SHOW = function()
 			"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
 	end
 	WatchFound(recipes)
+end
+-- The visit's chat line is said as it ends, so this is written then too.
+handlers.MERCHANT_CLOSED = function()
+	if not spellBooks then return end
+	log.working("books vendor closed", "books", spellBooks, "recipes", spellBookRecipes)
+	spellBooks = nil
 end
 -- To tell an NPC that only talks from one that sells, trains or gives quests.
 handlers.GOSSIP_SHOW = function()
@@ -1429,6 +1437,38 @@ local LAYOUT_VIEWS = {
 		return detail and detail.Pins.placeMenu and detail.Pins.placeMenu:IsShown() or false
 	end },
 }
+-- Map Pin's list as it opens: where the player's zone stands in it, and whether the player changed zone since the panel's
+-- first draw.
+local placesOpen, firstMap, zoneChanged = false, nil, false
+hooksecurefunc(ns.PinsMixin, "Update", function(pins)
+	local here = C_Map.GetBestMapForUnit("player")
+	firstMap = firstMap or here
+	zoneChanged = zoneChanged or here ~= nil and here ~= firstMap
+	local was = placesOpen
+	placesOpen = pins.placeMenu and pins.placeMenu:IsShown() or false
+	if was or not placesOpen then return end
+	local places, zone = pins.mapMore.places, "none"
+	for index, place in ipairs(places) do
+		if place.target.mapID == here then zone = index == 1 and "first" or "later" break end
+	end
+	log.working("places opened", "count", #places, "zone", zone, "zone_changed", zoneChanged)
+end)
+
+-- When the toolkit takes a picture, by the test page's step. A step whose proof is off the screen by the time its line is
+-- written has no row: an auto-looted window is gone.
+ns.toolkit:PictureWhen(ns.module, {
+	{ "rv-close", "panel left", to = "toggle", moved = true },
+	{ "rv-close-lost", "panel left", to = "toggle", moved = false },
+	{ "rv-zone", "places opened", zone = "first", zone_changed = true },
+	{ "rv-zone-wrong", "places opened", zone = "later" },
+	{ "rv-places2", "places opened" },
+	{ "rv-grimoire", "books vendor closed" },
+	{ "rv-source", "said", line = ns.voice.intake.reportOne },
+	{ "rv-source", "said", line = ns.voice.intake.report },
+	{ "rv-source", "said", line = ns.voice.intakeLocated.reportOne },
+	{ "rv-source", "said", line = ns.voice.intakeLocated.report },
+})
+
 -- The game's own refusal of a move it cannot trust (EnsureIsSecure), logged
 -- with what the cursor was on, so a Deck run shows whether a move onto one of
 -- the window's frames was refused.
