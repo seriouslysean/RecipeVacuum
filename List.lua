@@ -765,7 +765,7 @@ end
 -- Frames that stay are never reassigned, so the cursor's button keeps showing its recipe.
 function ns.ListMixin:Fill(frameStart)
 	local host, scroll = self.panel, self.scroll
-	if not (self.rows and host:IsShown()) then return end
+	if not (self.rows and host:IsShown()) or host.heldBack then return end -- held back, these are another profession's rows, unseen
 	local frames, items, nav = self.frames, self.items, host.Nav
 	local started = debugprofilestop()
 	local now = GetTime()

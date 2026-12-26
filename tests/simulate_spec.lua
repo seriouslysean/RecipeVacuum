@@ -4754,8 +4754,9 @@ describe("simulation", function()
 			assert(ok, err)
 			assert(not hidden and Builds() == builds, "a list read again after a craft stays shown and refreshes in place")
 		end)
-		-- Fails if a page turned to another profession and back, before the other's list is read, leaves the list invisible.
-		it("a list comes back when the page turns away and back before the other is read", function()
+		-- Fails if a page turned to another profession and back, before the other's list is read or its names load, leaves the
+		-- list invisible, or if the list turned away from still draws rows (4 to 8 ms a frame: Deck, 2026-12-26).
+		it("a list turned away from draws nothing, and comes back when the page does", function()
 			init(300)
 			Flush()
 			local scroll
@@ -4763,19 +4764,30 @@ describe("simulation", function()
 			local listed, alpha = pns.GetListedRecipes, 1
 			local setAlpha, getAlpha = rawget(scroll, "SetAlpha"), rawget(scroll, "GetAlpha")
 			scroll.SetAlpha, scroll.GetAlpha = function(_, value) alpha = value end, function() return alpha end
-			local hidden
+			local list, wrong = pns.panel.List, {}
 			local ok, err = pcall(function()
-				pns.GetListedRecipes = function() end
-				ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 197, professionName = "Tailoring", skillLevel = 40, maxSkillLevel = 75 })
-				Flush()
-				hidden = alpha == 0
-				pns.GetListedRecipes = listed
-				init(300)
-				Flush()
+				for name, unready in pairs({ unread = function() end, ["names loading"] = function(...) return listed(...), false end }) do
+					pns.GetListedRecipes = unready
+					ProfessionsFrame.CraftingPage.Init(ProfessionsFrame.CraftingPage, { professionID = 197, professionName = "Tailoring", skillLevel = 40, maxSkillLevel = 75 })
+					local waited = pns.panel.RunWaited
+					pns.panel.RunWaited = function() end
+					Flush()
+					pns.panel.RunWaited = waited
+					if alpha ~= 0 then wrong[#wrong + 1] = name .. ": still shown" end
+					local index, frame = next(list.frames)
+					list:Release(frame)
+					list:Fill()
+					if list.frames[index] then wrong[#wrong + 1] = name .. ": a row drawn while hidden" end
+					pns.GetListedRecipes = listed
+					init(300)
+					Flush()
+					if alpha ~= 1 then wrong[#wrong + 1] = name .. ": still invisible" end
+					if not list.frames[index] then wrong[#wrong + 1] = name .. ": a row missing" end
+				end
 			end)
 			pns.GetListedRecipes, scroll.SetAlpha, scroll.GetAlpha = listed, setAlpha, getAlpha
 			assert(ok, err)
-			assert(hidden and alpha == 1, "hidden while unread " .. tostring(hidden) .. ", alpha after " .. tostring(alpha))
+			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if a content change blanks a list already shown: the rows are relabelled in place while it stays up.
 		it("a content change keeps the shown list up while it rebuilds", function()
@@ -7349,7 +7361,7 @@ describe("simulation", function()
 			local c, nop = boot(nil), function() end
 			-- The panel's files are not loaded here; the working build hooks their steps at load.
 			c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
-			c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
+			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop }, { ApplyIgnore = nop }
 			load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
 			local saved = c.db
 			saved.devMade, saved.devMadeDone, saved.devTaught, saved.devHover = {}, {}, {}, {}
@@ -7380,7 +7392,7 @@ describe("simulation", function()
 		it("a scan keeps each recipe's faction and specialization, and leaves out what the client did not answer", function()
 			local c, nop = boot(nil), function() end
 			c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
-			c.DetailsMixin, c.PinsMixin = { Fill = nop }, { Update = nop }
+			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop }, { ApplyIgnore = nop }
 			load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
 			local kept = {}
 			for _, name in ipairs({ "ProfessionsFrame", "Professions", "C_TradeSkillUI", "C_TooltipInfo", "C_Timer", "Item" }) do kept[name] = _G[name] end

@@ -155,9 +155,9 @@ end
 function ns.NavigationMixin:ApplyIgnore()
 	local details = self.panel.Details
 	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_ClearIgnoreStatus and details and details.Output) or self:Deferred() then return end
+	local want, started = {}, debugprofilestop()
 	for _, entry in ipairs(self.queued) do self:Prepare(unpack(entry)) end
 	wipe(self.queued)
-	local want, started = {}, debugprofilestop()
 	local keep, anyRow, headings = nil, false, nil
 	local arrow = self.panel.Filters and self.panel.Filters.arrow
 	if self.zone == "outside" and not self.combat then

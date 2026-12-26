@@ -376,6 +376,7 @@ function ns.PanelMixin:HoldBack(reason)
 	local professionID = self.profession.professionID
 	if self.built == professionID or self.heldBack == professionID then return end
 	self.heldBack = professionID
+	self.shownSignature = false -- hidden here, so the same list must draw again
 	self:AskAgain()
 	local list, bar = self.List, self.DiscoveryBar
 	list.scroll:SetAlpha(0)
@@ -522,8 +523,8 @@ function ns.PanelMixin:Update()
 	self.Nav:ForgetFocus(not sameProfession, selected and selected.recipeID == self.lastPick[self.profession.professionID])
 	if not sameProfession then
 		self.built = self.profession.professionID
-		self.heldBack = false
 	end
+	self.heldBack = false
 	stage = debugprofilestop()
 	area:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
 	self.Nav:Unhold()

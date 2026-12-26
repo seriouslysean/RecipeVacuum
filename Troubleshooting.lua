@@ -1446,6 +1446,14 @@ hooksecurefunc(ns.PinsMixin, "Update", function(pins)
 	log.working("places opened", "count", #places, "zone", zone, "zone_changed", zoneChanged)
 end)
 
+-- Its timing reaches 8.3 ms in a session (Deck, 0ce4a4a) and no slow frame names it: each new longest run says where it ran.
+local longestIgnore = 3
+hooksecurefunc(ns.NavigationMixin, "ApplyIgnore", function(nav)
+	if nav.ms <= longestIgnore then return end
+	longestIgnore = nav.ms
+	log.working("nav ignore longest", "ms", nav.ms, "zone", nav.zone, "marked", nav.marked, "combat", nav.combat, "shown", (nav.panel:IsShown()))
+end)
+
 -- When the toolkit takes a picture, by the test page's step. A step whose proof is off the screen by the time its line is
 -- written has no row: an auto-looted window is gone.
 ns.toolkit:PictureWhen(ns.module, {
