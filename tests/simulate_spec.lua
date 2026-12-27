@@ -6555,23 +6555,29 @@ describe("simulation", function()
 				Scroll(1)
 				assert(not (cursor:IsShown() and rawget(cursor, "recipe") and cursor.recipe.recipeID == recipeID), "and goes back once the cursor leaves it")
 			end)
-			-- Fails if a list emptied under the cursor leaves it on a hidden row, where a press picks a recipe no longer listed.
+			-- Fails if a list emptied under the cursor leaves it on a hidden row, where a press picks a recipe no longer listed; or if
+			-- that row answers the press in a fight, while the cursor cannot be moved.
 			it("a list emptied under the cursor puts it on the filter arrow", function()
 				Scroll(0)
-				local realNav, cursor = SmartNavigation, Shown()[2]
+				local realNav, restricted, cursor = SmartNavigation, pns.CombatRestricted, Shown()[2]
 				local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
 				SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = cursor, SetTargetButtonForFrame = function(self, _, button)
 					self.currentButton = button or self.currentButton
 				end }
 				local ok, err = pcall(function()
+					pns.CombatRestricted = function() return true end
 					box:SetText("zzz")
 					box.scripts.OnTextChanged(box, true)
 					Flush()
 					assert(#Shown() == 0, #Shown() .. " rows show")
+					cursor.scripts.OnClick(cursor, "LeftButton")
+					assert(not pns.panel.selected, "a press in a fight picked the hidden row's recipe")
+					pns.CombatRestricted = restricted
+					pns.panel.List:Fill() -- as the fight's end does
 					assert(SmartNavigation.currentButton == pns.panel.Filters.arrow, "the cursor is not on the arrow")
 					assert(not pns.panel.List.orphan, "the row it left is still held")
 				end)
-				SmartNavigation = realNav
+				SmartNavigation, pns.CombatRestricted = realNav, restricted
 				box:SetText("")
 				Reread()
 				assert(ok, err)

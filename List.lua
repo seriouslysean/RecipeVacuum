@@ -156,9 +156,10 @@ end
 -- Names the templates' own mixins do not use (OnEnter, OnClick and Init are theirs).
 ns.RowMixin, ns.HeadingMixin = {}, {}
 
--- Held back, the list is unseen and its frames are another profession's (Panel.lua, HoldBack): they answer nothing.
+-- Unseen frames answer nothing: held back, the list's are another profession's (Panel.lua, HoldBack), and the gamepad can
+-- press one hidden under its cursor, which stays there while a fight lasts.
 local function Unseen(frame)
-	return frame.list.panel.heldBack
+	return frame.list.panel.heldBack or not frame:IsShown()
 end
 
 -- Blizzard's would select a recipe in its own list.
