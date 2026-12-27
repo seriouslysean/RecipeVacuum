@@ -195,6 +195,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Check every field before use. A source with a bad, missing or extra field is refused whole.
 - Refuse a map this client does not have, and a place off the map or with no map.
 - Refuse a recipe or item the client does not know as one. Refuse it alone, and take the rest of its source.
+- Take a trainer's recipe from a saved text at login without that check: the client may not know every recipe yet, and one it never knows is never listed.
 - Take details a held find lacks, and the newer of two that differ. Keep what the newer text leaves out.
 - Take the player read last as the newer. At login that is the player heard from last.
 - A text heard again changes nothing and draws nothing.
