@@ -1076,19 +1076,19 @@ describe("simulation", function()
 		db.found.recipes[9901] = nil
 	end)
 	-- Fails if the secure button over a place in Map Pin's scrolled list takes the mouse beyond the part of the place in view (it is
-	-- UIParent's, so the list's clip does not reach it, and a press below the list would pin a hidden place); if it stays enabled
-	-- with its place wholly out of view, where the gamepad's A would still press it (Blizzard_GamepadSmartNavigation/Utility.lua,
-	-- SmartNavigation_IsCurrentButtonClickable, reads only that and a block mark); or if the cursor stopping on it does not run the
-	-- place's own select, which scrolls the place into view.
+	-- UIParent's, so the list's clip does not reach it, and a press below the list would pin a hidden place); if the gamepad's A,
+	-- which presses past the hit rect, opens the map or pins the place with it wholly out of view; or if the cursor stopping on
+	-- it does not run the place's own select, which scrolls the place into view.
 	it("Map Pin's secure button over a listed place takes the mouse and the gamepad only where the place shows, and passes the cursor's select on", function()
-		local made, insets, selected
+		local made, insets, selected, action, clicks
 		local standIn, combat, openMap = CreateFrame, InCombatLockdown, a.options.openMap
 		-- The secure button: its placing calls do nothing here, and only its hit rect is read.
 		CreateFrame = function()
 			made = setmetatable({}, { __index = function() return function() end end })
 			made.GetEffectiveScale = function() return 1 end
 			made.SetHitRectInsets = function(_, left, right, top, bottom) insets = { left, right, top, bottom } end
-			made.SetEnabled = function(self, enabled) self.enabled = enabled end
+			made.SetAttribute = function(_, key, value) if key == "type" then action = value end end
+			made.SetScript = function(self, name, run) self[name] = run end
 			return made
 		end
 		InCombatLockdown, a.options.openMap = function() return false end, true
@@ -1097,7 +1097,8 @@ describe("simulation", function()
 		local view = { GetTop = function() return 1000 end, GetBottom = function() return 840 end }
 		local control = { scrollFrame = view, top = 1000, IsVisible = function() return true end, HookScript = function() end,
 			GetFrameStrata = function() return "DIALOG" end, GetFrameLevel = function() return 10 end, GetEffectiveScale = function() return 1 end,
-			OnSmartNavSelect = function() selected = true end }
+			OnSmartNavSelect = function() selected = true end, IsEnabled = function() return true end, SetButtonState = function() end,
+			Click = function() clicks = clicks + 1 end }
 		control.GetTop = function(self) return self.top end
 		control.GetBottom = function(self) return self.top - 20 end
 		local ok, err = pcall(function()
@@ -1108,11 +1109,16 @@ describe("simulation", function()
 				{ name = "scrolled out below", top = 700, cut = { 0, 20 }, pressable = false },
 				{ name = "scrolled out above", top = 1100, cut = { 20, 0 }, pressable = false },
 			}) do
-				control.top, insets = case.top, nil
+				control.top, insets, clicks = case.top, nil, 0
 				a.PinShield(control, { mapID = 1429, x = 0.5, y = 0.5 })
 				assert(insets and insets[3] == case.cut[1] and insets[4] == case.cut[2],
 					("%s: hit rect cut %s above, %s below"):format(case.name, tostring(insets and insets[3]), tostring(insets and insets[4])))
-				assert(made.enabled == case.pressable, ("%s: enabled %s"):format(case.name, tostring(made.enabled)))
+				for _, down in ipairs({ true, false }) do
+					made:PreClick("LeftButton", down)
+					made:PostClick("LeftButton", down)
+				end
+				assert((action == "macro") == case.pressable and clicks == (case.pressable and 1 or 0),
+					("%s: A runs the action %s and pins %d times"):format(case.name, tostring(action), clicks))
 			end
 			made.OnSmartNavSelect(made)
 			assert(selected, "the cursor's select on the secure button did not reach the place")
@@ -4364,8 +4370,8 @@ describe("simulation", function()
 			-- once a place, the hop of answering every scrolled frame. Also if it stays at the one-place floor when both places
 			-- in view have their middle on its edges, or on a place the list stops showing while it is open. Once the list closes
 			-- (Escape, or a find that leaves one place or none), fails if the cursor stays on a place's hidden button instead of
-			-- going back to Map Pin, onto its secure button when it has one; and in every row, if a hidden secure button stays
-			-- enabled, where A still presses it (Blizzard_GamepadSmartNavigation/Utility.lua, SmartNavigation_IsCurrentButtonClickable).
+			-- going back to Map Pin, onto its secure button when it has one; and in every row, if a hidden secure button keeps
+			-- its action, which A still runs (Blizzard_GamepadSmartNavigation/SmartNavigation.lua, Click).
 			-- The selection stands in for Blizzard's SetTargetButtonForFrame (SmartNavigation.lua): it deselects, selects and
 			-- runs the new button's OnSmartNavSelect, which scrolls its place into view. The secure buttons are RecipePanel.lua's
 			-- own; the list, its places and Map Pin's controls run OnShow and OnHide as the engine does, which places and hides them.
@@ -4402,18 +4408,13 @@ describe("simulation", function()
 					Patch(frame, "IsVisible", function(self) return self:IsShown() end) -- the stand-in's IsShown reads the parents
 					Patch(frame, "GetEffectiveScale", function() return 1 end)
 				end
-				-- A secure button made here keeps its enabled state, enabled when made, as a Button is.
+				-- A secure button made here keeps its action.
 				local standIn = CreateFrame
 				CreateFrame = function(kind, name, parent, template)
 					local frame = standIn(kind, name, parent, template)
 					if template == "SecureActionButtonTemplate" then
-						-- Its own fields read nil until set, as on a real frame; the stand-in answers every other key.
-						local answer = getmetatable(frame).__index
-						setmetatable(frame, { __index = function(self, key) if key ~= "target" then return answer(self, key) end end })
-						frame.enabled = true
-						frame.SetEnabled = function(self, on) self.enabled = on and true or false end
-						frame.Enable, frame.Disable = function(self) self.enabled = true end, function(self) self.enabled = false end
-						frame.IsEnabled = function(self) return self.enabled end
+						frame.action = false
+						frame.SetAttribute = function(self, key, value) if key == "type" then self.action = value or false end end
 						frame.GetEffectiveScale = function() return 1 end
 					end
 					return frame
@@ -4429,13 +4430,18 @@ describe("simulation", function()
 					screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1
 					Open(1) -- a changed draw places Map Pin's own secure button
 					Open(12)
-					local more, button = pins.mapMore, pins.mapButton
+					local more, button, close = pins.mapMore, pins.mapButton, pns.panel.CloseButton
+					Patch(close, "list", false) -- as below
+					Patch(close, "scrollFrame", false)
 					Engine(menu, pins.sourceButtons)
 					for _, entry in ipairs(pins.sourceButtons) do Engine(entry) end
 					for _, control in ipairs({ more, button }) do
 						Engine(control)
 						Patch(control, "list", false) -- the stand-in answers every key; Map Pin has no list and no scroll frame
 						Patch(control, "scrollFrame", false)
+						local on = true
+						Patch(control, "IsEnabled", function() return on end)
+						Patch(control, "SetEnabled", function(_, want) on = want and true or false end)
 					end
 					local secure = { pns.PinShieldOf(button) }
 					for _, entry in ipairs(pins.sourceButtons) do secure[#secure + 1] = pns.PinShieldOf(entry) end
@@ -4494,7 +4500,7 @@ describe("simulation", function()
 						end
 						assert(moves == case.moves, ("%s: %d moves, not %d"):format(case.name, moves, case.moves))
 						for _, shield in ipairs(secure) do
-							assert(shield:IsShown() or not shield:IsEnabled(), ("%s: A can press the hidden secure button over %s"):format(case.name,
+							assert(shield:IsShown() or not shield.action, ("%s: A can press the hidden secure button over %s"):format(case.name,
 								shield.control == button and "Map Pin" or shield.control:GetText()))
 						end
 					end
@@ -5093,35 +5099,86 @@ describe("simulation", function()
 			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if a fight leaves the cursor on Map Pin's secure button, hidden with no place, where the next press lands at the
-		-- window's top left, or if the fight's end leaves it on Map Pin, where A pins the place and opens no map.
-		it("a fight moves the cursor from Map Pin's secure button to Map Pin, and back once it ends", function()
-			local panel, nav = pns.panel, SmartNavigation
-			local button = panel.Details.Pins.mapButton
-			local shield = { control = button }
-			local kept = { pns.PinShieldOf, pns.PinNavFrame, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState }
-			pns.PinShieldOf = function(control) return control == button and shield or nil end
-			pns.PinNavFrame = function(control) return control == button and shield or control end
-			C_RestrictedActions = { IsAddOnRestrictionActive = function() return false end }
+		-- window's top left, or if the fight's end leaves it on Map Pin, where A pins the place and opens no map; if a button
+		-- turns off or on under the cursor, where Blizzard makes the window's bindings again in our run (SmartNavigation.lua,
+		-- TrackButtonEnabledState); or if the cursor or the secure button is moved once the fight's limits hold. The game says
+		-- nothing of which of the fight's two events comes first, so both orders run.
+		it("a fight moves the cursor from Map Pin's secure button to Map Pin and back, and turns no button off or on under it", function()
+			local panel, pins = pns.panel, pns.panel.Details.Pins
+			local button, more = pins.mapButton, pins.mapMore
+			local names = { "PinShield", "PinNavFrame", "PinShieldOf", "HidePinShields", "RestorePinShields" }
+			local kept = { SmartNavigation, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState, InCombatLockdown, SLASH_MAPPIN1,
+				pns.options.openMap, button.canPin }
+			local keptPins, secureNS = {}, setmetatable({}, { __index = pns })
+			load("RecipePanel.lua", secureNS) -- its own secure buttons, through a table that reads the rest from the panel's namespace
+			for _, name in ipairs(names) do keptPins[name], pns[name] = pns[name], secureNS[name] end
+			local lockdown, restricted, wrong = false, false, {}
+			local where
+			local function Wrong(what) wrong[#wrong + 1] = where .. ": " .. what end
+			InCombatLockdown = function() return lockdown end
+			C_RestrictedActions = { IsAddOnRestrictionActive = function() return restricted end }
 			Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = { Combat = 0 }, { Inactive = 0, Activating = 1, Active = 2 }
-			button.IsVisible = function() return true end
-			local function State(state)
+			SLASH_MAPPIN1, pns.options.openMap, button.canPin = "/mappin", true, true
+			local function Send(...)
 				for _, frame in ipairs(made) do
 					local scripts = rawget(frame, "scripts")
-					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "ADDON_RESTRICTION_STATE_CHANGED", 0, state) end
+					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, ...) end
 				end
 			end
-			SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = shield,
-				SetTargetButtonForFrame = function(game, _, to) game.currentButton = to or game.currentButton end }
+			-- Each limit holds from the end of the event that starts it, and is over before the one that ends it.
+			local starts = { function() Send("ADDON_RESTRICTION_STATE_CHANGED", 0, 1); restricted = true end,
+				function() Send("PLAYER_REGEN_DISABLED"); lockdown = true end }
+			local ends = { function() restricted = false; Send("ADDON_RESTRICTION_STATE_CHANGED", 0, 0) end,
+				function() lockdown = false; Send("PLAYER_REGEN_ENABLED") end }
+			pns.PinShield(button, { mapID = 1429, x = 0.5, y = 0.5 })
+			local shield = pns.PinShieldOf(button)
+			local patched = { button, more, shield }
+			local scrollFrame, list = rawget(button, "scrollFrame"), rawget(button, "list")
+			button.scrollFrame, button.list = false, false -- the stand-in answers every key; Map Pin has neither
+			for _, frame in ipairs(patched) do
+				local on = true
+				frame.IsEnabled = function() return on end
+				frame.SetEnabled = function(self, want)
+					want = want and true or false
+					if want ~= on and SmartNavigation.currentButton == self then Wrong(want and "turned on under the cursor" or "turned off under the cursor") end
+					on = want
+				end
+				frame.Enable, frame.Disable = function(self) self:SetEnabled(true) end, function(self) self:SetEnabled(false) end
+			end
+			button.IsVisible = function() return true end
 			local ok, err = pcall(function()
-				State(1)
-				assert(SmartNavigation.currentButton == button, "the fight leaves the cursor on the secure button")
-				State(0)
-				assert(SmartNavigation.currentButton == shield, "the fight's end leaves the cursor on Map Pin")
+				for _, case in ipairs({
+					{ name = "Map Pin's secure button", target = { mapID = 1429, x = 0.5, y = 0.5 }, from = shield, fights = button },
+					{ name = "Map Pin with no secure button", from = button, fights = button },
+					{ name = "Map Pin's list button", from = more, fights = more },
+				}) do
+					for order = 1, 2 do
+						where = ("%s, order %d"):format(case.name, order)
+						pns.PinShield(button, case.target)
+						SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = case.from,
+							SetTargetButtonForFrame = function(game, _, to)
+								if lockdown or restricted then Wrong("the cursor moved in the fight") end
+								game.currentButton = to or game.currentButton
+							end }
+						starts[order]()
+						starts[3 - order]()
+						if SmartNavigation.currentButton ~= case.fights then Wrong("the fight has the cursor elsewhere") end
+						if button:IsEnabled() or more:IsEnabled() or shield:IsShown() then Wrong("a fight leaves Map Pin on") end
+						ends[order]()
+						ends[3 - order]()
+						if SmartNavigation.currentButton ~= case.from then Wrong("the fight's end has the cursor elsewhere") end
+						if not (button:IsEnabled() and more:IsEnabled()) then Wrong("the fight's end leaves Map Pin off") end
+					end
+				end
 			end)
-			button.IsVisible, SmartNavigation = nil, nav
-			pns.PinShieldOf, pns.PinNavFrame, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = kept[1], kept[2], kept[3], kept[4], kept[5]
+			for _, frame in ipairs(patched) do frame.IsEnabled, frame.SetEnabled, frame.Enable, frame.Disable = nil, nil, nil, nil end
+			button.IsVisible, button.canPin, button.scrollFrame, button.list = nil, kept[8], scrollFrame, list
+			for _, name in ipairs(names) do pns[name] = keptPins[name] end
+			SmartNavigation, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState, InCombatLockdown, SLASH_MAPPIN1,
+				pns.options.openMap = unpack(kept, 1, 7)
 			Flush()
 			assert(ok, err)
+			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into

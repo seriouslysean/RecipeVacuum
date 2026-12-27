@@ -337,6 +337,16 @@ function ns.NavigationMixin:LeavePinShield()
 	if button and button:IsVisible() and SmartNavigation and SmartNavigation.currentButton == ns.PinShieldOf(button) then ns.Retarget(button) end
 end
 
+-- When the button under the cursor turns on or off, Blizzard makes the window's button prompts and their bindings again in
+-- the run that turned it (SmartNavigation.lua, TrackButtonEnabledState; PromptedBindingFooter.lua, RefreshBindingGroup):
+-- turned by us they would be an addon's bindings (docs/design.md, "Gamepad"). So the cursor steps to the close button and back.
+function ns.NavigationMixin:Turn(button, on)
+	if button:IsEnabled() == on then return end
+	local under = SmartNavigation and SmartNavigation.currentButton == button and ns.Retarget(self.panel.CloseButton)
+	button:SetEnabled(on)
+	if under then ns.Retarget(button) end
+end
+
 function ns.NavigationMixin:CursorAfterCombat()
 	self:ReturnToToggle()
 	local button = self.panel.Details.Pins.mapButton

@@ -718,7 +718,7 @@ ns.ListMixin.Place = ns.toolkit:Timed(ns.module, "list place", ns.ListMixin.Plac
 -- While an open list holds the cursor (ns.MakeDropList), only its own stops take it.
 function ns.Retarget(target)
 	local info = SmartNavigation and SmartNavigation.activeInfo
-	if not (info and target) or InCombatLockdown() then return false end
+	if not (info and target) or ns.CombatRestricted() then return false end
 	local list = ns.FocusedDropList()
 	if list and not ns.InDropList(list, target) then return false end
 	if SmartNavigation.currentButton ~= target then

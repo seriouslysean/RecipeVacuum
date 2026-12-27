@@ -610,12 +610,12 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	local several = #data.places > 1
 	button:SetShown(not several)
 	button.canPin = #data.places > 0
-	button:SetEnabled(button.canPin and not self.combat)
+	self.panel.Nav:Turn(button, button.canPin and not self.combat)
 	button.sources = data.sources
 	button.single = #data.places == 1 and data.places[1] or false
 	ns.PinShield(button, button:IsShown() and button.single and button.single.target or nil)
 	more:SetShown(several)
-	more:SetEnabled(not self.combat)
+	self.panel.Nav:Turn(more, not self.combat)
 	more.sources = data.sources
 	more.places = data.places
 
@@ -627,15 +627,15 @@ ns.PinsMixin.Fill = ns.toolkit:Timed(ns.module, "details map", ns.PinsMixin.Fill
 -- was refused, for the line said once.
 function ns.PinsMixin:Lock()
 	self.combat = true
-	if self.mapButton then self.mapButton:Disable() end
-	if self.mapMore then self.mapMore:Disable() end
+	if self.mapButton then self.panel.Nav:Turn(self.mapButton, false) end
+	if self.mapMore then self.panel.Nav:Turn(self.mapMore, false) end
 	return (self.mapButton and self.mapButton:IsVisible() and self.mapButton.canPin) or (self.mapMore and self.mapMore:IsVisible())
 end
 
 function ns.PinsMixin:Unlock()
 	self.combat = false
-	if self.mapButton then self.mapButton:SetEnabled(self.mapButton.canPin) end
-	if self.mapMore then self.mapMore:Enable() end
+	if self.mapButton then self.panel.Nav:Turn(self.mapButton, self.mapButton.canPin) end
+	if self.mapMore then self.panel.Nav:Turn(self.mapMore, true) end
 end
 
 ns.DetailsMixin = {}
