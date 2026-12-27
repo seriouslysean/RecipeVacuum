@@ -633,7 +633,8 @@ function ns.PinsMixin:Lock()
 end
 
 function ns.PinsMixin:Unlock()
-	self.combat = false
+	self.combat = false -- before the cursor's step back, which shows Map Pin's tooltip
+	self.panel.Nav:CursorAfterCombat()
 	if self.mapButton then self.panel.Nav:Turn(self.mapButton, self.mapButton.canPin) end
 	if self.mapMore then self.panel.Nav:Turn(self.mapMore, true) end
 end

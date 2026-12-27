@@ -34,9 +34,9 @@ function ns.NavigationMixin:Init(parent)
 	self.Left = ns.toolkit:Coalesce(ns.module, function() self:Evaluate() end, nil, "nav evaluate") -- a stop lost the cursor
 end
 
--- Nothing navigation-related is set or cleared in combat; a change waits for PLAYER_REGEN_ENABLED.
+-- Nothing navigation-related is set or cleared in combat; a change waits until the fight is over.
 function ns.NavigationMixin:Deferred()
-	if not InCombatLockdown() then return false end
+	if not ns.CombatRestricted() then return false end
 	self.pending = true
 	return true
 end
@@ -117,7 +117,7 @@ function ns.NavigationMixin:NoteListFocus(frame)
 	self.lastFocused = frame.index
 	if frame.recipe then self.rowFocused = true end
 	local back = self:BackFrame()
-	if back and self.panel.Details:IsShown() and NavAvailable() and not InCombatLockdown() then self:PointBack(back) end
+	if back and self.panel.Details:IsShown() and NavAvailable() and not ns.CombatRestricted() then self:PointBack(back) end
 end
 
 -- A new profession's list enters on a heading unless its recipe is the player's own pick, restored.

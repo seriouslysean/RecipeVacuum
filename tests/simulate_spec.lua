@@ -5101,14 +5101,17 @@ describe("simulation", function()
 		-- Fails if a fight leaves the cursor on Map Pin's secure button, hidden with no place, where the next press lands at the
 		-- window's top left, or if the fight's end leaves it on Map Pin, where A pins the place and opens no map; if a button
 		-- turns off or on under the cursor, where Blizzard makes the window's bindings again in our run (SmartNavigation.lua,
-		-- TrackButtonEnabledState); or if the cursor or the secure button is moved once the fight's limits hold. The game says
-		-- nothing of which of the fight's two events comes first, so both orders run.
+		-- TrackButtonEnabledState); if the cursor, the secure button or a jump is moved while one of the fight's two limits
+		-- holds, or a jump is left set through it; if the secure button comes back with no action; or if the cursor's step back
+		-- shows Map Pin's tooltip with its "not in combat" line. The game says nothing of which limit starts or ends first, so
+		-- every order runs.
 		it("a fight moves the cursor from Map Pin's secure button to Map Pin and back, and turns no button off or on under it", function()
 			local panel, pins = pns.panel, pns.panel.Details.Pins
 			local button, more = pins.mapButton, pins.mapMore
 			local names = { "PinShield", "PinNavFrame", "PinShieldOf", "HidePinShields", "RestorePinShields" }
 			local kept = { SmartNavigation, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState, InCombatLockdown, SLASH_MAPPIN1,
-				pns.options.openMap, button.canPin }
+				pns.options.openMap, button.canPin, SMART_NAV_INPUT_DIRECTION, SmartNavigation_AddJumpNavigationOverride,
+				SmartNavigation_ClearJumpNavigationOverridesInDirection }
 			local keptPins, secureNS = {}, setmetatable({}, { __index = pns })
 			load("RecipePanel.lua", secureNS) -- its own secure buttons, through a table that reads the rest from the panel's namespace
 			for _, name in ipairs(names) do keptPins[name], pns[name] = pns[name], secureNS[name] end
@@ -5122,8 +5125,24 @@ describe("simulation", function()
 			local function Send(...)
 				for _, frame in ipairs(made) do
 					local scripts = rawget(frame, "scripts")
-					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, ...) end
+					if scripts and scripts.OnEvent then scripts.OnEvent(frame, ...) end
 				end
+			end
+			local jumps = {} -- [frame] = { [direction] = target }, as Blizzard keeps them
+			local function Jumps()
+				local held = 0
+				for _, directions in pairs(jumps) do for _ in pairs(directions) do held = held + 1 end end
+				return held
+			end
+			SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+			SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to)
+				if lockdown or restricted then return Wrong("a jump set in the fight") end
+				jumps[frame] = jumps[frame] or {}
+				jumps[frame][direction] = to
+			end
+			SmartNavigation_ClearJumpNavigationOverridesInDirection = function(frame, direction)
+				if lockdown or restricted then return Wrong("a jump cleared in the fight") end
+				if jumps[frame] then jumps[frame][direction] = nil end
 			end
 			-- Each limit holds from the end of the event that starts it, and is over before the one that ends it.
 			local starts = { function() Send("ADDON_RESTRICTION_STATE_CHANGED", 0, 1); restricted = true end,
@@ -5146,36 +5165,56 @@ describe("simulation", function()
 				frame.Enable, frame.Disable = function(self) self:SetEnabled(true) end, function(self) self:SetEnabled(false) end
 			end
 			button.IsVisible = function() return true end
+			local action
+			for _, call in ipairs({ "Hide", "Show", "ClearAllPoints", "SetAllPoints", "SetAttribute" }) do
+				local own = shield[call]
+				shield[call] = function(self, key, value)
+					if lockdown then Wrong(call .. " on the secure button in the lockdown") end
+					if call == "SetAttribute" and key == "type" then action = value end
+					return own(self, key, value)
+				end
+			end
 			local ok, err = pcall(function()
 				for _, case in ipairs({
 					{ name = "Map Pin's secure button", target = { mapID = 1429, x = 0.5, y = 0.5 }, from = shield, fights = button },
 					{ name = "Map Pin with no secure button", from = button, fights = button },
 					{ name = "Map Pin's list button", from = more, fights = more },
 				}) do
-					for order = 1, 2 do
-						where = ("%s, order %d"):format(case.name, order)
+					for order = 0, 3 do
+						local starting, ending = order % 2 + 1, math.floor(order / 2) + 1
+						where = ("%s, starts %d, ends %d"):format(case.name, starting, ending)
 						pns.PinShield(button, case.target)
 						SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = case.from,
 							SetTargetButtonForFrame = function(game, _, to)
 								if lockdown or restricted then Wrong("the cursor moved in the fight") end
+								if to == shield and pins.combat then Wrong("Map Pin's tooltip still says not in combat") end
 								game.currentButton = to or game.currentButton
 							end }
-						starts[order]()
-						starts[3 - order]()
+						panel.Nav:Clear()
+						panel.Nav:Sync()
+						local set = Jumps()
+						starts[starting]()
+						starts[3 - starting]()
 						if SmartNavigation.currentButton ~= case.fights then Wrong("the fight has the cursor elsewhere") end
-						if button:IsEnabled() or more:IsEnabled() or shield:IsShown() then Wrong("a fight leaves Map Pin on") end
-						ends[order]()
-						ends[3 - order]()
+						if button:IsEnabled() or more:IsEnabled() or shield:IsShown() or action then Wrong("a fight leaves Map Pin on") end
+						if set == 0 or Jumps() ~= 0 then Wrong(("%d of %d jumps left in the fight"):format(Jumps(), set)) end
+						ends[ending]()
+						ends[3 - ending]()
 						if SmartNavigation.currentButton ~= case.from then Wrong("the fight's end has the cursor elsewhere") end
 						if not (button:IsEnabled() and more:IsEnabled()) then Wrong("the fight's end leaves Map Pin off") end
+						if (action == "macro") ~= (case.target ~= nil) then Wrong("the secure button's action is " .. tostring(action)) end
+						if Jumps() ~= set then Wrong(("%d of %d jumps back after the fight"):format(Jumps(), set)) end
 					end
 				end
 			end)
+			panel.Nav:Clear() -- while the stand-ins answer
+			for _, call in ipairs({ "Hide", "Show", "ClearAllPoints", "SetAllPoints", "SetAttribute" }) do shield[call] = nil end
 			for _, frame in ipairs(patched) do frame.IsEnabled, frame.SetEnabled, frame.Enable, frame.Disable = nil, nil, nil, nil end
 			button.IsVisible, button.canPin, button.scrollFrame, button.list = nil, kept[8], scrollFrame, list
 			for _, name in ipairs(names) do pns[name] = keptPins[name] end
 			SmartNavigation, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState, InCombatLockdown, SLASH_MAPPIN1,
 				pns.options.openMap = unpack(kept, 1, 7)
+			SMART_NAV_INPUT_DIRECTION, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(kept, 9, 11)
 			Flush()
 			assert(ok, err)
 			assert(#wrong == 0, table.concat(wrong, "; "))
