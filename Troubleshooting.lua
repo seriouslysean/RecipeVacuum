@@ -1429,24 +1429,6 @@ local LAYOUT_VIEWS = {
 		return detail and detail.Pins.placeMenu and detail.Pins.placeMenu:IsShown() or false
 	end },
 }
--- Map Pin's list as it opens: where the player's zone stands in it, and whether the player changed zone since the panel's
--- first draw.
-local placesOpen, firstMap, zoneChanged = false, nil, false
-hooksecurefunc(ns.PinsMixin, "Update", function(pins)
-	local here = C_Map.GetBestMapForUnit("player")
-	firstMap = firstMap or here
-	zoneChanged = zoneChanged or here ~= nil and here ~= firstMap
-	local was = placesOpen
-	placesOpen = pins.placeMenu and pins.placeMenu:IsShown() or false
-	if was or not placesOpen then return end
-	local places, zone = pins.mapMore.places, "none"
-	for index, place in ipairs(places) do
-		if place.target.mapID == here then zone = index == 1 and "first" or "later" break end
-	end
-	log.working("places opened", "count", #places, "zone", zone, "zone_changed", zoneChanged)
-end)
-hooksecurefunc(ns.PinsMixin, "Dismiss", function() placesOpen = false end) -- hides the list with the panel, without Update
-
 -- Its timing reaches 8.3 ms in a session (Deck, 0ce4a4a) and no slow frame names it: each new longest run says where it ran.
 local longestIgnore = 3
 hooksecurefunc(ns.NavigationMixin, "ApplyIgnore", function(nav)
@@ -1460,9 +1442,6 @@ end)
 ns.toolkit:PictureWhen(ns.module, {
 	{ "rv-close", "panel left", to = "toggle", moved = true },
 	{ "rv-close-lost", "panel left", to = "toggle", moved = false },
-	{ "rv-zone", "places opened", zone = "first", zone_changed = true },
-	{ "rv-zone-wrong", "places opened", zone = "later" },
-	{ "rv-places2", "places opened" },
 })
 
 -- The game's own refusal of a move it cannot trust (EnsureIsSecure), logged

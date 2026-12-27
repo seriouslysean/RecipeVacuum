@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.0-beta.11 (2026-12-27)
+
+### Changed
+
+- You and your friends all need this version to share finds. It can't swap finds with beta 10 or older
+- The finds your friends shared with you are cleared once. They come back when you're online with friends who have this version too. Your own finds stay
+- If the last version you played with is older than beta 9, your own finds start over. To keep them, log in once with beta 10 before you install this one
+- All your characters now share the same options. The first one you log in with after updating sets them for the rest
+- A recipe that asks for a reputation you don't have yet now counts as Unavailable, and its details say which one
+
+### Added
+
+- Keep one character's options its own, with Character Specific Settings in Options
+- When a recipe has several places, Map Pin's list now shows the city or zone of each, so you can pick one near you
+- A recipe's tooltip now says Limited stock under a vendor who only carries a few, so you know it may be sold out
+
+### Fixed
+
+- After a game update, the recipe list could take about two seconds to show the first time you opened a profession. That work now happens shortly after you log in
+- After a long auction house search, the game could stutter each time you bought or looked at an item. Now it does so less
+- If you only saw a quest when you handed it in, its recipe could show as the other faction's, and friends got no place for it. Both are now right
+- If a trainer's list changed just after you opened it, a recipe could be missed. It's now recorded
+- A recipe you saw for the first time just before logging out could be forgotten. It's now kept
+- Spell books, like a warlock's grimoires, no longer count as recipes
+
 ## v0.1.0-beta.10 (2026-12-19)
 
 ### Added

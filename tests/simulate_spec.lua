@@ -7387,7 +7387,7 @@ describe("simulation", function()
 			local c, nop = boot(nil), function() end
 			-- The panel's files are not loaded here; the working build hooks their steps at load.
 			c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
-			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop, Dismiss = nop }, { ApplyIgnore = nop }
+			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop }, { ApplyIgnore = nop }
 			load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
 			local saved = c.db
 			saved.devMade, saved.devMadeDone, saved.devTaught, saved.devHover = {}, {}, {}, {}
@@ -7418,7 +7418,7 @@ describe("simulation", function()
 		it("a scan keeps each recipe's faction and specialization, and leaves out what the client did not answer", function()
 			local c, nop = boot(nil), function() end
 			c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
-			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop, Dismiss = nop }, { ApplyIgnore = nop }
+			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop }, { ApplyIgnore = nop }
 			load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
 			local kept = {}
 			for _, name in ipairs({ "ProfessionsFrame", "Professions", "C_TradeSkillUI", "C_TooltipInfo", "C_Timer", "Item" }) do kept[name] = _G[name] end
