@@ -78,7 +78,8 @@ Build on a departure only once approved.
 - Make the panel a `PortraitFrameTemplate` child of `ProfessionsFrame`: the Gamepad UI treats it as part of the window.
 - Use the window's sizes, such as its 304 px list column (`Camelot/Blizzard_ProfessionsCrafting.lua`, `RecipeList:SetWidth(304)`).
 - Show it only with the crafting page, on its `Init` and `OnShow`: it showed beside the overview, then went missing after tab switches (Deck, 2026-11-29).
-- Always show a ready list, saying why when empty: hiding it left the cursor on nothing (Deck, beta build).
+- Always show a ready list, saying why when empty: hiding it left the cursor on nothing (Deck, beta build). Move the cursor to the filter arrow when the row or heading under it goes with the list: Blizzard's press skips only a disabled button, never a hidden one (`Blizzard_GamepadSmartNavigation/Utility.lua:215`).
+- Answer no press or hover while another profession's list is held back: its rows are unseen, and still there.
 - Show the template's close button with an `onCloseCallback` that returns false, as the window's output log does (`ScrollingFlatPanel.lua`): `HideUIPanel` never runs.
 - Keep the panel closed for the character once closed, and read no list while closed.
 - Bring a closed panel back by the toggle alone: it shows with the crafting page, so it is there whenever the panel can be.

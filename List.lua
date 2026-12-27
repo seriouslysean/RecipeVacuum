@@ -156,9 +156,14 @@ end
 -- Names the templates' own mixins do not use (OnEnter, OnClick and Init are theirs).
 ns.RowMixin, ns.HeadingMixin = {}, {}
 
+-- Held back, the list is unseen and its frames are another profession's (Panel.lua, HoldBack): they answer nothing.
+local function Unseen(frame)
+	return frame.list.panel.heldBack
+end
+
 -- Blizzard's would select a recipe in its own list.
 function ns.RowMixin:OnRowEnter()
-	if not self.recipe then return end
+	if not self.recipe or Unseen(self) then return end
 	self.Label:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	self.Count:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	for slot = 1, self.markCount do
@@ -212,7 +217,7 @@ end
 
 -- A menu would taint (docs/design.md, "Gamepad").
 function ns.RowMixin:OnRowClick(button)
-	if not self.recipe or button == "RightButton" then return end
+	if not self.recipe or button == "RightButton" or Unseen(self) then return end
 	self.list.panel.Nav:NoteListFocus(self)
 	PlaySound(SOUNDKIT.UI_90_BLACKSMITHING_TREEITEMCLICK)
 	self.list.panel:SelectRecipe(self.recipe)
@@ -261,6 +266,7 @@ local function InitRow(row)
 end
 
 function ns.HeadingMixin:OnHeadingClick()
+	if Unseen(self) then return end
 	local list = self.list
 	list.panel.Nav:NoteListFocus(self)
 	local key = list:BandKey(self.band)
@@ -824,6 +830,11 @@ function ns.ListMixin:Fill(frameStart)
 		local moved = ns.Retarget(frames[want])
 		if moved then self.wantCursor = false end
 		log.working("cursor kept", "index", want, "moved", moved)
+	end
+	-- An emptied list has no item to return to: the cursor goes to the arrow, whose boxes can fill the list again.
+	if #items == 0 and self.orphan and self.orphan == cursor then
+		local moved = ns.Retarget(host.Filters.arrow)
+		log.working("cursor kept", "index", 0, "moved", moved)
 	end
 	if self.orphan and not self.wantCursor and self.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then self:DropOrphan() end
 	local placeMs = debugprofilestop() - started

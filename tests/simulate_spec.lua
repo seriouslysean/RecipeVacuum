@@ -4817,7 +4817,8 @@ describe("simulation", function()
 			assert(not hidden and Builds() == builds, "a list read again after a craft stays shown and refreshes in place")
 		end)
 		-- Fails if a page turned to another profession and back, before the other's list is read or its names load, leaves the
-		-- list invisible, or if the list turned away from still draws rows (4 to 8 ms a frame: Deck, 2026-12-26).
+		-- list invisible, or if the list turned away from still draws rows (4 to 8 ms a frame: Deck, 2026-12-26) or answers a press
+		-- or a hover on them, unseen as they are.
 		it("a list turned away from draws nothing, and comes back when the page does", function()
 			init(300)
 			Flush()
@@ -4826,7 +4827,7 @@ describe("simulation", function()
 			local listed, alpha = pns.GetListedRecipes, 1
 			local setAlpha, getAlpha = rawget(scroll, "SetAlpha"), rawget(scroll, "GetAlpha")
 			scroll.SetAlpha, scroll.GetAlpha = function(_, value) alpha = value end, function() return alpha end
-			local list, wrong = pns.panel.List, {}
+			local list, tooltip, wrong = pns.panel.List, pns.OwnTooltip, {}
 			local ok, err = pcall(function()
 				for name, unready in pairs({ unread = function() end, ["names loading"] = function(...) return listed(...), false end }) do
 					pns.GetListedRecipes = unready
@@ -4840,6 +4841,15 @@ describe("simulation", function()
 					list:Release(frame)
 					list:Fill()
 					if list.frames[index] then wrong[#wrong + 1] = name .. ": a row drawn while hidden" end
+					local tips = 0
+					pns.OwnTooltip = function() tips = tips + 1 end
+					for _, shown in pairs(list.frames) do
+						if shown.isRow then shown.scripts.OnEnter(shown) end
+						shown.scripts.OnClick(shown, "LeftButton")
+					end
+					pns.OwnTooltip = tooltip
+					if tips > 0 then wrong[#wrong + 1] = name .. ": a hidden row's tooltip" end
+					if pns.panel.selected or next(list.toggled) then wrong[#wrong + 1] = name .. ": a hidden row or heading took a press" end
 					pns.GetListedRecipes = listed
 					init(300)
 					Flush()
@@ -4847,7 +4857,7 @@ describe("simulation", function()
 					if not list.frames[index] then wrong[#wrong + 1] = name .. ": a row missing" end
 				end
 			end)
-			pns.GetListedRecipes, scroll.SetAlpha, scroll.GetAlpha = listed, setAlpha, getAlpha
+			pns.GetListedRecipes, scroll.SetAlpha, scroll.GetAlpha, pns.OwnTooltip, list.toggled = listed, setAlpha, getAlpha, tooltip, {}
 			assert(ok, err)
 			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
@@ -6544,6 +6554,27 @@ describe("simulation", function()
 				Scroll(0)
 				Scroll(1)
 				assert(not (cursor:IsShown() and rawget(cursor, "recipe") and cursor.recipe.recipeID == recipeID), "and goes back once the cursor leaves it")
+			end)
+			-- Fails if a list emptied under the cursor leaves it on a hidden row, where a press picks a recipe no longer listed.
+			it("a list emptied under the cursor puts it on the filter arrow", function()
+				Scroll(0)
+				local realNav, cursor = SmartNavigation, Shown()[2]
+				local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+				SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = cursor, SetTargetButtonForFrame = function(self, _, button)
+					self.currentButton = button or self.currentButton
+				end }
+				local ok, err = pcall(function()
+					box:SetText("zzz")
+					box.scripts.OnTextChanged(box, true)
+					Flush()
+					assert(#Shown() == 0, #Shown() .. " rows show")
+					assert(SmartNavigation.currentButton == pns.panel.Filters.arrow, "the cursor is not on the arrow")
+					assert(not pns.panel.List.orphan, "the row it left is still held")
+				end)
+				SmartNavigation = realNav
+				box:SetText("")
+				Reread()
+				assert(ok, err)
 			end)
 			-- Fails if opening or closing a band hands the cursor to another frame: the window then binds its whole button footer
 			-- again, 4.1 to 4.4 ms of a 14 to 15 ms frame (Deck, 71346).
