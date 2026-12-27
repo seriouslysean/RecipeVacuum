@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/github/v/tag/seriouslysean/RecipeVacuum?label=version&sort=semver)](https://github.com/seriouslysean/RecipeVacuum/releases)
 [![GitHub stars](https://img.shields.io/github/stars/seriouslysean/RecipeVacuum?style=social)](https://github.com/seriouslysean/RecipeVacuum)
 
-Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recipe Vacuum remembers every recipe you come across and where you saw it.
+Ever spot a recipe you couldn't use, then forget who had it? Recipe Vacuum siphons up every recipe you come across and where you saw it!
 
 ![The panel, where a recipe comes from, the map pin and the chat alert](docs/media/main.png)
 
@@ -19,7 +19,7 @@ Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recip
 
 </details>
 
-> The name's Jig Boltgrip! I make gadgets to make my life easier. Why, you ask? It's simple. I may be smart, but I'm a warrior at heart. Every second saved is another for smashing!
+> The name's Jig Boltgrip! When something bugs me, I make a gadget for it. Why, you ask? It's simple. I may be smart, but I'm a warrior at heart. Every second saved is another for smashing!
 >
 > There are way too many recipes for sale around here! Some use materials I don't have access to, and others are just too expensive. I didn't feel like thinking about it anymore, so I "repurposed" the guild vacuum to siphon up the information for me. Now I'm free to go smash something worth a few silver instead!
 
@@ -35,6 +35,8 @@ Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recip
 ## Settings
 
 You'll find these under AddOns, in Jig Boltgrip's Toolkit.
+
+**Character Specific Settings** lets one character keep its own settings.
 
 **Track Recipes From** lets you pick whose recipes you want to see.
 

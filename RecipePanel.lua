@@ -12,11 +12,13 @@ function ns.SortPlaces(rows)
 		if (left.mapID == here) ~= (right.mapID == here) then
 			return left.mapID == here
 		end
-		return strcmputf8i(left.label, right.label) < 0
+		local order = strcmputf8i(left.name, right.name)
+		if order == 0 then order = strcmputf8i(left.place, right.place) end
+		return order < 0
 	end)
 end
 
--- Each { label, target, place, note }: label is a source line's key and value, place its right side and note the gray
+-- Each { kind, label, target, place, note }: label is a source line's key and value, place its right side and note the gray
 -- line under it (ns.AddSourceLine); target is nil for a source with no place this character can be sent to, shown as
 -- plain text. pinOnly marks a row that is only a place on Map Pin's list, never a source line.
 -- The creature drops are one row, as in the tooltip, and each spot they were seen at is a place on the list.
@@ -40,19 +42,18 @@ function ns.SourceRows(recipeInfo)
 		local place = ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)) -- a drop names its subzone
 		local target
 		if mapID and x and C_Map.CanSetUserWaypointOnMap(mapID) and not ns.IsOtherFactionNPC(observation) then
-			target = { label = ("%s (%s)"):format(name, place), name = name, place = place, mapID = mapID, x = x, y = y,
+			target = { name = name, place = place, mapID = mapID, x = x, y = y,
 				npc = observation.quest and ns.QuestNPC(observation) or nil }
 		end
 		if observation.kind == "drop" and not observation.fishing and not observation.container then
 			if not dropRow then
-				dropRow = { label = ns.KindText("drop", scope.label), place = scope.place, note = scope.note }
+				dropRow = { kind = "drop", label = ns.KindText("drop", scope.label), place = scope.place, note = scope.note }
 				rows[#rows + 1] = dropRow
 			end
-			if target then spots[#spots + 1] = { label = target.label, target = target, pinOnly = true } end
+			if target then spots[#spots + 1] = { label = name, place = place, target = target, pinOnly = true } end
 		else
-			local questNPC = observation.quest and ns.QuestNPC(observation)
-			rows[#rows + 1] = { label = ns.KindText(observation.kind, name), target = target, place = place,
-				note = questNPC and ns.NPCName(questNPC) or nil }
+			rows[#rows + 1] = { kind = observation.kind, label = ns.KindText(observation.kind, name), target = target, place = place,
+				note = ns.SourceNote(observation) }
 		end
 	end
 	-- One spot is the drop row's own pin. Several are each a place on the list.

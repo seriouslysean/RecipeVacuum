@@ -89,6 +89,7 @@ local DROP_ENTRY_HEIGHT = 20 -- one entry of Blizzard's menus (11_0_0_MenuImplem
 -- Blizzard_CurrencyTransfer.lua, Blizzard_HousingHouseFinder.lua and the housing dashboard's and settings' house dropdowns.
 local DROP_SCROLL_EXTENT = 8 * DROP_ENTRY_HEIGHT
 local DROP_SCROLLBAR_PAD = 10 -- between the entries and the bar (Menu.lua, MenuProxyMixin:InitScrollLayout)
+local PLACE_GAP = 40 -- a tooltip's left text to its right (SharedTooltipTemplates.xml, TextRight1)
 local MENU_OFFSET_X, MENU_OFFSET_Y = 6, 2 -- WowStyle1FilterDropdownTemplate's menuPointX and menuPointY
 -- A menu entry's hover (Blizzard_Menu MenuVariants.lua).
 local MENU_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
@@ -359,13 +360,16 @@ function ns.PinsMixin:Init(details)
 	self.mapOpen = false -- a press toggles it, focus never does
 	self.sourceButtons = {}
 	self.combat = InCombatLockdown()
+	self.recipeInfo = false
 end
 
 function ns.PinsMixin:MakeSourceButton()
 	local pins = self
 	local button, text = ns.MakeDropEntry(self.placeMenu, "place")
+	button.Place = button:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	button.Place:SetPoint("RIGHT")
 	text:SetPoint("LEFT")
-	text:SetPoint("RIGHT")
+	text:SetPoint("RIGHT", button.Place, "LEFT", -PLACE_GAP, 0)
 	button:SetScript("OnClick", function(entry)
 		log.working("source pressed", "label", (ns.PlainText(entry.source.label)))
 		ns.ShowOnMap(entry.source.target)
@@ -374,6 +378,7 @@ function ns.PinsMixin:MakeSourceButton()
 	button:SetScript("OnEnter", function(entry)
 		ns.OwnTooltip(entry)
 		GameTooltip_SetTitle(GameTooltip, entry.source.target.place)
+		if entry.source.note then GameTooltip_AddColoredLine(GameTooltip, entry.source.note, GRAY_FONT_COLOR, false) end
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
 		GameTooltip:Show()
 	end)
@@ -383,9 +388,10 @@ end
 
 function ns.PinsMixin:ShowTooltip(control)
 	ns.OwnTooltip(control)
+	GameTooltip_SetTitle(GameTooltip, self.recipeInfo.name)
 	if self.combat then GameTooltip_AddErrorLine(GameTooltip, ERR_NOT_IN_COMBAT) end
-	if #control.sources == 0 and control.recipeInfo then
-		ns.AddSourceLines(GameTooltip, control.recipeInfo, true)
+	if #control.sources == 0 then
+		ns.AddSourceLines(GameTooltip, self.recipeInfo, true)
 	else
 		for _, source in ipairs(control.sources) do
 			ns.AddSourceLine(GameTooltip, source.label, source.place)
@@ -393,7 +399,7 @@ function ns.PinsMixin:ShowTooltip(control)
 		end
 	end
 	-- A town is only a place, never a source line: with one, its name is said here, as the list of several says it.
-	if control.single and control.single.pinOnly then ns.AddSourceLine(GameTooltip, control.single.label) end
+	if control.single and control.single.pinOnly then ns.AddSourceLine(GameTooltip, control.single.label, control.single.place) end
 	if control.single then
 		GameTooltip_AddBlankLineToTooltip(GameTooltip)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
@@ -404,6 +410,7 @@ end
 function ns.PinsMixin:MakePlaceMenu()
 	local pins = self
 	local menu = ns.MakeDropList(self.panel, function() pins:Close() end)
+	menu:SetClampedToScreen(true) -- as wide as its longest place, near the panel's right edge
 	menu.scroll:HookScript("OnVerticalScroll", function()
 		pins:FollowScroll()
 		pins:PlaceShields()
@@ -480,7 +487,7 @@ function ns.PinsMixin:MakeMapButton()
 	return button
 end
 
--- Open under Map Pin's list button, the width of it (ns.OpenDropList).
+-- Open under Map Pin's list button, at least the width of it (ns.OpenDropList).
 function ns.PinsMixin:Update()
 	local more = self.mapMore
 	local places = more and more:IsShown() and more.places
@@ -497,7 +504,10 @@ function ns.PinsMixin:Update()
 	ns.OpenDropList(self.placeMenu, more, MENU_OFFSET_X, MENU_OFFSET_Y, more:GetWidth(), self.sourceButtons, #places, self.MakeSourceButton, self,
 		function(button, index)
 			button.source = places[index]
-			button:SetText(places[index].label)
+			local place = places[index]
+			button:SetText(place.pinOnly and place.label or ns.KindText(place.kind, place.target.name))
+			button.Place:SetText(place.target.place)
+			return button:GetFontString():GetUnboundedStringWidth() + PLACE_GAP + button.Place:GetUnboundedStringWidth()
 		end)
 	self:PlaceShields()
 	-- The manager puts the cursor on the first entry; its secure button is the stop that opens the map.
@@ -591,6 +601,7 @@ end
 
 -- With no place to pin, the button stays disabled, so its tooltip still names the sources.
 function ns.PinsMixin:Fill(data, recipeInfo)
+	self.recipeInfo = recipeInfo
 	self.mapButton = self.mapButton or self:MakeMapButton()
 	self.mapMore = self.mapMore or self:MakeMapMore()
 	local button, more = self.mapButton, self.mapMore
@@ -601,7 +612,6 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	button.canPin = #data.places > 0
 	button:SetEnabled(button.canPin and not self.combat)
 	button.sources = data.sources
-	button.recipeInfo = recipeInfo
 	button.single = #data.places == 1 and data.places[1] or false
 	ns.PinShield(button, button:IsShown() and button.single and button.single.target or nil)
 	more:SetShown(several)
@@ -610,7 +620,6 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	more.places = data.places
 
 	self:Update() -- the list floats: it never takes height from the details
-	if ns.NoteMapControls then ns.NoteMapControls(self, data) end -- Troubleshooting.lua
 end
 ns.PinsMixin.Fill = ns.toolkit:Timed(ns.module, "details map", ns.PinsMixin.Fill)
 
@@ -825,6 +834,12 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	if recipeInfo.isRank then
 		parts[#parts + 1] = ("%s:%s:%s:%d"):format(tostring(recipeInfo.learned), recipeInfo.skillReq or "", recipeInfo.levelReq or "", UnitLevel("player"))
 	end
+	-- Red while the standing is short, as the skill (Fill).
+	local met, factionID, standing = ns.ReputationMet(recipeInfo)
+	if factionID then
+		data.reputation = (met and HIGHLIGHT_FONT_COLOR or RED_FONT_COLOR):WrapTextInColorCode(ns.ReputationText(factionID, standing))
+		parts[#parts + 1] = data.reputation
+	end
 	for _, slot in ipairs(schematic and schematic.reagentSlotSchematics or {}) do
 		local reagent = slot.reagentType == Enum.CraftingReagentType.Basic and slot.reagents[1]
 		if reagent and reagent.itemID then
@@ -848,7 +863,7 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s-%s"):format(source.label, source.place or "", source.note or "") end
 	for _, source in ipairs(data.places) do
 		local target = source.target
-		parts[#parts + 1] = ("%s+%s+%d:%s:%s:%s:%s"):format(source.label, target.label, target.mapID, target.x, target.y, source.place or "", source.note or "")
+		parts[#parts + 1] = ("%s+%s+%s+%d:%s:%s:%s:%s"):format(source.label, target.name, target.place, target.mapID, target.x, target.y, source.place or "", source.note or "")
 	end
 	parts[#parts + 1] = ("%s:%d"):format(recipeInfo.requiredSkill or "", profession.skillLevel or 0)
 	return data, table.concat(parts, ",")
@@ -921,6 +936,7 @@ function ns.DetailsMixin:Fill(recipe, profession)
 		end
 		sub = #lines > 0 and table.concat(lines, "\n") or nil
 	end
+	if data.reputation then sub = sub and sub .. "\n" .. data.reputation or data.reputation end
 	self.Sub:SetShown(sub ~= nil)
 	if sub then self.Sub:SetText(sub) end
 	local description = data.description or ""

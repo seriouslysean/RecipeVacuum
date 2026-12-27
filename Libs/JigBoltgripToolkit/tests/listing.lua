@@ -121,15 +121,32 @@ function listing.Read(luac, path)
 			local target = instruction.to
 			if not fn.skip[pc] and (SKIPS[instruction.op] or (instruction.op == "LOADBOOL" and instruction.c ~= 0)) then target = pc + 2 end
 			if target and not fn.skip[pc] then
-				fn.from[target] = fn.from[target] or {}
+				fn.from[target], fn.jumps = fn.from[target] or {}, true
 				table.insert(fn.from[target], pc)
 			end
 		end
 	end
+	-- The instruction before pc that wrote the register, or nil. A data table's constructor is one function of thousands of
+	-- instructions that name one register, so each search stops where the last one for that register began.
+	local function Writer(fn, pc, register)
+		fn.searched = fn.searched or {}
+		local last = fn.searched[register]
+		if last and last.pc > pc then last = nil end
+		local writer = last and last.writer
+		for back = pc - 1, last and last.pc or 1, -1 do
+			local instruction = fn.code[back]
+			if not fn.skip[back] and Writes(instruction.op, instruction.a, instruction.b, instruction.c, register) then
+				writer = back
+				break
+			end
+		end
+		fn.searched[register] = { pc = pc, writer = writer }
+		return writer
+	end
 	-- True when every path to pc passes through the writer at pc `writer`: each jump landing in (writer, pc] leaves from
 	-- within [writer, pc).
 	local function Certain(fn, writer, pc)
-		for target = writer + 1, pc do
+		for target = writer + 1, fn.jumps and pc or writer do
 			for _, origin in ipairs(fn.from[target] or {}) do
 				if origin < writer or origin >= pc then return false end
 			end
@@ -177,21 +194,17 @@ function listing.Read(luac, path)
 	end
 	function Resolve(fn, pc, register, depth)
 		if depth >= 16 then return nil end
-		for back = pc - 1, 1, -1 do
-			local instruction = fn.code[back]
-			if not fn.skip[back] and Writes(instruction.op, instruction.a, instruction.b, instruction.c, register) then
-				if not Certain(fn, back, pc) then return nil end
-				if instruction.op == "GETGLOBAL" then return Constant(fn, instruction.b) or nil, "global" end
-				if instruction.op == "LOADK" then return Constant(fn, instruction.b) or nil, "string" end
-				if instruction.op == "MOVE" then return Resolve(fn, back, instruction.b, depth + 1) end
-				if instruction.op == "GETUPVAL" then return Upvalue(fn, instruction.b, depth + 1) end
-				if instruction.op == "GETTABLE" then
-					local key = Constant(fn, instruction.c)
-					local owner, kind = Resolve(fn, back, instruction.b, depth + 1)
-					if key and owner and kind == "global" and not owner:find(".", 1, true) then return owner .. "." .. key, "global" end
-				end
-				return nil
-			end
+		local back = Writer(fn, pc, register)
+		if not back or not Certain(fn, back, pc) then return nil end
+		local instruction = fn.code[back]
+		if instruction.op == "GETGLOBAL" then return Constant(fn, instruction.b) or nil, "global" end
+		if instruction.op == "LOADK" then return Constant(fn, instruction.b) or nil, "string" end
+		if instruction.op == "MOVE" then return Resolve(fn, back, instruction.b, depth + 1) end
+		if instruction.op == "GETUPVAL" then return Upvalue(fn, instruction.b, depth + 1) end
+		if instruction.op == "GETTABLE" then
+			local key = Constant(fn, instruction.c)
+			local owner, kind = Resolve(fn, back, instruction.b, depth + 1)
+			if key and owner and kind == "global" and not owner:find(".", 1, true) then return owner .. "." .. key, "global" end
 		end
 	end
 
@@ -199,12 +212,8 @@ function listing.Read(luac, path)
 	for _, fn in ipairs(functions) do
 		local skip = fn.skip
 		local function Function(pc, register)
-			for back = pc - 1, 1, -1 do
-				local instruction = fn.code[back]
-				if not skip[back] and Writes(instruction.op, instruction.a, instruction.b, instruction.c, register) then
-					return instruction.op == "CLOSURE"
-				end
-			end
+			local back = Writer(fn, pc, register)
+			return back and fn.code[back].op == "CLOSURE"
 		end
 		local function Set(pc, name, value)
 			found.sets[name] = true

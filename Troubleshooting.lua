@@ -7,6 +7,33 @@ local toolkit = ns.toolkit
 local log = ns.module.log
 local LV = toolkit.LogValue -- a logfmt value
 
+-- Whether the client answers for recipes before a profession is opened, which decides if a list can be read ahead: of some
+-- recipes on record, how many come with a name, as learned and in their own skill line. Once a session, before the first open.
+local CLOSED_READ_DELAY, CLOSED_READ_RECIPES = 10, 20 -- of each kind, about 1 ms in all
+local closedReadDone, professionOpened = false, false
+local function MeasureClosedRead()
+	if closedReadDone or not ns.db then return end
+	closedReadDone = true
+	C_Timer.After(CLOSED_READ_DELAY, function()
+		if professionOpened or InCombatLockdown() then return end
+		local started, asked, named, learned, inLine = debugprofilestop(), 0, 0, 0, 0
+		for _, recipes in ipairs({ ns.db.recipeFacts and ns.db.recipeFacts.faction or {}, ns.db.met.recipes }) do
+			local left = CLOSED_READ_RECIPES
+			for recipeID in pairs(recipes) do
+				if left == 0 then break end
+				left, asked = left - 1, asked + 1
+				local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
+				if info and info.name then named = named + 1 end
+				if info and info.learned then learned = learned + 1 end
+				local line = C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID)
+				if line and C_TradeSkillUI.IsRecipeInSkillLine(recipeID, line) then inLine = inLine + 1 end
+			end
+		end
+		log.working("closed read", "asked", asked, "named", named, "learned", learned, "in_line", inLine,
+			"all_ids", #(C_TradeSkillUI.GetAllRecipeIDs() or {}), "ready", C_TradeSkillUI.IsTradeSkillReady(), "ms", debugprofilestop() - started)
+	end)
+end
+
 local function PerfLines()
 	return toolkit:TimingLines(ns.module)
 end
@@ -15,6 +42,7 @@ end
 local openStarted, openMs
 toolkit:EventFrame(ns.module, {
 	TRADE_SKILL_SHOW = function()
+		professionOpened = true
 		openStarted, openMs = debugprofilestop(), nil
 	end,
 	TRADE_SKILL_CLOSE = function()
@@ -155,6 +183,7 @@ end
 
 -- Group loot measurement: it goes, with its merge into the watch below, once a log answers these
 -- (docs/design.md, "Not seen or measured").
+-- question closed read: does the client answer for recipes, learned ones too, before a profession is opened?
 -- question group loot: can another player's corpse loot be told from a container, chest or lockbox?
 -- question opening seen: does an opening line show another player opening a container, chest or lockbox?
 -- question loot rules: which loot methods does the client offer, and which does a dungeon group run on?
@@ -382,8 +411,8 @@ handlers.LOOT_HISTORY_UPDATE_DROP = function(encounterID, lootListKey)
 end
 -- Vendors and trainers are recorded on window open, so the
 -- watch logs the visit once per NPC a session: who and how many items or services.
--- Only the Recipe class is recorded, so the visit counts its items by class.
--- The recipe check is that class check (Sources.lua, ns.IsRecipeItem): the two cannot disagree.
+-- The visit counts its items by class: class spell books are of the Recipe class and are not recorded (Sources.lua,
+-- ns.IsRecipeItem).
 -- The vendor's faction answers an open question (docs/design.md, "Saves, sharing and speed").
 -- A GUID with no NPC ID logs every visit, so one unread GUID does not hide later NPCs.
 local function NewVisit(kind)
@@ -465,24 +494,6 @@ function ns.ProbeQuestGiver(event, questID, guid, unitType, giverItem)
 		"name_readable", Readable(name) and name ~= "", "giver_item", giverItem ~= nil, "instance", (InstanceID()))
 end
 
--- Written only when it changes: each details draw calls it, most with the same controls.
-function ns.NoteMapControls(pins, data)
-	local button, more = pins.mapButton, pins.mapMore
-	local function Changed(...)
-		local key = strjoin("|", tostringall(...))
-		if key == pins.mapControlsLine then return end
-		pins.mapControlsLine = key
-		log.working("map controls", ...)
-	end
-	Changed("sources", #data.sources, "places", #data.places, "button_shown", button:IsShown(),
-		"button_visible", button:IsVisible(), "more_shown", more:IsShown(), "detail_visible", pins.details:IsVisible(),
-		"top", button:GetTop(), "bottom", button:GetBottom(), "alpha", button:GetEffectiveAlpha(),
-		"more_visible", more:IsVisible(), "more_left", more:GetLeft(), "more_top", more:GetTop(), "more_width", more:GetWidth(),
-		"more_height", more:GetHeight(), "more_alpha", more:GetEffectiveAlpha(), "more_level", more:GetFrameLevel(),
-		"button_level", button:GetFrameLevel(), "more_atlas", more.Background:GetAtlas(),
-		"more_text_shown", more:GetFontString() and more:GetFontString():IsShown())
-end
-
 -- Where the cursor goes when it leaves the made item. After a d-pad move the outgoing callbacks name the direction; any
 -- other move is named "other" a frame after the made item is deselected.
 function ns.WatchMadeItem(nav, output)
@@ -504,6 +515,8 @@ function ns.WatchMadeItem(nav, output)
 		RunNextFrame(function() if not noted then Left("other") end end)
 	end
 end
+
+handlers.PLAYER_ENTERING_WORLD = MeasureClosedRead
 
 -- Read by Core.lua as the log starts. Their lines go to the log only, and the toolkit reports an error as a malfunction.
 ns.workingEvents = {}
@@ -604,6 +617,74 @@ local function Report(scan)
 	Say(SCAN_DONE, withItem, unlearned, profession.professionName or UNKNOWN, timing.totalSeconds)
 end
 
+-- The faction and the specialization each recipe of the open profession asks for, kept with the scan for the seed: `faction`
+-- as recipeFacts holds it, `spec` the made item's own line in this client's language, false for none of either. One
+-- the client does not answer is left out, and the next scan asks it again.
+local function ReadFacts(scan, after)
+	local profession = ProfessionsFrame and ProfessionsFrame:IsShown() and Professions.GetProfessionInfo()
+	if not profession then return after() end
+	scan.faction, scan.spec = scan.faction or {}, scan.locale == GetLocale() and scan.spec or {}
+	scan.locale = GetLocale()
+	local waiting, asked = {}, 0
+	local function ReadSpec(recipeID, itemID)
+		local tooltip = C_TooltipInfo.GetItemByID(itemID)
+		if not (tooltip and tooltip.lines and tooltip.lines[1]) then return end
+		scan.spec[recipeID] = false
+		for _, line in ipairs(tooltip.lines) do
+			if ns.IsSpecializationLine(line) then scan.spec[recipeID] = line.leftText end
+		end
+	end
+	local function ReadRecipe(recipeID)
+		if scan.faction[recipeID] == nil then
+			ns.GetRecipeFaction(recipeID)
+			scan.faction[recipeID] = ns.db.recipeFacts.faction[recipeID] -- a line it cannot read is "none" for the session alone
+		end
+		if scan.spec[recipeID] ~= nil then return end
+		local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
+		if not schematic then return end
+		local itemID = schematic.outputItemID
+		if not itemID then
+			scan.spec[recipeID] = false
+			return
+		end
+		asked = asked + 1
+		local answered = false
+		local cancel = Item:CreateFromItemID(itemID):ContinueWithCancelOnItemLoad(function()
+			answered, waiting[recipeID] = true, nil
+			ReadSpec(recipeID, itemID)
+		end)
+		if not answered then waiting[recipeID] = cancel end
+	end
+	local recipes, at = {}, 0
+	for _, recipeID in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do
+		if C_TradeSkillUI.IsRecipeInSkillLine(recipeID, profession.professionID) then recipes[#recipes + 1] = recipeID end
+	end
+	local function Finish()
+		local factions, specs, unread = 0, 0, 0
+		for _, cancel in pairs(waiting) do cancel() end
+		for _, recipeID in ipairs(recipes) do
+			if scan.faction[recipeID] then factions = factions + 1 end
+			if scan.spec[recipeID] then specs = specs + 1 end
+			if scan.faction[recipeID] == nil or scan.spec[recipeID] == nil then unread = unread + 1 end
+		end
+		log.working("scan facts", "id", profession.professionID, "recipes", #recipes, "faction", factions, "specialization", specs, "unread", unread, "items_asked", asked)
+		after()
+	end
+	local ticker
+	ticker = C_Timer.NewTicker(LOAD_INTERVAL, function()
+		local started = debugprofilestop()
+		while at < #recipes and debugprofilestop() - started < SCAN_FRAME_MS do
+			at = at + 1
+			local ok, problem = pcall(ReadRecipe, recipes[at])
+			if not ok then log.working("scan facts failed", "id", recipes[at], "problem", (Describe(problem))) end
+		end
+		if at >= #recipes then
+			ticker:Cancel()
+			C_Timer.After(next(waiting) and LOAD_TIMEOUT or 0, Finish)
+		end
+	end)
+end
+
 -- An item is asked once per build.
 local function ReadTaught(scan)
 	local pending = {}
@@ -614,10 +695,16 @@ local function ReadTaught(scan)
 	end
 	local timing = Timing(scan)
 	timing.asked, timing.answered, timing.loadSeconds = #pending, 0, 0
-	if #pending == 0 then
-		Report(scan)
-		return
+	local function Facts()
+		ReadFacts(scan, function()
+			local ok, problem = pcall(Report, scan)
+			if not ok then
+				scanning = nil
+				Say(SCAN_FAILED, Describe(problem))
+			end
+		end)
 	end
+	if #pending == 0 then return Facts() end
 	local requested, answered, finished, started = 0, 0, false, GetTime()
 	-- Loads still waiting at the end are cancelled, so no
 	-- callback stays registered, and remembered as unanswered.
@@ -632,11 +719,7 @@ local function ReadTaught(scan)
 		end
 		timing.answered, timing.loadSeconds = answered, GetTime() - started
 		log.working("scan load", "asked", #pending, "answered", answered, "seconds", timing.loadSeconds)
-		local ok, problem = pcall(Report, scan)
-		if not ok then
-			scanning = nil
-			Say(SCAN_FAILED, Describe(problem))
-		end
+		Facts()
 	end
 	local ticker
 	ticker = C_Timer.NewTicker(LOAD_INTERVAL, function()
@@ -732,9 +815,10 @@ local function Scan()
 	end
 end
 
-
+local ageFacts = false -- set by nofacts, for the logout
 toolkit:EventFrame(ns.module, {
 	PLAYER_LOGOUT = function()
+		if ageFacts and ns.db.recipeFacts then ns.db.recipeFacts.build = 0 end
 		-- Data of removed probes, so it does not stay in the saved file.
 		if ns.db.devScan then ns.db.devScan.ranks = nil end
 		ns.db.devHover, ns.db.devHoverLog, ns.db.devSpecLines, ns.db.devChatColors = nil, nil, nil, nil
@@ -862,11 +946,9 @@ end, quiet = true })
 
 -- Drops the facts cache, so the next unlearned-recipe build runs cold.
 -- Compare that build's "unlearned recipes" timing with one after a plain reload.
-table.insert(troubleshooting, { "nofacts", "Drop the recipe facts cache for a timing test", function()
-	ns.db.recipeFacts = nil
-	ns.ClearRecipeLocks()
-	ns.SourcesChanged()
-	ns.toolkit:Debug("facts cache dropped=true next=reload")
+table.insert(troubleshooting, { "nofacts", "Age the recipe facts as a game update does, for a timing test", function()
+	ageFacts = true -- as the session ends, or this session would drop them and answer from memory
+	ns.toolkit:Debug("facts aged=true next=reload")
 end, quiet = true })
 table.insert(troubleshooting, { "perf", "Show how long the window and its lookups took", function()
 	local function Ms(value)
@@ -1347,6 +1429,21 @@ local LAYOUT_VIEWS = {
 		return detail and detail.Pins.placeMenu and detail.Pins.placeMenu:IsShown() or false
 	end },
 }
+-- Its timing reaches 8.3 ms in a session (Deck, 0ce4a4a) and no slow frame names it: each new longest run says where it ran.
+local longestIgnore = 3
+hooksecurefunc(ns.NavigationMixin, "ApplyIgnore", function(nav)
+	if nav.ms <= longestIgnore then return end
+	longestIgnore = nav.ms
+	log.working("nav ignore longest", "ms", nav.ms, "zone", nav.zone, "marked", nav.marked, "combat", nav.combat, "shown", (nav.panel:IsShown()))
+end)
+
+-- When the toolkit takes a picture, by the test page's step. A step whose proof is off the screen by the time its line is
+-- written has no row: an auto-looted window is gone.
+ns.toolkit:PictureWhen(ns.module, {
+	{ "rv-close", "panel left", to = "toggle", moved = true },
+	{ "rv-close-lost", "panel left", to = "toggle", moved = false },
+})
+
 -- The game's own refusal of a move it cannot trust (EnsureIsSecure), logged
 -- with what the cursor was on, so a Deck run shows whether a move onto one of
 -- the window's frames was refused.

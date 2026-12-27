@@ -1,4 +1,4 @@
--- Options save on the account; the panel's open state and the list's filters stay on the character (docs/data.md, "Layers").
+-- Options save on the account, or on a character that keeps its own; the panel's open state and the list's filters stay on the character (docs/data.md, "Layers").
 local repo = os.getenv("RV_REPO") or "."
 local VERSION = os.getenv("RV_BUILD") == "release" and "v1.0.0" or "@project-version@"
 
@@ -19,7 +19,7 @@ describe("options on the account", function()
 	-- One login: the game hands the addon the saved tables it has, nil for a character it has none for.
 	local function login(account, character)
 		loaded = {}
-		-- The saved variables belong in the client's own global table, where the addon and the kit read them.
+		-- The saved variables belong in the client's own global table, where the addon and the toolkit read them.
 		ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB = account, character
 		local ns = {}
 		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Settings.lua" }) do
@@ -33,6 +33,8 @@ describe("options on the account", function()
 	end
 
 	setup(function()
+		function tContains(t, v) for _, x in ipairs(t) do if x == v then return true end end end
+		debugprofilestop = function() return 0 end -- the checkout build times itself
 		function tDeleteItem(t, v) for i = #t, 1, -1 do if t[i] == v then table.remove(t, i) end end end
 		EventUtil = { ContinueOnAddOnLoaded = function(_, fn) loaded[#loaded + 1] = fn end }
 		C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and VERSION or "Recipe Vacuum" end }
@@ -61,7 +63,7 @@ describe("options on the account", function()
 		local ns = login(nil, nil)
 		assert(ns.options.sourceLevel == ns.LEVEL.FRIENDS and ns.options.alertLevel == ns.ALERT.SOURCES,
 			("level %s, alerts %s"):format(tostring(ns.options.sourceLevel), tostring(ns.options.alertLevel)))
-		assert(ns.db.schema == 31 and ns.character.schema == 31 and #said == 0, "said " .. tostring(said[1]))
+		assert(ns.db.schema == 33 and ns.character.schema == 33 and #said == 0, "said " .. tostring(said[1]))
 	end)
 
 	-- Fails if an answer is lost or changed on its way up, one is left on the character, or a level from before schema 29 is
@@ -114,7 +116,7 @@ describe("options on the account", function()
 	end)
 
 	-- Fails if a save fault is not said for its cause: one that cannot be read, or from before the oldest read, once at the
-	-- login that starts it again; one from a newer version at each login while it is there, and left as it is.
+	-- login that starts it again, and not for a character's own table, which holds no finds; one from a newer version at each login while it is there, and left as it is.
 	it("a save fault says its own line, as often as its cause holds", function()
 		local function Heard(report)
 			local count = 0
@@ -127,7 +129,7 @@ describe("options on the account", function()
 		for _, case in ipairs({
 			{ name = "a save that is not a table", account = "damaged", line = fresh, other = newer, times = 1 },
 			{ name = "a save from before beta 9", account = { schema = 25 }, line = fresh, other = newer, times = 1 },
-			{ name = "a character that is not a table", character = "damaged", line = fresh, other = newer, times = 1 },
+			{ name = "a character that is not a table", character = "damaged", line = fresh, other = newer, times = 0 },
 			{ name = "a save from a newer version", account = { schema = 99 }, line = newer, other = fresh, times = 2 },
 		}) do
 			said = {}
@@ -180,5 +182,25 @@ describe("options on the account", function()
 		assert(second.character.panelClosed == nil and second.character.listFilters == nil, "a new character's panel starts closed or filtered")
 		local again = login(ClientG.RecipeVacuumDB, firstSaved)
 		assert(again.character.panelClosed == true and again.character.listFilters.drop == false, "the first character's panel changed")
+	end)
+
+	-- Fails if a character that keeps its own options reads or changes the account's, another character gets them, or finds
+	-- leave the account with them.
+	it("a character can keep its own options, and the account's stay", function()
+		local account = login(nil, nil).db
+		account.sourceLevel, account.alertLevel, account.selfFound, account.openMap = 2, 1, true, true
+		local own = { schema = account.schema, characterSettings = true, settings = { sourceLevel = 1, alertLevel = 0, selfFound = false, openMap = false } }
+		local ns = login(account, own)
+		local options = ns.options
+		assert(options.sourceLevel == 1 and options.alertLevel == 0 and options.selfFound == false and options.openMap == false,
+			"the character does not have its own options")
+		assert(not ns.toolkit.TakesFriends(options), "friends' finds show for a character on its own finds")
+		options.alertLevel = 3
+		assert(own.settings.alertLevel == 3 and account.alertLevel == 1, "the character's change went to the account")
+		assert(ns.db == account and ns.db.found and not own.found, "finds are not on the account")
+		local other = login(account, nil)
+		assert(other.options.sourceLevel == 2 and other.options.alertLevel == 1 and other.options.selfFound == true, "another character has them")
+		own.characterSettings = false
+		assert(login(account, own).options.alertLevel == 1 and own.settings.alertLevel == 3, "off, not the account's, or the character's are gone")
 	end)
 end)

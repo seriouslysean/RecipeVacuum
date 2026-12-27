@@ -108,12 +108,13 @@ local function Band(a, b)
 			end
 		end
 	end
-	local value, scale = 0, 1
-	for _ = 1, 4 do
-		value = value + AND[a % 256][b % 256] * scale
-		a, b, scale = math.floor(a / 256), math.floor(b / 256), scale * 256
-	end
-	return value
+	-- A byte at a time, written out: this is most of a run's work.
+	local a0, b0 = a % 256, b % 256
+	a, b = (a - a0) / 256, (b - b0) / 256
+	local a1, b1 = a % 256, b % 256
+	a, b = (a - a1) / 256, (b - b1) / 256
+	local a2, b2 = a % 256, b % 256
+	return AND[a0][b0] + AND[a1][b1] * 256 + AND[a2][b2] * 65536 + AND[(a - a2) / 256][(b - b2) / 256] * 16777216
 end
 local function Bxor(a, b) return a + b - 2 * Band(a, b) end
 local function Rotate(x, n) return math.floor(x / 2 ^ n) + (x % 2 ^ n) * 2 ^ (32 - n) end
@@ -322,8 +323,10 @@ function RULES.titleCase(text)
 		first = false
 	end
 end
+-- Where one sentence ends and the next begins: an end mark, a space and the next one's first character.
+local SENTENCE_BREAK = "[.?!][\")]*%s+[%u%d(%%\"]"
 function RULES.oneSentence(text)
-	if text:find("[%.!?]%s+%u") then return "is more than one sentence" end
+	if text:find(SENTENCE_BREAK) then return "is more than one sentence" end
 end
 function RULES.gameTerms(text)
 	local lower = text:lower()
@@ -503,6 +506,9 @@ end
 -- JBT_BUILD=beta or release: the addon as the packager ships that tag, its version the tag's and the TOC's debug block gone.
 local BUILD = os.getenv("JBT_BUILD")
 assert(BUILD == nil or BUILD == "beta" or BUILD == "release", "JBT_BUILD is beta or release")
+-- Docs, comments and the embedded kit are the same files whichever class or build a run stands for, so the plain run alone
+-- reads them (module-check.sh runs it first).
+local PLAIN = not BUILD and not os.getenv("JBT_CLASS")
 
 -- The addon's own files, in load order, from its TOC (the library and other embedded libraries excluded). debugFiles are
 -- those between "#@debug@" and "#@end-debug@", a working build's only: every build's checks read them, and only it loads them.
@@ -571,9 +577,15 @@ end
 table.insert(FORBIDDEN, { "[GN][ew][tw]Locale%(%s*\"", "a locale table is named by the addon's name from the TOC, not a string" })
 
 -- Player text goes through the addon's locale table, so it can be translated; a working build's own file writes in place.
-local LITERAL_TEXT = { "%f[%w_]label%s*=%s*\"%a", "%f[%w_]tooltip%s*=%s*\"%a", "%f[%w_]note%s*=%s*\"%a",
-	"%f[%w_]description%s*=%s*\"%a", "%f[%w_]heading%s*=%s*\"%a", "%f[%w_]text%s*=%s*\"%a",
-	"%f[%w_]noise%s*=%s*\"%a", "%f[%w_]report%s*=%s*\"%a" }
+local LITERAL_TEXT = {}
+for _, field in ipairs({ "label", "tooltip", "note", "description", "heading", "text" }) do
+	table.insert(LITERAL_TEXT, "%f[%w_]" .. field .. "%s*=%s*[\"']%a")
+end
+-- A voiced line's words may start with a quoted setting's name, so any first character counts.
+for _, field in ipairs({ "noise", "report", "notice" }) do
+	table.insert(LITERAL_TEXT, "%f[%w_]" .. field .. "%s*=%s*\"[^\"]")
+	table.insert(LITERAL_TEXT, "%f[%w_]" .. field .. "%s*=%s*'[^']")
+end
 for _, file in ipairs(files) do
 	if file:find("%.xml$") then
 		check(file .. ": no XML of the addon's own", false, "build frames in Lua on Blizzard's templates")
@@ -830,8 +842,8 @@ local tocText = Read(tocPath)
 -- Every saved variable the TOC names, on its SavedVariables and its SavedVariablesPerCharacter line alike.
 local function SavedNames(toc)
 	local names = {}
-	for list in (toc or ""):gmatch("## SavedVariables[%w]*:%s*([^\r\n]+)") do
-		for name in list:gmatch("[%w_]+") do names[#names + 1] = name end
+	for scope, list in (toc or ""):gmatch("## (SavedVariables%w*):%s*([^\r\n]+)") do
+		for name in list:gmatch("[%w_]+") do names[#names + 1], names[name] = name, scope end
 	end
 	return names
 end
@@ -1168,18 +1180,16 @@ local pin = #pins == 1 and pins[1] or nil
 local hasCheckout = Read(toolkitCheckout .. "/JigBoltgripToolkit.lua") ~= nil
 -- A file of the toolkit at the pin, from git's objects, so the checkout's own branch and edits play no part.
 local function Pinned(file)
-	local spec = ("%q"):format(pin .. ":" .. file)
-	if os.execute(("git -C %q cat-file -e %s 2>/dev/null"):format(toolkitCheckout, spec)) ~= 0 then return nil end
-	local pipe = assert(io.popen(("git -C %q show %s"):format(toolkitCheckout, spec)))
+	local pipe = assert(io.popen(("git -C %q show %q 2>/dev/null"):format(toolkitCheckout, pin .. ":" .. file)))
 	local text = pipe:read("*a")
 	pipe:close()
-	return text
+	return text ~= "" and text or nil -- git writes nothing for a file the commit lacks, and no kit file is empty
 end
-local compared = hasCheckout and pin
+local compared = PLAIN and hasCheckout and pin
 	and os.execute(("git -C %q cat-file -e %s^{commit} 2>/dev/null"):format(toolkitCheckout, pin)) == 0
-if not hasCheckout then
+if PLAIN and not hasCheckout then
 	print("SKIP the embedded kit against the toolkit: no checkout beside the addon")
-else
+elseif PLAIN then
 	check("the module's workflows pin one kit commit", pin ~= nil, #pins .. " pins")
 	if pin then
 		check("the toolkit's checkout has the pinned commit", compared, pin .. "; fetch the toolkit's checkout")
@@ -1224,6 +1234,7 @@ end
 -- One check over the tracked files of the given kinds, the embedded libraries left out.
 local PROSE_FILES = '"*.md" "*.lua" "*.sh" "scripts/*" ".githooks/*"'
 local function Tracked(what, kinds, rule)
+	if not PLAIN then return end
 	local problems = {}
 	-- Libs is left out here, not by an exclude pathspec: git 2.54 lists nothing for "tools/*" ":!Libs".
 	for path in assert(io.popen('git -C "' .. addonDir .. '" ls-files -- ' .. kinds .. ' 2>/dev/null')):lines() do
@@ -1298,10 +1309,18 @@ for _, field in ipairs({ { "Title", "." }, { "Notes", "." }, { "Author", "." }, 
 end
 -- IconTexture is one of Blizzard's icons, or the module's own texture inside its folder: the file has to exist and ship,
 -- so the packager's ignore list is read from .pkgmeta (rules.md, "Repository").
-local pkgmeta = Read(addonDir .. "/.pkgmeta") or ""
+local ignored, inIgnore = {}, false
+for line in ((Read(addonDir .. "/.pkgmeta") or "") .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+	local entry = inIgnore and line:match("^%s+%-%s+(.-)%s*$")
+	if entry then
+		ignored[#ignored + 1], ignored[entry] = entry, true
+	elseif line:find("^%S") and not line:find("^#") then
+		inIgnore = line:find("^ignore:") ~= nil
+	end
+end
 -- The .pkgmeta entry that keeps a file out of the zip, or nil.
 local function LeftOut(path)
-	for entry in (pkgmeta:match("\nignore:[^\n]*\n(.*)") or ""):gmatch("\n%s*%- ([^\r\n]+)") do
+	for _, entry in ipairs(ignored) do
 		if path == entry or path:find("^" .. entry:gsub("%p", "%%%0") .. "/") then return entry end
 	end
 end
@@ -1341,12 +1360,18 @@ check("the TOC has the fields every module sets", #fields == 0, table.concat(fie
 local workflow = Read(addonDir .. "/.github/workflows/ci.yml") or ""
 check("CI calls the toolkit's workflow at one pinned commit",
 	workflow:find("uses: seriouslysean/JigBoltgripToolkit/%.github/workflows/module%-ci%.yml@" .. ("%x"):rep(40) .. "%s") ~= nil)
-local unpackaged = {}
-for _, entry in ipairs({ "AGENTS.md", "CLAUDE.md", "docs", "scripts", "tests", "tools", "Libs/JigBoltgripToolkit/tests",
-	Read(addonDir .. "/Troubleshooting.lua") and "Troubleshooting.lua" or nil }) do
-	if not pkgmeta:find("\n%s*%- " .. entry:gsub("%p", "%%%0") .. "%s*\n") then unpackaged[#unpackaged + 1] = entry end
+local unpackaged, listed = {}, {}
+for _, file in ipairs(libraries) do listed[file] = true end
+local repositoryOnly = { "AGENTS.md", "CLAUDE.md", "docs", "scripts", "tests", "tools", "Libs/JigBoltgripToolkit/tests" }
+if Read(addonDir .. "/Troubleshooting.lua") then table.insert(repositoryOnly, "Troubleshooting.lua") end
+-- Every module embeds the kit's sharing file, and only one that shares loads it.
+if not listed["Libs/JigBoltgripToolkit/Share.lua"] then table.insert(repositoryOnly, "Libs/JigBoltgripToolkit/Share.lua") end
+for _, entry in ipairs(repositoryOnly) do
+	if not ignored[entry] then unpackaged[#unpackaged + 1] = entry end
 end
 check(".pkgmeta leaves out everything that is not the addon", #unpackaged == 0, table.concat(unpackaged, ", "))
+-- LeftOut reads whole names, so a wildcard or a quoted name could drop a loaded file unseen.
+check(".pkgmeta names each path in full", not table.concat(ignored, "\n"):find("[*?%[\"']"), "write no wildcard and no quotes under ignore")
 -- A file the TOC loads and .pkgmeta leaves out is missing from the zip alone.
 local lost = {}
 for _, list in ipairs({ files, libraries }) do
@@ -1390,10 +1415,10 @@ for _, file in ipairs({ unpack(libraries) }) do
 		if name then client.unset[name] = true end
 	end
 end
--- The embedded libraries, in the TOC's order (LibStub, the kit's core, its work file, AceComm and so on). The work file
+-- The embedded libraries, in the TOC's order (LibStub, the kit's core, its work file, ChatThrottleLib and so on). The work file
 -- is loaded as the client loads every TOC file, into the addon's namespace.
 local ns = {}
-local workAt, coreAt, shareAt
+local workAt, coreAt, shareAt, throttled
 for index, file in ipairs(libraries) do
 	if file == "Libs/JigBoltgripToolkit/JigBoltgripToolkit.lua" then coreAt = index end
 	if file == "Libs/JigBoltgripToolkit/Work.lua" then
@@ -1402,12 +1427,18 @@ for index, file in ipairs(libraries) do
 		check("the work file loads after the core", ok, tostring(problem))
 	elseif file == "Libs/JigBoltgripToolkit/Share.lua" then
 		shareAt = index
+		-- It takes the library as it loads. A global nothing has set yet is still a stand-in here, so the file is what counts.
+		check("ChatThrottleLib loads before the kit's sharing file", throttled, "list its file above Share.lua in the TOC")
 		local ok, problem = pcall(assert(loadfile(addonDir .. "/" .. file)), addonName, ns)
 		check("the sharing file loads after the work file", ok, tostring(problem))
 	elseif file:find("%.lua$") then
 		dofile(addonDir .. "/" .. file)
+		throttled = throttled or file:find("ChatThrottleLib%.lua$") ~= nil
 	end
 end
+local debugLibraries = {}
+for _, file in ipairs(libraries) do debugLibraries[#debugLibraries + 1] = debugFiles[file] and file or nil end
+check("the TOC's debug block holds no library", #debugLibraries == 0, table.concat(debugLibraries, ", ") .. " would be missing from a player's build")
 check("the TOC loads the kit's core, then its work file", coreAt ~= nil and workAt ~= nil and coreAt < workAt,
 	"list Libs\\JigBoltgripToolkit\\JigBoltgripToolkit.lua and then Libs\\JigBoltgripToolkit\\Work.lua")
 local shares = false
@@ -1418,15 +1449,17 @@ check("the TOC loads the kit's sharing file when the addon shares, and only then
 	shares and "list Libs\\JigBoltgripToolkit\\Share.lua after Work.lua" or "nothing calls NewShare: drop Libs\\JigBoltgripToolkit\\Share.lua")
 local kit = ns.toolkit or {}
 -- One page and one command table per module: a second call replaces the first, so nothing is checked twice.
-local pages, commandTables = {}, {}
+local pages, commandTables, characterPages = {}, {}, {}
 local buildOptions, registerCommands, loadSaved = kit.BuildOptions, kit.RegisterCommands, kit.LoadSaved
 local savedAsked = {}
 function kit:LoadSaved(module, name, spec)
-	savedAsked[name], savedAsked[spec.character or name] = true, true
+	savedAsked[name] = "SavedVariables"
+	if spec.character then savedAsked[spec.character] = "SavedVariablesPerCharacter" end
 	return loadSaved(self, module, name, spec)
 end
 function kit:BuildOptions(module, db, sections)
 	pages[module.addon] = sections
+	characterPages[module.addon] = module.characterOptions ~= nil
 	return buildOptions(self, module, db, sections)
 end
 function kit:RegisterCommands(module, name, entries)
@@ -1454,13 +1487,17 @@ end
 
 -- A saved variable the TOC does not name is lost at every logout, with no error.
 do
-	local named, wrong = {}, {}
+	local wrong = {}
 	for _, name in ipairs(savedNames) do
-		named[name] = true
 		if not savedAsked[name] then wrong[#wrong + 1] = name .. " is in the TOC and never loaded" end
 	end
-	for name in pairs(savedAsked) do
-		if not named[name] then wrong[#wrong + 1] = name .. " is loaded and not in the TOC" end
+	for name, scope in pairs(savedAsked) do
+		if not savedNames[name] then
+			wrong[#wrong + 1] = name .. " is loaded and not in the TOC"
+		elseif savedNames[name] ~= scope then
+			-- On the other line each character would get its own options, or all of them one character's facts.
+			wrong[#wrong + 1] = name .. " belongs on the TOC's " .. scope .. " line"
+		end
 	end
 	table.sort(wrong)
 	check("the TOC names the saved variables LoadSaved is given", #wrong == 0, table.concat(wrong, "; "))
@@ -1503,8 +1540,20 @@ end
 
 local ROW_KINDS = { checkbox = true, choice = true, keybinding = true }
 local pageCount, commandCount = 0, 0
-for _, sections in pairs(pages) do
+for addon, sections in pairs(pages) do
 	pageCount = pageCount + 1
+	-- ns.db holds the account's value whatever the character chose (docs/rules.md, "Saved data"). A table passed on under
+	-- another name, or a key put together as it runs, is not seen here.
+	for _, section in ipairs(characterPages[addon] and sections or {}) do
+		for _, row in ipairs(section.place ~= "working" and section.rows or {}) do
+			for _, file in ipairs(row.key and files or {}) do
+				if ((Read(addonDir .. "/" .. file) or ""):gsub("%-%-[^\n]*", "") .. " "):find("ns%.db%." .. row.key .. "[^%w_]") then
+					check(("option %s is read from the table CharacterSettings returned"):format(row.key), false,
+						("%s reads ns.db.%s, the account's value"):format(file, row.key))
+				end
+			end
+		end
+	end
 	for _, section in ipairs(sections) do
 		Text("heading", section.heading, { "titleCase", "gameTerms" })
 		Text("heading tooltip", section.tooltip, { "gameTerms" })
@@ -1608,8 +1657,7 @@ local OPTION_RULES = {
 		if tooltip and (#tooltip > 120 or not tooltip:find("^%u") or not tooltip:find("%.$")) then
 			Flag(found, name, "is over 120 characters, or does not start with a capital and end with a period")
 		end
-		-- A sentence ends at a period, question mark or exclamation mark, then a space and the next one's first character.
-		if tooltip and select(2, tooltip:gsub("[.?!][\")]*%s+[%u%d(%%\"]", "")) > 1 then Flag(found, name, "has a tooltip of more than two sentences") end
+		if tooltip and select(2, tooltip:gsub(SENTENCE_BREAK, "")) > 1 then Flag(found, name, "has a tooltip of more than two sentences") end
 	end },
 	{ "Tooltips 10: a tooltip and a note never state the default", function(row, _, _, found, name)
 		for _, text in ipairs({ Str(row.tooltip) or "", Str(row.note) or "" }) do
@@ -1649,7 +1697,10 @@ local OPTION_RULES = {
 			for _, above in ipairs(sections) do
 				if above == section then break end
 				for _, other in ipairs(above.rows) do
-					if other.key == row.under and other.kind == "checkbox" then return end
+					if other.key == row.under and other.kind == "checkbox" then
+						if other.under and other.under ~= "enabled" then Flag(found, name, "is a child of a child") end
+						return
+					end
 				end
 			end
 			Flag(found, name, "has no parent switch in a section above")
@@ -1663,8 +1714,20 @@ local OPTION_RULES = {
 				-- A key binding sits straight after its switch, above that switch's children (docs/options.md, "Order and grouping" 4).
 				local first = parent + 1
 				while first < position and section.rows[first].kind == "keybinding" do first = first + 1 end
+				-- The Enable checkbox is no level, so a sibling under it may have its own key and children (docs/options.md).
+				local level = section.rows[parent].under
+				if level and level ~= "enabled" then Flag(found, name, "is a child of a child") return end
+				local siblings, afterSwitch = {}, false
 				for between = first, position - 1 do
-					if section.rows[between].under ~= row.under then Flag(found, name, "is separated from its parent") return end
+					local above = section.rows[between]
+					local key = above.kind == "keybinding" and afterSwitch
+					if above.under == row.under then
+						siblings[above.key or above] = true
+					elseif row.under ~= "enabled" or not (siblings[above.under] or key) then
+						Flag(found, name, "is separated from its parent")
+						return
+					end
+					afterSwitch = key or above.kind == "checkbox"
 				end
 			end
 		end
@@ -1724,6 +1787,11 @@ check("the addon's voiced lines were found", not speaks or #voiced > 0,
 	"it calls Say, but keeps no { noise = , report = } table in its namespace")
 for _, line in ipairs(voiced) do
 	Text("voiced line", line.noise .. ". " .. line.report, { "gameTerms" })
+	Text("notice", line.notice, { "oneSentence" })
+	if type(line.notice) == "string" then
+		check(("notice %q: words that end in a period, with no parentheses of their own"):format(line.notice),
+			line.notice:find("%a.*%.$") ~= nil and not line.notice:find("[()]"))
+	end
 	check(("voiced %q: noise without an end mark, report in beats ending \"!\""):format(line.noise),
 		not line.noise:find("[%.!?]$") and line.report:find("!$") ~= nil)
 end

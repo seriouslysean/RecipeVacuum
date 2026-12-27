@@ -31,23 +31,18 @@ local function SkillSnapshot()
 end
 local skillSnapshot
 
-local clearedFor = {} -- [reason] = true once its line is written this session
-local function ForgetSummaries(reason)
+local function ForgetSummaries()
 	for _, ids in pairs(touched) do wipe(ids) end
 	if not (next(cache) or next(jobs) or next(partial)) then return end
 	wipe(cache)
 	wipe(jobs) -- a running read sees its job gone and stops
 	wipe(partial)
-	if not clearedFor[reason] then
-		clearedFor[reason] = true
-		log.working("summaries cleared", "reason", reason)
-	end
 end
 
 ns.toolkit:EventFrame(ns.module, {
 	NEW_RECIPE_LEARNED = function()
 		wipe(reads)
-		ForgetSummaries("NEW_RECIPE_LEARNED")
+		ForgetSummaries()
 		ns.ClearRecipeLocks()
 	end,
 	SKILL_LINES_CHANGED = function()
@@ -59,17 +54,23 @@ ns.toolkit:EventFrame(ns.module, {
 		skillSnapshot = snapshot
 		skillChanges = skillChanges + 1
 	end,
+	-- The reputation window's own refresh (Blizzard_UIPanels_Game/Camelot/ReputationFrame.lua).
+	UPDATE_FACTION = function()
+		if not (ns.StandingsMoved() and ns.panel) then return end
+		ns.panel:AskAgain()
+		ns.RequestPanel()
+	end,
 })
 
 function ns.ClearUnlearnedCache()
-	ForgetSummaries("new sources")
+	ForgetSummaries()
 end
 
 -- A picked specialization's recipe no longer reads met. Only a profession's read of the client
 -- finds the new pick, and the reads are kept by the window's skill line, not the pick's profession.
 function ns.ForgetSpecialization()
 	wipe(reads)
-	ForgetSummaries("a specialization changed")
+	ForgetSummaries()
 	if ns.RequestPanel then ns.RequestPanel() end
 end
 
@@ -152,10 +153,17 @@ local function BuildListed(professionID, rows, learnedRows, learned, withLearned
 	return entry
 end
 
+-- False while the recipe's faction is loading. Its tooltips are read only for a recipe the list would show: the client
+-- holds more than twice as many (Engineering 259 for 113 rows, Deck, 71619).
 local function Summary(recipeInfo)
+	recipeInfo.otherFaction = nil
 	ns.SummarizeSources(recipeInfo)
+	if recipeInfo.learned or not ns.IsListed(recipeInfo) then return true end
+	local faction = ns.GetRecipeFaction(recipeInfo.recipeID)
+	recipeInfo.otherFaction = faction and faction ~= ns.PlayerFaction() or nil
 	-- Read here, across slices, for the reach filters (docs/design.md, "Filter arrow"); nil while its item loads.
-	if not recipeInfo.learned and ns.IsListed(recipeInfo) then recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil end
+	if not recipeInfo.otherFaction then recipeInfo.lockReason = ns.GetRecipeLock(recipeInfo.recipeID) or nil end
+	return faction ~= nil
 end
 
 -- The recipes the finds name, nil when an item's recipe is not linked yet: only a whole read links it.
@@ -188,14 +196,15 @@ end
 function ns.RedoTouched()
 	if not next(cache) and not next(jobs) and not next(partial) then return ForgetSummaries() end
 	local ids = not (next(jobs) or next(partial)) and TouchedRecipes()
-	if not ids then return ForgetSummaries("new sources") end
+	if not ids then return ForgetSummaries() end
 	for _, bucket in pairs(touched) do wipe(bucket) end
 	for professionID, summary in pairs(cache) do
 		local redone = {}
 		for recipeID in pairs(ids) do
 			local recipeInfo = summary.byID[recipeID]
 			if recipeInfo then
-				Summary(recipeInfo)
+				-- Only a whole read asks again for a faction still loading.
+				if not Summary(recipeInfo) then return ForgetSummaries() end
 				redone[recipeInfo] = true
 			end
 		end
@@ -223,12 +232,10 @@ function ns.RedoTouched()
 	end
 end
 
--- Stage one: the client's unlearned candidates (another faction's
--- left out) and its learned recipes.
+-- Stage one: the client's unlearned candidates and its learned recipes.
 local function ReadClient(professionID, job)
 	local candidates = {}
-	local playerFaction = ns.PlayerFaction()
-	local indexComplete, factionsComplete = true, true
+	local indexComplete = true
 	local knownCount, knownNew = 0, 0
 	local learnedChains, learnedCount = {}, 0 -- one per recipe chain, as a candidate is, so a rank's versions count once
 	local learnedRecipes = {} -- the chains' first recipes, listed with Already Known
@@ -262,33 +269,26 @@ local function ReadClient(professionID, job)
 					learnedRecipes[learnedCount] = recipeInfo
 				end
 			elseif recipeInfo then
-				local faction = ns.GetRecipeFaction(recipeInfo.recipeID)
-				if faction == nil then
-					factionsComplete = false
-				end
-				-- Blizzard never lists other-faction versions.
-				if not (faction and faction ~= playerFaction) then
-					table.insert(candidates, recipeInfo)
-				end
+				table.insert(candidates, recipeInfo)
 			end
 		end
 	end
 	log.working("known", "id", professionID, "found", knownCount, "new", knownNew)
 	return { candidates = candidates, learnedRecipes = learnedRecipes, learned = learnedCount,
-		complete = indexComplete and factionsComplete }
+		complete = indexComplete }
 end
 
 -- Learned recipes are summarized only for Already Known: with the filter off nothing reads them.
 local function Summarize(professionID, read, job, withLearned)
 	local locksAt = skillChanges -- a skill-up while this runs has the locks read again (ReadLocks)
-	local byID, rows = {}, {}
+	local byID, rows, factionsComplete = {}, {}, true
 	for _, recipeInfo in ipairs(read.candidates) do
 		Yield(job)
 		if not byID[recipeInfo.recipeID] then
 			byID[recipeInfo.recipeID] = recipeInfo
 			-- The game's own fold (case and accents, any language); string.lower knows only A to Z.
 			recipeInfo.searchName = CaseAccentInsensitiveParse(recipeInfo.name)
-			Summary(recipeInfo)
+			if not Summary(recipeInfo) then factionsComplete = false end
 			table.insert(rows, recipeInfo)
 		end
 	end
@@ -307,7 +307,7 @@ local function Summarize(professionID, read, job, withLearned)
 	end
 
 	BuildListed(professionID, rows, learnedRows, read.learned, withLearned, job, locksAt)
-	return { rows = rows, learned = learnedRows, byID = byID }
+	return { rows = rows, learned = learnedRows, byID = byID }, factionsComplete
 end
 
 -- Returns the summary and whether the client's data was complete; job is nil outside a sliced run.
@@ -320,11 +320,12 @@ local function Read(professionID, job, withLearned)
 	if not read then
 		Stage(job, "client")
 		read = ReadClient(professionID, job)
-		-- An incomplete answer is not kept: names or factions are still loading.
+		-- An incomplete answer is not kept: names are still loading.
 		if read.complete then reads[professionID] = read end
 	end
 	Stage(job, "summaries")
-	return Summarize(professionID, read, job, withLearned), read.complete and linksComplete
+	local summary, factionsComplete = Summarize(professionID, read, job, withLearned)
+	return summary, read.complete and linksComplete and factionsComplete
 end
 
 local function StagePairs(job)

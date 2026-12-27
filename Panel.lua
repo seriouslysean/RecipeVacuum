@@ -1,4 +1,4 @@
-local addonName, ns = ...
+local _, ns = ...
 local L = ns.L
 local log = ns.module.log
 local FRAME_INSET, CONTENT_TOP, PANEL_WIDTH = ns.layout.FRAME_INSET, ns.layout.CONTENT_TOP, ns.layout.PANEL_WIDTH
@@ -376,6 +376,7 @@ function ns.PanelMixin:HoldBack(reason)
 	local professionID = self.profession.professionID
 	if self.built == professionID or self.heldBack == professionID then return end
 	self.heldBack = professionID
+	self.shownSignature = false -- hidden here, so the same list must draw again
 	self:AskAgain()
 	local list, bar = self.List, self.DiscoveryBar
 	list.scroll:SetAlpha(0)
@@ -432,7 +433,6 @@ function ns.PanelMixin:Update()
 		-- Kept up while its recipes are read again (a learned recipe or an option clears the summaries), so a craft
 		-- never blanks it; the read's end refreshes the same content in place.
 		if self.built == self.profession.professionID and self.shownSignature and self.List.scroll.revealed then
-			log.working("list kept", "id", self.profession.professionID, "reason", "reread")
 			return
 		end
 		self.List.scroll:SetAlpha(0)
@@ -523,8 +523,8 @@ function ns.PanelMixin:Update()
 	self.Nav:ForgetFocus(not sameProfession, selected and selected.recipeID == self.lastPick[self.profession.professionID])
 	if not sameProfession then
 		self.built = self.profession.professionID
-		self.heldBack = false
 	end
+	self.heldBack = false
 	stage = debugprofilestop()
 	area:Rebuild(frameStart, rowCount, headingCount, height, sameProfession)
 	self.Nav:Unhold()
@@ -640,6 +640,7 @@ function ns.PanelMixin:Hidden()
 	self.Nav:Clear()
 	-- A list already unseen here runs no OnHide as it is hidden, and its OnHide's order against this is not seen.
 	ns.ReleaseDropLists()
+	self.Nav:ReturnToToggle()
 end
 ns.PanelMixin.Hidden = ns.toolkit:Timed(ns.module, "panel hidden", ns.PanelMixin.Hidden)
 
@@ -654,7 +655,7 @@ function ns.PanelMixin:Shown()
 	self.List.placedKey = false -- the window may have changed size
 	self.DiscoveryBar.shownKey = false
 	self:RequestAndNav()
-	self.Nav:Glow("panel shown")
+	self.Nav:Glow()
 end
 
 -- Made under the window, so it shows and hides with it and the Gamepad UI treats it as part of it.
@@ -691,12 +692,7 @@ function ns.PanelMixin:Init()
 	end
 	Mixin(self.CloseButton, ns.NavStopMixin)
 	self.CloseButton.navKind = "close"
-	-- The template's title is one string, so the version is a color escape in it.
-	local version = C_AddOns.GetAddOnMetadata(addonName, "Version")
-	-- A Deck copy's version is "<short>[+]@SS <full> <UTC>", and the title shows the first word.
-	-- Only the packager's unfilled token, which starts with "@", is a checkout with no version.
-	version = version and not version:find("^@") and version:match("^%S+") or L["dev"]
-	self:SetTitle(ns.module.title .. " " .. DISABLED_FONT_COLOR:WrapTextInColorCode(version))
+	self:SetTitle(ns.module.title)
 	self:SetPortraitToAsset(PORTRAIT_ICON)
 
 	-- The window's own page art under everything: its background, no top streaks, and the
@@ -888,8 +884,10 @@ ns.toolkit:EventFrame(ns.module, {
 		if state == states.Activating and panel then
 			panel.Details.Pins:Close()
 			panel.Filters:Close()
+			panel.Nav:LeavePinShield()
 		elseif state == states.Inactive then
 			ns.ReleaseDropLists()
+			if panel then panel.Nav:CursorAfterCombat() end
 		end
 	end,
 	PLAYER_REGEN_ENABLED = function()
@@ -897,6 +895,7 @@ ns.toolkit:EventFrame(ns.module, {
 		if panel then panel.Details.Pins:Unlock() end
 		ns.RestorePinShields()
 		if panel then panel.Nav:CombatEnded() end
+		if panel then panel.Nav:CursorAfterCombat() end
 		local list = panel and panel.List
 		if list and list.finished then list:Warm() end
 		if panel then panel.Details.Resume() end
@@ -915,6 +914,7 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 	NEW_RECIPE_LEARNED = Request,
 	SKILL_LINES_CHANGED = Request,
+	ZONE_CHANGED_NEW_AREA = Request, -- Map Pin's list starts with the player's own zone
 	TRADE_SKILL_LIST_UPDATE = Request,
 	TRADE_SKILL_CRAFT_BEGIN = function()
 		if panel then panel.Nav:CraftStarted() end
@@ -930,8 +930,8 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
 	hooksecurefunc(page, "Init", OnInit)
 	local glow = ProfessionsFrame.FrameGlow
 	if type(glow) == "table" then
-		glow:HookScript("OnShow", function() if panel then panel.Nav:Glow("OnShow") end end)
-		glow:HookScript("OnHide", function() if panel then panel.Nav:Glow("OnHide") end end)
+		glow:HookScript("OnShow", function() if panel then panel.Nav:Glow() end end)
+		glow:HookScript("OnHide", function() if panel then panel.Nav:Glow() end end)
 	end
 	page.RecipeList.SearchBox:HookScript("OnTextChanged", Request)
 	-- The overview page has no profession to list.

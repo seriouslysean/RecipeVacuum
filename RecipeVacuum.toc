@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Recipe Vacuum
-## Notes: Ever pass a vendor with a recipe you couldn't use, then forget who had it? Recipe Vacuum remembers every recipe you come across and where you saw it.
+## Notes: Ever spot a recipe you couldn't use, then forget who had it? Recipe Vacuum siphons up every recipe you come across and where you saw it!
 ## Category: Jig Boltgrip's Toolkit
 ## Author: Jig Boltgrip
 ## Version: @project-version@
@@ -16,9 +16,7 @@
 
 Libs\LibStub\LibStub.lua
 Libs\AceLocale-3.0\AceLocale-3.0.lua
-Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
-Libs\AceComm-3.0\ChatThrottleLib.lua
-Libs\AceComm-3.0\AceComm-3.0.lua
+Libs\ChatThrottleLib\ChatThrottleLib.lua
 Libs\JigBoltgripToolkit\JigBoltgripToolkit.lua
 Libs\JigBoltgripToolkit\Work.lua
 Libs\JigBoltgripToolkit\Share.lua
@@ -41,6 +39,7 @@ Details.lua
 Panel.lua
 
 #@debug@
+Gather.lua
 LayoutViews.lua
 Troubleshooting.lua
 #@end-debug@

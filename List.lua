@@ -181,6 +181,7 @@ function ns.RowMixin:OnRowEnter()
 	end
 	GameTooltip:Show()
 end
+ns.RowMixin.OnRowEnter = ns.toolkit:Timed(ns.module, "row tooltip", ns.RowMixin.OnRowEnter)
 
 -- The game builds an item's tooltip again when its data arrives (TOOLTIP_DATA_UPDATE) and drops any line added
 -- after the first build; a post call runs on every build (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua;
@@ -193,6 +194,7 @@ local function AddRowSources(tooltip)
 	ns.AddSourceLines(tooltip, owner.recipe, true)
 	tooltip:Show() -- sizes the tooltip to the added lines
 end
+AddRowSources = ns.toolkit:Timed(ns.module, "row sources", AddRowSources)
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, AddRowSources)
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, AddRowSources)
 
@@ -222,13 +224,13 @@ function ns.RowMixin:Setup()
 	self.isRow, self.band, self.markCount = true, false, 0 -- false, never nil, where a field has no value
 	self.SkillUps:Hide()
 	self.SkillUps:ClearAllPoints()
-	self.SkillUps:SetPoint("LEFT", self, "LEFT", SKILL_X, 0)
 	self.Label:ClearAllPoints()
 	self.Label:SetPoint("LEFT", self.SkillUps, "RIGHT", LABEL_GAP, 0)
 	self.Label:SetWordWrap(false)
 	self.Known = self:CreateTexture(nil, "ARTWORK")
 	self.Known:SetAtlas(KNOWN_ATLAS, false)
 	self.Known:SetSize(SKILL_HEIGHT, SKILL_HEIGHT)
+	self.SkillUps:SetPoint("LEFT", self, "LEFT", SKILL_X, 0)
 	-- Where the slot's arrow sits (Blizzard_ProfessionsRecipeList.xml, the SkillUps Icon's anchor), from the row and not the
 	-- slot, which an Optimal arrow lifts a pixel and a recycled row keeps.
 	self.Known:SetPoint("RIGHT", self, "LEFT", SKILL_X + SKILL_WIDTH, -1)
@@ -296,7 +298,7 @@ end
 -- What the row greys and the reach filters split: Available, else Unavailable.
 local function InReach(recipeInfo, profession)
 	local skill = profession and profession.skillLevel or 0
-	return not (recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill)
+	return not (recipeInfo.disabled or recipeInfo.lockReason or (recipeInfo.requiredSkill or 0) > skill) and (ns.ReputationMet(recipeInfo))
 end
 
 -- Skill-up colors would mislead: a recipe not yet learned cannot be made, so it gives no skill. Three states: learned in
@@ -344,6 +346,8 @@ local function SkillUpArrow(recipeInfo, dim)
 	return SKILL_UP_ATLAS[recipeInfo.relativeDifficulty]
 end
 
+local ROW_SHOWN = "RecipeVacuum.RowShown" -- on EventRegistry: the row, and the item its recipe makes or nil
+
 -- What a row shows that does not move it, so a skill rise or a new source needs no rebuild.
 function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 	local list = self.list
@@ -381,7 +385,6 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.shownArrow = arrow or false
 		self.SkillUps:SetShown(arrow ~= nil)
 		if arrow then
-			self.SkillUps:ClearAllPoints()
 			-- Blizzard lifts the Optimal arrow one pixel.
 			self.SkillUps:SetPoint("LEFT", self, "LEFT", SKILL_X, recipeInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Optimal and 1 or 0)
 			self.SkillUps.Icon:SetAtlas(arrow, TextureKitConstants.UseAtlasSize)
@@ -424,6 +427,7 @@ function ns.RowMixin:ShowRecipe(recipeInfo, selected, profession)
 		self.shownWidth = width
 		self.Label:SetWidth(width)
 	end
+	EventRegistry:TriggerEvent(ROW_SHOWN, self, not isRank and list.craftable.made[recipeInfo.recipeID] or nil)
 end
 ns.RowMixin.ShowRecipe = ns.toolkit:Timed(ns.module, "list row", ns.RowMixin.ShowRecipe)
 
@@ -466,8 +470,8 @@ function ns.ListMixin:Init(parent)
 	self.toggled = {} -- [professionID .. ":" .. band] = open, for the session only
 	-- A name's and a count's width never change, and reading one asks the client to measure the text.
 	self.textWidths = { names = {}, counts = {} }
-	-- A recipe's reagents are read once, the count held of each until the bags or bank change.
-	self.craftable = { needs = {}, held = {} }
+	-- A recipe's reagents and the item it makes are read once, the count held of each until the bags or bank change.
+	self.craftable = { needs = {}, made = {}, held = {} }
 	self.countsForgotten = false -- the bags or bank changed since the counts drawn
 	self.RunMoved = function() self:Moved() end
 	self.RunWarmStep = function() self:WarmStep() end
@@ -547,7 +551,7 @@ function ns.ListMixin:CraftableCount(recipeID)
 			local reagent = slot.reagentType == Enum.CraftingReagentType.Basic and slot.reagents[1]
 			if reagent and reagent.itemID then needs[#needs + 1] = { reagent.itemID, slot.quantityRequired } end
 		end
-		craftable.needs[recipeID] = needs
+		craftable.needs[recipeID], craftable.made[recipeID] = needs, schematic.outputItemID
 	end
 	if #needs == 0 then return 0 end
 	local count = math.huge
@@ -604,7 +608,6 @@ function ns.ListMixin:Reveal()
 	scroll.revealed = true
 	self:ShowEmpty()
 	scroll:SetAlpha(1)
-	log.working("list visible", "frames", self.made, "ms", self.ms)
 end
 
 -- The chosen recipe's row in the middle of the view, though no frame is made for it yet.
@@ -615,9 +618,7 @@ function ns.ListMixin:PickOffset()
 	if not selected or not room or room <= 0 then return 0 end
 	for _, item in ipairs(self.items) do
 		if item.recipe and item.recipe.recipeID == selected.recipeID then
-			local offset = math.max(0, math.min(item.top - (room - ROW_HEIGHT) / 2, self.child:GetHeight() - room))
-			log.working("list scroll", "offset", offset, "recipe", selected.recipeID)
-			return offset
+			return math.max(0, math.min(item.top - (room - ROW_HEIGHT) / 2, self.child:GetHeight() - room))
 		end
 	end
 	return 0
@@ -752,15 +753,23 @@ function ns.ListMixin:Range()
 	return viewLow, viewHigh, math.max(1, viewLow - WINDOW_BUFFER), math.min(count, viewHigh + WINDOW_BUFFER), offset, view
 end
 
+-- One budget a frame, for a fill, one more queued into it, the spare frames and Blizzard's read of the buttons: added up,
+-- they took 10.3 to 12.0 ms as professions changed (Deck, 71619). Returns whether this frame's was still unopened.
+function ns.ListMixin:OpenBudget(started)
+	local now = GetTime()
+	if self.budgetAt == now then return false end
+	self.budgetAt, self.budgetStart = now, started
+	return true
+end
+
 -- Frames that stay are never reassigned, so the cursor's button keeps showing its recipe.
 function ns.ListMixin:Fill(frameStart)
 	local host, scroll = self.panel, self.scroll
-	if not (self.rows and host:IsShown()) then return end
+	if not (self.rows and host:IsShown()) or host.heldBack then return end -- held back, these are another profession's rows, unseen
 	local frames, items, nav = self.frames, self.items, host.Nav
 	local started = debugprofilestop()
-	-- One budget a frame: a queued fill can run in the frame of an update's own.
 	local now = GetTime()
-	if self.budgetAt ~= now then self.budgetAt, self.budgetStart = now, frameStart or started end
+	self:OpenBudget(frameStart or started)
 	local budgetStart = self.budgetStart
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local viewLow, viewHigh, low, high, offset = self:Range()
@@ -852,15 +861,18 @@ function ns.ListMixin:Warm()
 end
 
 function ns.ListMixin:WarmStep()
-	if InCombatLockdown() then
-		self.warming = false -- PLAYER_REGEN_ENABLED asks again
+	-- PLAYER_REGEN_ENABLED asks again, or Finish once the list is drawn.
+	if InCombatLockdown() or not self.finished then
+		self.warming = false
+		return
+	end
+	local started, held = debugprofilestop(), {}
+	if not self:OpenBudget(started) then
+		RunNextFrame(self.RunWarmStep)
 		return
 	end
 	local rows, headings = self.rows, self.headings
 	local rowsWanted, headingsWanted = self.rowsWanted, self.headingsWanted
-	local started, held = debugprofilestop(), {}
-	local madeBefore = self.made
-	self.makeMs, self.initMs = 0, 0
 	for _, kind in ipairs({ { rows, rowsWanted }, { headings, headingsWanted } }) do
 		local framePool, target = kind[1], kind[2]
 		for _ = 1, target - framePool:GetNumActive() do
@@ -875,7 +887,6 @@ function ns.ListMixin:WarmStep()
 	for _, kind in ipairs({ { rows, rowsWanted }, { headings, headingsWanted } }) do
 		if kind[1]:GetNumActive() + self:IdleCount(kind[1]) < kind[2] then more = true end
 	end
-	log.working("window warm", "made", self.made - madeBefore, "frames", self.made, "ms", debugprofilestop() - started, "make_ms", self.makeMs, "init_ms", self.initMs, "more", more)
 	if more then
 		RunNextFrame(self.RunWarmStep)
 	else
@@ -943,7 +954,6 @@ function ns.ListMixin:Rebuild(frameStart, rowCount, headingCount, height, samePr
 		scroll:SetAlpha(0)
 		scroll.revealed = false
 	end
-	log.working("list build", "id", self.panel.profession.professionID, "rows", rowCount, "shown", keepShown and "kept" or "hidden_until_placed")
 	if not sameProfession then scroll:SetVerticalScroll(self:PickOffset()) end
 	self.settingUp = false
 	self:Fill(frameStart)

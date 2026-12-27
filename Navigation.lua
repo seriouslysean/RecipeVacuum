@@ -25,7 +25,7 @@ function ns.NavigationMixin:Init(parent)
 	self.holding, self.stickAt = false, false -- the stick's scroll frame is ours; which of ours it points at
 	self.hints = {} -- [list or details] = the right-stick hint on that scroll bar's thumb
 	self.created = false -- frames were adopted since Blizzard's button list was read
-	self.refreshedAt, self.refreshMs = false, 0
+	self.refreshMs = 0
 	self.toggleAdded = false
 	self.at = false -- the stop the cursor is on, as it last entered one of ours
 	self.arrowFrom = false -- the list stop the cursor left for the arrow: { frame, recipe, band }; a pooled frame may show another row
@@ -155,9 +155,9 @@ end
 function ns.NavigationMixin:ApplyIgnore()
 	local details = self.panel.Details
 	if not (SmartNavigation_MarkFrameIgnored and SmartNavigation_ClearIgnoreStatus and details and details.Output) or self:Deferred() then return end
+	local want, started = {}, debugprofilestop()
 	for _, entry in ipairs(self.queued) do self:Prepare(unpack(entry)) end
 	wipe(self.queued)
-	local want, started = {}, debugprofilestop()
 	local keep, anyRow, headings = nil, false, nil
 	local arrow = self.panel.Filters and self.panel.Filters.arrow
 	if self.zone == "outside" and not self.combat then
@@ -305,18 +305,46 @@ function ns.NavigationMixin:StickFor(zone)
 	self:Hints()
 end
 
-function ns.NavigationMixin:Evaluate()
+-- Where the cursor is now, shown or not.
+function ns.NavigationMixin:CursorZone()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	if cursor and cursor:IsForbidden() then cursor = nil end -- a forbidden button errors on any other method (game.md, clean paths)
-	local frame, zone = cursor and (cursor.control or cursor), "outside"
+	local frame = cursor and (cursor.control or cursor)
 	local lists = self:DropLists()
 	while frame do
-		if frame == self.panel.List then zone = "list" break end
-		if frame == lists.places then zone = "places" break end
-		if frame == lists.filters then zone = "filters" break end
-		if frame == self.panel.Details or frame == self.panel then zone = "details" break end
+		if frame == self.panel.List then return "list" end
+		if frame == lists.places then return "places" end
+		if frame == lists.filters then return "filters" end
+		if frame == self.panel.Details or frame == self.panel then return "details" end
 		frame = frame:GetParent()
 	end
+	return "outside"
+end
+
+-- A panel hidden under the cursor gives it to the toggle that shows the panel again, as Blizzard's menus give focus back to
+-- the control that opened them. With the page or the window gone, or another window in focus, there is nothing to give back.
+function ns.NavigationMixin:ReturnToToggle()
+	local panel, info = self.panel, SmartNavigation and SmartNavigation.activeInfo
+	if panel:IsVisible() or not (panel.wanted and panel.Toggle:IsVisible()) then return end
+	if not info or info.frame ~= ProfessionsFrame or self:CursorZone() == "outside" then return end
+	log.working("panel left", "to", "toggle", "moved", (ns.Retarget(panel.Toggle)))
+end
+
+-- A fight hides and unplaces Map Pin's secure button, and a cursor on a button with no place sends the next press to the
+-- window's top left (SmartNavigation.lua, Navigate): the cursor waits on Map Pin itself, and goes back once the fight ends.
+function ns.NavigationMixin:LeavePinShield()
+	local button = self.panel.Details.Pins.mapButton
+	if button and button:IsVisible() and SmartNavigation and SmartNavigation.currentButton == ns.PinShieldOf(button) then ns.Retarget(button) end
+end
+
+function ns.NavigationMixin:CursorAfterCombat()
+	self:ReturnToToggle()
+	local button = self.panel.Details.Pins.mapButton
+	if button and button:IsVisible() and SmartNavigation and SmartNavigation.currentButton == button then ns.Retarget(ns.PinNavFrame(button)) end
+end
+
+function ns.NavigationMixin:Evaluate()
+	local zone = self:CursorZone()
 	if zone == self.zone then return end
 	self.zone = zone
 	self:ApplyIgnore()
@@ -545,16 +573,15 @@ function ns.NavigationMixin:Sync()
 	if not NavAvailable() or self:Deferred() then return end
 	self.pending = false
 	-- Blizzard keeps a window's buttons until asked to look again, and only newly made frames are
-	-- missing. At most once a frame: it walks the whole window's frames. The panel's toggle is
+	-- missing. It walks the whole window's frames, so never in a frame that draws the list. The panel's toggle is
 	-- made while the panel may be closed, so this runs before the closed panel's return.
 	if self:ReadDue() and SmartNavigation and SmartNavigation.RefreshButtonGroups then
-		local now = GetTime()
-		if self.refreshedAt == now then
+		local refreshStart = debugprofilestop()
+		if not self.panel.List:OpenBudget(refreshStart) then
 			RunNextFrame(self.RunSync)
 			return
 		end
-		self.refreshedAt, self.created, self.toggleAdded = now, false, false
-		local refreshStart = debugprofilestop()
+		self.created, self.toggleAdded = false, false
 		SmartNavigation:RefreshButtonGroups()
 		self.refreshMs = self.refreshMs + debugprofilestop() - refreshStart
 		ns.toolkit:Time(ns.module, "nav buttons read", refreshStart)
@@ -582,13 +609,12 @@ ns.NavigationMixin.Sync = ns.toolkit:Timed(ns.module, "nav sync", ns.NavigationM
 
 -- The panel's own FrameGlow, from PortraitFrameTemplate, shows while the Professions window's does,
 -- so the two read as one window in focus. Blizzard's is only read, by hooks that replace nothing.
-function ns.NavigationMixin:Glow(by)
+function ns.NavigationMixin:Glow()
 	local ours, theirs = self.panel.FrameGlow, ProfessionsFrame and ProfessionsFrame.FrameGlow
 	if type(ours) ~= "table" or type(theirs) ~= "table" then return end
 	local shown = theirs:IsShown() and self.panel:IsShown()
 	if ours:IsShown() == shown then return end
 	ours:SetShown(shown)
-	log.working("glow", "shown", shown, "by", by)
 	self:Hints()
 end
 

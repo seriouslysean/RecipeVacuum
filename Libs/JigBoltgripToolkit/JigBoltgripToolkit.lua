@@ -7,7 +7,7 @@
 -- The module record's fields this file reads: addon, title, short, workingSection, tester (a player's build), release, once,
 -- saved, savedHeld, openOptions, state and stateCVars. It writes category and layout (RegisterModule). A field it reads is
 -- part of the contract between the files.
-local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 157
+local MAJOR, MINOR = "JigBoltgripToolkit-2.0", 163
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
 	return
@@ -39,7 +39,8 @@ function lib.LogValue(value)
 end
 
 local function LogNumber(key, value)
-	if key:find("ms$") or value % 1 ~= 0 then
+	-- A time's key is ms or ends in _ms. "items" and "over_50ms" are counts.
+	if key == "ms" or key:find("_ms$") or value % 1 ~= 0 then
 		local size = math.abs(value)
 		return (size > 0 and size < 0.1) and ("%.2f"):format(value) or ("%.1f"):format(value)
 	end
@@ -143,11 +144,13 @@ end
 
 -- Temporary CVars shared by the modules. The client keeps one temporary value for a CVar, whoever set it, and removing it
 -- raises no event (docs/game.md, "Temporary CVars"), so each module's demand is kept here and the value goes with the last
--- one. The highest demand wins, and nothing is set where the player's own value is already as high. On the gamepad interface
--- Blizzard sets and removes the same values itself (Blizzard_Gamepad/Core.lua), so nothing is held there.
-lib.cvarDemands = lib.cvarDemands or {} -- [cvar][addon] = value
+-- one. The highest "at least" and the lowest "at most" win, "at most" beats "at least", and nothing is set where the player's
+-- own value already fits. On the gamepad interface Blizzard sets and removes the same values itself
+-- (Blizzard_Gamepad/Core.lua), so nothing is held there.
+lib.cvarDemands = lib.cvarDemands or {} -- [cvar][addon] = { ["at least"] = value, ["at most"] = value }; a value alone up to MINOR 158
 lib.cvarRaised = lib.cvarRaised or {} -- [cvar] = the addon whose save keeps the claim through a reload
 lib.cvarSet = lib.cvarSet or {} -- [cvar] = the value the kit set; none for a claim taken back after a reload
+lib.cvarFor = lib.cvarFor or {} -- [cvar] = the bounds that value was set for, where one was an "at most"
 
 local function CVarNumber(name)
 	return tonumber((C_CVar.GetCVar(name))) or 0
@@ -158,33 +161,53 @@ local function CVarLocked(name)
 	return InCombatLockdown() and (select(6, C_CVar.GetCVarInfo(name))) == true
 end
 
--- Returns the value before it was raised, when this call raised it.
+-- The lowest and highest value the modules allow, nil for no bound, and the addon behind each.
+local function CVarBounds(demands)
+	local low, lowBy, high, highBy
+	for addon, demand in pairs(demands or {}) do
+		local least, most = demand, nil
+		if type(demand) == "table" then least, most = demand["at least"], demand["at most"] end
+		if least and (not low or least > low) then low, lowBy = least, addon end
+		if most and (not high or most < high) then high, highBy = most, addon end
+	end
+	if low and high and low > high then low, lowBy = high, highBy end
+	return low, high, lowBy, highBy
+end
+
+-- Returns the value before it was raised, when this call raised it. The player's own value coming back is not a raise, as a
+-- module says a raise in chat.
 function lib:UpdateCVar(name)
 	-- A claim stays, and is settled as the keyboard's interface comes back.
 	if GamepadUI() then return end
-	local wanted, holder
-	for addon, value in pairs(self.cvarDemands[name] or {}) do
-		if not wanted or value > wanted then wanted, holder = value, addon end
+	local low, high, lowBy, highBy = CVarBounds(self.cvarDemands[name])
+	local current, set, under = CVarNumber(name), self.cvarSet[name], self.cvarFor[name]
+	local before = current
+	local fits = not (low and current < low) and not (high and current > high)
+	local bounds = high and tostring(low) .. " to " .. high or nil
+	-- Another addon's value, put in place of the kit's, is theirs to keep and to remove.
+	if set and (current > set or (high or under) and current ~= set and fits) then
+		self.cvarRaised[name], self.cvarSet[name], self.cvarFor[name] = nil, nil, nil
 	end
-	local current = CVarNumber(name)
-	-- A value above the one the kit set is another addon's, put in its place: theirs to keep and to remove.
-	if self.cvarSet[name] and current > self.cvarSet[name] then
-		self.cvarRaised[name], self.cvarSet[name] = nil, nil
+	local reset = false
+	if self.cvarRaised[name] then
+		-- Without an "at most" a value still high enough stays. With one it may be the player's own, lowered, so any change of
+		-- the bounds starts from the player's own again.
+		if high or under then reset = under ~= bounds else reset = not low or current > low end
 	end
-	local over = self.cvarRaised[name] and (not wanted or current > wanted)
-	if not over and not (wanted and current < wanted) or CVarLocked(name) then return end
-	if over then
-		-- A higher demand has gone: back to the player's own, which may be high enough for what is left.
+	if fits and not reset or CVarLocked(name) then return end
+	if reset then
 		C_CVar.RemoveTempCVar(name)
-		self.cvarRaised[name], self.cvarSet[name] = nil, nil
+		self.cvarRaised[name], self.cvarSet[name], self.cvarFor[name] = nil, nil, nil
 		current = CVarNumber(name)
 	end
-	if wanted and current < wanted then
-		-- Noted first: setting it raises CVAR_UPDATE, which comes back here.
-		self.cvarRaised[name], self.cvarSet[name] = holder, wanted
-		C_CVar.SetTempCVar(name, tostring(wanted))
-		return current
-	end
+	local value, holder
+	if low and current < low then value, holder = low, lowBy elseif high and current > high then value, holder = high, highBy end
+	if not value then return end
+	-- Noted first: setting it raises CVAR_UPDATE, which comes back here.
+	self.cvarRaised[name], self.cvarSet[name], self.cvarFor[name] = holder, value, bounds
+	C_CVar.SetTempCVar(name, tostring(value))
+	if not (high or under) then before = current end
+	if value > before then return before end
 end
 
 function lib:UpdateCVars()
@@ -210,7 +233,7 @@ function lib:LeaveCVars()
 		if GamepadUI() or CVarLocked(name) then
 			if module then
 				module.saved.heldCVars = module.saved.heldCVars or {}
-				module.saved.heldCVars[name] = true
+				module.saved.heldCVars[name] = self.cvarFor[name] or true
 			end
 		else
 			C_CVar.RemoveTempCVar(name)
@@ -224,7 +247,11 @@ function lib:ReclaimCVars(reloading)
 		local held = type(module.saved) == "table" and module.saved.heldCVars
 		if type(held) == "table" then
 			module.saved.heldCVars = nil
-			for name in pairs(reloading and held or {}) do self.cvarRaised[name] = self.cvarRaised[name] or module.addon end
+			for name, bounds in pairs(reloading and held or {}) do
+				if not self.cvarRaised[name] then
+					self.cvarRaised[name], self.cvarFor[name] = module.addon, type(bounds) == "string" and bounds or nil
+				end
+			end
 		end
 	end
 	self:UpdateCVars()
@@ -244,7 +271,8 @@ function lib:OnCVarEvent(event, first, second)
 		end
 		return
 	end
-	-- A fight's end, or the interface style switched: a frame later, once Blizzard has set or removed its own.
+	-- A fight's end, the interface style switched, or the game's settings loaded, which can come after the world entry a module
+	-- holds at: a frame later, once Blizzard has set or removed its own (Blizzard_Gamepad/Core.lua).
 	C_Timer.After(0, function() lib:UpdateCVars() end)
 end
 
@@ -252,17 +280,22 @@ end
 if not lib.cvarFrame then
 	lib.cvarFrame = CreateFrame("Frame")
 	lib.cvarFrame:SetScript("OnEvent", function(_, ...) lib:OnCVarEvent(...) end)
-	for _, event in ipairs({ "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "INPUT_DEVICE_INTERFACE_TRANSITION" }) do
-		lib.cvarFrame:RegisterEvent(event)
-	end
+end
+-- Outside the check: an older copy's frame may not hear them all.
+for _, event in ipairs({ "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "INPUT_DEVICE_INTERFACE_TRANSITION",
+	"VARIABLES_LOADED" }) do
+	lib.cvarFrame:RegisterEvent(event)
 end
 
--- Asking again is safe, and puts back a value another addon removed.
-function lib:HoldCVar(module, name, value)
+-- Asking again is safe, and puts back a value another addon removed. The kind is "at least", the default, or "at most", which
+-- may lower the player's own value until it is let go. A module that needs one exact value asks for both.
+function lib:HoldCVar(module, name, value, kind)
 	-- Only a session that holds something hears every setting change.
 	if not next(self.cvarDemands) then self.cvarFrame:RegisterEvent("CVAR_UPDATE") end
-	self.cvarDemands[name] = self.cvarDemands[name] or {}
-	self.cvarDemands[name][module.addon] = value
+	local demands = self.cvarDemands[name] or {}
+	self.cvarDemands[name] = demands
+	if type(demands[module.addon]) ~= "table" then demands[module.addon] = { ["at least"] = demands[module.addon] } end
+	demands[module.addon][kind or "at least"] = value
 	return self:UpdateCVar(name)
 end
 
@@ -408,9 +441,10 @@ end
 -- The module an error or block belongs to, from its stack: the game blames whichever module's kit copy ran. Returns the
 -- module (first frame in a module's own file; else the module whose kit copy ran it; else the game's pick) and a tag
 -- (docs/game.md, taint blame). A frame in a Libs folder says nothing of whose fault it is: one addon's copy of a library
--- serves every addon. An error is the first addon's on its stack; what set off a block can lie further down.
+-- serves every addon. An error is the first addon's on its stack, the kit's when its own code is on top; what set off a
+-- block can lie further down.
 local function BlameFromStack(stack, gameAddon, isError)
-	local kitVia, other
+	local kitVia, other, foreign
 	for folder, rest in tostring(stack or ""):gmatch("AddOns[/\\]([^/\\]+)[/\\]([^\n:\"]*)") do
 		local library = rest:find("^Libs[/\\]") ~= nil
 		if lib.logs[folder] then
@@ -418,10 +452,13 @@ local function BlameFromStack(stack, gameAddon, isError)
 			if rest:find("^Libs[/\\]JigBoltgripToolkit") then kitVia = kitVia or folder end
 		elseif not folder:find("^Blizzard_") then
 			other = other or folder
-			if isError and not library then break end
+			if isError and not library then
+				foreign = not kitVia -- the kit's own code above it is where the error was
+				break
+			end
 		end
 	end
-	if kitVia and not (isError and other) then return kitVia, Tag("owner", "kit", "copy", kitVia) end
+	if kitVia and not foreign then return kitVia, Tag("owner", "kit", "copy", kitVia) end
 	if gameAddon and lib.logs[gameAddon] then return gameAddon, Tag("owner", gameAddon, "source", "game") end
 	-- No toolkit addon on the stack: name the first other addon there, as a refusal Blizzard's code makes names none.
 	return lib.logOrder[1], Tag("owner", "unknown", "blamed", gameAddon, "stack_addon", other)
@@ -440,7 +477,10 @@ local function LogBlamed(line, stack, gameAddon, extra, isError)
 	local log = owner and lib.logs[owner]
 	if log and log.tester then
 		-- A player's log holds the toolkit's own faults only: nothing from other addons, and only the toolkit's lines of the stack.
-		if tag:find("owner=unknown", 1, true) then return end
+		if tag:find("owner=unknown", 1, true) then
+			if not isError then lib.unownedRefusals = (lib.unownedRefusals or 0) + 1 end
+			return
+		end
 		lib:Log(log.module, Scrub(line) .. tag)
 		for part in tostring(stack or ""):gmatch("[^\n]+") do
 			local folder = part:match("AddOns[/\\]([^/\\]+)")
@@ -482,6 +522,40 @@ local function NewBurst(name, stack, addon, isError, again, ...)
 	end
 end
 
+-- A working build's picture of a moment it noticed, so whoever is testing has no key to press. The game saves it in its
+-- Screenshots folder, and every log has the file's name (Work.lua, SCREENSHOT_SUCCEEDED). A picture can hold up a frame, so
+-- there are few, and none in a fight.
+local PICTURE_GAP, PICTURE_LIMIT = 10, 20
+lib.pictures = lib.pictures or { count = 0 }
+
+-- taken, if given, runs once the picture is.
+function lib:TakePicture(module, why, taken)
+	local log, pictures = self.logs[module.addon], self.pictures
+	if not log or log.tester then return end
+	local function Skip(reason) lib:Log(module, lib.LogLine("picture skipped", "why", why, "reason", reason)) end
+	if InCombatLockdown() then return Skip("fight") end
+	if pictures.count >= PICTURE_LIMIT then return Skip("limit") end
+	if pictures.waits or pictures.at and GetTime() - pictures.at < PICTURE_GAP then return Skip("just_taken") end
+	pictures.waits = true
+	-- A frame later, once what was noticed is on the screen. The line says what the picture cost: the longer of the two
+	-- frames after it, beside a usual one.
+	C_Timer.After(0, function()
+		pictures.waits = nil
+		if InCombatLockdown() then return Skip("fight") end
+		pictures.at, pictures.count = GetTime(), pictures.count + 1
+		local count, usual, started = pictures.count, 1000 / math.max(GetFramerate(), 1), debugprofilestop()
+		Screenshot()
+		if taken then taken() end
+		C_Timer.After(0, function()
+			local first = debugprofilestop()
+			C_Timer.After(0, function()
+				lib:Log(module, lib.LogLine("picture", "why", why, "count", count,
+					"frame_ms", math.max(first - started, debugprofilestop() - first), "usual_ms", usual))
+			end)
+		end)
+	end)
+end
+
 -- Methods, so a newer copy's handler replaces an older copy's on the one listener.
 function lib:OnBlocked(event, addon, action)
 	local stack = debugstack(3, STACK_TOP, STACK_BOTTOM)
@@ -497,6 +571,7 @@ function lib:OnBlocked(event, addon, action)
 		extra, lib.reportAfterFight = { lib.LogLine("tainted fields", "reason", "after_fight") }, true
 	end
 	burst.module = LogBlamed(line, stack, addon, extra)
+	if burst.module then self:TakePicture(burst.module, "blocked") end
 end
 
 function lib:TaintReport()
@@ -570,6 +645,7 @@ function lib:OnInterfaceBlocked(text, stack, heard)
 	local burst = NewBurst("interface", stack, nil, false, "interface blocked again")
 	if not burst then return end
 	burst.module = LogBlamed(lib.LogLine("interface blocked", "text", text), stack)
+	if burst.module then self:TakePicture(burst.module, "interface_blocked") end
 	C_Timer.After(0, function() lib:WatchTaint("interface_blocked") end)
 end
 
@@ -577,7 +653,9 @@ function lib:OnLuaError(message, stack)
 	-- An error in an update repeats each frame; a run of one is a full report, then a count each time it doubles.
 	stack = stack or tostring(message)
 	local burst = NewBurst("lua error" .. tostring(message), stack, nil, true, "lua error again", "message", message)
-	if burst then burst.module = LogBlamed(lib.LogLine("lua error", "message", message), stack, nil, nil, true) end
+	if not burst then return end
+	burst.module = LogBlamed(lib.LogLine("lua error", "message", message), stack, nil, nil, true)
+	if burst.module then self:TakePicture(burst.module, "lua_error") end
 end
 
 -- The listener's events in a full build, beside the blocks every working build hears.
@@ -766,6 +844,12 @@ function lib:DropContext() end
 function lib:StartRun() end
 
 function lib:SaveLogs()
+	-- For a player's report of "Interface action failed": it was refused, and no toolkit addon was on its stack.
+	local first = self.logs[self.logOrder[1]]
+	if first and self.unownedRefusals then
+		self:Log(first.module, lib.LogLine("unowned refusals", "count", self.unownedRefusals))
+		self.unownedRefusals = nil
+	end
 	for _, addon in ipairs(self.logOrder) do
 		local log = self.logs[addon]
 		local sessions = log.saved.log
@@ -848,7 +932,13 @@ local LOG_ROWS = {
 	"/boltgrip log [all|clear] - Show every addon's log; \"all\" shows everything kept, \"clear\" empties them",
 }
 
+local BUILDS_ROW = "/boltgrip builds - Show the version of every working build"
+
 local function KitCommand(name, word)
+	if name == "builds" and lib.buildText then
+		lib:Debug(("%s: %s"):format(lib:Builds()))
+		return true
+	end
 	if #lib.logOrder == 0 or name ~= "log" then
 		return false
 	end
@@ -858,6 +948,11 @@ local function KitCommand(name, word)
 			local log = lib.logs[addon]
 			-- The first line stays, since it says which build and session the next ones are from.
 			log.saved.log, log.lines, log.viewStart = {}, { log.lines[1] }, nil
+			log.state = nil -- the player's settings go in again beside the next fault
+		end
+		if lib.buildText then
+			lib.buildsLogged = nil
+			lib:LogBuilds()
 		end
 		RefreshLogWindow()
 		lib:Print("Logs purged!")
@@ -949,24 +1044,56 @@ function lib:ResetOnce()
 	return cleared
 end
 
--- Working builds name themselves in the top-left corner as "jbg57 / rv.a81c4ef@08 / sc.7bd31fa+@42": kit MINOR, then
--- each module's short name (module.short, else the capitals of its title) and the first word of its TOC Version.
-function lib:ShowBuilds()
-	local parts = { "jbg" .. MINOR }
-	for _, name in ipairs(self.logOrder or {}) do
-		local module = self.logs[name] and self.logs[name].module
-		if module and module.workingSection then
+-- Every working build running: its short name (module.short, else the capitals of its title) and the first word of its TOC
+-- Version, as "rv.a81c4ef@08 sc.7bd31fa+@42". The code is the kit's MINOR and four characters that change with that list.
+function lib:Builds()
+	local parts = {}
+	for _, name in ipairs(self.logOrder) do
+		local log = self.logs[name]
+		local module = log and log.module
+		-- Up to MINOR 160 a work file could set workingSection on a player's build (log.tester).
+		if module and module.workingSection and not log.tester then
 			local short = module.short or (module.title or name):gsub("[^%u]", ""):lower()
 			local stamp = (C_AddOns.GetAddOnMetadata(name, "Version") or "?"):match("^(%S+)") or "?"
 			table.insert(parts, short .. "." .. stamp)
 		end
 	end
-	if not self.buildText then
-		self.buildText = UIParent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-		self.buildText:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 4, -4)
-	end
-	self.buildText:SetText(table.concat(parts, " / "))
+	table.sort(parts)
+	local list, sum = table.concat(parts, " "), 0
+	for index = 1, #list do sum = (sum * 31 + list:byte(index)) % 65536 end
+	return ("jbg%d.%04x"):format(MINOR, sum), list
 end
+
+-- Every working log keeps the code beside the list, so a screenshot names its builds.
+function lib:LogBuilds()
+	local code, list = self:Builds()
+	if list == "" or list == self.buildsLogged then return end
+	self.buildsLogged = list
+	self:LogAll("builds", "code", code, "list", list)
+end
+
+-- Working builds show the code in the bottom-left corner.
+function lib:ShowBuilds()
+	local code, list = self:Builds()
+	if list == "" then
+		-- An older kit can have put a player's build here. Its text goes, and /boltgrip builds with it.
+		if self.buildText then self.buildText:SetText("") end
+		self.buildText = nil
+		return
+	end
+	self.buildText = self.buildText or UIParent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	-- Cleared first: a copy up to MINOR 159 put its line in the top-left corner.
+	self.buildText:ClearAllPoints()
+	self.buildText:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 4, 4)
+	self.buildText:SetText(code)
+	-- By login nearly every addon has joined. One that joins later changes the list, and its call here logs the new one. A frame
+	-- later, since an addon asks before it writes its session line, which has to stay its log's first.
+	EventUtil.ContinueOnPlayerLogin(function()
+		C_Timer.After(0, function() lib:LogBuilds() end)
+	end)
+end
+-- An older copy's text, when only a player's build brings this one.
+if lib.buildText then lib:ShowBuilds() end
 
 -- Escape closes the copy window through UISpecialFrames. refresh: replace the text of a window already open, without
 -- taking focus or reselecting.
@@ -1036,6 +1163,7 @@ SlashCmdList.BOLTGRIP = function(message)
 			table.insert(rows, row)
 		end
 	end
+	if lib.buildText then table.insert(rows, BUILDS_ROW) end
 	lib:PrintBlock(lib.title .. ": /boltgrip <name> <command>", rows)
 end
 

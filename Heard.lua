@@ -452,23 +452,17 @@ local function BankChanged(window)
 	QueueBankRead()
 end
 
-local function ReadBrowseResults(results)
-	for _, result in ipairs(results or {}) do
-		local itemID = result.itemKey and result.itemKey.itemID
-		if itemID then NoteSeenItem(itemID) end
-	end
-end
-
 -- A wide browse holds thousands of results, and each buy or item looked at sends the whole list again: building our own
 -- copy took up to 116 ms (Deck, 71542). Blizzard's page already holds the list, set by the same event, so the next frame
 -- reads that one, a slice a frame.
 local BROWSE_STEP_MS = 2
--- [{ results, at }] = true while it runs; `results` is read from the page at the first step. A new search leaves the last
--- one's walk to end.
+-- [{ results, at }] = true while it runs; a whole list's `results` is read from the page at the first step, and a page of more
+-- results brings its own. A new search leaves the last one's walk to end.
 local browseWalks = {}
 
 local function ReadBrowseStep(walk, whole)
 	if not browseWalks[walk] then return end -- read whole at the close
+	local started = debugprofilestop()
 	if not walk.results then
 		local page = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
 		local list = page and page.browseResults or C_AuctionHouse.GetBrowseResults()
@@ -481,7 +475,7 @@ local function ReadBrowseStep(walk, whole)
 		end
 		walk.results = list
 	end
-	local started, results = debugprofilestop(), walk.results
+	local results = walk.results
 	while walk.at <= #results do
 		local itemKey = results[walk.at].itemKey
 		if itemKey and itemKey.itemID then NoteSeenItem(itemKey.itemID) end
@@ -496,19 +490,19 @@ local function ReadBrowseStep(walk, whole)
 	end
 end
 
-local function BrowseResultsUpdated()
-	local walk = { at = 1 }
+local function WalkBrowse(results)
+	local walk = { at = 1, results = results }
 	browseWalks[walk] = true
 	RunNextFrame(function() ReadBrowseStep(walk) end)
 end
 
 -- Only reads the item ID; never touches the tooltip.
-TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(_, data)
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, ns.toolkit:Timed(ns.module, "item tooltip", function(_, data)
 	local itemID = ns.db and data and data.id
 	if Readable(itemID) then -- a hidden ID errors on a bare test, so Readable asks first
 		NoteSeenItem(itemID)
 	end
-end)
+end))
 
 local handlers = {
 	ITEM_DATA_LOAD_RESULT = function(itemID, loaded)
@@ -550,8 +544,8 @@ local handlers = {
 		ReadBags()
 		SayHeard() -- into or out of a dungeon, or through a loading screen
 	end,
-	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = BrowseResultsUpdated,
-	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = ReadBrowseResults,
+	AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function() WalkBrowse() end,
+	AUCTION_HOUSE_BROWSE_RESULTS_ADDED = WalkBrowse, -- a page read whole takes up to 8.6 ms (Deck, build 71619)
 	PLAYERBANKSLOTS_CHANGED = function() BankChanged("bank") end,
 	GUILDBANKBAGSLOTS_CHANGED = function() BankChanged("guildbank") end,
 	BAG_CLOSED = QueueBagSync,

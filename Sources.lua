@@ -280,9 +280,10 @@ local function SameSource(a, b)
 		and a.zone == b.zone and (a.kind ~= "drop" or SamePlace(a, b))
 end
 
+-- Also returns its place in the list.
 function ns.FindSource(list, key)
-	for _, existing in ipairs(list) do
-		if SameSource(existing, key) then return existing end
+	for index, existing in ipairs(list) do
+		if SameSource(existing, key) then return existing, index end
 	end
 end
 
@@ -456,12 +457,11 @@ function ns.AuctionRows(entries)
 		if C_Map.CanSetUserWaypointOnMap(mapID) then
 			local auctioneer = ns.db.auctioneers[npcID]
 			local town = ns.PlaceName(auctioneer, C_Map.GetMapInfo(mapID))
-			local label = ("%s (%s)"):format(name, town)
-			towns[#towns + 1] = { label = label, town = town, pinOnly = true,
-				target = { label = label, name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y } }
+			towns[#towns + 1] = { label = name, place = town, pinOnly = true,
+				target = { name = name, place = town, mapID = mapID, x = auctioneer.x, y = auctioneer.y } }
 		end
 	end
-	table.sort(towns, function(left, right) return left.town < right.town end)
+	table.sort(towns, function(left, right) return left.place < right.place end)
 	local rows = { { label = ns.KeyText(name), place = FACTION_NEUTRAL } }
 	for _, row in ipairs(towns) do rows[#rows + 1] = row end
 	return rows
@@ -493,12 +493,17 @@ function ns.GetItemSources(itemID)
 	return DropPlaceOnly(list)
 end
 
+-- A class spell's book, such as a warlock's grimoire, is of the recipe class too. Of the 900 items filed as books, only the 11
+-- whose spell asks for a skill can teach a craft (build 71619; docs/design.md, "Sources").
 function ns.IsRecipeItem(item)
-	local itemID, _, _, _, _, classID = C_Item.GetItemInfoInstant(item)
-	return classID == Enum.ItemClass.Recipe and itemID or nil
+	local itemID, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(item)
+	if classID ~= Enum.ItemClass.Recipe then return nil end
+	if subclassID == Enum.ItemRecipeSubclass.Book and not ns.seed.learnSkill[ns.GetSeededRecipe(itemID) or 0] then return nil end
+	return itemID
 end
 
--- The nearest level at which a recipe, or an item that teaches it, was come across; nil if never.
+-- The nearest level at which a recipe, or an item that teaches it, was come across; nil if never. Only Self is written now,
+-- but older saves hold farther ones.
 local function MetLevel(recipeID)
 	local met = ns.db.met
 	local level = met.recipes[recipeID]
@@ -568,7 +573,7 @@ function ns.GetProfessionCaps()
 	return caps
 end
 
--- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75. Kept here for the migrations, which file rank records by band.
+-- The rank caps are 75, 150, 225 and 300; band 1 is skill 1 to 75.
 ns.RANK_BAND = 75
 
 -- The band whose rank a character learns next at this cap: the first band whose top the cap has not reached. Cap 75
@@ -603,6 +608,7 @@ end
 -- A recipe with no known source within the player's level, and not come across within it, is left out.
 -- That drops the client's later-expansion recipes without a list of them.
 function ns.IsListed(recipeInfo)
+	if recipeInfo.otherFaction then return false end -- Blizzard never lists other-faction versions
 	return recipeInfo.sourceTypes ~= nil or (recipeInfo.met ~= nil and recipeInfo.met <= ns.options.sourceLevel)
 end
 
@@ -667,25 +673,30 @@ function ns.ResetRecipeItems()
 	wipe(joinedItems)
 end
 
-function ns.GetRecipeItems(recipeID)
-	if not seededItems then
-		seededItems = {}
-		for _, source in ipairs({ ns.seed and ns.seed.taught or {}, ns.scanned or {} }) do
-			for itemID, taughtID in pairs(source) do
-				local held = seededItems[taughtID]
-				if not held then
-					seededItems[taughtID] = itemID
-				elseif type(held) == "table" then
-					if not tContains(held, itemID) then table.insert(held, itemID) end
-				elseif held ~= itemID then
-					seededItems[taughtID] = { held, itemID }
-				end
+-- Run as the saves load, behind the loading screen, not at the first new source in play (docs/data.md, "Recipe items").
+function ns.IndexRecipeItems()
+	if seededItems then return end -- a friend's find read with the saves needed it first
+	seededItems = {}
+	for _, source in ipairs({ ns.seed and ns.seed.taught or {}, ns.scanned or {} }) do
+		for itemID, taughtID in pairs(source) do
+			local held = seededItems[taughtID]
+			if not held then
+				seededItems[taughtID] = itemID
+			elseif type(held) == "table" then
+				if not tContains(held, itemID) then table.insert(held, itemID) end
+			elseif held ~= itemID then
+				seededItems[taughtID] = { held, itemID }
 			end
 		end
-		for _, items in pairs(seededItems) do
-			if type(items) == "table" then table.sort(items) end
-		end
 	end
+	for _, items in pairs(seededItems) do
+		if type(items) == "table" then table.sort(items) end
+	end
+end
+ns.IndexRecipeItems = ns.toolkit:Timed(ns.module, "recipe items indexed", ns.IndexRecipeItems)
+
+function ns.GetRecipeItems(recipeID)
+	if not seededItems then ns.IndexRecipeItems() end
 	if type(seededItems[recipeID]) == "number" then seededItems[recipeID] = { seededItems[recipeID] } end
 	local seeded, saved = seededItems[recipeID], ns.db.recipeItems[recipeID]
 	if not (seeded and saved) then
@@ -848,6 +859,14 @@ function ns.AddSourceLine(tooltip, left, note)
 	GameTooltip_AddColoredDoubleLine(tooltip, left, note or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
 end
 
+-- The gray line under a source's own: a quest's giver, or that a vendor's stock runs out. nil for none, and for a vendor
+-- only friends told of, as they do not send it.
+function ns.SourceNote(observation)
+	if observation.kind == "vendor" then return observation.limited and L["Limited stock"] or nil end
+	local questNPC = observation.quest and ns.QuestNPC(observation)
+	return questNPC and ns.NPCName(questNPC) or nil
+end
+
 -- A label without its color codes, for the log.
 function ns.PlainText(text)
 	return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
@@ -898,11 +917,8 @@ function AddKindLines(tooltip, entries, kind, plain)
 			local name = ns.SourceLabel(observation)
 			local mapID = ns.SourcePosition(observation)
 			ns.AddSourceLine(tooltip, ns.KindText(kind, name), ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)))
-			local questNPC = observation.quest and ns.QuestNPC(observation)
-			local questNPCName = questNPC and ns.NPCName(questNPC)
-			if questNPCName then
-				GameTooltip_AddColoredLine(tooltip, questNPCName, GRAY_FONT_COLOR, false)
-			end
+			local note = ns.SourceNote(observation)
+			if note then GameTooltip_AddColoredLine(tooltip, note, GRAY_FONT_COLOR, false) end
 		end
 	end
 	if kind == "drop" and listed > DROP_LINES then
@@ -978,7 +994,10 @@ local function Facts()
 	local build = ns.BUILD
 	local facts = ns.db.recipeFacts
 	if not facts or facts.build ~= build then
-		facts = { build = build, faction = {}, spec = {} }
+		local again = facts and facts.again or {} -- [recipeID] = whether its specialization is read too
+		for recipeID in pairs(facts and facts.faction or {}) do again[recipeID] = again[recipeID] or false end
+		for recipeID in pairs(facts and facts.spec or {}) do again[recipeID] = true end
+		facts = { build = build, faction = {}, spec = {}, again = next(again) and again or nil }
 		ns.db.recipeFacts = facts
 	end
 	return facts
@@ -1033,6 +1052,12 @@ local loadingItems = {}
 -- [recipeID] = true while its made item is loaded but its tooltip came back without lines: no load is left to answer,
 -- so the list's filters ask these again (ns.KnownRecipeLock).
 local unfilled = {}
+
+-- A made item's requirement of a skill with no number is a specialization.
+function ns.IsSpecializationLine(line)
+	return line.type == Enum.TooltipDataLineType.UsageRequirement and line.leftText ~= nil
+		and line.requirementType == Enum.TooltipDataUsageRequirementType.Skill and not line.leftText:find("%d")
+end
 
 -- recipeSpecs: false for no specialization requirement, MET, or the requirement text when unmet.
 -- specialized: [profession] = a recipe whose made item's line the character meets, the only sign of a picked
@@ -1099,9 +1124,7 @@ function ns.ReadSpecialization(recipeID)
 	local hasLine
 	state = false
 	for _, line in ipairs(lines) do
-		if line.type == Enum.TooltipDataLineType.UsageRequirement and line.leftText
-			and line.requirementType == Enum.TooltipDataUsageRequirementType.Skill
-			and not line.leftText:find("%d") then
+		if ns.IsSpecializationLine(line) then
 			hasLine = true
 			-- The line's own flag when it has one, else its color; with neither it says nothing.
 			if line.usable == false or IsUnmet(line.leftColor) then
@@ -1122,6 +1145,43 @@ function ns.ReadSpecialization(recipeID)
 	facts.spec[recipeID], recipeSpecs[recipeID] = hasLine or false, state
 	return state
 end
+
+-- A new game build drops the facts, and asking for them all in a profession's first open took 2 s (Tailoring, Deck,
+-- 71619). So those kept for the last build are read again after login, a few a frame: about 0.4 ms a recipe there.
+local AGAIN_DELAY, AGAIN_A_FRAME = 5, 4
+local againRunning, againRead, againMs = false, 0, 0
+
+local function ReadAgain()
+	local facts = Facts()
+	if not facts.again or InCombatLockdown() then
+		againRunning = false
+		return
+	end
+	local started = debugprofilestop()
+	for _ = 1, AGAIN_A_FRAME do
+		local recipeID, withSpec = next(facts.again)
+		if not recipeID then break end
+		facts.again[recipeID] = nil
+		ns.GetRecipeFaction(recipeID)
+		if withSpec then ns.ReadSpecialization(recipeID) end
+		againRead = againRead + 1
+	end
+	againMs = againMs + debugprofilestop() - started
+	ns.toolkit:Time(ns.module, "facts read again", started)
+	if not next(facts.again) then
+		facts.again, againRunning = nil, false
+		log.working("facts read again", "recipes", againRead, "ms", againMs)
+		return
+	end
+	RunNextFrame(ReadAgain)
+end
+
+local function QueueAgain()
+	if againRunning or not Facts().again then return end
+	againRunning = true
+	C_Timer.After(AGAIN_DELAY, ReadAgain)
+end
+ns.toolkit:EventFrame(ns.module, { PLAYER_ENTERING_WORLD = QueueAgain, PLAYER_REGEN_ENABLED = QueueAgain })
 
 function ns.HasSpecialization(recipeID)
 	local profession = Profession(recipeID)
@@ -1159,4 +1219,50 @@ function ns.ClearRecipeLocks(keepPicked)
 	for _, recipeID in pairs(specialized) do
 		ns.ReadSpecialization(recipeID)
 	end
+end
+
+-- The reputation a recipe item asks for before it teaches, by ID from the client's item table (docs/data.md, "Reputation").
+local standings = {} -- [factionID] = the character's standing, 1 Hated to 8 Exalted; 0, short, until the client answers
+
+local function ReadStanding(factionID)
+	local data = C_Reputation.GetFactionDataByID(factionID)
+	return data and data.reaction or 0
+end
+
+local function Standing(factionID)
+	standings[factionID] = standings[factionID] or ReadStanding(factionID)
+	return standings[factionID]
+end
+
+-- Whether the character may learn the recipe, then the faction and standing asked: nothing asked where a trainer teaches it
+-- or one of its items asks for none. Of several, the one met, else the lowest.
+function ns.ReputationMet(recipeInfo)
+	local asked = ns.seed and ns.seed.reputation
+	if not asked or recipeInfo.isRank or (recipeInfo.sourceTypes and recipeInfo.sourceTypes.trainer) then return true end
+	local items = ns.GetRecipeItems(recipeInfo.recipeID)
+	if not items then return true end
+	local met, faction, standing = false, nil, nil
+	for _, itemID in ipairs(items) do
+		if not asked[itemID] then return true end
+		local factionID, needs = math.floor(asked[itemID] / 10), asked[itemID] % 10
+		local has = Standing(factionID) >= needs
+		if not faction or (has and not met) or (has == met and needs < standing) then met, faction, standing = has, factionID, needs end
+	end
+	return met or not faction, faction, standing
+end
+
+-- Whether a standing read so far has changed: most reputation gains change none.
+function ns.StandingsMoved()
+	local moved = false
+	for factionID, held in pairs(standings) do
+		local now = ReadStanding(factionID)
+		if now ~= held then standings[factionID], moved = now, true end
+	end
+	return moved
+end
+
+-- As the item's tooltip says it, in the client's words; a faction the client does not name reads as "Reputation".
+function ns.ReputationText(factionID, standing)
+	local data = C_Reputation.GetFactionDataByID(factionID)
+	return ITEM_REQ_REPUTATION:format(data and data.name or REPUTATION, GetText("FACTION_STANDING_LABEL" .. standing, UnitSex("player")))
 end

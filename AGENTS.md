@@ -15,15 +15,18 @@ This is a module of Jig Boltgrip's Toolkit.
 
 Check.
 
-- Run `scripts/check` before every push, which runs everything CI runs.
-- Turn the hook on once per clone with `git config core.hooksPath .githooks`, and never skip it.
+- Run only the specs that cover your change while you work.
+- Leave `scripts/check`, which runs everything CI runs, to the push, whose hook runs it once.
+- Turn the hook on once per clone with `git config core.hooksPath .githooks`, unless the machine's own pre-push hook already runs `scripts/check`.
+- Never skip the hook.
+- Run `scripts/check` by hand only where no hook runs it.
 - Copy a build into the game with `scripts/deploy-deck` or `scripts/deploy-mac`, never a link.
 - Give a new script its bit with `git update-index --chmod=+x`.
 
 Build.
 
 - Find Blizzard's form for a job first, from its source.
-- Get a measured reason and approval before a departure, and record it in `docs/design.md`, "Departs from Blizzard".
+- Get a measured reason and the maintainer's approval before a departure, and record it in `docs/design.md`, "Departs from Blizzard".
 - Check mouse and keyboard and gamepad in game before a release.
 - Read saved data and the game's data before stating a game fact or asking for one.
 - Put decisions in the toolkit's [docs/decisions](https://github.com/seriouslysean/JigBoltgripToolkit/tree/main/docs/decisions).
@@ -85,10 +88,10 @@ The short form of the shared standards, as they apply here.
 | `Data/Seed.lua` | Seed data read from the game client; generated, never edited by hand |
 | `tools/seed.lua` | Generates `Data/Seed.lua` from the item scan (repository only) |
 | `Voice.lua` | Every chat line the addon says, with the voice rules |
-| `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`) |
+| `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`); whether a recipe item's reputation is met (`ns.ReputationMet`) |
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
-| `Finds.lua` | The row shape for the toolkit's share: wire rows, validation, merge, export; and the count of sources new to the player, said at the next transition |
+| `Finds.lua` | What the toolkit's share sends and reads: an own find as text, a friend's text checked and added to the shared layer; the export; and the count of sources new to the player, said at the next transition |
 | `Unlearned.lua` | Which recipes the character hasn't learned, and those it has while Already Known is ticked (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`, the rank line, its cap and its spells: `ns.RankLine`, `ns.RankCap`, `ns.RankSpells`); no UI |
 | `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, and the ranks not reached, with the reached ones too while Already Known is ticked, shaped as rows for the list (`ns.BandRanks`) |
 | `RecipePanel.lua` | Map pins for sources (`ns.ShowOnMap`) and the details' source rows (`ns.SourceRows`) |
@@ -97,6 +100,7 @@ The short form of the shared standards, as they apply here.
 | `Details.lua` | The chosen recipe's or rank's details on their frame (`panel.Details`): the made item, reagents, background and the sources; and Map Pin's buttons and list of places (`details.Pins`), on the dropped list the filter arrow shares (`ns.OpenDropList`) |
 | `Panel.lua` | The unlearned recipes panel beside the Professions window, made on the crafting page's first draw: follows its search and filters, shows the discovery bar and its filter arrow (`panel.Filters`) and the empty list's reason, rebuilds only when its content changes; closes by its X; its toggle right of the window's link button shows and hides it, kept per character; holds the hooks and events that run before the panel exists |
 | `Settings.lua` | Options page and player commands |
+| `Gather.lua` | Working build only: keeps what only building the addon needs of each visit apart from the finds, in `devFinds` (docs/data.md, "Gathered") |
 | `LayoutViews.lua` | Working build only: records each named view of the layout once per session |
 | `Art/Icon.tga` | The module's logo, the TOC's `IconTexture` for the AddOns list and the addon menu; the panel's portrait is the stock `INV_Gizmo_01` (`PORTRAIT_ICON` in `Panel.lua`) |
 | `Locales/enUS.lua` | Player text, keyed by its English words (AceLocale) |
@@ -112,11 +116,11 @@ Reference material lives in `docs/`; code comments stay short and point there.
 |---|---|
 | [README.md](README.md) | What a player does with it: the project page |
 | [docs/design.md](docs/design.md) | This addon's rules and choices, each with its test or measurement; known gaps; what is not seen in game |
-| [docs/data.md](docs/data.md) | Saved data and the sharing wire |
-| [docs/sharing-chain.md](docs/sharing-chain.md) | How finds are to travel between players and be labelled; not built |
+| [docs/data.md](docs/data.md) | Saved data and what friends are sent |
+| [docs/sharing-chain.md](docs/sharing-chain.md) | How finds are to travel between players and be labelled, and which part is built |
 | [docs/voice.md](docs/voice.md) | The chat voice: rules, sources, delivery |
 | [docs/dev.md](docs/dev.md) | Setup, checks, the working build, tools, seeding, release |
-| [docs/media/](docs/media/) | The page images: two initial images, mouse and gamepad, then what the addon does (toolkit standards, "Repository") |
+| [docs/media/](docs/media/) | The page images: two initial images, mouse and gamepad, then what the addon does (toolkit rules, "Repository") |
 | [Toolkit docs/decisions/](https://github.com/seriouslysean/JigBoltgripToolkit/blob/main/docs/decisions/README.md) | Every choice, Recipe Vacuum's included, one file each with dates, cited reasons, versions and tests; add Recipe Vacuum's there |
 
-Run `scripts/check` before every commit (docs/dev.md, "Checks").
+The push runs `scripts/check` (docs/dev.md, "Checks").

@@ -71,14 +71,15 @@ function ns.SaveTrainerRank(npcID, rank)
 	sources.spell = rank.spell -- names the rank
 	if rank.level then sources.level = rank.level end
 	if rank.skill then sources.skill = rank.skill end
+	if ns.GatherRank then ns.GatherRank(rank) end -- Gather.lua
 	ns.RanksChanged()
 end
 
--- True when the trainer's step is a rank, kept as a source of it.
+-- True when the trainer's step is a rank, kept as a source of it; false and true while its tooltip has no spell yet.
 function ns.NoteTrainerRank(npcID)
-	local rank = ns.ReadTrainerRank(GetTrainerServiceStepIndex())
+	local rank, unanswered = ns.ReadTrainerRank(GetTrainerServiceStepIndex())
 	if not rank then
-		return false
+		return false, unanswered
 	end
 	ns.SaveTrainerRank(npcID, rank)
 	return true

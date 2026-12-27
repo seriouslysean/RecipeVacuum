@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Every check, in one command; the pre-push hook and CI run it. The steps are the kit's shared module
+# Every check, in one command; the pre-push hook and CI run it. The steps are the toolkit's shared module
 # check; this file gives it what Recipe Vacuum's specs read.
 #   scripts/check [old-save] [current-save]
 # The saves default to the made-up files in tests/fixtures; a real saved-variables file can be given to
 # try the code on real data.
-# The kit's check-steps.sh, sourced below, sets lua and failed.
+# The toolkit's check-steps.sh, sourced below, sets lua and failed.
 # shellcheck disable=SC1091,SC2154
 set -euo pipefail
 

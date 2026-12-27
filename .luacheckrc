@@ -1,7 +1,7 @@
 -- Lint for the client's Lua 5.1; vendored libraries are excluded: their code is not ours to change.
 -- `globals` lists the only globals the addon sets; add each game global it reads to `read_globals`.
 std = "lua51"
-exclude_files = { ".claude", "Libs/JigBoltgripToolkit", "Libs/AceLocale-3.0", "Libs/AceComm-3.0", "Libs/CallbackHandler-1.0", "Libs/LibStub" } -- the kit is linted in its own repository
+exclude_files = { ".claude", "Libs/JigBoltgripToolkit", "Libs/AceLocale-3.0", "Libs/ChatThrottleLib", "Libs/LibStub" } -- the toolkit is linted in its own repository
 globals = { "RecipeVacuumDB", "RecipeVacuumCharDB", "SlashCmdList", "SLASH_BOLTGRIP1", "BINDING_HEADER_JIGBOLTGRIPTOOLKIT" }
 max_line_length = false
 ignore = { "21./self", "212" }
@@ -10,10 +10,10 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 	"SetTextureWithAddressModeOptions",
 	"RunNextFrame", "geterrorhandler", "WowStyle1FilterDropdownStateEnabled", "WowStyle1FilterDropdownStateOver", "WowStyle1FilterDropdownStateDown", "WowStyle1FilterDropdownStateDisabled", "WowStyle1FilterDropdownStateDownOver", "SMART_NAV_INPUT_DIRECTION", "SmartNavigation", "GamepadMode", "C_RestrictedActions", "SmartNavigation_AddJumpNavigationOverride", "SmartNavigation_MarkFrameIgnored", "SmartNavigation_SetCustomCursorAnchorPointForFrame", "SmartNavigation_RegisterOutgoingDirNavCallback", "CreateAnchor", "GamepadScrollBarHint", "SmartNavigation_ClearIgnoreStatus", "SmartNavigation_ClearJumpNavigationOverridesInDirection", "SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll", "SmartNavigation_ShouldScrollFrameMaintainPreviousButtonOnScroll", "SmartNavigation_ResetData", "TextureKitConstants", "PlaySound", "SOUNDKIT", "ITEM_MIN_SKILL", "ITEM_SPELL_KNOWN", "MAP_PIN", "PROFESSIONS_NO_JOURNAL_ENTRIES", "GetLootRollItemInfo", "UnitClassification", "GetLootSlotInfo", "SmartNavigation", "GameFontHighlight", "GameFontNormal", "TRADESKILL_REAGENT_COUNT", "PROFESSIONS_REAGENT_CONTAINER_LABEL", "RED_FONT_COLOR", "InCombatLockdown", "GetUIPanel", "DIFFICULT_DIFFICULTY_COLOR", "FAIR_DIFFICULTY_COLOR", "EASY_DIFFICULTY_COLOR", "TRIVIAL_DIFFICULTY_COLOR", "GameTooltip_AddBlankLineToTooltip",
 	"CaseAccentInsensitiveParse", "Spell", "TRANSMOG_SOURCE_4", "WORLD", "GetRealZoneText", "CreateVector2D", "GetInstanceInfo", "C_MapExplorationInfo", "BATTLE_PET_SOURCE_1", "BATTLE_PET_SOURCE_2", "BATTLE_PET_SOURCE_3", "C_AddOns", "C_EncodingUtil", "C_GossipInfo",
-	"C_Item", "C_Map", "C_MerchantFrame", "C_PlayerInfo", "C_QuestLog", "C_Spell", "C_SuperTrack", "C_Texture",
+	"C_Reputation", "GetText", "ITEM_REQ_REPUTATION", "REPUTATION", "UnitSex", "C_Item", "C_Map", "C_MerchantFrame", "C_PlayerInfo", "C_QuestLog", "C_Spell", "C_SuperTrack", "C_Texture",
 	"C_Timer", "C_TooltipInfo", "HEADER_COLON", "TooltipDataProcessor", "C_TradeSkillUI", "ChatTypeInfo", "CopyTable",
 	"CreateAtlasMarkup", "CreateColor", "CreateFrame", "date", "debugprofilestop", "DISABLED_FONT_COLOR", "DEFAULT_CHAT_FRAME", "Enum",
-	"EventUtil", "FACTION_LABELS_FROM_STRING", "GameTooltip",
+	"EventRegistry", "EventUtil", "FACTION_LABELS_FROM_STRING", "GameTooltip",
 	"GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine", "GameTooltip_AddDisabledLine",
 	"GameTooltip_AddNormalLine", "GameTooltip_Hide", "GameTooltip_SetTitle", "GetBuildInfo", "GetLocale",
 	"GetLootRollItemLink", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo", "GetMerchantItemID",

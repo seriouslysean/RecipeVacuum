@@ -93,6 +93,7 @@ debugprofilestop = os.clock
 GetBuildInfo = function() return "1.60.1", "71091", "", 16001 end
 GetTime = os.clock
 GetServerTime = os.time
+GetFramerate = function() return 60 end
 UnitName = function() return "Tester" end
 UnitLevel = function() return 1 end
 -- The player's class, a warrior unless JBT_CLASS names another: module-check.sh runs a module once as each class its code
@@ -134,7 +135,8 @@ NORMAL_FONT_COLOR = { WrapTextInColorCode = function(_, text) return text end }
 HIGHLIGHT_FONT_COLOR = NORMAL_FONT_COLOR
 RED_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cffff2020" .. text .. "|r" end }
 GRAY_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cff808080" .. text .. "|r" end }
-LIGHTGRAY_FONT_COLOR = { r = 0.75, g = 0.75, b = 0.75 }
+GREEN_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cff19ff19" .. text .. "|r" end }
+LIGHTGRAY_FONT_COLOR = { r = 0.75, g = 0.75, b = 0.75, WrapTextInColorCode = function(_, text) return "|cffbfbfbf" .. text .. "|r" end }
 -- Gamepad key names, which addon code builds binding keys from: a stub would drop out of a joined string.
 -- Blizzard_SharedXML/Shared/GamepadConstants.lua.
 GAMEPAD_MOD_LEFT = "SHIFT"
@@ -317,7 +319,7 @@ function client.NewSetting(kind, _, ...)
 		local variable, key, store, _, label, default = ...
 		if store[key] == nil then store[key] = default end -- AddOnSettingMixin:Init writes the default where none is saved
 		setting = { variable = variable, key = key, label = label }
-		function setting:GetValueDerived() if store[key] == nil then return default end return store[key] end
+		function setting:GetValueDerived() return store[key] end
 		function setting:SetValueDerived(value) store[key] = value end
 		function setting:GetDefaultValueDerived() return default end
 	else
@@ -334,7 +336,13 @@ function client.NewSetting(kind, _, ...)
 		if self:GetValueDerived() ~= value then self:SetValueDerived(value) end
 		if self.callback then self.callback(self, value) end
 	end
-	function setting:SetValueToDefault() self:SetValue(self:GetDefaultValueDerived()) end -- ignores a modify predicate
+	-- Ignores a modify predicate, and leaves a setting with no default alone (Blizzard_Setting.lua, SetValueToDefault).
+	function setting:SetValueToDefault()
+		if self:GetDefaultValueDerived() == nil then return false end
+		self:SetValue(self:GetDefaultValueDerived())
+		return true
+	end
+	function setting:NotifyUpdate() if self.callback then self.callback(self, self:GetValueDerived()) end end
 	function setting:SetValueChangedCallback(callback) self.callback = callback end
 	local view = ReadOnly(setting)
 	client.settings[setting.key] = view
