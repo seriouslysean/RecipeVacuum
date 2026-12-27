@@ -914,6 +914,7 @@ ns.toolkit:EventFrame(ns.module, {
 	end,
 	NEW_RECIPE_LEARNED = Request,
 	SKILL_LINES_CHANGED = Request,
+	ZONE_CHANGED_NEW_AREA = Request, -- Map Pin's list starts with the player's own zone
 	TRADE_SKILL_LIST_UPDATE = Request,
 	TRADE_SKILL_CRAFT_BEGIN = function()
 		if panel then panel.Nav:CraftStarted() end

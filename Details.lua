@@ -360,6 +360,7 @@ function ns.PinsMixin:Init(details)
 	self.mapOpen = false -- a press toggles it, focus never does
 	self.sourceButtons = {}
 	self.combat = InCombatLockdown()
+	self.recipeInfo = false
 end
 
 function ns.PinsMixin:MakeSourceButton()
@@ -387,9 +388,10 @@ end
 
 function ns.PinsMixin:ShowTooltip(control)
 	ns.OwnTooltip(control)
+	GameTooltip_SetTitle(GameTooltip, self.recipeInfo.name)
 	if self.combat then GameTooltip_AddErrorLine(GameTooltip, ERR_NOT_IN_COMBAT) end
-	if #control.sources == 0 and control.recipeInfo then
-		ns.AddSourceLines(GameTooltip, control.recipeInfo, true)
+	if #control.sources == 0 then
+		ns.AddSourceLines(GameTooltip, self.recipeInfo, true)
 	else
 		for _, source in ipairs(control.sources) do
 			ns.AddSourceLine(GameTooltip, source.label, source.place)
@@ -599,6 +601,7 @@ end
 
 -- With no place to pin, the button stays disabled, so its tooltip still names the sources.
 function ns.PinsMixin:Fill(data, recipeInfo)
+	self.recipeInfo = recipeInfo
 	self.mapButton = self.mapButton or self:MakeMapButton()
 	self.mapMore = self.mapMore or self:MakeMapMore()
 	local button, more = self.mapButton, self.mapMore
@@ -609,7 +612,6 @@ function ns.PinsMixin:Fill(data, recipeInfo)
 	button.canPin = #data.places > 0
 	button:SetEnabled(button.canPin and not self.combat)
 	button.sources = data.sources
-	button.recipeInfo = recipeInfo
 	button.single = #data.places == 1 and data.places[1] or false
 	ns.PinShield(button, button:IsShown() and button.single and button.single.target or nil)
 	more:SetShown(several)

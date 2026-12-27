@@ -124,6 +124,7 @@ Build on a departure only once approved.
 - Use the kind as the key and the source's name as the value. Use one place name as the note.
 - Put a colon after the key when a name or a list follows it. Put none when the value sits on the right, as an item's slot line.
 - Use the same lines in Map Pin's tooltip and list of places.
+- Title Map Pin's tooltip with the recipe's name, as Blizzard's appearance tooltip puts its name over its sources (`CollectionsUtil.lua:217`): the game draws a tooltip's first line larger, so a source there looks like a title (Deck, c871c2c).
 - Set no marks or indents in these lines. Blizzard's tooltips use none. Keep marks on the list rows and the filter list.
 - Show no coordinates. Map Pin holds the exact spot.
 - Name a place by one name: the dungeon, else the explored area, else the zone (`ns.PlaceName`). The area is the town or subzone the player knows.
@@ -148,6 +149,7 @@ Build on a departure only once approved.
 
 - Show at most 8 places, then scroll: the extent of the Menu guide's "Scrolling Menus" example (`11_0_0_MenuImplementationGuide.lua`), passed to `SetScrollMode` by `Blizzard_CurrencyTransfer.lua`, `Blizzard_HousingHouseFinder.lua`, `Blizzard_HousingDashboardHouseDropdown.lua` and `Blizzard_HousingHouseSettings.lua`. Five places reached the Deck's bottom edge; eight is the most seen.
 - Name each place as its kind and its name, "Vendor: Name", with where it is at the right, as the source tooltip has it. One of a drop's several spots, and a town, leave out the kind.
+- Put the player's own zone first (`ns.SortPlaces`), and draw again when the zone changes: the window stays open while the player moves.
 - Make the list as wide as its longest name and place with the gap between, and at least as wide as Map Pin.
 - Never past the screen where it opens, in whole places; the smaller limit wins. One place shows even when neither side has room for it, at an extreme UI scale, and then reaches past the screen.
 - Open below Map Pin, or above when below is short and above has more room. The room test is this addon's: Blizzard flips a menu that overflows the screen, without comparing the room on either side (`Menu.lua`, `FlipPositionIfOffscreen`).

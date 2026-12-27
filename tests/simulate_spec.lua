@@ -4035,12 +4035,12 @@ describe("simulation", function()
 				details:Fill(pns.panel.selected, pns.panel.profession)
 				local said, addLine, own, tip = {}, GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip
 				GameTooltip_AddColoredDoubleLine = function(_, left, right) said[#said + 1] = left .. "|" .. right end
-				local blank, normal = GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine
-				pns.OwnTooltip, GameTooltip = function() end, { Show = function() end }
+				local blank, normal, title = GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine, GameTooltip_SetTitle
+				pns.OwnTooltip, GameTooltip, GameTooltip_SetTitle = function() end, { Show = function() end }, function() end
 				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = function() end, function() end
 				local tipOk, tipErr = pcall(details.Pins.ShowTooltip, details.Pins, details.Pins.mapButton)
 				GameTooltip_AddColoredDoubleLine, pns.OwnTooltip, GameTooltip = addLine, own, tip
-				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine = blank, normal
+				GameTooltip_AddBlankLineToTooltip, GameTooltip_AddNormalLine, GameTooltip_SetTitle = blank, normal, title
 				assert(tipOk, tipErr)
 				assert(table.concat(said, "/") == "Auction House|Neutral/Auction House|Booty Bay", "said: " .. table.concat(said, "/"))
 			end)
@@ -4107,6 +4107,27 @@ describe("simulation", function()
 					assert(menu.scroll:GetVerticalScrollRange() == 0, placeCount .. " places: scroll range " .. menu.scroll:GetVerticalScrollRange())
 					assert(menu.point == "TOPLEFT", placeCount .. " places open below the button")
 				end
+			end)
+			-- Fails if the player's own zone is not first, or if crossing into another with the window open keeps the old order.
+			it("the player's zone is first, and the new one once it changes", function()
+				local sorting, best, sort = setmetatable({}, { __index = pns }), C_Map.GetBestMapForUnit, pns.SortPlaces
+				load("RecipePanel.lua", sorting)
+				Open(2)
+				local ok, err = pcall(function()
+					pns.SortPlaces = sorting.SortPlaces
+					for _, zone in ipairs({ 1401, 1402, 1401 }) do
+						C_Map.GetBestMapForUnit = function() return zone end
+						for _, frame in ipairs(made) do
+							local scripts = rawget(frame, "scripts")
+							if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "ZONE_CHANGED_NEW_AREA") end
+						end
+						Flush()
+						local first = pins.sourceButtons[1].source.target.mapID
+						assert(first == zone, ("in %d the first place is in %d"):format(zone, first))
+					end
+				end)
+				C_Map.GetBestMapForUnit, pns.SortPlaces = best, sort
+				assert(ok, err)
 			end)
 			-- Fails if a place on the list does not say where it is, a spot or town says it twice, or the list is narrower than its
 			-- longest place.
@@ -6462,7 +6483,8 @@ describe("simulation", function()
 				assert(ok, err)
 			end)
 			-- Fails if Map Pin's tooltip leaves out a row with no place, such as the auction house's, keeps it for the next recipe,
-			-- says the recipe's sources twice when no source has a row, or wraps a row, as the list's tooltip does not.
+			-- says the recipe's sources twice when no source has a row, or wraps a row, as the list's tooltip does not. Fails if
+			-- anything but the recipe's name is first, on one place's button or several's: the game draws the first line larger.
 			it("Map Pin's tooltip says each source row once", function()
 				local realTip, realOwn, realDouble, realLines, said = GameTooltip, pns.OwnTooltip, GameTooltip_AddColoredDoubleLine,
 					pns.AddSourceLines, {}
@@ -6470,25 +6492,42 @@ describe("simulation", function()
 				pns.OwnTooltip = function() end
 				GameTooltip_AddColoredDoubleLine = function(_, left, _, _, _, wrap) said[#said + 1] = left .. (wrap == false and "" or " (wraps)") end
 				pns.AddSourceLines = function() said[#said + 1] = "lines" end
+				local realTitle, realError, realCombat = GameTooltip_SetTitle, GameTooltip_AddErrorLine, ERR_NOT_IN_COMBAT
+				ERR_NOT_IN_COMBAT = "You are in combat"
+				GameTooltip_SetTitle = function(_, text) said = { text } end -- it clears the lines
+				GameTooltip_AddErrorLine = function(_, text) said[#said + 1] = text end
 				local sourceRows, details, shown = pns.SourceRows, pns.panel.Details, {}
+				local name = pns.panel.selected.name
+				local cases = {
+					{ rows = 1, places = 0, button = "mapButton", want = name .. "|Row 1" },
+					{ rows = 0, places = 0, button = "mapButton", want = name .. "|lines" },
+					{ rows = 2, places = 2, button = "mapMore", want = name .. "|Row 1|Row 2" },
+					{ rows = 2, places = 2, button = "mapMore", combat = true, want = name .. "|" .. ERR_NOT_IN_COMBAT .. "|Row 1|Row 2" },
+				}
 				local ok, err = pcall(function()
-					for index, rowCount in ipairs({ 1, 0 }) do
+					for index, case in ipairs(cases) do
 						pns.SourceRows = function()
 							local pinRows = {}
-							for row = 1, rowCount do pinRows[row] = { label = ("Auction %d.%d"):format(index, row) } end
+							for row = 1, case.rows do
+								pinRows[row] = { label = "Row " .. row,
+									target = row <= case.places and { name = "Row " .. row, place = "Zone", mapID = 1429, x = row / 10, y = 0.5 } or nil }
+							end
 							return pinRows
 						end
 						details:Fill(pns.panel.selected, pns.panel.profession)
-						said = {}
-						details.Pins:ShowTooltip(details.Pins.mapButton)
+						said, details.Pins.combat = {}, case.combat or false
+						details.Pins.mapMore.single = false -- the stand-in answers every key; a real frame has none
+						details.Pins:ShowTooltip(details.Pins[case.button])
 						shown[index] = table.concat(said, "|")
 					end
 				end)
+				details.Pins.combat = false
+				GameTooltip_SetTitle, GameTooltip_AddErrorLine, ERR_NOT_IN_COMBAT = realTitle, realError, realCombat
 				GameTooltip, pns.OwnTooltip, pns.SourceRows = realTip, realOwn, sourceRows
 				GameTooltip_AddColoredDoubleLine, pns.AddSourceLines = realDouble, realLines
 				details:Fill(pns.panel.selected, pns.panel.profession)
 				assert(ok, err)
-				assert(shown[1] == "Auction 1.1" and shown[2] == "lines", ("said %s, then %s"):format(tostring(shown[1]), tostring(shown[2])))
+				for index, case in ipairs(cases) do assert(shown[index] == case.want, ("case %d said %s"):format(index, tostring(shown[index]))) end
 			end)
 			-- Fails if a row's sources are added once at the hover: the game builds an item's tooltip again when its data
 			-- arrives and drops them, so an uncached item showed none (Mac, build 71139).
