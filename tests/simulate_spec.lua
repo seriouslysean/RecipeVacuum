@@ -2219,7 +2219,8 @@ describe("simulation", function()
 			assert(#run.GetItemSources(2162) == 1, "the player's own source is hidden")
 		end)
 		-- Fails if what only a friend read of an NPC changes the player's own source at Self Found: a place pins it, a faction
-		-- takes it out, or a giver's takes the pin from the finisher; or if Friends does not show the place at once.
+		-- takes it out, or a giver's takes the pin from the finisher; or if Friends does not show the place at once, pins a quest
+		-- at the turn-in the player knows when a friend knows its giver, or writes that giver into the player's own find.
 		it("a friend's place and faction change nothing at Self Found", function()
 			local run = boot(nil)
 			local redraws = 0
@@ -2229,15 +2230,23 @@ describe("simulation", function()
 			local errand = { kind = "quest", quest = 77, npc = 955, finisher = 956, seen = now }
 			run.db.npcs[954] = { name = "Own Vendor", positions = {} }
 			run.db.npcs[956] = { name = "Own Finisher", positions = { [1429] = { x = 0.1, y = 0.1, seen = now } } }
-			run.db.found.items[2163] = { own }
+			local handedIn = { kind = "quest", quest = 78, finisher = 956, seen = now }
+			run.db.found.items[2163], run.db.found.items[2164] = { own }, { handedIn }
 			Hear(run, TextOf("v", 954, 2164, "13p.czbf.h") .. ";" .. TextOf("q", 78, 2164, "13p.czbf..qj"))
+			local function QuestPin()
+				for _, source in ipairs(run.GetItemSources(2164)) do if source.quest == 78 then return run.QuestNPC(source), source.finisher end end
+			end
 			assert(run.db.npcs[954].faction == "Horde" and run.db.npcs[955], "the friend's finds were not kept")
 			assert(run.SourcePosition(own) == nil, "the friend's place pins the player's own vendor")
 			assert(#run.GetItemSources(2163) == 1, "the friend's faction hides the player's own vendor")
 			assert(run.QuestNPC(errand) == 956, "the giver only a friend read is the quest's pin")
+			assert(QuestPin() == 956, "the giver only a friend read is the pin of a quest handed in")
 			assert(redraws == 0, "the list was drawn again " .. redraws .. " times for what it does not show")
 			run.options.sourceLevel = run.LEVEL.FRIENDS
 			assert(run.SourcePosition(own) == 1429 and run.QuestNPC(errand) == 955, "Friends does not show the friend's place")
+			local giver, finisher = QuestPin()
+			assert(giver == 955 and finisher == 956, ("a quest handed in is pinned at %s, finished by %s"):format(tostring(giver), tostring(finisher)))
+			assert(handedIn.npc == nil and handedIn.map == nil, "the friend's giver went into the player's own find")
 		end)
 		-- Fails if a quest read only at its turn-in is a source for the other faction, or reaches a friend with no place or faction;
 		-- or if the finisher's zone is kept as the quest's, which is where it is given.

@@ -208,6 +208,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A friend's save links that ID to where the account found what.
 - A drop or fishing find carries where the player stood.
 - Own finds are always sent and friends' always taken in. The level sets what shows (toolkit decision 0126).
+- The player's own copy of a source is the one shown. A quest it knows only by its finisher shows a friend's giver, and the saved find stays as it was read.
 - A message says up to when its finds go, as their numbers follow the server's clock.
 - Not sent: what is gathered, `met`, ranks, trainer spells, learned reads, names.
 

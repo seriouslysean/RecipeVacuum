@@ -288,11 +288,18 @@ function ns.FindSource(list, key)
 end
 
 -- A source found by the player and a peer is in two layers. The first layer read wins,
--- unless only the other copy has a spot to show on the map.
+-- unless only the other copy has a spot to show on the map. A quest the first copy knows only by its finisher takes the
+-- other's giver, in a table of its own: a saved find holds only what its player read.
 local function AppendOnce(list, observation)
 	for index, listed in ipairs(list) do
 		if SameSource(listed, observation) then
-			if listed.x == nil and observation.x ~= nil then list[index] = observation end
+			if listed.x == nil and observation.x ~= nil then
+				list[index] = observation
+			elseif listed.quest and observation.npc and not listed.npc then
+				local joined = CopyTable(observation)
+				joined.finisher = listed.finisher or observation.finisher
+				list[index] = joined
+			end
 			return
 		end
 	end
