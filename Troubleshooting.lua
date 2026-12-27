@@ -1445,6 +1445,7 @@ hooksecurefunc(ns.PinsMixin, "Update", function(pins)
 	end
 	log.working("places opened", "count", #places, "zone", zone, "zone_changed", zoneChanged)
 end)
+hooksecurefunc(ns.PinsMixin, "Dismiss", function() placesOpen = false end) -- hides the list with the panel, without Update
 
 -- Its timing reaches 8.3 ms in a session (Deck, 0ce4a4a) and no slow frame names it: each new longest run says where it ran.
 local longestIgnore = 3

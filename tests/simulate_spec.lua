@@ -692,13 +692,26 @@ describe("simulation", function()
 		teardown(function() a.GetProfessionCaps = caps end)
 		-- Fails if a character without the trainer's profession flips the window's filter for rows that cannot exist, if one who
 		-- has it flips it again for a list the first was shown whole (16.6 to 32.2 ms each: Deck, 2026-12-15 to 2026-12-26), or
-		-- if a rank past the next one is lost: kept where the seed places it, else left to that second read.
+		-- if what that visit did not get is lost: a rank the seed does not place, the next rank while its tooltip has no spell,
+		-- another profession's recipes, or a list that changed under the scan, as a purchase does.
 		it("a trainer seen whole without the profession is not read again", function()
 			local kept, wrong = services, {}
-			for npcID, case in pairs({ [1247] = { reads = 0 }, [1288] = { reads = 0, spell = 3564, line = 186, cap = 150 }, [1289] = { reads = 1, spell = 4037 } }) do
+			local stepIndex, lineOf, info = GetTrainerServiceStepIndex, C_TradeSkillUI.GetTradeSkillLineForRecipe, GetTrainerServiceInfo
+			C_TradeSkillUI.GetTradeSkillLineForRecipe = function(id) if id == 9411 then return trainerLine + 2 end return lineOf(id) end
+			for npcID, case in pairs({ [1247] = { reads = 0 },
+				[1288] = { reads = 0, more = { name = "A further rank", type = "unavailable", spell = 3564 }, line = 186, cap = 150 },
+				[1289] = { reads = 1, more = { name = "A further rank", type = "unavailable", spell = 4037 } },
+				[1291] = { reads = 1, more = { name = "The next rank", type = "available" }, step = 2 },
+				[1292] = { reads = 1, more = { name = "Recipe O", type = "available", category = "Recipes", spell = 9411 } },
+				[1293] = { reads = 1, changes = true } }) do
 				services = { unpack(kept) }
-				if case.spell then services[#services + 1] = { name = "A further rank", type = "unavailable", spell = case.spell } end
+				services[#services + 1] = case.more
 				toggles, heldLine = 0, trainerLine + 1
+				GetTrainerServiceStepIndex = function() return case.step end
+				GetTrainerServiceInfo = function(index)
+					if case.changes then case.changes = nil; show("TRAINER_UPDATE") end
+					return info(index)
+				end
 				visit(npcID)
 				local lacking = toggles
 				heldLine = trainerLine
@@ -709,6 +722,8 @@ describe("simulation", function()
 				if case.line then db.ranks[case.line] = nil end
 			end
 			services = kept
+			GetTrainerServiceStepIndex, C_TradeSkillUI.GetTradeSkillLineForRecipe, GetTrainerServiceInfo = stepIndex, lineOf, info
+			db.found.recipes[9411] = nil
 			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if a service bought just after the learned-service read ends is missed: that update looked like our own.
@@ -4976,9 +4991,9 @@ describe("simulation", function()
 			SmartNavigation = saved
 			assert(ok and nav.zone == "outside", "zone " .. tostring(nav.zone) .. ": " .. tostring(err))
 		end)
-		-- Fails if the list is drawn, rows are made ahead or Blizzard reads the window's buttons in one frame, whichever comes
-		-- first: they added up to 12 ms as professions changed (Deck, 2026-12-25).
-		it("a frame does one of drawing the list, making rows ahead and reading the buttons", function()
+		-- Fails if rows are made ahead or Blizzard reads the window's buttons in a frame that drew the list or did the other: they
+		-- added up to 12 ms as professions changed (Deck, 2026-12-25). A row in view is drawn whatever else the frame did.
+		it("no rows are made ahead and no buttons read in a frame already at work", function()
 			local list, queued, run = pns.panel.List, {}, RunNextFrame
 			local nav, reads = pns.panel.Nav, 0
 			local navigation = { SmartNavigation, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection }
@@ -7372,7 +7387,7 @@ describe("simulation", function()
 			local c, nop = boot(nil), function() end
 			-- The panel's files are not loaded here; the working build hooks their steps at load.
 			c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
-			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop }, { ApplyIgnore = nop }
+			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop, Dismiss = nop }, { ApplyIgnore = nop }
 			load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
 			local saved = c.db
 			saved.devMade, saved.devMadeDone, saved.devTaught, saved.devHover = {}, {}, {}, {}
@@ -7403,7 +7418,7 @@ describe("simulation", function()
 		it("a scan keeps each recipe's faction and specialization, and leaves out what the client did not answer", function()
 			local c, nop = boot(nil), function() end
 			c.PanelMixin, c.ListMixin = { Update = nop }, { ShowEmpty = nop }
-			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop }, { ApplyIgnore = nop }
+			c.DetailsMixin, c.PinsMixin, c.NavigationMixin = { Fill = nop }, { Update = nop, Dismiss = nop }, { ApplyIgnore = nop }
 			load("LayoutViews.lua", c); load("Troubleshooting.lua", c)
 			local kept = {}
 			for _, name in ipairs({ "ProfessionsFrame", "Professions", "C_TradeSkillUI", "C_TooltipInfo", "C_Timer", "Item" }) do kept[name] = _G[name] end

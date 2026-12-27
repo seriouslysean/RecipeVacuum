@@ -310,7 +310,9 @@ local function ReadTrainerService(job, index)
 			NoteTrainerVisit(job)
 			local cost = ns.GatherFind and GetTrainerServiceCost(index)
 			local news, updated = Save("recipes", spellID, "trainer", npc, details, cost and not (used and cost == 0) and { cost = cost } or nil)
-			job.line = job.line or ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
+			local line = ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(spellID))
+			job.line = job.line or line
+			job.mixed = job.mixed or line ~= job.line
 			job.recipes = job.recipes + 1
 			job.changed = job.changed or updated
 			if news then job.count = job.count + 1 end
@@ -366,7 +368,10 @@ local function TrainerStep(job)
 	end
 	Closing("rank", function()
 		-- Blizzard's trainer window shows the next rank apart, as its skill step.
-		if job.professionTrainer and ns.NoteTrainerRank(job.npc.npcID) then NoteTrainerVisit(job) end
+		if not job.professionTrainer then return end
+		local kept, unanswered = ns.NoteTrainerRank(job.npc.npcID)
+		if kept then NoteTrainerVisit(job) end
+		if unanswered then Skip(job, "no rank spell") end
 	end, function()
 		-- The job ends as its count is handed over: a visit that ends first finishes it itself, and says it at the close.
 		RunNextFrame(function()
@@ -385,8 +390,10 @@ local function TrainerStep(job)
 					unpack(SkippedPairs(job.skipped)))
 			end
 			local whole = ShowsUnlearned() and not (job.skipped["no name yet"] or job.skipped["no spell"])
-			-- Nothing is learned without the profession, so this was the trainer's whole list.
-			if whole and job.recipes > 0 and job.line and not job.skipped["no category"] and not ns.GetProfessionCaps()[job.line] then
+			-- Nothing is learned without the profession, so this was the trainer's whole list. A list that changed under the
+			-- scan can be a profession just bought.
+			if whole and job.line and not job.mixed and job.restarts == 0 and not (job.skipped["no category"] or job.skipped["no rank spell"])
+				and not ns.GetProfessionCaps()[job.line] then
 				ns.db.learnedReads[job.npc.npcID] = true
 			end
 			QueueLearned(job.npc, job.recipes > 0, job.line, false, whole)

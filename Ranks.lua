@@ -75,11 +75,11 @@ function ns.SaveTrainerRank(npcID, rank)
 	ns.RanksChanged()
 end
 
--- True when the trainer's step is a rank, kept as a source of it.
+-- True when the trainer's step is a rank, kept as a source of it; false and true while its tooltip has no spell yet.
 function ns.NoteTrainerRank(npcID)
-	local rank = ns.ReadTrainerRank(GetTrainerServiceStepIndex())
+	local rank, unanswered = ns.ReadTrainerRank(GetTrainerServiceStepIndex())
 	if not rank then
-		return false
+		return false, unanswered
 	end
 	ns.SaveTrainerRank(npcID, rank)
 	return true
