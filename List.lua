@@ -166,33 +166,34 @@ function ns.RowMixin:OnRowEnter()
 	end
 	-- The game's own item tooltip, so other addons' tooltip hooks run; our source lines come from AddRowSources.
 	-- A rank row shows its rank's spell, else its name and sources.
+	-- SetItemByID and SetSpellByID size and show the tooltip themselves (TooltipDataHandler.lua, InternalProcessInfo).
 	local recipe = self.recipe
-	local schematic = not recipe.isRank and C_TradeSkillUI.GetRecipeSchematic(recipe.recipeID, false)
-	local itemID = schematic and schematic.outputItemID
+	local itemID = not recipe.isRank and self.list:MadeItem(recipe.recipeID)
 	local spellID = recipe.recipeID -- a recipe ID is its spell's
 	if recipe.isRank then spellID = recipe.spellID end
 	ns.OwnTooltip(self)
+	local started = debugprofilestop()
 	if itemID then
 		GameTooltip:SetItemByID(itemID)
 	elseif spellID then
 		GameTooltip:SetSpellByID(spellID)
 	else
 		ns.AddSourceLines(GameTooltip, recipe)
+		GameTooltip:Show()
 	end
-	GameTooltip:Show()
+	if log.BETA then ns.toolkit:Time(ns.module, "game tooltip", started) end
 end
 ns.RowMixin.OnRowEnter = ns.toolkit:Timed(ns.module, "row tooltip", ns.RowMixin.OnRowEnter)
 
 -- The game builds an item's tooltip again when its data arrives (TOOLTIP_DATA_UPDATE) and drops any line added
--- after the first build; a post call runs on every build (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua;
--- docs/design.md, "Tooltips").
+-- after the first build; a post call runs on every build, before the game sizes the tooltip to its lines
+-- (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua, InternalProcessInfo; docs/design.md, "Tooltips").
 local function AddRowSources(tooltip)
 	if tooltip ~= GameTooltip then return end
 	local owner = tooltip:GetOwner()
 	if not (owner and owner.OnRowEnter == ns.RowMixin.OnRowEnter and owner.recipe and ns.HasSourceLines(owner.recipe)) then return end
 	GameTooltip_AddBlankLineToTooltip(tooltip)
 	ns.AddSourceLines(tooltip, owner.recipe, true)
-	tooltip:Show() -- sizes the tooltip to the added lines
 end
 AddRowSources = ns.toolkit:Timed(ns.module, "row sources", AddRowSources)
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, AddRowSources)
@@ -564,6 +565,12 @@ function ns.ListMixin:CraftableCount(recipeID)
 		count = math.min(count, math.floor(held / need[2]))
 	end
 	return count
+end
+
+-- The item a recipe makes, nil for none or not loaded yet: the count reads the same schematic, once a session.
+function ns.ListMixin:MadeItem(recipeID)
+	if not self.craftable.needs[recipeID] then self:CraftableCount(recipeID) end
+	return self.craftable.made[recipeID]
 end
 
 function ns.ListMixin:ForgetCounts()
