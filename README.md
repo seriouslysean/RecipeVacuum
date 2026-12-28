@@ -28,7 +28,7 @@ Ever spot a recipe you couldn't use, then forget who had it? Recipe Vacuum sipho
 - Lists the recipes you come across but haven't learned
 - Shows who sells, teaches or drops them, and can mark the place on your map
 - Filters by what you can learn and where it comes from
-- Marks the recipes you already know or have at a vendor
+- Marks the recipes you know or already have when you visit a vendor
 - Shows the next profession rank and where to learn it
 - Shares finds with friends
 - Works with a controller
