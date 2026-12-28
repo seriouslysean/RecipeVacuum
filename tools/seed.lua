@@ -131,13 +131,14 @@ do
 	reputationNote = ("Game build %d: %d of %d recipe items that teach a recipe ask for a reputation."):format(build, reputationCount, itemsRead)
 end
 
--- A table's rows from wago.tools, each given to visit as a function that reads a column as a number.
-local function EachRow(name, wanted, visit)
-	local url = ("https://wago.tools/db2/%s/csv?build=%s.%d"):format(name, GAME_VERSION, build)
+-- A table's rows from wago.tools, each given to visit as a function that reads a column as a number and one that reads it as text.
+local function EachRow(name, wanted, visit, locale)
+	local url = ("https://wago.tools/db2/%s/csv?build=%s.%d&locale=%s"):format(name, GAME_VERSION, build, locale or "enUS")
 	local csv = assert(io.popen("curl -fsS " .. ("%q"):format(url))):read("*a")
 	assert(csv ~= "", "no table from " .. url)
 	local columns, row
-	local function Column(column) return tonumber(row[columns[column]]) end
+	local function Text(column) return row[columns[column]] end
+	local function Column(column) return tonumber(Text(column)) end
 	for fields in CsvRows(csv) do
 		if not columns then
 			columns = {}
@@ -145,7 +146,7 @@ local function EachRow(name, wanted, visit)
 			for _, title in ipairs(wanted) do assert(columns[title], name .. " has no " .. title .. " column") end
 		else
 			row = fields
-			visit(Column)
+			visit(Column, Text)
 		end
 	end
 end
@@ -206,15 +207,30 @@ do
 end
 
 -- The seasonal events a vendor can come with: Holidays rows of the calendar's seasonal filter type that have a name and that the
--- calendar shows. Flag 2 hides a row (Enum.HolidayFlags.DontShowInCalendar).
+-- calendar shows. Flag 2 hides a row (Enum.HolidayFlags.DontShowInCalendar). Their names come along in every language the table
+-- has, as the calendar names no event further off than the next month; one that reads as the English is left out.
 local SEASONAL_FILTER = 3
+local LOCALES = { "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW" }
 local events, eventsNote = {}
+local eventNamesFlat = {}
 do
+	local byName = {}
 	EachRow("Holidays", { "ID", "HolidayNameID", "CalendarFilterType", "Flags" }, function(Column)
 		if Column("CalendarFilterType") == SEASONAL_FILTER and Column("HolidayNameID") > 0 and Column("Flags") % 4 < 2 then
-			events[Column("ID")] = 1
+			events[Column("ID")] = {}
+			byName[Column("HolidayNameID")] = events[Column("ID")]
 		end
 	end)
+	for _, locale in ipairs(LOCALES) do
+		EachRow("HolidayNames", { "ID", "Name_lang" }, function(Column, Text)
+			local names, name = byName[Column("ID")], Text("Name_lang")
+			if names and name ~= "" and name ~= names.enUS then names[locale] = name end
+		end, locale)
+	end
+	for eventID, names in pairs(events) do
+		assert(names.enUS, "no name for event " .. eventID)
+		for locale, name in pairs(names) do eventNamesFlat[eventID .. " " .. locale] = name end
+	end
 	local eventCount = 0
 	for _ in pairs(events) do eventCount = eventCount + 1 end
 	eventsNote = ("Game build %d: %d seasonal events the calendar names."):format(build, eventCount)
@@ -227,12 +243,12 @@ local function Differences(name, fresh, old)
 		if old[key] == nil then
 			added = added + 1
 		elseif old[key] ~= value then
-			problems[#problems + 1] = ("  %s %d: %d -> %d"):format(name, key, old[key], value)
+			problems[#problems + 1] = ("  %s %s: %s -> %s"):format(name, key, old[key], value)
 		end
 	end
 	for key, value in pairs(old) do
 		if fresh[key] == nil then
-			problems[#problems + 1] = ("  %s %d (%d) is no longer read"):format(name, key, value)
+			problems[#problems + 1] = ("  %s %s (%s) is no longer read"):format(name, key, value)
 		end
 	end
 	table.sort(problems)
@@ -249,8 +265,12 @@ print(("tradable: %d items, %d added, %d removed or changed"):format(Count(trada
 print(("taught: %d pairs, %d added, %d removed or changed"):format(Count(taught), taughtAdded, #taughtProblems))
 local placedAdded, placedProblems = Differences("placed creature", placed, current.placed or {})
 print(("placed: %d creatures, %d added, %d removed or changed"):format(Count(placed), placedAdded, #placedProblems))
-local eventsAdded, eventsProblems = Differences("seasonal event", events, current.events or {})
-print(("events: %d events, %d added, %d removed or changed"):format(Count(events), eventsAdded, #eventsProblems))
+local currentNames = {}
+for eventID, names in pairs(current.events or {}) do
+	for locale, name in pairs(names) do currentNames[eventID .. " " .. locale] = name end
+end
+local eventsAdded, eventsProblems = Differences("name of seasonal event", eventNamesFlat, currentNames)
+print(("events: %d events, %d names, %d added, %d removed or changed"):format(Count(events), Count(eventNamesFlat), eventsAdded, #eventsProblems))
 local currentFlat = {}
 for line, bySteps in pairs(current.rankSpell or {}) do
 	for step, spellID in pairs(bySteps) do currentFlat[line * 100 + step] = spellID end
@@ -314,7 +334,16 @@ lines[#lines + 1] = "\tplaced = {"
 Rows(lines, placed)
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "\tevents = {"
-Rows(lines, events)
+local eventIDs = {}
+for eventID in pairs(events) do eventIDs[#eventIDs + 1] = eventID end
+table.sort(eventIDs)
+for _, eventID in ipairs(eventIDs) do
+	local names = {}
+	for _, locale in ipairs(LOCALES) do
+		if events[eventID][locale] then names[#names + 1] = ("%s=%q,"):format(locale, events[eventID][locale]) end
+	end
+	lines[#lines + 1] = ("\t\t[%d]={ %s },"):format(eventID, table.concat(names, " "))
+end
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "\trankSpell = {"
 local seedLines = {}

@@ -68,7 +68,7 @@
 For each new game build, before a release:
 
 1. In a checkout build open any profession, run `/recipevacuum scan`, then `/reload`.
-2. Run `luajit tools/seed.lua <SavedVariables/RecipeVacuum.lua> Data/Seed.lua`. It fetches `ItemSparse` (`learnSkill`, `tradable`, `reputation`) and `SpellEffect` (`rankSpell`, `placed`) from wago.tools, with `ItemEffect`, `ItemXItemEffect` and `SkillLineAbility` for `placed`, and `Holidays` for `events`.
+2. Run `luajit tools/seed.lua <SavedVariables/RecipeVacuum.lua> Data/Seed.lua`. It fetches `ItemSparse` (`learnSkill`, `tradable`, `reputation`) and `SpellEffect` (`rankSpell`, `placed`) from wago.tools, with `ItemEffect`, `ItemXItemEffect` and `SkillLineAbility` for `placed`, and `Holidays` and `HolidayNames` for `events`.
 3. New pairs are added. A removed or changed pair writes nothing and lists the difference: check it in game, then run with `--accept`.
 4. Commit the file with the release.
 
@@ -77,7 +77,7 @@ For each new game build, before a release:
 - `tradable`: the items teaching a recipe whose `Bonding` is none, on equip or on use.
 - `reputation`: the items teaching a recipe with a `MinFactionID`, with their `MinReputation` (docs/data.md, "Reputation").
 - `placed`: the creatures of `SpellEffect` rows with `Effect` 28, where an item casts the spell or a skill line teaches it, itself or through a spell that triggers it.
-- `events`: the `Holidays` rows with `CalendarFilterType` 3, a name, and no flag that hides them from the calendar.
+- `events`: the `Holidays` rows with `CalendarFilterType` 3, a name, and no flag that hides them from the calendar. Each has its name in every language `HolidayNames` has, but for one that reads as the English.
 - Seed only game data, by ID.
 
 ## Translations

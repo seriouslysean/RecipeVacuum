@@ -111,11 +111,6 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A nearer level, the lower number, replaces a farther one.
 - `met` is local: never sent.
 
-## Event names
-
-- `eventNames[event ID]` holds a seasonal event's `name` as the calendar gave it, with the `locale` it was read in.
-- Read it again in another language. Local, never sent.
-
 ## Characters
 
 - Finds, sightings and trainer reads keep no character.

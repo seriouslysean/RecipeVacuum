@@ -204,7 +204,7 @@ describe("simulation", function()
 		function load(file, ns)
 			if file == "Core.lua" and not ns.seed then
 				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, placed = { [254695] = 1 },
-					events = { [141] = 1, [327] = 1, [335] = 1 } }
+					events = { [141] = { enUS = "Feast of Winter Veil", deDE = "Winterhauchfest" }, [327] = { enUS = "Lunar Festival" }, [335] = { enUS = "Love is in the Air" } } }
 			end
 			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
 			if file:find("Work.lua", 1, true) then ns.toolkit.StartLog = function() end end -- it needs the whole client
@@ -2790,12 +2790,12 @@ describe("simulation", function()
 	end)
 	-- Fails if Map Pin still marks the spot of a vendor whose event is over, or the lines under it do not name the event, for the
 	-- player who met it and for a friend told months later in a session that never saw the event; if a friend who
-	-- holds the find never gets the event; if an event first heard of after the calendar answered stays without its name; or if the vendor is called over before the calendar answered.
+	-- holds the find never gets the event; if the event is not named in the client's language, or not at all where the seed lacks that language; or if the vendor is called over before the calendar answered.
 	it("an event's vendor is named with it, and is gray with no pin once it is over", function()
 		local saved = { GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, GameTooltip_AddErrorLine, HIGHLIGHT_FONT_COLOR, DISABLED_FONT_COLOR, GRAY_FONT_COLOR, NORMAL_FONT_COLOR }
 		NORMAL_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cffffd100" .. text .. "|r" end }
 		local WHITE, DIM, GRAY = HIGHLIGHT_FONT_COLOR, { name = "disabled" }, { name = "gray" }
-		DISABLED_FONT_COLOR, GRAY_FONT_COLOR, ITEM_REQ_SKILL, BATTLE_PET_SOURCE_7 = DIM, GRAY, "Requires %s", "World Event"
+		DISABLED_FONT_COLOR, GRAY_FONT_COLOR, ITEM_REQ_SKILL = DIM, GRAY, "Requires %s"
 		GetCVarBool = function() return true end
 		C_Map.CanSetUserWaypointOnMap = C_Map.CanSetUserWaypointOnMap or function() return true end
 		local lines
@@ -2831,16 +2831,21 @@ describe("simulation", function()
 				if case.visit then VisitVendor(again, { WINTER_BOOTS, SNOWBALL }) end
 				assert(Shown(again) == case[4], case[1] .. ": " .. Shown(again))
 			end
-			local NEXT = { 141, WINTER[2], { 2027, 12, 15 }, 18 }
-			Calendar({ 2027, 6, 1 }, { WINTER, FAIR, NEXT, { 327, LUNAR[2], { 2028, 1, 25 }, 14 } })
+			Calendar({ 2027, 6, 1 }, { WINTER, FAIR })
 			local later = EventRun(select(2, relog(run)))
 			assert(Shown(later) == ON, "before the answer: " .. Shown(later))
+			local redrawn, changed = false, later.FindsChanged
+			later.FindsChanged = function() redrawn = true; return changed() end
 			AnswerCalendar(later)
+			assert(redrawn, "an open panel is not drawn again on the answer")
 			assert(Shown(later) == OVER, "months later: " .. Shown(later))
-			Hear(later, TextOf("v", 13435, WINTER_BOOTS, "..." .. Base36(327)))
-			Shown(later)
-			assert(Shown(later):find("Requires Lunar Festival", 1, true), "told after the answer: " .. Shown(later))
-			Calendar({ 2027, 6, 1 }, { WINTER, FAIR, NEXT })
+			local locale = GetLocale
+			for language, name in pairs({ deDE = "Winterhauchfest", itIT = "Feast of Winter Veil" }) do
+				GetLocale = function() return language end
+				local shown = Shown(later)
+				GetLocale = locale
+				assert(shown:find("Requires " .. name, 1, true), language .. ": " .. shown)
+			end
 			Give(run, friend)
 			friend.db.npcs[JINGLEPOCKET].name = "Wulmort Jinglepocket"
 			assert(friend.db.npcs[JINGLEPOCKET].event == 141, "the event did not reach the friend")

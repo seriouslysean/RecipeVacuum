@@ -45,7 +45,6 @@ local defaults = {
 	-- Auctioneers this player opened: [npcID] = { faction = the game's reading or false, map, x, y, area, seen }
 	auctioneers = {},
 	-- Seasonal events' names as the calendar gave them: [event ID] = { name, locale }
-	eventNames = {},
 -- recipeFacts: per-build facts from recipe tooltips, read again on a new game build.
 }
 

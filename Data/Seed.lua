@@ -814,8 +814,15 @@ ns.seed = { build = 71091, taughtNote = "Game build 71091: 2974 recipe items, 24
 		[277968]=1, [277993]=1, [278978]=1,
 	},
 	events = {
-		[62]=1, [141]=1, [181]=1, [201]=1, [321]=1, [324]=1, [327]=1, [335]=1,
-		[341]=1,
+		[62]={ enUS="Fireworks Spectacular", deDE="Feuerwerksspektakel", esES="Espectáculo de fuegos artificiales", esMX="Espectáculo de fuegos artificiales", frFR="Féerie des artifices", koKR="화려한 불꽃놀이", ptBR="Espetáculo de Fogos de Artifício", ruRU="Праздник фейерверков", zhCN="焰火表演", zhTW="壯麗的煙火大會", },
+		[141]={ enUS="Feast of Winter Veil", deDE="Winterhauchfest", esES="El festín del Festival de Invierno", esMX="El festín del Festival de Invierno", frFR="Voile d'hiver", koKR="겨울맞이 축제", ptBR="Festa do Véu de Inverno", ruRU="Зимний Покров", zhCN="冬幕节", zhTW="冬幕節", },
+		[181]={ enUS="Noblegarden", deDE="Nobelgartenfest", esES="Jardín Noble", esMX="Jardín Noble", frFR="Le Jardin des nobles", koKR="귀족의 정원", ptBR="Jardinova", ruRU="Сад чудес", zhCN="复活节", zhTW="貴族花園", },
+		[201]={ enUS="Children's Week", deDE="Kinderwoche", esES="Semana de los Niños", esMX="Semana de los Niños", frFR="Semaine des enfants", koKR="어린이 주간", ptBR="Semana das Crianças", ruRU="Детская неделя", zhCN="儿童周", zhTW="兒童週", },
+		[321]={ enUS="Harvest Festival", deDE="Erntedankfest", esES="Festival de la Cosecha", esMX="Festival de la Cosecha", frFR="Fête des moissons", koKR="추수절", ptBR="Festival da Colheita", ruRU="Неделя урожая", zhCN="收获节", zhTW="收穫節", },
+		[324]={ enUS="Hallow's End", deDE="Schlotternächte", esES="Halloween", esMX="Halloween", frFR="Sanssaint", koKR="할로윈 축제", ptBR="Noturnália", ruRU="Тыквовин", zhCN="万圣节", zhTW="萬鬼節", },
+		[327]={ enUS="Lunar Festival", deDE="Mondfest", esES="Festival Lunar", esMX="Festival Lunar", frFR="Fête lunaire", koKR="달의 축제", ptBR="Festival da Lua", ruRU="Лунный фестиваль", zhCN="春节", zhTW="新年慶典", },
+		[335]={ enUS="Love is in the Air", deDE="Liebe liegt in der Luft", esES="Amor en el aire", esMX="Amor en el aire", frFR="De l'amour dans l'air", koKR="온누리에 사랑을", ptBR="O Amor Está No Ar", ruRU="Любовная лихорадка", zhCN="情人节", zhTW="愛就在身邊", },
+		[341]={ enUS="Midsummer Fire Festival", deDE="Sonnenwendfest", esES="Festival de Fuego del Solsticio de Verano", esMX="Festival de Fuego del Solsticio de Verano", frFR="Fête du Feu du solstice d'été", koKR="한여름 불꽃축제", ptBR="Festival do Fogo do Solstício", ruRU="Огненный солнцеворот", zhCN="仲夏火焰节", zhTW="仲夏火焰節慶", },
 	},
 	rankSpell = {
 		[40]={ [1]=2842, },

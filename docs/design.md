@@ -301,7 +301,7 @@ Build on a departure only once approved.
 - Show a vendor as there, whatever the calendar says, once the player had its window open this session.
 - Give no Map Pin to a vendor whose event is over.
 - Keep the recipe's row as it is. The event does not stop a character learning it, and a copy can come from another player.
-- Read the name from the calendar, in the client's language, and save it. For an event more than a week off, read a year of the calendar, a month a frame. Until it is known, say "World Event" (`BATTLE_PET_SOURCE_7`).
+- Name the event from the seed, in the client's language, else in English. The calendar named no event further off than the next month: a year read on 2026-12-28 held none from February on, not the Lunar Festival of 2027-02-02 (Deck, 71619). A friend told of a vendor in summer would have no name.
 
 ### The other faction's vendors
 
@@ -425,8 +425,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Loot and names
 
 - Open a repair bot's window, and read `player_controlled`, `minion` and `owner_state` on the `vendor` line, to see whether the client tells a vendor a player placed. The spawn time in its GUID does not: it read 58 days for one just met (Deck, 2026-12-27).
-- Read `found` on the `holidays read=year` line, each holiday's ID and how many months ahead the calendar first names it, to see whether an event far off can be named.
-- Open an event's vendor, and read `event` on the `event vendor` line. Look at the vendor's line in Map Pin's tooltip while the event is on, and again once it is over.
+- Look at an event's vendor's line in Map Pin's tooltip while the event is on, and again once it is over.
 - Open a vendor who sells recipes all year, and read `holiday_items` on the `vendor` line. Two such vendors read 0, and the Feast of Winter Veil's read 1 and 2 (Deck, 71619, 2026-12-28).
 - Open the Darkmoon Faire's vendors, and read the same.
 - Roll on a recipe in a group, in a dungeon and out, and read in `roll read` whether it records once, by instance or zone.
