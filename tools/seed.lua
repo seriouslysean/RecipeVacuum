@@ -131,6 +131,29 @@ do
 	reputationNote = ("Game build %d: %d of %d recipe items that teach a recipe ask for a reputation."):format(build, reputationCount, itemsRead)
 end
 
+-- A table's rows from wago.tools, each given to visit as a function that reads a column as a number.
+local function EachRow(name, wanted, visit)
+	local url = ("https://wago.tools/db2/%s/csv?build=%s.%d"):format(name, GAME_VERSION, build)
+	local csv = assert(io.popen("curl -fsS " .. ("%q"):format(url))):read("*a")
+	assert(csv ~= "", "no table from " .. url)
+	local columns, row
+	local function Column(column) return tonumber(row[columns[column]]) end
+	for fields in CsvRows(csv) do
+		if not columns then
+			columns = {}
+			for index, title in ipairs(fields) do columns[title] = index end
+			for _, title in ipairs(wanted) do assert(columns[title], name .. " has no " .. title .. " column") end
+		else
+			row = fields
+			visit(Column)
+		end
+	end
+end
+
+-- The creatures a player places: SpellEffect rows of Effect 28 (SUMMON) name the creature in EffectMiscValue_0. The spell is a
+-- player's when an item casts it or a skill line teaches it, itself or through a spell that triggers it.
+local SUMMON_EFFECT = 28
+local placed, placedNote = {}
 -- The rank spells: SpellEffect rows of Effect 118 (SKILL_STEP) name the skill line in EffectMiscValue_0 and the step in
 -- EffectBasePointsF (Blacksmithing 164: Apprentice 2018 step 1, Journeyman 3100 step 2). Where two spells share a step
 -- (Forever's added 1235xxx spells beside the classic ones), the lowest spell ID is kept, the classic rank spell.
@@ -138,29 +161,41 @@ local SKILL_STEP_EFFECT = 118
 local rankSpell, rankSpellFlat = {}, {}
 local rankNote
 do
-	local url = ("https://wago.tools/db2/SpellEffect/csv?build=%s.%d"):format(GAME_VERSION, build)
-	local csv = assert(io.popen("curl -fsS " .. ("%q"):format(url))):read("*a")
-	assert(csv ~= "", "no table from " .. url)
-	local columns
 	local steps, ties = 0, 0
-	for fields in CsvRows(csv) do
-		if not columns then
-			columns = {}
-			for index, name in ipairs(fields) do columns[name] = index end
-			for _, name in ipairs({ "SpellID", "Effect", "EffectMiscValue_0", "EffectBasePointsF" }) do
-				assert(columns[name], "SpellEffect has no " .. name .. " column")
-			end
-		elseif tonumber(fields[columns.Effect]) == SKILL_STEP_EFFECT then
-			local spellID = tonumber(fields[columns.SpellID])
-			local line, step = tonumber(fields[columns.EffectMiscValue_0]), tonumber(fields[columns.EffectBasePointsF])
+	local summons, triggeredBy = {}, {} -- { { spell, creature } }, [spell] = { the spells that trigger it }
+	EachRow("SpellEffect", { "SpellID", "Effect", "EffectMiscValue_0", "EffectBasePointsF", "EffectTriggerSpell" }, function(Column)
+		local spellID, effect, triggered = Column("SpellID"), Column("Effect"), Column("EffectTriggerSpell")
+		if effect == SKILL_STEP_EFFECT then
+			local line, step = Column("EffectMiscValue_0"), Column("EffectBasePointsF")
 			if spellID and line and step then
 				rankSpell[line] = rankSpell[line] or {}
 				local old = rankSpell[line][step]
 				if old then ties = ties + 1 end
 				if not old or spellID < old then rankSpell[line][step] = spellID end
 			end
+		elseif effect == SUMMON_EFFECT and (Column("EffectMiscValue_0") or 0) > 0 then
+			summons[#summons + 1] = { spellID, Column("EffectMiscValue_0") }
 		end
+		if (triggered or 0) > 0 then
+			triggeredBy[triggered] = triggeredBy[triggered] or {}
+			table.insert(triggeredBy[triggered], spellID)
+		end
+	end)
+	local cast, players = {}, {} -- [an item's effect row] = its spell, [a player's spell] = true
+	EachRow("ItemEffect", { "ID", "SpellID" }, function(Column) cast[Column("ID")] = Column("SpellID") end)
+	EachRow("ItemXItemEffect", { "ItemEffectID" }, function(Column)
+		local spellID = cast[Column("ItemEffectID")]
+		if spellID then players[spellID] = true end
+	end)
+	EachRow("SkillLineAbility", { "Spell" }, function(Column) players[Column("Spell")] = true end)
+	local placedCount = 0
+	for _, summon in ipairs(summons) do
+		local spellID, npcID = summon[1], summon[2]
+		local ours = players[spellID]
+		for _, trigger in ipairs(triggeredBy[spellID] or {}) do ours = ours or players[trigger] end
+		if ours and not placed[npcID] then placed[npcID], placedCount = 1, placedCount + 1 end
 	end
+	placedNote = ("Game build %d: %d creatures summoned by a player's item or learned spell (Effect %d)."):format(build, placedCount, SUMMON_EFFECT)
 	for line, bySteps in pairs(rankSpell) do
 		for step, spellID in pairs(bySteps) do
 			steps = steps + 1
@@ -197,6 +232,8 @@ local reputationAdded, reputationProblems = Differences("reputation of item", re
 print(("reputation: %d items, %d added, %d removed or changed"):format(Count(reputation), reputationAdded, #reputationProblems))
 print(("tradable: %d items, %d added, %d removed or changed"):format(Count(tradable), tradableAdded, #tradableProblems))
 print(("taught: %d pairs, %d added, %d removed or changed"):format(Count(taught), taughtAdded, #taughtProblems))
+local placedAdded, placedProblems = Differences("placed creature", placed, current.placed or {})
+print(("placed: %d creatures, %d added, %d removed or changed"):format(Count(placed), placedAdded, #placedProblems))
 local currentFlat = {}
 for line, bySteps in pairs(current.rankSpell or {}) do
 	for step, spellID in pairs(bySteps) do currentFlat[line * 100 + step] = spellID end
@@ -204,12 +241,13 @@ end
 local rankAdded, rankProblems = Differences("rank spell of skill line * 100 + step", rankSpellFlat, currentFlat)
 print(("rankSpell: %d pairs, %d added, %d removed or changed"):format(Count(rankSpellFlat), rankAdded, #rankProblems))
 print(("learnSkill: %d pairs, %d added, %d removed or changed"):format(Count(learnSkill), skillAdded, #skillProblems))
-if #taughtProblems + #skillProblems + #rankProblems + #tradableProblems + #reputationProblems > 0 and not accept then
+if #taughtProblems + #skillProblems + #rankProblems + #tradableProblems + #reputationProblems + #placedProblems > 0 and not accept then
 	for _, line in ipairs(taughtProblems) do print(line) end
 	for _, line in ipairs(skillProblems) do print(line) end
 	for _, line in ipairs(rankProblems) do print(line) end
 	for _, line in ipairs(tradableProblems) do print(line) end
 	for _, line in ipairs(reputationProblems) do print(line) end
+	for _, line in ipairs(placedProblems) do print(line) end
 	print("nothing written: check these against the game, then run again with --accept")
 	os.exit(1)
 end
@@ -238,6 +276,7 @@ local lines = {
 	"-- rankSpell: " .. rankNote,
 	"-- tradable: " .. tradableNote,
 	"-- reputation: " .. reputationNote,
+	"-- placed: " .. placedNote,
 	("ns.seed = { build = %d, taughtNote = %q, learnNote = %q, rankNote = %q,"):format(build, taughtNote, learnNote, rankNote),
 	"\ttaught = {",
 }
@@ -251,6 +290,9 @@ Rows(lines, tradable)
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "\treputation = {"
 Rows(lines, reputation)
+lines[#lines + 1] = "\t},"
+lines[#lines + 1] = "\tplaced = {"
+Rows(lines, placed)
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "\trankSpell = {"
 local seedLines = {}

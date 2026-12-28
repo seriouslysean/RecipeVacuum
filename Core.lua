@@ -7,7 +7,7 @@ ns.module = toolkit:NewModule(addonName, "DRUID")
 local log = ns.module.log
 
 -- OLDEST: beta 9's, the oldest save still read.
-local SCHEMA, OLDEST = 33, 26
+local SCHEMA, OLDEST = 34, 26
 
 ns.BUILD = tonumber((select(2, GetBuildInfo())))
 ns.INTERFACE = (select(4, GetBuildInfo()))
@@ -239,6 +239,21 @@ migrations[33] = function(db)
 		for itemID in pairs(items) do
 			if C_Item.GetItemInfoInstant(itemID) and not ns.IsRecipeItem(itemID) then items[itemID] = nil end
 		end
+	end
+end
+
+-- Schema 34 drops the finds at a vendor a player placed, and the vendor's spot with them.
+migrations[34] = function(db)
+	local items = db.found and db.found.items or {}
+	for itemID, observations in pairs(items) do
+		for index = #observations, 1, -1 do
+			local npcID = observations[index].kind == "vendor" and observations[index].npc
+			if npcID and ns.IsPlacedVendor(npcID) then
+				table.remove(observations, index)
+				db.npcs[npcID] = nil
+			end
+		end
+		if #observations == 0 then items[itemID] = nil end
 	end
 end
 

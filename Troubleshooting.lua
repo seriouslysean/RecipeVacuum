@@ -101,7 +101,7 @@ local IsRecipeItem = ns.IsRecipeItem
 
 local Describe, Readable = toolkit.Describe, toolkit.Readable
 
--- Whether the client gives a creature's or fight's name, never the name: the log takes a name for a player's.
+-- Whether the client gives a creature's or fight's name, or a summoner's GUID, never the text: the log takes a name for a player's.
 local function TextState(text)
 	return text == nil and "none" or not Readable(text) and "secret" or text == "" and "empty" or "readable"
 end
@@ -419,11 +419,61 @@ local function NewVisit(kind)
 	local npcID = select(2, toolkit.GUID(UnitGUID("npc")))
 	return npcID == nil or NewShape(kind, npcID)
 end
+
+-- The holidays the calendar has, to learn whether a vendor's find can be told as an event's (docs/design.md, "Known gaps"). Today's
+-- are read at a session's first vendor as the client has them, then again once the calendar is asked for, which shows no window,
+-- with every one of this month and the next. Blizzard's calendar keeps the month it shows, so months are counted from that one.
+local CALENDAR_READS = 3 -- a session: the answer can come in parts
+local calendarReads -- nil until the calendar is asked for
+local function CalendarTime(time)
+	return time and ("%04d-%02d-%02d %02d:%02d"):format(time.year, time.month, time.monthDay, time.hour, time.minute) or "none"
+end
+-- Returns the day's holidays by event ID, how many events it has and how many of them the client hides.
+local function DayHolidays(month, day)
+	local events, unread, ids = C_Calendar.GetNumDayEvents(month, day), 0, {}
+	for index = 1, events do
+		local event = C_Calendar.GetDayEvent(month, day, index)
+		if not Readable(event) then
+			unread = unread + 1
+		elseif event.calendarType == "HOLIDAY" then
+			local info = C_Calendar.GetHolidayInfo(month, day, index)
+			local id, begins = Describe(event.eventID), CalendarTime(info and info.startTime)
+			ids[#ids + 1] = id
+			if NewShape("holiday", id, begins) then
+				log.working("holiday", "event", id, "title", Describe(event.title), "begins", begins,
+					"ends", CalendarTime(info and info.endTime), "day", day, "month_offset", month)
+			end
+		end
+	end
+	return ids, events, unread
+end
+local function LogHolidays(read)
+	local today, shown = C_DateAndTime.GetCurrentCalendarTime(), C_Calendar.GetMonthInfo()
+	local month = (today.year - shown.year) * 12 + today.month - shown.month
+	local ids, events, unread = DayHolidays(month, today.monthDay)
+	local found = #ids > 0 and table.concat(ids, ",") or "none"
+	if NewShape("holidays", read, found) then
+		log.working("holidays", "read", read, "found", found, "events", events, "unread", unread, "month_offset", month)
+	end
+	if read == "unasked" then return end
+	for offset = month, month + 1 do
+		for day = 1, C_Calendar.GetMonthInfo(offset).numDays do DayHolidays(offset, day) end
+	end
+end
+handlers.CALENDAR_UPDATE_EVENT_LIST = function()
+	if not calendarReads or calendarReads >= CALENDAR_READS then return end
+	calendarReads = calendarReads + 1
+	LogHolidays("asked")
+end
+
 handlers.MERCHANT_SHOW = function()
-	local recipes, byClass, classes = 0, {}, {}
+	local recipes, holidayItems, byClass, classes = 0, 0, {}, {}
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
-		local class = itemID and select(6, C_Item.GetItemInfoInstant(itemID)) or "none"
+		local class, subclass = "none", nil
+		if itemID then class, subclass = select(6, C_Item.GetItemInfoInstant(itemID)) end
+		class = class or "none"
+		if class == Enum.ItemClass.Miscellaneous and subclass == Enum.ItemMiscellaneousSubclass.Holiday then holidayItems = holidayItems + 1 end
 		if not byClass[class] then classes[#classes + 1] = class end
 		byClass[class] = (byClass[class] or 0) + 1
 		if IsRecipeItem(itemID) then recipes = recipes + 1 end
@@ -432,16 +482,23 @@ handlers.MERCHANT_SHOW = function()
 		table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
 		for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
 		log.working("vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
-			"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
+			"faction", (UnitFactionGroup("npc")), "player_controlled", Describe(UnitPlayerControlled("npc")),
+			"minion", Describe(UnitIsMinion("npc")), "owner_state", TextState(UnitOwnerGUID("npc")), "items", GetMerchantNumItems(), "holiday_items", holidayItems,
+			"classes", table.concat(classes, ","), Where())
 	end
 	WatchFound(recipes)
+	if not calendarReads then
+		calendarReads = 0
+		LogHolidays("unasked")
+		C_Calendar.OpenCalendar()
+	end
 end
--- To tell an NPC that only talks from one that sells, trains or gives quests.
+-- To tell an NPC that only talks from one that sells, trains or gives quests. An option's ID is the same in every language.
 handlers.GOSSIP_SHOW = function()
 	if not NewVisit("gossip") then return end
 	local options = {}
 	for _, option in ipairs(C_GossipInfo.GetOptions()) do
-		table.insert(options, Describe(option.name))
+		table.insert(options, Describe(option.gossipOptionID) .. " " .. Describe(option.name))
 	end
 	log.working("gossip", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
 		"quests", C_GossipInfo.GetNumAvailableQuests(), "options", #options > 0 and table.concat(options, "; ") or "none", Where())

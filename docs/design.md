@@ -30,10 +30,11 @@ Build on a departure only once approved.
 - Rows the addon inserted stopped the d-pad (`Navigate`, `SelectButton`, `EnsureIsSecure`), forbade `SetPreferredGamepadInteractTarget` and broke the radial's character window on a tainted "secret number" (Deck).
 - Open the map only by Map Pin, the game's `/mappin` on a secure button, clean (Deck, 91a2101): from addon code the map taints, as do moving it open and `/run` in a secure macro (toolkit decision 0068, Deck, 2026-11-27).
 - Raise the secure button to `FULLSCREEN_DIALOG` under the mouse: the window's raised level covered it (Deck, 3300b40).
-- Hide and disable the secure buttons on `PLAYER_REGEN_DISABLED`, place them on `PLAYER_REGEN_ENABLED`: protected frames cannot move or change in combat.
+- Hide the secure buttons and take their action away as a fight starts, and place them once it ends. Protected frames cannot move or change in combat.
+- Never turn a button on or off while the cursor is on it. Blizzard then makes the window's button prompts and their bindings again in the run that turned it (`SmartNavigation.lua`, `TrackButtonEnabledState`, and `PromptedBindingFooter.lua`, `RefreshBindingGroup`), and in ours they would be an addon's. 1.60.2 refuses an addon's bindings in a fight (`Blizzard_GamepadInputStack/InputBindingManager.lua:192-212`). Step the cursor to the close button, turn the button, and step back (`Nav:Turn`). Read in Blizzard's source, not seen in game.
 - Step the panel aside while the profession window leaves the left slot: the map pushed it off screen (toolkit decision 0077).
 - Move a position saved on a continent to its zone as it is read: Odd Child was saved on map 1415, 1 of 83.
-- Set jump overrides only out of combat and clear them on `PLAYER_REGEN_DISABLED`: a stale one shows the blocked-action message in combat.
+- Set jump overrides only out of combat and clear them as a fight starts: a stale one shows the blocked-action message in combat.
 - Mark, clear or refresh nothing in combat: `SecureHelper.lua:25-27` refuses overrides and `RefreshButtonGroups`.
 - Make no frame under `ProfessionsFrame` in combat: Blizzard's post-hook on `CreateFrame` refreshes the navigated window the given parent leads up to, shown or not (`Blizzard_GamepadSmartNavigation/SmartNavigation.lua:260-262`, `GetParentPanelInfo` at :1032, `UpdateParent` at :1799), and combat refuses the refresh with the blocked-action message (`SecureHelper.lua:182`), seen from another addon's frame on the loot window. Make the panel and its toggle at `PLAYER_REGEN_ENABLED`, the panel away until then.
 - Make what combat can need (list rows, the details' frames, the stick's hint) under `UIParent` or the list's hidden holder, then move it in: the hook reads only the parent given, nothing hooks `SetParent`, and `GamepadScrollBarHintMixin:SetOwner` moves the game's own hint the same way (`ScrollBarHint.lua`). Have Blizzard read the window's buttons again after a move, out of combat.
@@ -77,7 +78,8 @@ Build on a departure only once approved.
 - Make the panel a `PortraitFrameTemplate` child of `ProfessionsFrame`: the Gamepad UI treats it as part of the window.
 - Use the window's sizes, such as its 304 px list column (`Camelot/Blizzard_ProfessionsCrafting.lua`, `RecipeList:SetWidth(304)`).
 - Show it only with the crafting page, on its `Init` and `OnShow`: it showed beside the overview, then went missing after tab switches (Deck, 2026-11-29).
-- Always show a ready list, saying why when empty: hiding it left the cursor on nothing (Deck, beta build).
+- Always show a ready list, saying why when empty: hiding it left the cursor on nothing (Deck, beta build). Move the cursor to the filter arrow when the row or heading under it goes with the list: Blizzard's press skips only a disabled button, never a hidden one (`Blizzard_GamepadSmartNavigation/Utility.lua:215`).
+- Answer no press or hover while another profession's list is held back: its rows are unseen, and still there.
 - Show the template's close button with an `onCloseCallback` that returns false, as the window's output log does (`ScrollingFlatPanel.lua`): `HideUIPanel` never runs.
 - Keep the panel closed for the character once closed, and read no list while closed.
 - Bring a closed panel back by the toggle alone: it shows with the crafting page, so it is there whenever the panel can be.
@@ -158,9 +160,11 @@ Build on a departure only once approved.
 - Pass the cursor's select from a secure button to its control, which scrolls the place into view ("Focus scroll"); point the right stick at the list while the cursor is in it.
 - Keep the cursor on its secure button while the right stick scrolls the list (`SmartNavigation_MarkScrollFrameMaintainPreviousButtonOnScroll`): Blizzard otherwise reselects among the scroll frame's own buttons, the plain places, whose press pins without opening the map (`SmartNavigation.lua`, `UpdateScrollSelection`). Marking the places ignored instead leaves that reselection nothing to pick, and it clears the cursor; answering that reselection on every scrolled frame made the cursor hop.
 - Move the cursor once its place's middle leaves the view, as Blizzard's `IsButtonValid` counts a button out of it, from the list's own scroll callback, once per crossing: to the nearest place wholly in view, else the nearest with its middle in view (the one-place floor), else the nearest other place partly in view (at that floor, half way, each middle sits on an edge), the upper of two as near, onto its secure button, by `SetTargetButtonForFrame` as the recipe list moves it. A whole place first: a cut one's select scrolls it into view, against the stick. The kept-button mark only stops Blizzard's reselection, so the two never meet. Move it the same way off a place the list stops showing while open: a find, a friend's shared one included, can turn a creature's drop into a zone drop, which has no one place to pin.
-- Disable a place's secure button while the place is wholly out of view: A presses the cursor's button by `MouseDown` and `MouseUp`, past the hit rect, and skips only a disabled one (`SmartNavigation_IsCurrentButtonClickable`, `Utility.lua`). Disabled, it stays shown, so a d-pad jump still lands on it and scrolls it in. The list never opens in combat, where the button cannot change. Disable every secure button while hidden too: A checks neither visibility nor the hit rect (`SmartNavigation.lua`, `Click`), and the event before the lockdown hides and disables them all, so none is pressable in combat.
+- Take a place's secure button's action away while the place is wholly out of view. A presses the cursor's button by `MouseDown` and `MouseUp`, shown or not and past its hit rect (`SmartNavigation.lua`, `Click`), and a secure button with no action type does nothing (`Blizzard_FrameXML/SecureTemplates.lua`, `PerformAction`). It is never disabled for that, as the cursor may be on it ("Gamepad"). It stays shown, so a d-pad jump still lands on it and scrolls it in. Every hidden secure button has no action either, so none is pressable in combat.
 - Send the cursor back to Map Pin when the list closes under it, onto Map Pin's secure button when it has one, as Blizzard's menus give focus back to the control that opened them: by B, Escape, a pick, a press outside, a find that leaves one place or none, or the event before combat, otherwise it rests on a hidden button. Under the Gamepad UI the frame manager does it ("Gamepad"); ours runs when the list was no popup. With the panel gone Map Pin is hidden too, and the cursor goes to the toggle ("Toggle"). A press that opens the map is taken to move the cursor to the map first (`SetActiveFrame`), and then nothing of ours moves it: unseen.
-- Move the cursor from Map Pin's secure button to Map Pin as a fight starts, and back once it ends: the hidden secure button has no place, and the next press from it goes to the window's top left (`SmartNavigation.lua`, `Navigate`). Move it while `ADDON_RESTRICTION_STATE_CHANGED` says the restriction is starting, the last moment Blizzard's navigation takes our call.
+- Move the cursor from Map Pin's secure button to Map Pin as a fight starts, and back once it ends. The hidden secure button has no place, and the next press from it goes to the window's top left (`SmartNavigation.lua`, `Navigate`).
+- Run the fight's start on whichever comes first of `PLAYER_REGEN_DISABLED` and the combat restriction's `Activating`, the last moments Blizzard's navigation takes our call. Turn Map Pin off, move the cursor onto it, then hide the secure button.
+- Run the fight's end once neither the lockdown nor the restriction holds. Place the secure button, move the cursor onto it, turn Map Pin on, then set the jumps, which skip a Map Pin that is off. `IsAddOnRestrictionActive` is false while the event that ends it is sent (`RestrictedActionsDocumentation.lua:58`).
 - Without secure buttons (Open Map With Pin off) the cursor follows the scroll, as in the recipe list.
 
 ### Filter arrow
@@ -242,7 +246,7 @@ Build on a departure only once approved.
 - Read learned services once for the account, in one-frame passes, "used" on and off in the same frame.
 - Skip that read when the character lacks the trainer's profession: it can find nothing, and cost 28 to 36 ms (Deck, 3552ced). Count that visit as the read when every service was kept: nothing on the list is learned yet, and 12 reads after such a visit found nothing new (Deck, 2026-12-15 to 2026-12-26).
 - Read every learned service in one pass unless their tooltips take over 20 ms (`LEARNED_PASS_MS`). At 4 ms, 18 services took three passes and 120 ms, 10 of it tooltips (Deck, 2026-12-12).
-- Accept a pass over the 5 ms bar: Blizzard's window rebuilds its list at each of its two filter calls, 18 to 47 ms together (Deck, 2026-12-08 to 2026-12-14). A trainer is read once for the account.
+- Accept a pass over the 5 ms bar: Blizzard's window rebuilds its list at each of its two filter calls, 12 to 51 ms together, where the rest of the pass averages 1.7 ms (73 passes, Deck, 2026-12-08 to 2026-12-27). It rebuilds even while hidden (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:280-287`), so no moment is free of it. A trainer is read once for the account.
 - Read again on an empty list: otherwise no learned recipe got its trainer (Deck, 2026-11-29).
 - Also read where the scan saved a recipe: `IsTradeskillTrainer()` is false for some teachers (Odd Child).
 
@@ -275,6 +279,10 @@ Build on a departure only once approved.
 - Show a place or faction only a friend read only while friends' finds show.
 - Take no class spell's book for a recipe item. Grimoires, tomes and codices share the recipe item class. 38 of a demon trainer's grimoires were saved and told as sources (Deck, 71619, 2026-12-25).
 - Tell them by the item's subclass, Book, and by the seed. Of 900 books, 11 teach a spell that asks for a skill, and only those can teach a craft, such as "Blueprint: Rock Garden" (`Item` and `ItemSparse`, 71619). Every rank book is filed under its profession.
+- Take no vendor a player places for a source. "Repair Bot" (NPC 254695, Stranglethorn Vale) sold recipe item 21219 and stood as one (Deck, 2026-12-27).
+- Tell them by the seed's `placed`, the creatures a player's item or learned spell summons. It names four bots: Field Repair Bot 74A (14337), Reagent Bot (242498), Repair Bot (254695) and Portable Repair Bot (277849). Of 381 vendors and trainers met, only the Repair Bot is on it (`SpellEffect`, 71091 and 71619).
+- Record nothing at one, refuse a friend's find of one, and drop the finds already saved.
+- Ask it of vendors only. A creature an item summons can still drop a recipe.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
 ### The other faction's vendors
@@ -333,12 +341,15 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - A chat alert waiting for the next transition is dropped by a reload or logout: any player can meet it, and it matters on a report of a missed line.
 - A friend's find the client cannot check is refused until the next login, when its saved text is read again: a player whose client learns the recipe later in the session meets it, and it matters on a report of a missing source.
 - A creature's drop is sent again at each new spot it is looted, since its place is part of the text: friends of a player who farms one recipe meet it, and it matters on a save whose texts reach the toolkit's limit.
+- A friend's quest giver with a map but no spot is not pinned while its name is unknown here, so a quest the player handed in keeps its turn-in: a player whose friend took the quest where the client gives no position meets it, and it matters on a report.
 - A shared quest names one of its two NPCs, the giver when known: a friend never sees the finisher of a quest whose giver is known, and it matters if the panel shows both.
 - Ranks are not shared: everyone meets it, and it matters on a decision to share them.
 - A profession's first rank granted by a quest is not credited to the quest: a rise of a line the last caps lacked is never credited, as a first learn cannot be told from a profession an incomplete read missed. No book teaches a first rank (`ItemEffect`, 71091: only Expert and Artisan Cooking, First Aid and Fishing books teach a rank), but Mining, Herbalism and Skinning have grant spells (1265947, 1265953, 1265955) that no item or spell in the client's data casts. A player given one of those professions by a quest meets it, and it matters once a quest is seen to grant one.
 - The next rank with no trainer record reads as in reach, white, though its skill may not be met: no client call gives the skill without a trainer open. Its level follows `C_Spell.GetSpellLevelLearned` when that is above 1 (`MakeRank`, `Ranks.lua`), so a level not met greys it. Every character meets it until a trainer offering the rank is visited, and it matters on a report of a white rank that cannot be learned.
 - A rank record already filed on a child line is not read until it is re-filed under the parent: beta builds before schema 26 filed a record whose spell is a child line's own seeded rank spell (the seed's lines 2851, 2933-2948, 2988) on that child line. It becomes real with a trainer that teaches a child line's own rank spell; none is seen in the saves measured. The call that gives a child line its parent answers away from the Professions window: `C_TradeSkillUI.GetProfessionInfoBySkillLineID(2946)` gave `parentProfessionID` 186 with the window closed (Deck, 78edde6, build 71346, 2026-12-09).
 - Where two rank spells share a line's step, the seed keeps the lower ID (`tools/seed.lua`, three steps on 71091): a trainer offering the higher one files it by the line and cap the client reads, guarded only by one cap holding one spell, and the row is named by the lower: a player at a trainer that teaches it meets it, and it matters once a trainer record names such a spell.
+- A vendor that a quest, an event or a placed object brings is not on the seed's `placed`: the client's tables name no such vendor. None is known, and it matters once one is seen with a recipe.
+- A holiday's vendor stays a source after the holiday: a player who follows its pin finds no one. Wulmort Jinglepocket (13433) and NPC 13435 sell four recipes during the Feast of Winter Veil, and no recipe item asks for a holiday (`ItemSparse`, 71619). It matters once the holiday ends.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 
 ## Not seen or measured
@@ -391,6 +402,9 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 
 ### Loot and names
 
+- Open a repair bot's window, and read `player_controlled`, `minion` and `owner_state` on the `vendor` line, to see whether the client tells a vendor a player placed. The spawn time in its GUID does not: it read 58 days for one just met (Deck, 2026-12-27).
+- Open a holiday vendor's menu and window while the holiday runs. Read the option's number on the `gossip` line, `holiday_items` on the `vendor` line, and whether the `holidays` line finds the holiday before the calendar is asked for (`read=unasked`) or only after.
+- Read the `holiday` lines for the Darkmoon Faire's dates in this month and the next.
 - Roll on a recipe in a group, in a dungeon and out, and read in `roll read` whether it records once, by instance or zone.
 - Win a recipe on a group roll and loot it: does it record once?
 - Watch another player loot a recipe, in a dungeon and out: does the `group loot` line name its `format`, or say `reason=format`?

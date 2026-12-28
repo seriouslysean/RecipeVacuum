@@ -858,18 +858,44 @@ local function OnInit(_, info)
 	panel.Request()
 end
 
+-- Before a fight, at each of its two events, the first of which finds neither limit on yet. Map Pin goes off before the
+-- cursor steps onto it from its secure button, and that one goes after. Our jumps are refused in a fight and block the
+-- d-pad there, so they are cleared here and set again after. Returns whether a shown Map Pin was refused.
+local function BeforeFight()
+	if not panel then return ns.HidePinShields() end
+	local pins = panel.Details.Pins
+	pins:Close() -- its key handler calls a function the client restricts in combat
+	panel.Filters:Close() -- the same handler
+	local refused = pins:Lock()
+	panel.Nav:LeavePinShield()
+	ns.HidePinShields()
+	panel.Nav:CombatStarted()
+	return refused
+end
+
+-- After a fight, once neither of its two limits holds, so by whichever of its two events comes last.
+local function AfterFight()
+	if ns.CombatRestricted() then return end
+	ns.ReleaseDropLists()
+	ns.RestorePinShields()
+	if panel then
+		local list = panel.List
+		panel.Details.Pins:Unlock()
+		panel.Nav:CombatEnded() -- after Map Pin is on, or no jump leads to it
+		if list.finished then list:Warm() end
+		panel.Details.Resume()
+		if list.wantCursor or list.orphan then list:Fill() end -- a cursor kept through a rebuild in combat goes to its item
+	end
+	local info = waitingInit
+	waitingInit = false
+	if info and not panel and ProfessionsFrame:IsShown() then OnInit(nil, info) end
+end
+
 -- The window's own list update (also sent by a filter change), the data source switching,
 -- and learning or a skill change (docs/design.md, "List").
 ns.toolkit:EventFrame(ns.module, {
-	-- Our jumps are refused in combat and block the d-pad there. This event comes just before the lockdown,
-	-- while they can still be cleared; they are set again after combat.
-	PLAYER_REGEN_DISABLED = function()
-		local pins = panel and panel.Details.Pins
-		if pins then pins:Close() end -- its key handler calls a function the client restricts in combat
-		if panel then panel.Filters:Close() end -- the same handler
-		ns.HidePinShields()
-		if panel then panel.Nav:CombatStarted() end
-		local refused = pins and pins:Lock()
+	PLAYER_REGEN_DISABLED = function() -- comes just before the lockdown
+		local refused = BeforeFight()
 		if refused and not panel.saidUnderFire and ns.options.alertLevel ~= ns.ALERT.OFF then
 			panel.saidUnderFire = true
 			ns.toolkit:Say(ns.module, ns.voice.underFire)
@@ -881,29 +907,13 @@ ns.toolkit:EventFrame(ns.module, {
 	ADDON_RESTRICTION_STATE_CHANGED = function(kind, state)
 		local restriction, states = Enum.AddOnRestrictionType, Enum.AddOnRestrictionState
 		if not (restriction and states) or kind ~= restriction.Combat then return end
-		if state == states.Activating and panel then
-			panel.Details.Pins:Close()
-			panel.Filters:Close()
-			panel.Nav:LeavePinShield()
+		if state == states.Activating then
+			BeforeFight()
 		elseif state == states.Inactive then
-			ns.ReleaseDropLists()
-			if panel then panel.Nav:CursorAfterCombat() end
+			AfterFight()
 		end
 	end,
-	PLAYER_REGEN_ENABLED = function()
-		ns.ReleaseDropLists()
-		if panel then panel.Details.Pins:Unlock() end
-		ns.RestorePinShields()
-		if panel then panel.Nav:CombatEnded() end
-		if panel then panel.Nav:CursorAfterCombat() end
-		local list = panel and panel.List
-		if list and list.finished then list:Warm() end
-		if panel then panel.Details.Resume() end
-		if list and (list.wantCursor or list.orphan) then list:Fill() end -- a cursor kept through a rebuild in combat goes to its item
-		local info = waitingInit
-		waitingInit = false
-		if info and not panel and ProfessionsFrame:IsShown() then OnInit(nil, info) end
-	end,
+	PLAYER_REGEN_ENABLED = AfterFight,
 	-- A bank change alone asks for no redraw.
 	PLAYERBANKSLOTS_CHANGED = function()
 		if panel then panel.List:ForgetCounts() end

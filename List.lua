@@ -156,9 +156,15 @@ end
 -- Names the templates' own mixins do not use (OnEnter, OnClick and Init are theirs).
 ns.RowMixin, ns.HeadingMixin = {}, {}
 
+-- Unseen frames answer nothing: held back, the list's are another profession's (Panel.lua, HoldBack), and the gamepad can
+-- press one hidden under its cursor, which stays there while a fight lasts.
+local function Unseen(frame)
+	return frame.list.panel.heldBack or not frame:IsShown()
+end
+
 -- Blizzard's would select a recipe in its own list.
 function ns.RowMixin:OnRowEnter()
-	if not self.recipe then return end
+	if not self.recipe or Unseen(self) then return end
 	self.Label:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	self.Count:SetVertexColor(HIGHLIGHT_FONT_COLOR:GetRGB())
 	for slot = 1, self.markCount do
@@ -166,33 +172,34 @@ function ns.RowMixin:OnRowEnter()
 	end
 	-- The game's own item tooltip, so other addons' tooltip hooks run; our source lines come from AddRowSources.
 	-- A rank row shows its rank's spell, else its name and sources.
+	-- SetItemByID and SetSpellByID size and show the tooltip themselves (TooltipDataHandler.lua, InternalProcessInfo).
 	local recipe = self.recipe
-	local schematic = not recipe.isRank and C_TradeSkillUI.GetRecipeSchematic(recipe.recipeID, false)
-	local itemID = schematic and schematic.outputItemID
+	local itemID = not recipe.isRank and self.list:MadeItem(recipe.recipeID)
 	local spellID = recipe.recipeID -- a recipe ID is its spell's
 	if recipe.isRank then spellID = recipe.spellID end
 	ns.OwnTooltip(self)
+	local started = debugprofilestop()
 	if itemID then
 		GameTooltip:SetItemByID(itemID)
 	elseif spellID then
 		GameTooltip:SetSpellByID(spellID)
 	else
 		ns.AddSourceLines(GameTooltip, recipe)
+		GameTooltip:Show()
 	end
-	GameTooltip:Show()
+	if log.BETA then ns.toolkit:Time(ns.module, "game tooltip", started) end
 end
 ns.RowMixin.OnRowEnter = ns.toolkit:Timed(ns.module, "row tooltip", ns.RowMixin.OnRowEnter)
 
 -- The game builds an item's tooltip again when its data arrives (TOOLTIP_DATA_UPDATE) and drops any line added
--- after the first build; a post call runs on every build (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua;
--- docs/design.md, "Tooltips").
+-- after the first build; a post call runs on every build, before the game sizes the tooltip to its lines
+-- (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua, InternalProcessInfo; docs/design.md, "Tooltips").
 local function AddRowSources(tooltip)
 	if tooltip ~= GameTooltip then return end
 	local owner = tooltip:GetOwner()
 	if not (owner and owner.OnRowEnter == ns.RowMixin.OnRowEnter and owner.recipe and ns.HasSourceLines(owner.recipe)) then return end
 	GameTooltip_AddBlankLineToTooltip(tooltip)
 	ns.AddSourceLines(tooltip, owner.recipe, true)
-	tooltip:Show() -- sizes the tooltip to the added lines
 end
 AddRowSources = ns.toolkit:Timed(ns.module, "row sources", AddRowSources)
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, AddRowSources)
@@ -211,7 +218,7 @@ end
 
 -- A menu would taint (docs/design.md, "Gamepad").
 function ns.RowMixin:OnRowClick(button)
-	if not self.recipe or button == "RightButton" then return end
+	if not self.recipe or button == "RightButton" or Unseen(self) then return end
 	self.list.panel.Nav:NoteListFocus(self)
 	PlaySound(SOUNDKIT.UI_90_BLACKSMITHING_TREEITEMCLICK)
 	self.list.panel:SelectRecipe(self.recipe)
@@ -260,6 +267,7 @@ local function InitRow(row)
 end
 
 function ns.HeadingMixin:OnHeadingClick()
+	if Unseen(self) then return end
 	local list = self.list
 	list.panel.Nav:NoteListFocus(self)
 	local key = list:BandKey(self.band)
@@ -566,6 +574,12 @@ function ns.ListMixin:CraftableCount(recipeID)
 	return count
 end
 
+-- The item a recipe makes, nil for none or not loaded yet: the count reads the same schematic, once a session.
+function ns.ListMixin:MadeItem(recipeID)
+	if not self.craftable.needs[recipeID] then self:CraftableCount(recipeID) end
+	return self.craftable.made[recipeID]
+end
+
 function ns.ListMixin:ForgetCounts()
 	wipe(self.craftable.held)
 	self.countsForgotten = true
@@ -711,7 +725,7 @@ ns.ListMixin.Place = ns.toolkit:Timed(ns.module, "list place", ns.ListMixin.Plac
 -- While an open list holds the cursor (ns.MakeDropList), only its own stops take it.
 function ns.Retarget(target)
 	local info = SmartNavigation and SmartNavigation.activeInfo
-	if not (info and target) or InCombatLockdown() then return false end
+	if not (info and target) or ns.CombatRestricted() then return false end
 	local list = ns.FocusedDropList()
 	if list and not ns.InDropList(list, target) then return false end
 	if SmartNavigation.currentButton ~= target then
@@ -817,6 +831,11 @@ function ns.ListMixin:Fill(frameStart)
 		local moved = ns.Retarget(frames[want])
 		if moved then self.wantCursor = false end
 		log.working("cursor kept", "index", want, "moved", moved)
+	end
+	-- An emptied list has no item to return to: the cursor goes to the arrow, whose boxes can fill the list again.
+	if #items == 0 and self.orphan and self.orphan == cursor then
+		local moved = ns.Retarget(host.Filters.arrow)
+		log.working("cursor kept", "index", 0, "moved", moved)
 	end
 	if self.orphan and not self.wantCursor and self.orphan ~= (SmartNavigation and SmartNavigation.currentButton) then self:DropOrphan() end
 	local placeMs = debugprofilestop() - started

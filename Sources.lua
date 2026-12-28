@@ -69,6 +69,12 @@ function ns.SourceNPC(observation)
 	return observation.npc or observation.finisher
 end
 
+-- Whether a vendor is one a player places, such as a repair bot, which stands nowhere for long. Asked of vendors only: a
+-- creature an item summons can still drop a recipe (docs/design.md, "Sources").
+function ns.IsPlacedVendor(npcID)
+	return ns.seed.placed[npcID] ~= nil
+end
+
 -- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
 -- Their vendor alone is shown when nothing else is (OtherFactionVendors).
 function ns.IsOtherFactionNPC(observation)
@@ -288,11 +294,18 @@ function ns.FindSource(list, key)
 end
 
 -- A source found by the player and a peer is in two layers. The first layer read wins,
--- unless only the other copy has a spot to show on the map.
+-- unless only the other copy has a spot to show on the map. A quest the first copy knows only by its finisher takes the
+-- other's giver, in a table of its own: a saved find holds only what its player read.
 local function AppendOnce(list, observation)
 	for index, listed in ipairs(list) do
 		if SameSource(listed, observation) then
-			if listed.x == nil and observation.x ~= nil then list[index] = observation end
+			if listed.x == nil and observation.x ~= nil then
+				list[index] = observation
+			elseif listed.quest and observation.npc and not listed.npc then
+				local joined = CopyTable(observation)
+				joined.finisher = listed.finisher or observation.finisher
+				list[index] = joined
+			end
 			return
 		end
 	end

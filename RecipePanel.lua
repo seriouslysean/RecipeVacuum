@@ -91,10 +91,17 @@ end
 local shields = {} -- [control] = the secure button over it
 local HOVER_STRATA = "FULLSCREEN_DIALOG" -- above the place list's DIALOG
 
+-- The gamepad's A presses the cursor's button by MouseDown and MouseUp, shown or not and past its hit rect
+-- (Blizzard_GamepadSmartNavigation/SmartNavigation.lua, Click): with no action type a press does nothing. It is never
+-- disabled for that, as the cursor may be on it (docs/design.md, "Gamepad").
+local function Arm(shield, on)
+	if shield.armed == on then return end
+	shield.armed = on
+	shield:SetAttribute("type", on and "macro" or nil)
+end
+
 -- The button is UIParent's, so a scroll frame's clip does not reach it: its hit rect is cut to the part of
--- the control in view, or the mouse would press a place scrolled out of the list. Wholly out of view it is
--- disabled: the gamepad's A presses the cursor's button by MouseDown and MouseUp, past the hit rect, and
--- skips only a disabled one (Blizzard_GamepadSmartNavigation/Utility.lua, SmartNavigation_IsCurrentButtonClickable).
+-- the control in view, or the mouse would press a place scrolled out of the list. Wholly out of view it is unarmed.
 local function ClipToView(shield, control)
 	local view = control.scrollFrame
 	local top, bottom = view and view:GetTop(), view and view:GetBottom()
@@ -109,7 +116,7 @@ local function ClipToView(shield, control)
 		cutTop, cutBottom = cutTop * scale, cutBottom * scale
 	end
 	shield:SetHitRectInsets(0, 0, cutTop, cutBottom)
-	shield:SetEnabled(not out)
+	Arm(shield, not out)
 end
 
 local function Place(shield)
@@ -127,7 +134,7 @@ local function Place(shield)
 	else
 		shield:Hide()
 		shield:ClearAllPoints()
-		shield:Disable() -- A presses a hidden button too (ClipToView); placing it enables it again
+		Arm(shield, false)
 	end
 end
 
@@ -136,12 +143,14 @@ local function MakeShield(control)
 	shield.control = control
 	shield:Hide()
 	shield:RegisterForClicks("AnyUp", "AnyDown")
-	shield:SetAttribute("type", "macro")
+	shield.armed, shield.pressed = false, false
 	shield:SetScript("PreClick", function(_, _, down)
 		shield.started = debugprofilestop()
-		if down and control:IsEnabled() then control:SetButtonState("PUSHED") end
+		if down then shield.pressed = shield.armed end -- opening the map can unarm it before the press is done
+		if down and shield.pressed and control:IsEnabled() then control:SetButtonState("PUSHED") end
 	end)
 	shield:SetScript("PostClick", function(_, _, down)
+		if not shield.pressed then return end
 		if log.BETA then
 			log.beta("map opened", "down", down, "shown", WorldMapFrame and WorldMapFrame:IsShown(),
 				"map", WorldMapFrame and WorldMapFrame:GetMapID(), "ms", debugprofilestop() - (shield.started or debugprofilestop()))
@@ -204,7 +213,7 @@ function ns.PinShield(control, target)
 	end
 	-- With Open Map With Pin off there is no secure button: the
 	-- control sets the pin, and its chat line's link opens the map.
-	shield.target = ns.options.openMap ~= false and target or nil
+	shield.target = ns.options.openMap ~= false and target or false
 	Place(shield)
 end
 
@@ -218,13 +227,14 @@ function ns.PinShieldOf(control)
 	return shields[control]
 end
 
--- Protected frames cannot be hidden, moved or disabled in combat,
+-- Protected frames cannot be hidden, moved or changed in combat,
 -- so they go before it; Map Pin is greyed out until it ends.
 function ns.HidePinShields()
+	if InCombatLockdown() then return end
 	for _, shield in pairs(shields) do
 		shield:Hide()
 		shield:ClearAllPoints()
-		shield:Disable()
+		Arm(shield, false)
 	end
 end
 

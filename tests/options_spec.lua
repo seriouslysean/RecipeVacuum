@@ -63,7 +63,7 @@ describe("options on the account", function()
 		local ns = login(nil, nil)
 		assert(ns.options.sourceLevel == ns.LEVEL.FRIENDS and ns.options.alertLevel == ns.ALERT.SOURCES,
 			("level %s, alerts %s"):format(tostring(ns.options.sourceLevel), tostring(ns.options.alertLevel)))
-		assert(ns.db.schema == 33 and ns.character.schema == 33 and #said == 0, "said " .. tostring(said[1]))
+		assert(ns.db.schema == 34 and ns.character.schema == 34 and #said == 0, "said " .. tostring(said[1]))
 	end)
 
 	-- Fails if an answer is lost or changed on its way up, one is left on the character, or a level from before schema 29 is

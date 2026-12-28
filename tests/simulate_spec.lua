@@ -202,6 +202,9 @@ describe("simulation", function()
 		-- LogLine, which refuses a bad key, so each line any spec reaches is checked, and hand it to ns.heard for a spec that
 		-- reads it. BETA and WORKING stay the build's own, so work done only for a line runs as it does there.
 		function load(file, ns)
+			if file == "Core.lua" and not ns.seed then
+				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, placed = { [254695] = 1 } }
+			end
 			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
 			if file:find("Work.lua", 1, true) then ns.toolkit.StartLog = function() end end -- it needs the whole client
 			if file == "Core.lua" then
@@ -237,12 +240,17 @@ describe("simulation", function()
 
 	-- 1. A save brought up to the current schema
 	local a, db, before, beforeRecipes, beforeItems
-	it("schema is 33", function()
+	it("schema is 34", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
+		for _, observations in pairs(before.found.items) do
+			for _, observation in ipairs(observations) do
+				if observation.kind == "vendor" and observation.npc == 254695 then beforeItems = beforeItems - 1 end -- schema 34 drops it
+			end
+		end
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 33, "schema is 33")
+		assert(db.schema == 34, "schema is 34")
 	end)
 	-- Fails if the creature side does not read the name, then Several, then Many, by creature types alone.
 	it("a drop's creature side widens from its name to Several to Many", function()
@@ -1076,19 +1084,19 @@ describe("simulation", function()
 		db.found.recipes[9901] = nil
 	end)
 	-- Fails if the secure button over a place in Map Pin's scrolled list takes the mouse beyond the part of the place in view (it is
-	-- UIParent's, so the list's clip does not reach it, and a press below the list would pin a hidden place); if it stays enabled
-	-- with its place wholly out of view, where the gamepad's A would still press it (Blizzard_GamepadSmartNavigation/Utility.lua,
-	-- SmartNavigation_IsCurrentButtonClickable, reads only that and a block mark); or if the cursor stopping on it does not run the
-	-- place's own select, which scrolls the place into view.
+	-- UIParent's, so the list's clip does not reach it, and a press below the list would pin a hidden place); if the gamepad's A,
+	-- which presses past the hit rect, opens the map or pins the place with it wholly out of view; or if the cursor stopping on
+	-- it does not run the place's own select, which scrolls the place into view.
 	it("Map Pin's secure button over a listed place takes the mouse and the gamepad only where the place shows, and passes the cursor's select on", function()
-		local made, insets, selected
+		local made, insets, selected, action, clicks
 		local standIn, combat, openMap = CreateFrame, InCombatLockdown, a.options.openMap
 		-- The secure button: its placing calls do nothing here, and only its hit rect is read.
 		CreateFrame = function()
 			made = setmetatable({}, { __index = function() return function() end end })
 			made.GetEffectiveScale = function() return 1 end
 			made.SetHitRectInsets = function(_, left, right, top, bottom) insets = { left, right, top, bottom } end
-			made.SetEnabled = function(self, enabled) self.enabled = enabled end
+			made.SetAttribute = function(_, key, value) if key == "type" then action = value end end
+			made.SetScript = function(self, name, run) self[name] = run end
 			return made
 		end
 		InCombatLockdown, a.options.openMap = function() return false end, true
@@ -1097,7 +1105,8 @@ describe("simulation", function()
 		local view = { GetTop = function() return 1000 end, GetBottom = function() return 840 end }
 		local control = { scrollFrame = view, top = 1000, IsVisible = function() return true end, HookScript = function() end,
 			GetFrameStrata = function() return "DIALOG" end, GetFrameLevel = function() return 10 end, GetEffectiveScale = function() return 1 end,
-			OnSmartNavSelect = function() selected = true end }
+			OnSmartNavSelect = function() selected = true end, IsEnabled = function() return true end, SetButtonState = function() end,
+			Click = function() clicks = clicks + 1 end }
 		control.GetTop = function(self) return self.top end
 		control.GetBottom = function(self) return self.top - 20 end
 		local ok, err = pcall(function()
@@ -1108,11 +1117,16 @@ describe("simulation", function()
 				{ name = "scrolled out below", top = 700, cut = { 0, 20 }, pressable = false },
 				{ name = "scrolled out above", top = 1100, cut = { 20, 0 }, pressable = false },
 			}) do
-				control.top, insets = case.top, nil
+				control.top, insets, clicks = case.top, nil, 0
 				a.PinShield(control, { mapID = 1429, x = 0.5, y = 0.5 })
 				assert(insets and insets[3] == case.cut[1] and insets[4] == case.cut[2],
 					("%s: hit rect cut %s above, %s below"):format(case.name, tostring(insets and insets[3]), tostring(insets and insets[4])))
-				assert(made.enabled == case.pressable, ("%s: enabled %s"):format(case.name, tostring(made.enabled)))
+				for _, down in ipairs({ true, false }) do
+					made:PreClick("LeftButton", down)
+					made:PostClick("LeftButton", down)
+				end
+				assert((action == "macro") == case.pressable and clicks == (case.pressable and 1 or 0),
+					("%s: A runs the action %s and pins %d times"):format(case.name, tostring(action), clicks))
 			end
 			made.OnSmartNavSelect(made)
 			assert(selected, "the cursor's select on the secure button did not reach the place")
@@ -2039,13 +2053,34 @@ describe("simulation", function()
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
 		end)
+		-- Fails if a player-placed vendor's recipes are saved or its spot noted (Deck, 2026-12-27, "Repair Bot", npc
+		-- 254695 held recipe item 21219), or if the skip hides a world vendor's find.
+		it("a player-placed vendor is saved as no source", function()
+			local run = bootRun()
+			run.options.alertLevel = run.ALERT.SOURCES
+			local visit
+			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+			GetMerchantNumItems, GetMerchantItemID = function() return 1 end, function() return 21219 end
+			C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
+			target.npc, target.npcname = "Creature-0-1-0-1-254695-V", "Repair Bot"
+			local earlier = #messages
+			visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+			target.npc, target.npcname = nil, nil
+			assert(run.db.found.items[21219] == nil and run.db.npcs[254695] == nil, "a player-placed vendor was saved")
+			assert(#messages == earlier, "a player-placed vendor was announced")
+			GetMerchantItemID = function() return 2161 end
+			target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
+			visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+			target.npc, target.npcname = nil, nil
+			assert(run.db.found.items[2161] and run.db.npcs[951], "a world vendor was not saved")
+		end)
 		-- Fails if a class spell's book at a vendor, such as a warlock's grimoire, is taken for a recipe item, or a book that
 		-- teaches a craft is not.
 		it("a class spell's book is no recipe source, a craft's book is", function()
 			local run = bootRun()
 			run.options.alertLevel = run.ALERT.SOURCES
 			local realSeed = run.seed
-			run.seed = { taught = { [97101] = 701, [97102] = 702 }, learnSkill = { [702] = 50 }, tradable = {} } -- 97103 is not in it
+			run.seed = { taught = { [97101] = 701, [97102] = 702 }, learnSkill = { [702] = 50 }, tradable = {}, placed = {} } -- 97103 is not in it
 			run.ResetRecipeItems()
 			local visit
 			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
@@ -2213,7 +2248,8 @@ describe("simulation", function()
 			assert(#run.GetItemSources(2162) == 1, "the player's own source is hidden")
 		end)
 		-- Fails if what only a friend read of an NPC changes the player's own source at Self Found: a place pins it, a faction
-		-- takes it out, or a giver's takes the pin from the finisher; or if Friends does not show the place at once.
+		-- takes it out, or a giver's takes the pin from the finisher; or if Friends does not show the place at once, pins a quest
+		-- at the turn-in the player knows when a friend knows its giver, or writes that giver into the player's own find.
 		it("a friend's place and faction change nothing at Self Found", function()
 			local run = boot(nil)
 			local redraws = 0
@@ -2223,15 +2259,23 @@ describe("simulation", function()
 			local errand = { kind = "quest", quest = 77, npc = 955, finisher = 956, seen = now }
 			run.db.npcs[954] = { name = "Own Vendor", positions = {} }
 			run.db.npcs[956] = { name = "Own Finisher", positions = { [1429] = { x = 0.1, y = 0.1, seen = now } } }
-			run.db.found.items[2163] = { own }
+			local handedIn = { kind = "quest", quest = 78, finisher = 956, seen = now }
+			run.db.found.items[2163], run.db.found.items[2164] = { own }, { handedIn }
 			Hear(run, TextOf("v", 954, 2164, "13p.czbf.h") .. ";" .. TextOf("q", 78, 2164, "13p.czbf..qj"))
+			local function QuestPin()
+				for _, source in ipairs(run.GetItemSources(2164)) do if source.quest == 78 then return run.QuestNPC(source), source.finisher end end
+			end
 			assert(run.db.npcs[954].faction == "Horde" and run.db.npcs[955], "the friend's finds were not kept")
 			assert(run.SourcePosition(own) == nil, "the friend's place pins the player's own vendor")
 			assert(#run.GetItemSources(2163) == 1, "the friend's faction hides the player's own vendor")
 			assert(run.QuestNPC(errand) == 956, "the giver only a friend read is the quest's pin")
+			assert(QuestPin() == 956, "the giver only a friend read is the pin of a quest handed in")
 			assert(redraws == 0, "the list was drawn again " .. redraws .. " times for what it does not show")
 			run.options.sourceLevel = run.LEVEL.FRIENDS
 			assert(run.SourcePosition(own) == 1429 and run.QuestNPC(errand) == 955, "Friends does not show the friend's place")
+			local giver, finisher = QuestPin()
+			assert(giver == 955 and finisher == 956, ("a quest handed in is pinned at %s, finished by %s"):format(tostring(giver), tostring(finisher)))
+			assert(handedIn.npc == nil and handedIn.map == nil, "the friend's giver went into the player's own find")
 		end)
 		-- Fails if a quest read only at its turn-in is a source for the other faction, or reaches a friend with no place or faction;
 		-- or if the finisher's zone is kept as the quest's, which is where it is given.
@@ -2441,7 +2485,7 @@ describe("simulation", function()
 	it("a bad text changes nothing, and the finds beside it are taken", function()
 		local huge = ("z"):rep(200)
 		local bad = {
-			["no kind"] = "1:rs", ["an unknown kind"] = "r5:rs", ["a capital kind"] = "V5:rs", ["no ID"] = "v:rs", ["ID 0"] = "v0:rs",
+			["a vendor a player placed"] = "v" .. Base36(254695) .. ":rs", ["no kind"] = "1:rs", ["an unknown kind"] = "r5:rs", ["a capital kind"] = "V5:rs", ["no ID"] = "v:rs", ["ID 0"] = "v0:rs",
 			["an ID past every ID"] = "vzzzzzzz:rs", ["a huge ID"] = "v" .. huge .. ":rs", ["an ID that is no number"] = "v5-5:rs",
 			["an unknown map"] = "v5.lflr:rs", ["an unknown fishing zone"] = "flflr:rs", ["an unknown roll zone"] = "zlflr:rs",
 			["a place with no map"] = "v5..czbf:rs", ["a place off the map"] = "v5.13p.lh61:rs", ["place 0"] = "v5.13p.0:rs",
@@ -2749,7 +2793,7 @@ describe("simulation", function()
 	-- Seed data answers before item data loads and stays out of the saved data. Fails if a seeded pair is ignored, or a seeded item gets a saved link or waits in pending.
 	local d
 	it("seed links an item with no item data loaded", function()
-		local seedSave = { schema = 33, found = { recipes = {}, items = {} },
+		local seedSave = { schema = 34, found = { recipes = {}, items = {} },
 			itemRecipe = { [7777] = 888, [9999] = 111 }, recipeItems = { [888] = { 7777 }, [111] = { 9999 } },
 			pendingItems = { [7778] = {} }, npcs = {}, objects = {} }
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, nil
@@ -4364,8 +4408,8 @@ describe("simulation", function()
 			-- once a place, the hop of answering every scrolled frame. Also if it stays at the one-place floor when both places
 			-- in view have their middle on its edges, or on a place the list stops showing while it is open. Once the list closes
 			-- (Escape, or a find that leaves one place or none), fails if the cursor stays on a place's hidden button instead of
-			-- going back to Map Pin, onto its secure button when it has one; and in every row, if a hidden secure button stays
-			-- enabled, where A still presses it (Blizzard_GamepadSmartNavigation/Utility.lua, SmartNavigation_IsCurrentButtonClickable).
+			-- going back to Map Pin, onto its secure button when it has one; and in every row, if a hidden secure button keeps
+			-- its action, which A still runs (Blizzard_GamepadSmartNavigation/SmartNavigation.lua, Click).
 			-- The selection stands in for Blizzard's SetTargetButtonForFrame (SmartNavigation.lua): it deselects, selects and
 			-- runs the new button's OnSmartNavSelect, which scrolls its place into view. The secure buttons are RecipePanel.lua's
 			-- own; the list, its places and Map Pin's controls run OnShow and OnHide as the engine does, which places and hides them.
@@ -4402,18 +4446,13 @@ describe("simulation", function()
 					Patch(frame, "IsVisible", function(self) return self:IsShown() end) -- the stand-in's IsShown reads the parents
 					Patch(frame, "GetEffectiveScale", function() return 1 end)
 				end
-				-- A secure button made here keeps its enabled state, enabled when made, as a Button is.
+				-- A secure button made here keeps its action.
 				local standIn = CreateFrame
 				CreateFrame = function(kind, name, parent, template)
 					local frame = standIn(kind, name, parent, template)
 					if template == "SecureActionButtonTemplate" then
-						-- Its own fields read nil until set, as on a real frame; the stand-in answers every other key.
-						local answer = getmetatable(frame).__index
-						setmetatable(frame, { __index = function(self, key) if key ~= "target" then return answer(self, key) end end })
-						frame.enabled = true
-						frame.SetEnabled = function(self, on) self.enabled = on and true or false end
-						frame.Enable, frame.Disable = function(self) self.enabled = true end, function(self) self.enabled = false end
-						frame.IsEnabled = function(self) return self.enabled end
+						frame.action = false
+						frame.SetAttribute = function(self, key, value) if key == "type" then self.action = value or false end end
 						frame.GetEffectiveScale = function() return 1 end
 					end
 					return frame
@@ -4429,13 +4468,18 @@ describe("simulation", function()
 					screen.bottom, screen.top, screen.screenTop, screen.scale = 500, 528, 1200, 1
 					Open(1) -- a changed draw places Map Pin's own secure button
 					Open(12)
-					local more, button = pins.mapMore, pins.mapButton
+					local more, button, close = pins.mapMore, pins.mapButton, pns.panel.CloseButton
+					Patch(close, "list", false) -- as below
+					Patch(close, "scrollFrame", false)
 					Engine(menu, pins.sourceButtons)
 					for _, entry in ipairs(pins.sourceButtons) do Engine(entry) end
 					for _, control in ipairs({ more, button }) do
 						Engine(control)
 						Patch(control, "list", false) -- the stand-in answers every key; Map Pin has no list and no scroll frame
 						Patch(control, "scrollFrame", false)
+						local on = true
+						Patch(control, "IsEnabled", function() return on end)
+						Patch(control, "SetEnabled", function(_, want) on = want and true or false end)
 					end
 					local secure = { pns.PinShieldOf(button) }
 					for _, entry in ipairs(pins.sourceButtons) do secure[#secure + 1] = pns.PinShieldOf(entry) end
@@ -4494,7 +4538,7 @@ describe("simulation", function()
 						end
 						assert(moves == case.moves, ("%s: %d moves, not %d"):format(case.name, moves, case.moves))
 						for _, shield in ipairs(secure) do
-							assert(shield:IsShown() or not shield:IsEnabled(), ("%s: A can press the hidden secure button over %s"):format(case.name,
+							assert(shield:IsShown() or not shield.action, ("%s: A can press the hidden secure button over %s"):format(case.name,
 								shield.control == button and "Map Pin" or shield.control:GetText()))
 						end
 					end
@@ -4802,7 +4846,8 @@ describe("simulation", function()
 			assert(not hidden and Builds() == builds, "a list read again after a craft stays shown and refreshes in place")
 		end)
 		-- Fails if a page turned to another profession and back, before the other's list is read or its names load, leaves the
-		-- list invisible, or if the list turned away from still draws rows (4 to 8 ms a frame: Deck, 2026-12-26).
+		-- list invisible, or if the list turned away from still draws rows (4 to 8 ms a frame: Deck, 2026-12-26) or answers a press
+		-- or a hover on them, unseen as they are.
 		it("a list turned away from draws nothing, and comes back when the page does", function()
 			init(300)
 			Flush()
@@ -4811,7 +4856,7 @@ describe("simulation", function()
 			local listed, alpha = pns.GetListedRecipes, 1
 			local setAlpha, getAlpha = rawget(scroll, "SetAlpha"), rawget(scroll, "GetAlpha")
 			scroll.SetAlpha, scroll.GetAlpha = function(_, value) alpha = value end, function() return alpha end
-			local list, wrong = pns.panel.List, {}
+			local list, tooltip, wrong = pns.panel.List, pns.OwnTooltip, {}
 			local ok, err = pcall(function()
 				for name, unready in pairs({ unread = function() end, ["names loading"] = function(...) return listed(...), false end }) do
 					pns.GetListedRecipes = unready
@@ -4825,6 +4870,15 @@ describe("simulation", function()
 					list:Release(frame)
 					list:Fill()
 					if list.frames[index] then wrong[#wrong + 1] = name .. ": a row drawn while hidden" end
+					local tips = 0
+					pns.OwnTooltip = function() tips = tips + 1 end
+					for _, shown in pairs(list.frames) do
+						if shown.isRow then shown.scripts.OnEnter(shown) end
+						shown.scripts.OnClick(shown, "LeftButton")
+					end
+					pns.OwnTooltip = tooltip
+					if tips > 0 then wrong[#wrong + 1] = name .. ": a hidden row's tooltip" end
+					if pns.panel.selected or next(list.toggled) then wrong[#wrong + 1] = name .. ": a hidden row or heading took a press" end
 					pns.GetListedRecipes = listed
 					init(300)
 					Flush()
@@ -4832,7 +4886,7 @@ describe("simulation", function()
 					if not list.frames[index] then wrong[#wrong + 1] = name .. ": a row missing" end
 				end
 			end)
-			pns.GetListedRecipes, scroll.SetAlpha, scroll.GetAlpha = listed, setAlpha, getAlpha
+			pns.GetListedRecipes, scroll.SetAlpha, scroll.GetAlpha, pns.OwnTooltip, list.toggled = listed, setAlpha, getAlpha, tooltip, {}
 			assert(ok, err)
 			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
@@ -5093,35 +5147,125 @@ describe("simulation", function()
 			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if a fight leaves the cursor on Map Pin's secure button, hidden with no place, where the next press lands at the
-		-- window's top left, or if the fight's end leaves it on Map Pin, where A pins the place and opens no map.
-		it("a fight moves the cursor from Map Pin's secure button to Map Pin, and back once it ends", function()
-			local panel, nav = pns.panel, SmartNavigation
-			local button = panel.Details.Pins.mapButton
-			local shield = { control = button }
-			local kept = { pns.PinShieldOf, pns.PinNavFrame, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState }
-			pns.PinShieldOf = function(control) return control == button and shield or nil end
-			pns.PinNavFrame = function(control) return control == button and shield or control end
-			C_RestrictedActions = { IsAddOnRestrictionActive = function() return false end }
+		-- window's top left, or if the fight's end leaves it on Map Pin, where A pins the place and opens no map; if a button
+		-- turns off or on under the cursor, where Blizzard makes the window's bindings again in our run (SmartNavigation.lua,
+		-- TrackButtonEnabledState); if the cursor, the secure button or a jump is moved while one of the fight's two limits
+		-- holds, or a jump is left set through it; if the secure button comes back with no action; or if the cursor's step back
+		-- shows Map Pin's tooltip with its "not in combat" line. The game says nothing of which limit starts or ends first, so
+		-- every order runs.
+		it("a fight moves the cursor from Map Pin's secure button to Map Pin and back, and turns no button off or on under it", function()
+			local panel, pins = pns.panel, pns.panel.Details.Pins
+			local button, more = pins.mapButton, pins.mapMore
+			local names = { "PinShield", "PinNavFrame", "PinShieldOf", "HidePinShields", "RestorePinShields" }
+			local kept = { SmartNavigation, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState, InCombatLockdown, SLASH_MAPPIN1,
+				pns.options.openMap, button.canPin, SMART_NAV_INPUT_DIRECTION, SmartNavigation_AddJumpNavigationOverride,
+				SmartNavigation_ClearJumpNavigationOverridesInDirection }
+			local keptPins, secureNS = {}, setmetatable({}, { __index = pns })
+			load("RecipePanel.lua", secureNS) -- its own secure buttons, through a table that reads the rest from the panel's namespace
+			for _, name in ipairs(names) do keptPins[name], pns[name] = pns[name], secureNS[name] end
+			local lockdown, restricted, wrong = false, false, {}
+			local where
+			local function Wrong(what) wrong[#wrong + 1] = where .. ": " .. what end
+			InCombatLockdown = function() return lockdown end
+			C_RestrictedActions = { IsAddOnRestrictionActive = function() return restricted end }
 			Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = { Combat = 0 }, { Inactive = 0, Activating = 1, Active = 2 }
-			button.IsVisible = function() return true end
-			local function State(state)
+			SLASH_MAPPIN1, pns.options.openMap, button.canPin = "/mappin", true, true
+			local function Send(...)
 				for _, frame in ipairs(made) do
 					local scripts = rawget(frame, "scripts")
-					if scripts and scripts.OnEvent then pcall(scripts.OnEvent, frame, "ADDON_RESTRICTION_STATE_CHANGED", 0, state) end
+					if scripts and scripts.OnEvent then scripts.OnEvent(frame, ...) end
 				end
 			end
-			SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = shield,
-				SetTargetButtonForFrame = function(game, _, to) game.currentButton = to or game.currentButton end }
+			local jumps = {} -- [frame] = { [direction] = target }, as Blizzard keeps them
+			local function Jumps()
+				local held = 0
+				for _, directions in pairs(jumps) do for _ in pairs(directions) do held = held + 1 end end
+				return held
+			end
+			SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+			SmartNavigation_AddJumpNavigationOverride = function(frame, direction, to)
+				if lockdown or restricted then return Wrong("a jump set in the fight") end
+				jumps[frame] = jumps[frame] or {}
+				jumps[frame][direction] = to
+			end
+			SmartNavigation_ClearJumpNavigationOverridesInDirection = function(frame, direction)
+				if lockdown or restricted then return Wrong("a jump cleared in the fight") end
+				if jumps[frame] then jumps[frame][direction] = nil end
+			end
+			-- Each limit holds from the end of the event that starts it, and is over before the one that ends it.
+			local starts = { function() Send("ADDON_RESTRICTION_STATE_CHANGED", 0, 1); restricted = true end,
+				function() Send("PLAYER_REGEN_DISABLED"); lockdown = true end }
+			local ends = { function() restricted = false; Send("ADDON_RESTRICTION_STATE_CHANGED", 0, 0) end,
+				function() lockdown = false; Send("PLAYER_REGEN_ENABLED") end }
+			pns.PinShield(button, { mapID = 1429, x = 0.5, y = 0.5 })
+			local shield = pns.PinShieldOf(button)
+			local patched = { button, more, shield }
+			local scrollFrame, list = rawget(button, "scrollFrame"), rawget(button, "list")
+			button.scrollFrame, button.list = false, false -- the stand-in answers every key; Map Pin has neither
+			for _, frame in ipairs(patched) do
+				local on = true
+				frame.IsEnabled = function() return on end
+				frame.SetEnabled = function(self, want)
+					want = want and true or false
+					if want ~= on and SmartNavigation.currentButton == self then Wrong(want and "turned on under the cursor" or "turned off under the cursor") end
+					on = want
+				end
+				frame.Enable, frame.Disable = function(self) self:SetEnabled(true) end, function(self) self:SetEnabled(false) end
+			end
+			button.IsVisible = function() return true end
+			local action
+			for _, call in ipairs({ "Hide", "Show", "ClearAllPoints", "SetAllPoints", "SetAttribute" }) do
+				local own = shield[call]
+				shield[call] = function(self, key, value)
+					if lockdown then Wrong(call .. " on the secure button in the lockdown") end
+					if call == "SetAttribute" and key == "type" then action = value end
+					return own(self, key, value)
+				end
+			end
 			local ok, err = pcall(function()
-				State(1)
-				assert(SmartNavigation.currentButton == button, "the fight leaves the cursor on the secure button")
-				State(0)
-				assert(SmartNavigation.currentButton == shield, "the fight's end leaves the cursor on Map Pin")
+				for _, case in ipairs({
+					{ name = "Map Pin's secure button", target = { mapID = 1429, x = 0.5, y = 0.5 }, from = shield, fights = button },
+					{ name = "Map Pin with no secure button", from = button, fights = button },
+					{ name = "Map Pin's list button", from = more, fights = more },
+				}) do
+					for order = 0, 3 do
+						local starting, ending = order % 2 + 1, math.floor(order / 2) + 1
+						where = ("%s, starts %d, ends %d"):format(case.name, starting, ending)
+						pns.PinShield(button, case.target)
+						SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = case.from,
+							SetTargetButtonForFrame = function(game, _, to)
+								if lockdown or restricted then Wrong("the cursor moved in the fight") end
+								if to == shield and pins.combat then Wrong("Map Pin's tooltip still says not in combat") end
+								game.currentButton = to or game.currentButton
+							end }
+						panel.Nav:Clear()
+						panel.Nav:Sync()
+						local set = Jumps()
+						starts[starting]()
+						starts[3 - starting]()
+						if SmartNavigation.currentButton ~= case.fights then Wrong("the fight has the cursor elsewhere") end
+						if button:IsEnabled() or more:IsEnabled() or shield:IsShown() or action then Wrong("a fight leaves Map Pin on") end
+						if set == 0 or Jumps() ~= 0 then Wrong(("%d of %d jumps left in the fight"):format(Jumps(), set)) end
+						ends[ending]()
+						ends[3 - ending]()
+						if SmartNavigation.currentButton ~= case.from then Wrong("the fight's end has the cursor elsewhere") end
+						if not (button:IsEnabled() and more:IsEnabled()) then Wrong("the fight's end leaves Map Pin off") end
+						if (action == "macro") ~= (case.target ~= nil) then Wrong("the secure button's action is " .. tostring(action)) end
+						if Jumps() ~= set then Wrong(("%d of %d jumps back after the fight"):format(Jumps(), set)) end
+					end
+				end
 			end)
-			button.IsVisible, SmartNavigation = nil, nav
-			pns.PinShieldOf, pns.PinNavFrame, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = kept[1], kept[2], kept[3], kept[4], kept[5]
+			panel.Nav:Clear() -- while the stand-ins answer
+			for _, call in ipairs({ "Hide", "Show", "ClearAllPoints", "SetAllPoints", "SetAttribute" }) do shield[call] = nil end
+			for _, frame in ipairs(patched) do frame.IsEnabled, frame.SetEnabled, frame.Enable, frame.Disable = nil, nil, nil, nil end
+			button.IsVisible, button.canPin, button.scrollFrame, button.list = nil, kept[8], scrollFrame, list
+			for _, name in ipairs(names) do pns[name] = keptPins[name] end
+			SmartNavigation, C_RestrictedActions, Enum.AddOnRestrictionType, Enum.AddOnRestrictionState, InCombatLockdown, SLASH_MAPPIN1,
+				pns.options.openMap = unpack(kept, 1, 7)
+			SMART_NAV_INPUT_DIRECTION, SmartNavigation_AddJumpNavigationOverride, SmartNavigation_ClearJumpNavigationOverridesInDirection = unpack(kept, 9, 11)
 			Flush()
 			assert(ok, err)
+			assert(#wrong == 0, table.concat(wrong, "; "))
 		end)
 		-- Fails if the toggle overlaps the link button, with the link button shown (mouse); if, with it hidden by the Gamepad UI
 		-- (Blizzard_ProfessionsFrame.lua, InitializeGamepad), where the toggle takes its place, the toggle reaches into
@@ -6440,6 +6584,33 @@ describe("simulation", function()
 				Scroll(1)
 				assert(not (cursor:IsShown() and rawget(cursor, "recipe") and cursor.recipe.recipeID == recipeID), "and goes back once the cursor leaves it")
 			end)
+			-- Fails if a list emptied under the cursor leaves it on a hidden row, where a press picks a recipe no longer listed; or if
+			-- that row answers the press in a fight, while the cursor cannot be moved.
+			it("a list emptied under the cursor puts it on the filter arrow", function()
+				Scroll(0)
+				local realNav, restricted, cursor = SmartNavigation, pns.CombatRestricted, Shown()[2]
+				local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
+				SmartNavigation = { activeInfo = { frame = ProfessionsFrame }, currentButton = cursor, SetTargetButtonForFrame = function(self, _, button)
+					self.currentButton = button or self.currentButton
+				end }
+				local ok, err = pcall(function()
+					pns.CombatRestricted = function() return true end
+					box:SetText("zzz")
+					box.scripts.OnTextChanged(box, true)
+					Flush()
+					assert(#Shown() == 0, #Shown() .. " rows show")
+					cursor.scripts.OnClick(cursor, "LeftButton")
+					assert(not pns.panel.selected, "a press in a fight picked the hidden row's recipe")
+					pns.CombatRestricted = restricted
+					pns.panel.List:Fill() -- as the fight's end does
+					assert(SmartNavigation.currentButton == pns.panel.Filters.arrow, "the cursor is not on the arrow")
+					assert(not pns.panel.List.orphan, "the row it left is still held")
+				end)
+				SmartNavigation, pns.CombatRestricted = realNav, restricted
+				box:SetText("")
+				Reread()
+				assert(ok, err)
+			end)
 			-- Fails if opening or closing a band hands the cursor to another frame: the window then binds its whole button footer
 			-- again, 4.1 to 4.4 ms of a 14 to 15 ms frame (Deck, 71346).
 			it("a band opened or closed under the cursor keeps the cursor on its frame", function()
@@ -7415,7 +7586,7 @@ describe("simulation", function()
 		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 33 and c.db.exchange.id == id and c.db.exchange.last == last, "the reload changed them")
+		assert(c.db.schema == 34 and c.db.exchange.id == id and c.db.exchange.last == last, "the reload changed them")
 	end)
 
 	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes

@@ -195,6 +195,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Check every field before use. A source with a bad, missing or extra field is refused whole.
 - Refuse a map this client does not have, and a place off the map or with no map.
 - Refuse a recipe or item the client does not know as one. Refuse it alone, and take the rest of its source.
+- Take a trainer's recipe from a saved text at login without that check: the client may not know every recipe yet, and one it never knows is never listed.
 - Take details a held find lacks, and the newer of two that differ. Keep what the newer text leaves out.
 - Take the player read last as the newer. At login that is the player heard from last.
 - A text heard again changes nothing and draws nothing.
@@ -208,6 +209,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - A friend's save links that ID to where the account found what.
 - A drop or fishing find carries where the player stood.
 - Own finds are always sent and friends' always taken in. The level sets what shows (toolkit decision 0126).
+- The player's own copy of a source is the one shown. A quest it knows only by its finisher shows a friend's giver, and the saved find stays as it was read.
 - A message says up to when its finds go, as their numbers follow the server's clock.
 - Not sent: what is gathered, `met`, ranks, trainer spells, learned reads, names.
 
@@ -233,3 +235,4 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | 31 | Options move to the account from the first character that logs in, or from `newCharacter` when that character is new, and `newCharacter` is removed; a level saved before 29 becomes Friends; each character's own copies are removed as its table comes up to 31 |
 | 32 | `shared` is no longer saved, and every friend's find in it goes; `reports`, `at` and `factionSeen` removed; places and factions only friends gave removed, with the NPCs and objects only they told of; the toolkit drops the old `exchange` and numbers own finds again; what only building the addon needs leaves the finds and vendors, into `devFinds` in a working build; `spellID` and `giverItem` removed |
 | 33 | Class spell books, such as a warlock's grimoires, leave `found.items`, `met.items` and `pendingItems`: they were taken for recipe items |
+| 34 | Finds at a vendor a player placed, such as a repair bot, leave `found.items`, and the vendor leaves `npcs` |
