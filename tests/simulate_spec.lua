@@ -2695,7 +2695,8 @@ describe("simulation", function()
 		assert(ok, err)
 	end)
 	-- A calendar as the client gives it: nothing until it is asked for, months counted from the one Blizzard's window shows, which
-	-- here is not today's. events: { id, title, first day, days }, a day as { year, month, day }.
+	-- here is not today's. events: { id, title, first day, days }, a day as { year, month, day }; held: the client
+	-- gives no entry for it.
 	local Calendar = real(function(today, events)
 		local SHOWN = { 2026, 10 }
 		local function Noon(year, month, day) return os.time({ year = year, month = month, day = day, hour = 12 }) end
@@ -2718,7 +2719,7 @@ describe("simulation", function()
 				return { year = last.year, month = last.month, numDays = last.monthDay } end,
 			GetNumDayEvents = function(offset, day) return #Day(offset, day) end,
 			GetDayEvent = function(offset, day, index) local event = Day(offset, day)[index]
-				return { eventID = event[1], title = event[2], calendarType = "HOLIDAY" } end,
+				return not event.held and { eventID = event[1], title = event[2], calendarType = "HOLIDAY" } or nil end,
 			GetHolidayInfo = function(offset, day, index) local first = Noon(unpack(Day(offset, day)[index][3]))
 				return { startTime = Time(first), endTime = Time(first + Day(offset, day)[index][4] * 86400) } end }
 	end)
@@ -2766,6 +2767,7 @@ describe("simulation", function()
 			{ "the event just over", { 2027, 1, 5 }, { WINTER, FAIR }, saved = 141, want = 141 },
 			{ "no answer", { 2027, 5, 4 }, { FAIR }, saved = 141, want = 141, silent = true },
 			{ "an answer with no holiday", { 2027, 5, 4 }, {}, saved = 141, want = 141 },
+			{ "an answer with an entry the client holds back", { 2026, 12, 28 }, { { 141, WINTER[2], WINTER[3], 18, held = true }, FAIR }, saved = 141, want = 141 },
 			{ "holidays hidden", { 2027, 5, 4 }, { FAIR }, saved = 141, want = 141, hidden = true },
 		}) do
 			Calendar(case[2], case[3])
@@ -2783,7 +2785,7 @@ describe("simulation", function()
 	end)
 	-- Fails if Map Pin still marks the spot of a vendor whose event is over, or the lines under it do not name the event, for the
 	-- player who met it and for a friend told months later in a session that never saw the event; if a friend who
-	-- holds the find never gets the event; or if the vendor is called over before the calendar answered.
+	-- holds the find never gets the event; if an event first heard of after the calendar answered stays without its name; or if the vendor is called over before the calendar answered.
 	it("an event's vendor is named with it, and is gray with no pin once it is over", function()
 		local saved = { GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, GameTooltip_AddErrorLine, HIGHLIGHT_FONT_COLOR, DISABLED_FONT_COLOR, GRAY_FONT_COLOR, NORMAL_FONT_COLOR }
 		NORMAL_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cffffd100" .. text .. "|r" end }
@@ -2810,12 +2812,27 @@ describe("simulation", function()
 			Give(run, friend) -- the find goes out before the calendar answers
 			AnswerCalendar(run)
 			assert(Shown(run) == ON, "met: " .. Shown(run))
+			for _, case in ipairs({ { "not visited this session", { 2026, 12, 28 }, { WINTER, FAIR }, ON }, { "an answer with no holiday", { 2026, 12, 28 }, {}, ON },
+				{ "battlegrounds hidden", { 2027, 6, 1 }, {}, OVER, hidden = "calendarShowBattlegrounds" },
+				{ "its window opened, with personal finds off", { 2027, 6, 1 }, { FAIR }, ON, visit = true } }) do
+				Calendar(case[2], case[3])
+				GetCVarBool = function(name) return name ~= case.hidden end
+				local again = EventRun(select(2, relog(run)))
+				again.options.selfFound = not case.visit
+				Shown(again)
+				AnswerCalendar(again)
+				if case.visit then VisitVendor(again, { WINTER_BOOTS, SNOWBALL }) end
+				assert(Shown(again) == case[4], case[1] .. ": " .. Shown(again))
+			end
 			local NEXT = { 141, WINTER[2], { 2027, 12, 15 }, 18 }
-			Calendar({ 2027, 6, 1 }, { WINTER, FAIR, NEXT })
+			Calendar({ 2027, 6, 1 }, { WINTER, FAIR, NEXT, { 327, LUNAR[2], { 2028, 1, 25 }, 14 } })
 			local later = EventRun(select(2, relog(run)))
 			assert(Shown(later) == ON, "before the answer: " .. Shown(later))
 			AnswerCalendar(later)
 			assert(Shown(later) == OVER, "months later: " .. Shown(later))
+			Hear(later, TextOf("v", 13435, WINTER_BOOTS, "..." .. Base36(327)))
+			Shown(later)
+			assert(Shown(later):find("Requires Lunar Festival", 1, true), "told after the answer: " .. Shown(later))
 			Calendar({ 2027, 6, 1 }, { WINTER, FAIR, NEXT })
 			Give(run, friend)
 			friend.db.npcs[JINGLEPOCKET].name = "Wulmort Jinglepocket"

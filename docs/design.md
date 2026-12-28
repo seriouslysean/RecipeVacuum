@@ -295,7 +295,8 @@ Build on a departure only once approved.
 - Count only the seed's `events`, the nine seasonal ones of the `Holidays` table. The Darkmoon Faire, battleground weeks and the fishing contest are filed as other kinds.
 - Save the event only when it is the one seasonal event on. With two on, nothing says which.
 - Take it off when the player meets the vendor with no seasonal event on or within seven days. An event's NPC (Mirvyna Jinglepocket, 14961) stood there two days before the calendar's date (Deck, 2026-12-13).
-- Conclude nothing from a calendar that has not answered, that holds no holiday at all, or whose Holidays filter the player turned off.
+- Conclude nothing from a calendar that has not answered, whose Holidays filter the player turned off, that keeps an entry back, or that holds no holiday at all. A battleground's holiday comes every week.
+- With the battlegrounds' holidays hidden an empty calendar can be whole, so show what is over, and take no event off.
 - Show a vendor as there, whatever the calendar says, once the player had its window open this session.
 - Give no Map Pin to a vendor whose event is over.
 - Keep the recipe's row as it is. The event does not stop a character learning it, and a copy can come from another player.
@@ -368,6 +369,7 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - An event's vendor met only while two seasonal events are on is not named with either, so it stays a source all year. Love is in the Air falls whole within the Lunar Festival in 2027 (`Holidays`, 71619). No recipe is known from its vendors, and it matters once one is.
 - An event's vendor whose window the player had open before this version has no event until met again while the event is on.
 - An event taken off a vendor is not taken off at friends, as a text says only what is known. It ends when the friend meets the vendor.
+- A Map Pin already on screen when an event ends stays until the panel is next drawn.
 - The Darkmoon Faire's vendors are named with no event: whether they sell a recipe or goods of the Holiday subclass is not known.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 

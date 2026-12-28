@@ -8,12 +8,15 @@ local Readable = ns.toolkit.Readable
 local NEAR_DAYS = 7 -- an event's NPC stood in place two days before the calendar's date (Deck, 71619)
 local MONTHS = 12
 local HOLIDAY_FILTER = "calendarShowHolidays" -- the player's box in the calendar: off, no call names an event (Blizzard_Calendar/Camelot/CalendarFilterData.lua:6)
+local BATTLEGROUND_FILTER = "calendarShowBattlegrounds"
 local ANSWER = "CALENDAR_UPDATE_EVENT_LIST"
 
 -- All of this session.
 local near = {} -- the seasonal events within NEAR_DAYS of the answer: { id, starts, ends, today }
-local asked, answered = false, false
-local sure = false -- the answer held a holiday of any kind. One comes every week, so an answer with none is not whole.
+local asked = false
+-- sure: the answer held a holiday of any kind and no entry the client kept back. A battleground's comes every week, so an answer
+-- with none is not whole. answered: what is over can show, as it can when the player hides the battlegrounds' holidays.
+local sure, answered = false, false
 local nameWanted, yearRead = false, false
 local opened = {} -- [npcID] = true, once the player had the vendor's window open: it is there, whatever the calendar says
 local logged = {} -- [npcID] = true, once its line is written
@@ -30,14 +33,17 @@ local function EventName(eventID)
 	return held and held.locale == GetLocale() and held.name or nil
 end
 
--- visit(eventID, info) for each seasonal event of a day, its name kept. Returns whether the day has a holiday of any kind.
+-- visit(eventID, info) for each seasonal event of a day, its name kept. Returns whether the day has a holiday of any kind, and
+-- whether the client kept an entry back.
 -- Months are counted from the one Blizzard's calendar shows.
 local function ReadDay(year, month, day, visit)
-	local shown, any = C_Calendar.GetMonthInfo(), false
+	local shown, any, unread = C_Calendar.GetMonthInfo(), false, false
 	local offset = (year - shown.year) * 12 + month - shown.month
 	for index = 1, C_Calendar.GetNumDayEvents(offset, day) do
 		local event = C_Calendar.GetDayEvent(offset, day, index)
-		if Readable(event) and event.calendarType == "HOLIDAY" then
+		if not Readable(event) then
+			unread = true
+		elseif event.calendarType == "HOLIDAY" then
 			any = true
 			if ns.seed.events[event.eventID] then
 				if not EventName(event.eventID) and Readable(event.title) then
@@ -47,23 +53,25 @@ local function ReadDay(year, month, day, visit)
 			end
 		end
 	end
-	return any
+	return any, unread
 end
 
 local function ReadNear()
-	local today, held, any = C_DateAndTime.GetCurrentCalendarTime(), {}, false
+	local today, held, any, unread = C_DateAndTime.GetCurrentCalendarTime(), {}, false, false
 	near = {}
 	for days = -NEAR_DAYS, NEAR_DAYS do
 		local day = C_DateAndTime.AdjustTimeByDays(today, days)
-		any = ReadDay(day.year, day.month, day.monthDay, function(eventID, info)
+		local dayAny, dayUnread = ReadDay(day.year, day.month, day.monthDay, function(eventID, info)
 			if not held[eventID] then
 				held[eventID] = { id = eventID, starts = info.startTime, ends = info.endTime }
 				near[#near + 1] = held[eventID]
 			end
 			if days == 0 then held[eventID].today = true end
-		end) or any
+		end)
+		any, unread = any or dayAny, unread or dayUnread
 	end
-	return any
+	sure = any and not unread
+	answered = sure or not unread and not GetCVarBool(BATTLEGROUND_FILTER)
 end
 
 -- CompareCalendarTime answers 1 when its second time is the later one.
@@ -76,6 +84,7 @@ end
 -- A year's names once, a month a frame: a vendor only friends told of, or one met in another language, can come with an event
 -- far off. Two months in one go took 5.3 ms (Deck, 71619).
 local function ReadYear(ahead)
+	yearRead = true
 	local today = C_DateAndTime.GetCurrentCalendarTime()
 	local months = today.year * 12 + today.month - 1 + ahead
 	local year, month, shown = math.floor(months / 12), months % 12 + 1, C_Calendar.GetMonthInfo()
@@ -98,8 +107,8 @@ function ns.NoteNPCEvent(npcID, event, fromPeer)
 	return true
 end
 
--- One seasonal event on names the vendor's. Two leave it open, as nothing says which. None on or near means the vendor stands
--- there without one.
+-- Asked only once the calendar is sure. One seasonal event on names the vendor's. Two leave it open, as nothing says which.
+-- None on or near means the vendor stands there without one.
 local function Weigh(npcID, sellsHolidayItems)
 	local npc, on, count, verdict = ns.db.npcs[npcID], nil, 0, nil
 	for _, event in ipairs(near) do
@@ -107,7 +116,7 @@ local function Weigh(npcID, sellsHolidayItems)
 	end
 	if sellsHolidayItems and count == 1 then
 		verdict = on
-	elseif sure and #near == 0 and npc and npc.event then
+	elseif #near == 0 and npc and npc.event then
 		verdict = false
 	end
 	local news = ns.NoteNPCEvent(npcID, verdict)
@@ -123,18 +132,15 @@ end
 local function Answer()
 	if not GetCVarBool(HOLIDAY_FILTER) then return end
 	local started = debugprofilestop()
-	answered, sure = true, ReadNear()
+	ReadNear()
 	ns.toolkit:Time(ns.module, "calendar read", started)
-	for npcID, sellsHolidayItems in pairs(waiting) do Weigh(npcID, sellsHolidayItems) end
 	if sure then
 		calendar:UnregisterEvent(ANSWER)
+		for npcID, sellsHolidayItems in pairs(waiting) do Weigh(npcID, sellsHolidayItems) end
 		wipe(waiting)
 	end
 	ns.FindsChanged() -- what is over shows from now on
-	if nameWanted and not yearRead then
-		yearRead = true
-		ReadYear(0)
-	end
+	if nameWanted and not yearRead then ReadYear(0) end
 end
 
 calendar = ns.toolkit:EventFrame(ns.module, { [ANSWER] = Answer }, { later = { [ANSWER] = true } })
@@ -146,17 +152,22 @@ local function Ask()
 	C_Calendar.OpenCalendar()
 end
 
--- A visit to a vendor with a recipe. Returns whether what is shown of it changed.
+-- Any vendor's window, its finds tracked or not.
+function ns.NoteVendorOpened(npcID)
+	if not npcID or opened[npcID] then return end
+	opened[npcID] = true
+	local npc = ns.GetNPC(npcID)
+	if npc and npc.event then ns.FindsChanged() end
+end
+
+-- A visit to a vendor with a recipe. Returns whether what is known of it changed.
 function ns.NoteEventVisit(npcID, sellsHolidayItems)
 	local npc = ns.db.npcs[npcID]
-	local first = not opened[npcID]
-	opened[npcID] = true
 	if not (npc and (sellsHolidayItems or npc.event)) then return false end
-	if not sure then
-		waiting[npcID] = sellsHolidayItems
-		Ask()
-	end
-	return answered and Weigh(npcID, sellsHolidayItems) or first and npc.event and true or false
+	if sure then return Weigh(npcID, sellsHolidayItems) end
+	waiting[npcID] = sellsHolidayItems
+	Ask()
+	return false
 end
 
 -- The name of the event a vendor comes with, and whether it is over; nil for one with none. Until the calendar answers it is
@@ -171,5 +182,9 @@ function ns.SourceEvent(observation)
 	local name = EventName(npc.event)
 	nameWanted = nameWanted or not name
 	Ask()
+	if not name and answered and not yearRead then
+		yearRead = true
+		RunNextFrame(function() ReadYear(0) end) -- never within a draw
+	end
 	return name or BATTLE_PET_SOURCE_7, over -- "World Event"
 end

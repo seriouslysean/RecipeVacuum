@@ -874,7 +874,7 @@ local function OnVisitEvent(event, itemID)
 	end
 	if event == "TRAINER_SHOW" or event == "MERCHANT_SHOW" then
 		FinishVisit()
-		if event == "TRAINER_SHOW" then visitSerial, listUpdated = visitSerial + 1, false end
+		if event == "TRAINER_SHOW" then visitSerial, listUpdated = visitSerial + 1, false else ns.NoteVendorOpened(TalkedNPCID()) end
 		trainerShownAt = event == "TRAINER_SHOW" and GetTime() or nil
 		record = event == "TRAINER_SHOW" and RecordTrainer or RecordVendor
 		if not ns.options.selfFound or Scan() then
