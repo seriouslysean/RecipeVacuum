@@ -232,11 +232,12 @@ describe("upgrade of an old save", function()
 	it("a vendor a player placed leaves a save, and nothing else does", function()
 		dofile(current)
 		RecipeVacuumCharDB = nil
-		local BOT = 254695 -- in Data/Seed.lua, "placed"
+		local BOT, SUMMONED = 254695, 204070 -- in Data/Seed.lua, "placed"
 		local db = RecipeVacuumDB
 		db.schema = 33
-		local vendor, drop = { kind = "vendor", npc = 201, seen = 3, rev = 9001 }, { kind = "drop", npc = BOT, seen = 3, rev = 9002 }
+		local vendor, drop = { kind = "vendor", npc = 201, seen = 3, rev = 9001 }, { kind = "drop", npc = SUMMONED, seen = 3, rev = 9002 }
 		db.found.items[21219], db.found.items[21220] = nil, { vendor, drop }
+		db.npcs[SUMMONED] = { name = "Soboz", positions = {} }
 		local found, npcs = Copy(db.found), Copy(db.npcs)
 		db.found.items[21219] = { { kind = "vendor", npc = BOT, seen = 3, rev = 9003 } }
 		table.insert(db.found.items[21220], 1, { kind = "vendor", npc = BOT, seen = 3, rev = 9004 })

@@ -243,6 +243,11 @@ describe("simulation", function()
 	it("schema is 34", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
+		for _, observations in pairs(before.found.items) do
+			for _, observation in ipairs(observations) do
+				if observation.kind == "vendor" and observation.npc == 254695 then beforeItems = beforeItems - 1 end -- schema 34 drops it
+			end
+		end
 		a = boot(savedFile)
 		db = a.db
 		assert(db.schema == 34, "schema is 34")
