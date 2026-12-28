@@ -421,9 +421,11 @@ local function NewVisit(kind)
 end
 
 -- The holidays the calendar has, to learn whether a vendor's find can be told as an event's (docs/design.md, "Known gaps"). Today's
--- are read at a session's first vendor as the client has them, then again once the calendar is asked for, which shows no window,
--- with every one of this month and the next. Blizzard's calendar keeps the month it shows, so months are counted from that one.
+-- are read at a session's first vendor as the client has them, then again once the calendar is asked for, which shows no window.
+-- Then a year of them, to learn how far ahead the client names one. Blizzard's calendar keeps the month it shows, so months are
+-- counted from that one.
 local CALENDAR_READS = 3 -- a session: the answer can come in parts
+local MONTHS_AHEAD = 11
 local calendarReads -- nil until the calendar is asked for
 local function CalendarTime(time)
 	return time and ("%04d-%02d-%02d %02d:%02d"):format(time.year, time.month, time.monthDay, time.hour, time.minute) or "none"
@@ -439,7 +441,7 @@ local function DayHolidays(month, day)
 			local info = C_Calendar.GetHolidayInfo(month, day, index)
 			local id, begins = Describe(event.eventID), CalendarTime(info and info.startTime)
 			ids[#ids + 1] = id
-			if NewShape("holiday", id, begins) then
+			if NewShape("holiday", id) then
 				log.working("holiday", "event", id, "title", Describe(event.title), "begins", begins,
 					"ends", CalendarTime(info and info.endTime), "day", day, "month_offset", month)
 			end
@@ -447,23 +449,46 @@ local function DayHolidays(month, day)
 	end
 	return ids, events, unread
 end
-local function LogHolidays(read)
+-- The month that many ahead as the calendar's calls count it, and today.
+local function CalendarMonth(ahead)
 	local today, shown = C_DateAndTime.GetCurrentCalendarTime(), C_Calendar.GetMonthInfo()
-	local month = (today.year - shown.year) * 12 + today.month - shown.month
+	return (today.year - shown.year) * 12 + today.month - shown.month + ahead, today
+end
+local function LogHolidays(read)
+	local month, today = CalendarMonth(0)
 	local ids, events, unread = DayHolidays(month, today.monthDay)
 	local found = #ids > 0 and table.concat(ids, ",") or "none"
 	if NewShape("holidays", read, found) then
 		log.working("holidays", "read", read, "found", found, "events", events, "unread", unread, "month_offset", month)
 	end
-	if read == "unasked" then return end
-	for offset = month, month + 1 do
-		for day = 1, C_Calendar.GetMonthInfo(offset).numDays do DayHolidays(offset, day) end
+end
+-- A month a frame: two took 5.3 ms (Deck, 71619). Each ID is logged with how many months ahead it is first named, and limit is
+-- the last day Blizzard's calendar can show. A later answer starts over.
+local function LogYear(read, ahead, found)
+	if read ~= calendarReads then return end
+	local month = CalendarMonth(ahead)
+	for day = 1, C_Calendar.GetMonthInfo(month).numDays do
+		for _, id in ipairs((DayHolidays(month, day))) do
+			if not found[id] then
+				found[id] = true
+				table.insert(found.list, id .. "@" .. ahead)
+			end
+		end
+	end
+	if ahead < MONTHS_AHEAD then
+		RunNextFrame(function() LogYear(read, ahead + 1, found) end)
+		return
+	end
+	local list = #found.list > 0 and table.concat(found.list, ",") or "none"
+	if NewShape("holidays", "year", list) then
+		log.working("holidays", "read", "year", "found", list, "limit", (CalendarTime(C_Calendar.GetMaxCreateDate())))
 	end
 end
 handlers.CALENDAR_UPDATE_EVENT_LIST = function()
 	if not calendarReads or calendarReads >= CALENDAR_READS then return end
 	calendarReads = calendarReads + 1
 	LogHolidays("asked")
+	LogYear(calendarReads, 0, { list = {} })
 end
 
 handlers.MERCHANT_SHOW = function()
