@@ -280,7 +280,7 @@ Build on a departure only once approved.
 - Take no class spell's book for a recipe item. Grimoires, tomes and codices share the recipe item class. 38 of a demon trainer's grimoires were saved and told as sources (Deck, 71619, 2026-12-25).
 - Tell them by the item's subclass, Book, and by the seed. Of 900 books, 11 teach a spell that asks for a skill, and only those can teach a craft, such as "Blueprint: Rock Garden" (`Item` and `ItemSparse`, 71619). Every rank book is filed under its profession.
 - Take no vendor a player places for a source. "Repair Bot" (NPC 254695, Stranglethorn Vale) sold recipe item 21219 and stood as one (Deck, 2026-12-27).
-- Tell them by the seed's `placed`, the creatures a player's item or learned spell summons. It names the four repair and reagent bots, and of 381 vendors and trainers met only the one bot (`SpellEffect`, 71091 and 71619).
+- Tell them by the seed's `placed`, the creatures a player's item or learned spell summons. It names four bots: Field Repair Bot 74A (14337), Reagent Bot (242498), Repair Bot (254695) and Portable Repair Bot (277849). Of 381 vendors and trainers met, only the Repair Bot is on it (`SpellEffect`, 71091 and 71619).
 - Record nothing at one, refuse a friend's find of one, and drop the finds already saved.
 - Ask it of vendors only. A creature an item summons can still drop a recipe.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
@@ -348,6 +348,8 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - The next rank with no trainer record reads as in reach, white, though its skill may not be met: no client call gives the skill without a trainer open. Its level follows `C_Spell.GetSpellLevelLearned` when that is above 1 (`MakeRank`, `Ranks.lua`), so a level not met greys it. Every character meets it until a trainer offering the rank is visited, and it matters on a report of a white rank that cannot be learned.
 - A rank record already filed on a child line is not read until it is re-filed under the parent: beta builds before schema 26 filed a record whose spell is a child line's own seeded rank spell (the seed's lines 2851, 2933-2948, 2988) on that child line. It becomes real with a trainer that teaches a child line's own rank spell; none is seen in the saves measured. The call that gives a child line its parent answers away from the Professions window: `C_TradeSkillUI.GetProfessionInfoBySkillLineID(2946)` gave `parentProfessionID` 186 with the window closed (Deck, 78edde6, build 71346, 2026-12-09).
 - Where two rank spells share a line's step, the seed keeps the lower ID (`tools/seed.lua`, three steps on 71091): a trainer offering the higher one files it by the line and cap the client reads, guarded only by one cap holding one spell, and the row is named by the lower: a player at a trainer that teaches it meets it, and it matters once a trainer record names such a spell.
+- A vendor that a quest, an event or a placed object brings is not on the seed's `placed`: the client's tables name no such vendor. None is known, and it matters once one is seen with a recipe.
+- A holiday's vendor stays a source after the holiday: a player who follows its pin finds no one. Wulmort Jinglepocket (13433) and NPC 13435 sell four recipes during the Feast of Winter Veil, and no recipe item asks for a holiday (`ItemSparse`, 71619). It matters once the holiday ends.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 
 ## Not seen or measured
@@ -400,6 +402,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 
 ### Loot and names
 
+- Open a repair bot's window, and read `player_controlled`, `minion` and `owner_state` on the `vendor` line, to see whether the client tells a vendor a player placed. The spawn time in its GUID does not: it read 58 days for one just met (Deck, 2026-12-27).
 - Roll on a recipe in a group, in a dungeon and out, and read in `roll read` whether it records once, by instance or zone.
 - Win a recipe on a group roll and loot it: does it record once?
 - Watch another player loot a recipe, in a dungeon and out: does the `group loot` line name its `format`, or say `reason=format`?
