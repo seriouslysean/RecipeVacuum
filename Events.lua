@@ -13,7 +13,7 @@ local ANSWER = "CALENDAR_UPDATE_EVENT_LIST"
 
 -- All of this session.
 local near = {} -- the seasonal events within NEAR_DAYS of the answer: { id, starts, ends, today }
-local asked = false
+local asked, told = false, false -- told: the client sent its answer
 -- sure: the answer held a holiday of any kind and no entry the client kept back. A battleground's comes every week, so an answer
 -- with none is not whole. answered: what is over can show, as it can when the player hides the battlegrounds' holidays.
 local sure, answered = false, false
@@ -71,7 +71,7 @@ local function ReadNear()
 		any, unread = any or dayAny, unread or dayUnread
 	end
 	sure = any and not unread
-	answered = sure or not unread and not GetCVarBool(BATTLEGROUND_FILTER)
+	answered = sure or told and not unread and not GetCVarBool(BATTLEGROUND_FILTER)
 end
 
 -- CompareCalendarTime answers 1 when its second time is the later one.
@@ -129,7 +129,7 @@ local function Weigh(npcID, sellsHolidayItems)
 	return news
 end
 
-local function Answer()
+local function Read()
 	if not GetCVarBool(HOLIDAY_FILTER) then return end
 	local started = debugprofilestop()
 	ReadNear()
@@ -139,8 +139,14 @@ local function Answer()
 		for npcID, sellsHolidayItems in pairs(waiting) do Weigh(npcID, sellsHolidayItems) end
 		wipe(waiting)
 	end
+	if not (sure or told) then return end
 	ns.FindsChanged() -- what is over shows from now on
 	if nameWanted and not yearRead then ReadYear(0) end
+end
+
+local function Answer()
+	told = true
+	Read()
 end
 
 calendar = ns.toolkit:EventFrame(ns.module, { [ANSWER] = Answer }, { later = { [ANSWER] = true } })
@@ -150,6 +156,7 @@ local function Ask()
 	asked = true
 	calendar:RegisterEvent(ANSWER)
 	C_Calendar.OpenCalendar()
+	RunNextFrame(Read) -- a client that kept the calendar over a reload sends no answer (Deck, 71619); never within a draw
 end
 
 -- Any vendor's window, its finds tracked or not.

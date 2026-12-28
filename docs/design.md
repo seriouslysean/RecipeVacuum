@@ -289,8 +289,9 @@ Build on a departure only once approved.
 ### Event vendors
 
 - Take a vendor who comes with a seasonal event for a source, named with the event.
-- Tell them by their goods. Wulmort Jinglepocket (13433) sold 2 items of the Holiday subclass and Macey (13434) 1, and two all-year vendors none (Deck, 71619, 2026-12-28). The menu option's number tells a vendor, not an event: the two gave 96488 and 96889.
+- Tell them by their goods. Wulmort Jinglepocket (13433) sold 2 items of the Holiday subclass and Macey (13434) 1, their like in Stormwind (13435, 13436) the same, and 13 all-year vendors none (Deck, 71619, 2026-12-28). The menu option's number tells a vendor, not an event: the two gave 96488 and 96889.
 - Take the event from the calendar. It gives nothing until `C_Calendar.OpenCalendar` asks for it, which shows no window, and then the event's ID in the same second.
+- Read it the frame after asking too. After a reload the client still has it and sends no answer (Deck, 71619, 2026-12-28).
 - Ask once a session, when a vendor of such goods sells a recipe or a source with an event is shown.
 - Count only the seed's `events`, the nine seasonal ones of the `Holidays` table. The Darkmoon Faire, battleground weeks and the fishing contest are filed as other kinds.
 - Save the event only when it is the one seasonal event on. With two on, nothing says which.

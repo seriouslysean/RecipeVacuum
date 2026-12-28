@@ -514,6 +514,7 @@ handlers.MERCHANT_SHOW = function()
 		calendarReads = 0
 		LogHolidays("unasked")
 		C_Calendar.OpenCalendar()
+		RunNextFrame(function() LogYear(0, 0, { list = {} }) end) -- a client that kept the calendar over a reload sends no answer
 	end
 end
 -- To tell an NPC that only talks from one that sells, trains or gives quests. An option's ID is the same in every language.

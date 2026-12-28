@@ -2694,18 +2694,19 @@ describe("simulation", function()
 		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, b.GetRecipeItems = saved.tip, saved.line, saved.items
 		assert(ok, err)
 	end)
-	-- A calendar as the client gives it: nothing until it is asked for, months counted from the one Blizzard's window shows, which
+	local calendar
+	-- A calendar as the client gives it: nothing until it answers, unless kept from before a reload, when it answers no ask; months counted from the one Blizzard's window shows, which
 	-- here is not today's. events: { id, title, first day, days }, a day as { year, month, day }; held: the client
 	-- gives no entry for it.
-	local Calendar = real(function(today, events)
+	local Calendar = real(function(today, events, kept)
 		local SHOWN = { 2026, 10 }
 		local function Noon(year, month, day) return os.time({ year = year, month = month, day = day, hour = 12 }) end
 		local function Time(at) local d = os.date("*t", at); return { year = d.year, month = d.month, monthDay = d.day, hour = 12, minute = 0 } end
 		local function At(time) return Noon(time.year, time.month, time.monthDay) end
-		local calendar = { asked = false }
+		calendar = { given = kept, kept = kept }
 		local function Day(offset, day)
 			local at, found = Noon(SHOWN[1], SHOWN[2] + offset, day), {}
-			for _, event in ipairs(calendar.asked and events or {}) do
+			for _, event in ipairs(calendar.given and events or {}) do
 				local first = Noon(unpack(event[3]))
 				if at >= first and at <= first + event[4] * 86400 then found[#found + 1] = event end
 			end
@@ -2729,6 +2730,8 @@ describe("simulation", function()
 	local JINGLEPOCKET, WINTER_BOOTS, SNOWBALL = 13433, 34319, 17202
 	-- The calendar's answer, to a session that asked.
 	local AnswerCalendar = real(function(ns)
+		if calendar.kept then return end
+		calendar.given = calendar.asked
 		for _, frame in ipairs(ns.frames) do
 			if frame.events.CALENDAR_UPDATE_EVENT_LIST then frame.script(frame, "CALENDAR_UPDATE_EVENT_LIST") end
 		end
@@ -2754,7 +2757,8 @@ describe("simulation", function()
 	end)
 	-- Fails if a vendor gets an event the calendar cannot tell from another, or one it only shares a day with; or if an event is
 	-- taken off by a calendar not asked for, not whole or with holidays hidden, or within a week of the event, when its
-	-- vendors can still stand there (Mirvyna Jinglepocket, npc 14961, stood there two days early).
+	-- vendors can still stand there (Mirvyna Jinglepocket, npc 14961, stood there two days early); or if a calendar the client
+	-- kept over a reload, for which it sends no answer, is not read.
 	it("a vendor of holiday goods is saved with the one event on, and loses it only with none near", function()
 		local wrong = {}
 		for _, case in ipairs({
@@ -2768,9 +2772,10 @@ describe("simulation", function()
 			{ "no answer", { 2027, 5, 4 }, { FAIR }, saved = 141, want = 141, silent = true },
 			{ "an answer with no holiday", { 2027, 5, 4 }, {}, saved = 141, want = 141 },
 			{ "an answer with an entry the client holds back", { 2026, 12, 28 }, { { 141, WINTER[2], WINTER[3], 18, held = true }, FAIR }, saved = 141, want = 141 },
+			{ "kept from before a reload", { 2026, 12, 28 }, { WINTER, FAIR }, want = 141, kept = true },
 			{ "holidays hidden", { 2027, 5, 4 }, { FAIR }, saved = 141, want = 141, hidden = true },
 		}) do
-			Calendar(case[2], case[3])
+			Calendar(case[2], case[3], case.kept)
 			GetCVarBool = function(name) return not (case.hidden and name == "calendarShowHolidays") end
 			local run = EventRun(nil)
 			run.db.npcs[JINGLEPOCKET] = { positions = {}, event = case.saved }
@@ -2814,13 +2819,15 @@ describe("simulation", function()
 			assert(Shown(run) == ON, "met: " .. Shown(run))
 			for _, case in ipairs({ { "not visited this session", { 2026, 12, 28 }, { WINTER, FAIR }, ON }, { "an answer with no holiday", { 2026, 12, 28 }, {}, ON },
 				{ "battlegrounds hidden", { 2027, 6, 1 }, {}, OVER, hidden = "calendarShowBattlegrounds" },
+				{ "battlegrounds hidden, no answer yet", { 2027, 6, 1 }, {}, ON, hidden = "calendarShowBattlegrounds", silent = true },
+				{ "kept from before a reload", { 2027, 6, 1 }, { FAIR }, OVER, kept = true },
 				{ "its window opened, with personal finds off", { 2027, 6, 1 }, { FAIR }, ON, visit = true } }) do
-				Calendar(case[2], case[3])
+				Calendar(case[2], case[3], case.kept)
 				GetCVarBool = function(name) return name ~= case.hidden end
 				local again = EventRun(select(2, relog(run)))
 				again.options.selfFound = not case.visit
 				Shown(again)
-				AnswerCalendar(again)
+				if not case.silent then AnswerCalendar(again) end
 				if case.visit then VisitVendor(again, { WINTER_BOOTS, SNOWBALL }) end
 				assert(Shown(again) == case[4], case[1] .. ": " .. Shown(again))
 			end
