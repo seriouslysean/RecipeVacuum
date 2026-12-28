@@ -773,7 +773,7 @@ local function RecordVendor()
 	if not npc then
 		return 0
 	end
-	if ns.IsPlayerPlacedNPC(npc.npcID) then
+	if ns.IsPlacedVendor(npc.npcID) then
 		return 0
 	end
 	local count, recipes = 0, 0

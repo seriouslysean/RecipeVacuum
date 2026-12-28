@@ -432,7 +432,7 @@ handlers.MERCHANT_SHOW = function()
 		table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
 		for i, class in ipairs(classes) do classes[i] = ("%s:%d"):format(class, byClass[class]) end
 		log.working("vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
-			"faction", (UnitFactionGroup("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
+			"faction", (UnitFactionGroup("npc")), "player_controlled", Describe(UnitPlayerControlled("npc")), "items", GetMerchantNumItems(), "classes", table.concat(classes, ","), Where())
 	end
 	WatchFound(recipes)
 end

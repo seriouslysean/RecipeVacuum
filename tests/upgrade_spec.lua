@@ -165,7 +165,7 @@ describe("upgrade of an old save", function()
 			RecipeVacuumCharDB = { schema = schema, character = 1, sourceLevel = 2, alertLevel = 2, panelClosed = true }
 			local ns = Login()
 			local db = ns.db
-			if db.schema ~= 33 or RecipeVacuumDB ~= db then Wrong("not upgraded") end
+			if db.schema ~= 34 or RecipeVacuumDB ~= db then Wrong("not upgraded") end
 			for _, key in ipairs(KEPT) do
 				if before[key] == nil or not Same(db[key], before[key]) then Wrong(key) end
 			end
@@ -222,9 +222,28 @@ describe("upgrade of an old save", function()
 			db.met.items[itemID], db.pendingItems[itemID] = 2, {}
 		end
 		local after = Login().db
-		assert(after.schema == 33 and Same(after.found, before), "the finds are not the ones to keep")
+		assert(after.schema == 34 and Same(after.found, before), "the finds are not the ones to keep")
 		for _, book in ipairs({ GRIMOIRE, UNSEEDED }) do assert(not after.met.items[book] and not after.pendingItems[book], "a class spell's book still waits") end
 		assert(after.met.items[BLUEPRINT] and after.met.items[990001] and after.pendingItems[990001], "a recipe item was lost")
+	end)
+
+	-- Fails if a find at a vendor a player placed or that vendor's spot stays in a save, or if another vendor of the same item, or a
+	-- drop of a creature an item summons, goes with it.
+	it("a vendor a player placed leaves a save, and nothing else does", function()
+		dofile(current)
+		RecipeVacuumCharDB = nil
+		local BOT = 254695 -- in Data/Seed.lua, "placed"
+		local db = RecipeVacuumDB
+		db.schema = 33
+		local vendor, drop = { kind = "vendor", npc = 201, seen = 3, rev = 9001 }, { kind = "drop", npc = BOT, seen = 3, rev = 9002 }
+		db.found.items[21219], db.found.items[21220] = nil, { vendor, drop }
+		local found, npcs = Copy(db.found), Copy(db.npcs)
+		db.found.items[21219] = { { kind = "vendor", npc = BOT, seen = 3, rev = 9003 } }
+		table.insert(db.found.items[21220], 1, { kind = "vendor", npc = BOT, seen = 3, rev = 9004 })
+		db.npcs[BOT] = { name = "Repair Bot", positions = { [1434] = { x = 0.3, y = 0.7, seen = 3 } } }
+		local after = Login().db
+		assert(after.schema == 34 and Same(after.found, found), "the finds are not the ones to keep")
+		assert(Same(after.npcs, npcs), "the placed vendor's spot is kept, or another's is lost")
 	end)
 
 	-- Fails if a save a schema 32 test build took `limited` off does not get it back, or loses what else is gathered.
@@ -247,7 +266,7 @@ describe("upgrade of an old save", function()
 		dofile(tooOld)
 		RecipeVacuumCharDB = nil
 		local db = Login().db
-		assert(db.schema == 33 and db.sources == nil and next(db.found.items) == nil and next(db.found.recipes) == nil, "the old save was read")
+		assert(db.schema == 34 and db.sources == nil and next(db.found.items) == nil and next(db.found.recipes) == nil, "the old save was read")
 		assert(#said == 1 and said[1]:find("Your recipe finds have been reset!", 1, true), "said " .. tostring(said[1]))
 	end)
 
@@ -258,6 +277,6 @@ describe("upgrade of an old save", function()
 		RecipeVacuumCharDB = { schema = 23, character = 2, sourceLevel = 1, panelClosed = true }
 		local ns = Login()
 		assert(Same(ns.db.found, found), "the account's finds changed")
-		assert(ns.character.schema == 33 and ns.character.panelClosed == nil and ns.options.sourceLevel == 2, "the old character table was read")
+		assert(ns.character.schema == 34 and ns.character.panelClosed == nil and ns.options.sourceLevel == 2, "the old character table was read")
 	end)
 end)

@@ -202,6 +202,9 @@ describe("simulation", function()
 		-- LogLine, which refuses a bad key, so each line any spec reaches is checked, and hand it to ns.heard for a spec that
 		-- reads it. BETA and WORKING stay the build's own, so work done only for a line runs as it does there.
 		function load(file, ns)
+			if file == "Core.lua" and not ns.seed then
+				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, placed = { [254695] = 1 } }
+			end
 			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
 			if file:find("Work.lua", 1, true) then ns.toolkit.StartLog = function() end end -- it needs the whole client
 			if file == "Core.lua" then
@@ -237,12 +240,12 @@ describe("simulation", function()
 
 	-- 1. A save brought up to the current schema
 	local a, db, before, beforeRecipes, beforeItems
-	it("schema is 33", function()
+	it("schema is 34", function()
 		dofile(savedFile); before = RecipeVacuumDB
 		beforeRecipes, beforeItems = count(before.found)
 		a = boot(savedFile)
 		db = a.db
-		assert(db.schema == 33, "schema is 33")
+		assert(db.schema == 34, "schema is 34")
 	end)
 	-- Fails if the creature side does not read the name, then Several, then Many, by creature types alone.
 	it("a drop's creature side widens from its name to Several to Many", function()
@@ -2066,30 +2069,13 @@ describe("simulation", function()
 			target.npc, target.npcname = nil, nil
 			assert(run.db.found.items[2161] and run.db.npcs[951], "a world vendor was not saved")
 		end)
-		-- Fails if a find of a player-placed vendor already saved shows in the list, the player's own or a friend's
-		-- (Deck, 2026-12-27, npc 254695), or if the list purges the save, or offers the NPC when no other source is.
-		it("a saved find of a player-placed vendor is no source", function()
-			local m = boot(nil)
-			m.options.sourceLevel = m.LEVEL.FRIENDS
-			m.seed = { taught = {}, tradable = { [21219] = 1 } }
-			m.ResetRecipeItems()
-			local held = { kind = "vendor", npc = 254695, seen = now }
-			m.db.recipeItems[98] = { 21219 }
-			m.db.found.recipes[98] = { Copy(held) }
-			m.db.found.items[21219] = { Copy(held) }
-			m.db.shared.items[21219] = { Copy(held) }
-			assert(m.GetSources({ recipeID = 98 }) == nil and #m.GetItemSources(21219) == 0, "a player-placed vendor is listed")
-			assert(m.db.found.recipes[98][1].npc == 254695 and m.db.shared.items[21219][1].npc == 254695, "the list purged the save")
-			m.db.npcs[254695] = { name = "Repair Bot", faction = "Horde", positions = {} }
-			assert(m.GetSources({ recipeID = 98 }) == nil, "a player-placed vendor is offered when no other source is")
-		end)
 		-- Fails if a class spell's book at a vendor, such as a warlock's grimoire, is taken for a recipe item, or a book that
 		-- teaches a craft is not.
 		it("a class spell's book is no recipe source, a craft's book is", function()
 			local run = bootRun()
 			run.options.alertLevel = run.ALERT.SOURCES
 			local realSeed = run.seed
-			run.seed = { taught = { [97101] = 701, [97102] = 702 }, learnSkill = { [702] = 50 }, tradable = {} } -- 97103 is not in it
+			run.seed = { taught = { [97101] = 701, [97102] = 702 }, learnSkill = { [702] = 50 }, tradable = {}, placed = {} } -- 97103 is not in it
 			run.ResetRecipeItems()
 			local visit
 			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
@@ -2494,7 +2480,7 @@ describe("simulation", function()
 	it("a bad text changes nothing, and the finds beside it are taken", function()
 		local huge = ("z"):rep(200)
 		local bad = {
-			["no kind"] = "1:rs", ["an unknown kind"] = "r5:rs", ["a capital kind"] = "V5:rs", ["no ID"] = "v:rs", ["ID 0"] = "v0:rs",
+			["a vendor a player placed"] = "v" .. Base36(254695) .. ":rs", ["no kind"] = "1:rs", ["an unknown kind"] = "r5:rs", ["a capital kind"] = "V5:rs", ["no ID"] = "v:rs", ["ID 0"] = "v0:rs",
 			["an ID past every ID"] = "vzzzzzzz:rs", ["a huge ID"] = "v" .. huge .. ":rs", ["an ID that is no number"] = "v5-5:rs",
 			["an unknown map"] = "v5.lflr:rs", ["an unknown fishing zone"] = "flflr:rs", ["an unknown roll zone"] = "zlflr:rs",
 			["a place with no map"] = "v5..czbf:rs", ["a place off the map"] = "v5.13p.lh61:rs", ["place 0"] = "v5.13p.0:rs",
@@ -2802,7 +2788,7 @@ describe("simulation", function()
 	-- Seed data answers before item data loads and stays out of the saved data. Fails if a seeded pair is ignored, or a seeded item gets a saved link or waits in pending.
 	local d
 	it("seed links an item with no item data loaded", function()
-		local seedSave = { schema = 33, found = { recipes = {}, items = {} },
+		local seedSave = { schema = 34, found = { recipes = {}, items = {} },
 			itemRecipe = { [7777] = 888, [9999] = 111 }, recipeItems = { [888] = { 7777 }, [111] = { 9999 } },
 			pendingItems = { [7778] = {} }, npcs = {}, objects = {} }
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, nil
@@ -7595,7 +7581,7 @@ describe("simulation", function()
 		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
 		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
-		assert(c.db.schema == 33 and c.db.exchange.id == id and c.db.exchange.last == last, "the reload changed them")
+		assert(c.db.schema == 34 and c.db.exchange.id == id and c.db.exchange.last == last, "the reload changed them")
 	end)
 
 	-- Fails if the logout cleanup leaves a removed probe's table or a typed layout record keyed with its capture time, or removes

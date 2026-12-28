@@ -181,6 +181,10 @@ local function Read(source, finds, saved)
 		Refuse("source", source)
 		return false
 	end
+	if observation.kind == "vendor" and ns.IsPlacedVendor(observation.npc) then
+		Refuse("placed", source)
+		return false
+	end
 	local isTrainer = observation.kind == "trainer"
 	local which, IsKnown = isTrainer and "recipes" or "items", isTrainer and IsRecipe or ns.IsRecipeItem
 	local db, changed, sources, traced = ns.db, false, 0, 0
