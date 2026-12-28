@@ -196,10 +196,17 @@ do
 		local spellID = cast[Column("ItemEffectID")]
 		if spellID then players[spellID] = true end
 	end)
-	local teachCount = 0
+	local teachCount, kept = 0, {}
+	for _, bySteps in pairs(rankSpell) do
+		for _, spellID in pairs(bySteps) do kept[spellID] = true end
+	end
 	for _, learn in ipairs(learns) do
 		local spellID, taughtID = learn[1], learn[2]
-		if players[spellID] and ranks[taughtID] then rankTeach[spellID], teachCount = taughtID, teachCount + 1 end
+		if players[spellID] and ranks[taughtID] then
+			assert(kept[taughtID], ("spell %d teaches rank spell %d, which rankSpell leaves out"):format(spellID, taughtID))
+			assert(not rankTeach[spellID], ("spell %d teaches two rank spells"):format(spellID))
+			rankTeach[spellID], teachCount = taughtID, teachCount + 1
+		end
 	end
 	rankTeachNote = ("Game build %d: %d spells of items teach a rank spell (Effect %d)."):format(build, teachCount, LEARN_EFFECT)
 	EachRow("SkillLineAbility", { "Spell" }, function(Column) players[Column("Spell")] = true end)

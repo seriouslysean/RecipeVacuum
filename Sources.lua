@@ -617,7 +617,8 @@ end
 -- own spell (16083 gives 19889, build 71091), and no call says which rank that one teaches: the seed does.
 function ns.BookRank(itemID)
 	local _, spellID = C_Item.GetItemSpell(itemID)
-	return spellID and ns.SeededRank(ns.seed.rankTeach[spellID])
+	local taughtID = spellID and ns.seed.rankTeach[spellID]
+	return taughtID and ns.SeededRank(taughtID)
 end
 
 -- caps from ns.GetProfessionCaps, read once by a caller that asks for many recipes.
@@ -641,6 +642,7 @@ end
 local function TooltipLines(tooltip)
 	return tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines
 end
+ns.TooltipLines = TooltipLines
 
 -- The recipe ID, false when the item teaches nothing, nil while its data loads.
 function ns.GetTaughtRecipe(itemID)

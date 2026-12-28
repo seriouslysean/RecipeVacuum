@@ -121,6 +121,9 @@ local function CreditRise(skillLine, before)
 	if atTrainer or (book and quest) or not (book or quest) or not ns.options.selfFound then
 		return
 	end
+	local rank = book and ns.BookRank(book.item)
+	-- A book the character could not use stays recent, and the rise is another's.
+	if rank and (rank.line ~= skillLine or rank.band ~= ns.NextBand(before)) then return end
 	local sources = RankSources(skillLine, before)
 	if book then
 		sources.items[book.item] = GetServerTime()

@@ -530,6 +530,17 @@ describe("simulation", function()
 			local from150 = db.ranks[185] and db.ranks[185][150]
 			assert(from150 and from150.items[2000] ~= nil, "a book used before a cap rise is that rank's source")
 		end)
+		it("a book the character could not use is not credited with another profession's rise", function()
+			local bookRank = a.BookRank
+			a.BookRank = function() return { line = 186, band = 3 } end
+			hooks.UseContainerItem(0, 1)
+			caps[185] = 300
+			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
+			local credited = db.ranks[185][225]
+			a.BookRank, caps[185], db.ranks[185][225] = bookRank, 225, nil
+			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
+			assert(credited == nil, "Cooking's rise is credited to Mining's book")
+		end)
 		it("a cap rise long after a use is not credited to it", function()
 			hooks.UseContainerItem(0, 1)
 			clock = clock + 60
@@ -2116,11 +2127,12 @@ describe("simulation", function()
 			GetProfessions = function() if cap then return nil, nil, nil, 1 end end
 			GetProfessionInfo = function() return "Fishing", 0, 130, cap, 0, 0, 356 end
 			run.seed.rankSpell, run.seed.rankTeach = { [356] = { [2] = 7731, [3] = 7732, [4] = 18248 } }, { [19889] = 7732 }
-			local held = { [KNOWN] = 1, [OTHER] = 3, [LATE] = 1 }
+			local held, unfilled = { [KNOWN] = 1, [OTHER] = 3, [LATE] = 1 }, false
 			C_Item.GetItemCount = function(id, bank) return bank and held[id] or 0 end
 			GetMerchantItemID = function(index) return goods[index] end
 			C_TooltipInfo.GetMerchantItem = function(index)
 				reads = reads + 1
+				if unfilled then return { lines = {} } end
 				return { lines = { { type = 0 }, learned[goods[index]] and { type = 43, requirementType = 14 } or { type = 43, requirementType = 5 } } }
 			end
 			hooksecurefunc = function(name, fn) hooks[name] = fn end
@@ -2131,7 +2143,7 @@ describe("simulation", function()
 			run.toolkit.NewMark = function(button)
 				local color
 				return { Icon = { SetSize = function() end, SetPoint = function() end },
-					SetAtlas = function(_, atlas) color = atlas:find("yellow") and "y" or "" end,
+					SetAtlas = function(_, atlas) color = ({ ["transmog-icon-tick-small"] = "", ["activities-icon-checkmark-small-yellow"] = "y" })[atlas] or atlas end,
 					SetShown = function(_, shown) checks[button.slot] = shown and color or nil end }
 			end
 			run.options.markKnown = true
@@ -2166,6 +2178,9 @@ describe("simulation", function()
 				Expect("")
 				run.options.markKnown, learned[NEW], held[NEW] = true, nil, nil
 				hide()
+				unfilled = true
+				Expect("") -- a known recipe in the bags is not yellow while its tooltip is empty
+				unfilled = false
 				Expect("1,5") -- another visit asks again
 				MerchantFrame.page = 2
 				for _, row in ipairs({ { nil, "" }, { 150, "" }, { 225, "2" }, { 300, "2" } }) do
@@ -2173,6 +2188,10 @@ describe("simulation", function()
 					hide()
 					Expect(row[2])
 				end
+				unfilled = true
+				hide()
+				Expect("2") -- the cap answers for a tooltip not filled yet
+				unfilled = false
 				cap, held[RANK] = 150, 1
 				hide()
 				Expect("2y")

@@ -11,8 +11,11 @@ local known = {}
 local bookReads = {} -- [rank book] = what its tooltip and its profession's cap said, in a working build alone
 local marks = setmetatable({}, { __mode = "k" }) -- [Blizzard's button] = its mark
 
+-- Nil while the client has not filled the tooltip.
 local function SaysKnown(tooltip)
-	for _, line in ipairs(tooltip.lines) do
+	local lines = ns.TooltipLines(tooltip)
+	if not lines then return nil end
+	for _, line in ipairs(lines) do
 		if line.type == Enum.TooltipDataLineType.UsageRequirement
 			and line.requirementType == Enum.TooltipDataUsageRequirementType.NotAlreadyKnown then
 			return true
@@ -28,14 +31,14 @@ local function Learned(itemID, tooltip)
 	if not rank then return says end
 	local cap = ns.GetProfessionCaps()[rank.line] or 0
 	if log.WORKING then bookReads[itemID] = ("%d tooltip=%s cap=%d"):format(itemID, tostring(says), cap) end
-	return says or rank.band < ns.NextBand(cap)
+	if rank.band < ns.NextBand(cap) then return true end
+	return says
 end
 
 -- Nil while the game loads the item. Blizzard's window asks for it and goes over the page again as it arrives.
 local function IsKnown(itemID, index)
 	if known[itemID] == nil and C_Item.IsItemDataCachedByID(itemID) then
-		local tooltip = C_TooltipInfo.GetMerchantItem(index)
-		if tooltip then known[itemID] = Learned(itemID, tooltip) end
+		known[itemID] = Learned(itemID, C_TooltipInfo.GetMerchantItem(index))
 	end
 	return known[itemID]
 end
@@ -55,6 +58,8 @@ local function SetCheck(button, state)
 		mark.Icon:SetPoint("TOPRIGHT", button, "TOPRIGHT", OVERHANG, OVERHANG)
 		marks[button] = mark
 	end
+	if mark.state == state then return end
+	mark.state = state
 	if state then mark:SetAtlas(ATLAS[state]) end
 	mark:SetShown(state ~= nil)
 end
