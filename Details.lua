@@ -378,7 +378,7 @@ function ns.PinsMixin:MakeSourceButton()
 	button:SetScript("OnEnter", function(entry)
 		ns.OwnTooltip(entry)
 		GameTooltip_SetTitle(GameTooltip, entry.source.target.place)
-		if entry.source.note then GameTooltip_AddColoredLine(GameTooltip, entry.source.note, GRAY_FONT_COLOR, false) end
+		ns.AddSourceNotes(GameTooltip, entry.source)
 		GameTooltip_AddNormalLine(GameTooltip, L["Press to mark this place on your map."])
 		GameTooltip:Show()
 	end)
@@ -394,8 +394,7 @@ function ns.PinsMixin:ShowTooltip(control)
 		ns.AddSourceLines(GameTooltip, self.recipeInfo, true)
 	else
 		for _, source in ipairs(control.sources) do
-			ns.AddSourceLine(GameTooltip, source.label, source.place)
-			if source.note then GameTooltip_AddColoredLine(GameTooltip, source.note, GRAY_FONT_COLOR, false) end
+			ns.AddSource(GameTooltip, source)
 		end
 	end
 	-- A town is only a place, never a source line: with one, its name is said here, as the list of several says it.
@@ -861,10 +860,11 @@ function ns.DetailsMixin:Data(recipeInfo, profession)
 			parts[#parts + 1] = ("%d:%d:%d:%s"):format(entry.itemID, entry.have, entry.need, entry.name or "")
 		end
 	end
-	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s-%s"):format(source.label, source.place or "", source.note or "") end
+	for _, source in ipairs(data.plain) do parts[#parts + 1] = ("%s-%s-%s-%s-%s"):format(source.label, source.place or "", source.note or "", source.event or "", tostring(source.over)) end
 	for _, source in ipairs(data.places) do
 		local target = source.target
-		parts[#parts + 1] = ("%s+%s+%s+%d:%s:%s:%s:%s"):format(source.label, target.name, target.place, target.mapID, target.x, target.y, source.place or "", source.note or "")
+		parts[#parts + 1] = ("%s+%s+%s+%d:%s:%s:%s:%s:%s"):format(source.label, target.name, target.place, target.mapID, target.x, target.y, source.place or "", source.note or "",
+			source.event or "")
 	end
 	parts[#parts + 1] = ("%s:%d"):format(recipeInfo.requiredSkill or "", profession.skillLevel or 0)
 	return data, table.concat(parts, ",")

@@ -138,6 +138,7 @@ Build on a departure only once approved.
 - Show a specialization lock as the disabled line alone.
 - Show no cost. It changes with the player's reputation.
 - Say "Limited stock" on a gray line under a vendor whose stock is limited, from the player's own visit. Blizzard's strings have no word for it.
+- Name the event a vendor comes with on a gray line under it. Once the event is over, gray the vendor's line and say `ITEM_REQ_SKILL` ("Requires %s") with the event's name in red, as a requirement not met.
 
 ### Details
 
@@ -285,6 +286,23 @@ Build on a departure only once approved.
 - Ask it of vendors only. A creature an item summons can still drop a recipe.
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
+### Event vendors
+
+- Take a vendor who comes with a seasonal event for a source, named with the event.
+- Tell them by their goods. Wulmort Jinglepocket (13433) sold 2 items of the Holiday subclass and Macey (13434) 1, their like in Stormwind (13435, 13436) the same, and 13 all-year vendors none (Deck, 71619, 2026-12-28). The menu option's number tells a vendor, not an event: the two gave 96488 and 96889.
+- Take the event from the calendar. It gives nothing until `C_Calendar.OpenCalendar` asks for it, which shows no window, and then the event's ID in the same second.
+- Read it the frame after asking too. After a reload the client still has it and sends no answer (Deck, 71619, 2026-12-28).
+- Ask once a session, when a vendor of such goods sells a recipe or a source with an event is shown.
+- Count only the seed's `events`, the nine seasonal ones of the `Holidays` table. The Darkmoon Faire, battleground weeks and the fishing contest are filed as other kinds.
+- Save the event only when it is the one seasonal event on. With two on, nothing says which.
+- Take it off when the player meets the vendor with no seasonal event on or within seven days. An event's NPC (Mirvyna Jinglepocket, 14961) stood there two days before the calendar's date (Deck, 2026-12-13).
+- Conclude nothing from a calendar that has not answered, whose Holidays filter the player turned off, that keeps an entry back, or that holds no holiday at all. A battleground's holiday comes every week.
+- With the battlegrounds' holidays hidden an empty calendar can be whole, so show what is over, and take no event off.
+- Show a vendor as there, whatever the calendar says, once the player had its window open this session.
+- Give no Map Pin to a vendor whose event is over.
+- Keep the recipe's row as it is. The event does not stop a character learning it, and a copy can come from another player.
+- Name the event from the seed, in the client's language, else in English. The calendar named no event further off than the next month: a year read on 2026-12-28 held none from February on, not the Lunar Festival of 2027-02-02 (Deck, 71619). A friend told of a vendor in summer would have no name.
+
 ### The other faction's vendors
 
 - Count an NPC of the other faction as no source in the list, the chat counts and the ranks.
@@ -348,8 +366,12 @@ Each gap: what is missing, who meets it, and what would make it matter.
 - The next rank with no trainer record reads as in reach, white, though its skill may not be met: no client call gives the skill without a trainer open. Its level follows `C_Spell.GetSpellLevelLearned` when that is above 1 (`MakeRank`, `Ranks.lua`), so a level not met greys it. Every character meets it until a trainer offering the rank is visited, and it matters on a report of a white rank that cannot be learned.
 - A rank record already filed on a child line is not read until it is re-filed under the parent: beta builds before schema 26 filed a record whose spell is a child line's own seeded rank spell (the seed's lines 2851, 2933-2948, 2988) on that child line. It becomes real with a trainer that teaches a child line's own rank spell; none is seen in the saves measured. The call that gives a child line its parent answers away from the Professions window: `C_TradeSkillUI.GetProfessionInfoBySkillLineID(2946)` gave `parentProfessionID` 186 with the window closed (Deck, 78edde6, build 71346, 2026-12-09).
 - Where two rank spells share a line's step, the seed keeps the lower ID (`tools/seed.lua`, three steps on 71091): a trainer offering the higher one files it by the line and cap the client reads, guarded only by one cap holding one spell, and the row is named by the lower: a player at a trainer that teaches it meets it, and it matters once a trainer record names such a spell.
-- A vendor that a quest, an event or a placed object brings is not on the seed's `placed`: the client's tables name no such vendor. None is known, and it matters once one is seen with a recipe.
-- A holiday's vendor stays a source after the holiday: a player who follows its pin finds no one. Wulmort Jinglepocket (13433) and NPC 13435 sell four recipes during the Feast of Winter Veil, and no recipe item asks for a holiday (`ItemSparse`, 71619). It matters once the holiday ends.
+- A vendor that a quest or a placed object brings is not on the seed's `placed`: the client's tables name no such vendor. None is known, and it matters once one is seen with a recipe.
+- An event's vendor met only while two seasonal events are on is not named with either, so it stays a source all year. Love is in the Air falls whole within the Lunar Festival in 2027 (`Holidays`, 71619). No recipe is known from its vendors, and it matters once one is.
+- An event's vendor whose window the player had open before this version has no event until met again while the event is on.
+- An event taken off a vendor is not taken off at friends, as a text says only what is known. It ends when the friend meets the vendor.
+- A Map Pin already on screen when an event ends stays until the panel is next drawn.
+- The Darkmoon Faire's vendors are named with no event: whether they sell a recipe or goods of the Holiday subclass is not known.
 - The Ace3 copies' revision is not recorded: maintainers meet it, so record it at the next update.
 
 ## Not seen or measured
@@ -403,8 +425,9 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Loot and names
 
 - Open a repair bot's window, and read `player_controlled`, `minion` and `owner_state` on the `vendor` line, to see whether the client tells a vendor a player placed. The spawn time in its GUID does not: it read 58 days for one just met (Deck, 2026-12-27).
-- Open a holiday vendor's menu and window while the holiday runs. Read the option's number on the `gossip` line, `holiday_items` on the `vendor` line, and whether the `holidays` line finds the holiday before the calendar is asked for (`read=unasked`) or only after.
-- Read the `holiday` lines for the Darkmoon Faire's dates in this month and the next.
+- Look at an event's vendor's line in Map Pin's tooltip while the event is on, and again once it is over.
+- Open a vendor who sells recipes all year, and read `holiday_items` on the `vendor` line. Two such vendors read 0, and the Feast of Winter Veil's read 1 and 2 (Deck, 71619, 2026-12-28).
+- Open the Darkmoon Faire's vendors, and read the same.
 - Roll on a recipe in a group, in a dungeon and out, and read in `roll read` whether it records once, by instance or zone.
 - Win a recipe on a group roll and loot it: does it record once?
 - Watch another player loot a recipe, in a dungeon and out: does the `group loot` line name its `format`, or say `reason=format`?

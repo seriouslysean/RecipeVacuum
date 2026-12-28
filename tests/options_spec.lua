@@ -22,7 +22,7 @@ describe("options on the account", function()
 		-- The saved variables belong in the client's own global table, where the addon and the toolkit read them.
 		ClientG.RecipeVacuumDB, ClientG.RecipeVacuumCharDB = account, character
 		local ns = {}
-		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Settings.lua" }) do
+		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Events.lua", "Finds.lua", "Settings.lua" }) do
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 			if f:find("Work.lua", 1, true) then ns.toolkit.StartLog = function() end end -- it needs the whole client
 		end
