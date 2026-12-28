@@ -2045,6 +2045,44 @@ describe("simulation", function()
 				assert(said == row.said, ("%s: said %s"):format(row.case, tostring(said)))
 			end
 		end)
+		-- Fails if a player-placed vendor's recipes are saved or its spot noted (Deck, 2026-12-27, "Repair Bot", npc
+		-- 254695 held recipe item 21219), or if the skip hides a world vendor's find.
+		it("a player-placed vendor is saved as no source", function()
+			local run = bootRun()
+			run.options.alertLevel = run.ALERT.SOURCES
+			local visit
+			for _, f in ipairs(frames) do if f.events.MERCHANT_SHOW then visit = f end end
+			GetMerchantNumItems, GetMerchantItemID = function() return 1 end, function() return 21219 end
+			C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
+			target.npc, target.npcname = "Creature-0-1-0-1-254695-V", "Repair Bot"
+			local earlier = #messages
+			visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+			target.npc, target.npcname = nil, nil
+			assert(run.db.found.items[21219] == nil and run.db.npcs[254695] == nil, "a player-placed vendor was saved")
+			assert(#messages == earlier, "a player-placed vendor was announced")
+			GetMerchantItemID = function() return 2161 end
+			target.npc, target.npcname = "Creature-0-1-0-1-951-V", "Stephen Ryback"
+			visit.script(visit, "MERCHANT_SHOW"); visit.script(visit, "MERCHANT_CLOSED")
+			target.npc, target.npcname = nil, nil
+			assert(run.db.found.items[2161] and run.db.npcs[951], "a world vendor was not saved")
+		end)
+		-- Fails if a find of a player-placed vendor already saved shows in the list, the player's own or a friend's
+		-- (Deck, 2026-12-27, npc 254695), or if the list purges the save, or offers the NPC when no other source is.
+		it("a saved find of a player-placed vendor is no source", function()
+			local m = boot(nil)
+			m.options.sourceLevel = m.LEVEL.FRIENDS
+			m.seed = { taught = {}, tradable = { [21219] = 1 } }
+			m.ResetRecipeItems()
+			local held = { kind = "vendor", npc = 254695, seen = now }
+			m.db.recipeItems[98] = { 21219 }
+			m.db.found.recipes[98] = { Copy(held) }
+			m.db.found.items[21219] = { Copy(held) }
+			m.db.shared.items[21219] = { Copy(held) }
+			assert(m.GetSources({ recipeID = 98 }) == nil and #m.GetItemSources(21219) == 0, "a player-placed vendor is listed")
+			assert(m.db.found.recipes[98][1].npc == 254695 and m.db.shared.items[21219][1].npc == 254695, "the list purged the save")
+			m.db.npcs[254695] = { name = "Repair Bot", faction = "Horde", positions = {} }
+			assert(m.GetSources({ recipeID = 98 }) == nil, "a player-placed vendor is offered when no other source is")
+		end)
 		-- Fails if a class spell's book at a vendor, such as a warlock's grimoire, is taken for a recipe item, or a book that
 		-- teaches a craft is not.
 		it("a class spell's book is no recipe source, a craft's book is", function()
