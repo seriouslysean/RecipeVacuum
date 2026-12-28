@@ -445,7 +445,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Open a repair bot's window, and read `player_controlled`, `minion` and `owner_state` on the `vendor` line, to see whether the client tells a vendor a player placed. The spawn time in its GUID does not: it read 58 days for one just met (Deck, 2026-12-27).
 - Look at an event's vendor's line in Map Pin's tooltip while the event is on, and again once it is over.
 - Open a vendor who sells recipes all year, and read `holiday_items` on the `vendor` line. Two such vendors read 0, and the Feast of Winter Veil's read 1 and 2 (Deck, 71619, 2026-12-28).
-- Open the Darkmoon Faire's vendors, and read the same.
+- Open the Darkmoon Faire's vendors (2027-01-04 to 01-11, Elwynn Forest), and read `holiday_items` and `costs` on the same line. Gelvas Grimegate (14828) is said to sell item 22729 for currency 515, and nothing sold there is of the Holiday subclass.
 - Open a vendor with a known and an unknown recipe on one page, turn the page and come back, and see the check on the known one alone.
 - Learn a recipe with the vendor's window open, and see its check turn green.
 - Open a vendor with a rank book, and read `rank_books` on the `known recipes` line: what its tooltip and the profession's cap said. With the cap at 300, it shows whether the lower rank's book still says known.

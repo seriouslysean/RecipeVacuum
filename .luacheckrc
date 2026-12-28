@@ -16,7 +16,7 @@ read_globals = { "Mixin", "CreateFromMixins", "CreateAndInitFromMixin", "CreateU
 	"EventRegistry", "EventUtil", "FACTION_LABELS_FROM_STRING", "GameTooltip",
 	"GameTooltip_AddColoredDoubleLine", "GameTooltip_AddColoredLine", "GameTooltip_AddDisabledLine",
 	"GameTooltip_AddNormalLine", "GameTooltip_Hide", "GameTooltip_SetTitle", "GetBuildInfo", "GetLocale",
-	"GetLootRollItemLink", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo", "GetMerchantItemID", "MerchantFrame", "MERCHANT_ITEMS_PER_PAGE",
+	"GetLootRollItemLink", "GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo", "GetMerchantItemID", "GetMerchantItemCostInfo", "GetMerchantItemCostItem", "MerchantFrame", "MERCHANT_ITEMS_PER_PAGE",
 	"C_LootHistory", "GetCurrentGuildBankTab", "GetGuildBankItemLink", "GetMerchantFilter", "GetMerchantNumItems", "GetNumLootItems",
 	"GetNumQuestChoices", "GetNumQuestRewards", "GetNumTrainerServices", "GetQuestID",
 	"GetQuestItemInfo", "GetServerTime", "GetTime", "GetTrainerServiceCost",
