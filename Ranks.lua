@@ -75,6 +75,16 @@ function ns.SaveTrainerRank(npcID, rank)
 	ns.RanksChanged()
 end
 
+-- Files a rank book under its rank once its data names it, seen anywhere and used or not: its sources stay the finds' own
+-- (RankEntries). False for an item that is none.
+function ns.FileRankBook(itemID)
+	local rank = ns.BookRank(itemID)
+	if not rank then return false end
+	RankSources(rank.line, ns.BandCap(rank.band)).items[itemID] = GetServerTime()
+	ns.RanksChanged()
+	return true
+end
+
 -- True when the trainer's step is a rank, kept as a source of it; false and true while its tooltip has no spell yet.
 function ns.NoteTrainerRank(npcID)
 	local rank, unanswered = ns.ReadTrainerRank(GetTrainerServiceStepIndex())

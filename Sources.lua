@@ -747,7 +747,7 @@ function ns.LinkPending(yield)
 			db.pendingItems[itemID] = nil
 		elseif item and awaitedItems[itemID] and GetTime() - awaitedItems[itemID] < LOAD_TIMEOUT then
 			complete = false
-		elseif item and not item.none and (linkAttempts[itemID] or 0) < ns.MAX_ITEM_ATTEMPTS then
+		elseif item and item.rank == nil and (linkAttempts[itemID] or 0) < ns.MAX_ITEM_ATTEMPTS then
 			awaitedItems[itemID] = nil
 			-- One item's tooltip cannot be split, so the read yields between items.
 			local started = debugprofilestop()
@@ -768,7 +768,8 @@ function ns.LinkPending(yield)
 				end
 				db.pendingItems[itemID] = nil
 			else
-				item.none = true -- teaches nothing; not asked again
+				-- Teaches no recipe; not asked again. An older save kept no rank with it, so it is asked once more.
+				item.none, item.rank = true, ns.FileRankBook(itemID)
 			end
 		end
 		if yield then yield() end

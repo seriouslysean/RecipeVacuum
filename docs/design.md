@@ -207,7 +207,10 @@ Build on a departure only once approved.
 
 ### Ranks
 
-- Record each rank's sources (trainers, book use, quest turn-ins).
+- Record each rank's sources (trainers, rank books, quest turn-ins).
+- File a rank book under its rank once its data names it (`ns.FileRankBook`), by the answer the vendor check uses (`ns.BookRank`), wherever it was seen and used or not. The band's cap keys it, as a trainer's rank.
+- Read a book's sources from the item's own finds (`ns.GetItemSources`), by a recipe's rules for Self Found, Friends and faction. One only heard of, or bought at an auction house, adds none.
+- Ask once more about an item an older save holds as teaching nothing: a rank book seen before this is filed too, with no schema step. The three books were the only such items in a save with 455 recipe items (Deck, 2026-12-28).
 - File a trainer's rank by its spell where the seed names it (`ns.SeededRank`, the seed's `rankSpell`): on the seed's line, at the cap its band is learned from (`ns.BandCap`). File a child line's rank under its parent (`ns.EffectiveLine`, `C_TradeSkillUI.GetProfessionInfoBySkillLineID`), the line the window and the list read (`Professions.GetEffectiveSkillLineID`, `Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1678-1681`; `ns.RankLine`): the seed's lines 2851, 2933-2948 and 2988 hold rank spells of their own, and 2946 is Mining's child, given with parent 186 (71091). The crafting page shows the parent's ID (171 for Alchemy in the layout records), and every trainer record in the saves names a classic rank spell of a parent line, none a child line's. The client gave Journeyman Mining's line as child line 2946 with no parent, whose cap the caps lack, and it was filed at `ranks[2946][0]` (a saved account); a purchase restarts the scan on the next rank, which the caps may not have risen for. A spell the seed does not name is filed on the client's line at the cap read, and not where that cap already holds another spell: one cap learns one rank.
 - Record a trainer's already-known step only where the seed names its spell. A trainer shows that step when the character has outgrown it, and it is the whole list of one whose only rank is known (Shadowglen's trainers, 1.60.1.71427). Read it in the learned read, while learned services show. The caps are past it, so an unnamed one has no band.
 - Credit no cap rise of a line the last caps lacked: its cap before is not known. A save held Mining's first rank credited to an unrelated quest at cap 0.
@@ -431,6 +434,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Pick a recipe sold for a reputation the character lacks: do the details say the faction and standing in red, and does the row go when Unavailable is unticked?
 - On a specialized character, see whether its own specialization's requirement lines come back met, in white (71037).
 - Open a profession another player links: does the `shown profession` line's `learned` count match what that player knows?
+- Open a profession below its Expert rank whose book the save holds a vendor of, such as Expert Cookbook's: does the Expert row show the vendor's mark, and do its details and Map Pin show the vendor and its place?
 - Use a rank book, to see whether the cap rises within 5 s and the rank is recorded.
 - Visit a trainer the character has outgrown, and note which rank it records.
 - At a profession trainer, buy the next rank and stay: does the rank after it show under its own band, its trainer's skill and level with it, and the bought one stay under its band?

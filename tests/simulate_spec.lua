@@ -127,6 +127,7 @@ describe("simulation", function()
 		    return id, nil, nil, nil, nil, nonRecipes[id] and 7 or 9, books[id] and 0 or TAILORING_PATTERN end,
 		  GetItemIDByGUID = function(guid) return guid == "Item-1-0-ABC" and 10456 or nil end,
 		  GetItemNameByID = function(id) return itemNames[id] end,
+		  GetItemSpell = function() return "Learning", 402265 end,
 		  RequestLoadItemDataByID = function() end }
 		tooltipPostCalls = {}
 		-- Every post call of a kind runs, in the order registered, as the game runs them.
@@ -203,7 +204,7 @@ describe("simulation", function()
 		-- reads it. BETA and WORKING stay the build's own, so work done only for a line runs as it does there.
 		function load(file, ns)
 			if file == "Core.lua" and not ns.seed then
-				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, placed = { [254695] = 1 },
+				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, rankTeach = {}, placed = { [254695] = 1 },
 					events = { [141] = { enUS = "Feast of Winter Veil", deDE = "Winterhauchfest" }, [327] = { enUS = "Lunar Festival" }, [335] = { enUS = "Love is in the Air" } } }
 			end
 			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
@@ -2997,6 +2998,7 @@ describe("simulation", function()
 	local RED_LINEN_BAG = 501
 	local cached = {}
 	it("link waits while an item's data loads", function()
+		load("Ranks.lua", b) -- an item that teaches no recipe may be a rank book
 		C_Item.IsItemDataCachedByID = function(id) return cached[id] == true end
 		Enum.TooltipDataLineType.ItemSpellTriggerLearn = 38
 		local teaches = { [2000] = RED_LINEN_BAG }
@@ -3031,7 +3033,11 @@ describe("simulation", function()
 			"link made from the recipe ID in the item's tooltip")
 	end)
 	it("an item that teaches nothing stays unlinked and is not asked again", function()
-		assert(b.db.itemRecipe[1000] == nil and b.db.pendingItems[1000].none == true,
+		local read, reads = C_TooltipInfo.GetItemByID, 0
+		C_TooltipInfo.GetItemByID = function(id) reads = reads + 1 return read(id) end
+		b.LinkPending()
+		C_TooltipInfo.GetItemByID = read
+		assert(b.db.itemRecipe[1000] == nil and b.db.pendingItems[1000].none == true and reads == 0,
 			"an item that teaches nothing stays unlinked and is not asked again")
 	end)
 	-- An item that never answers is asked three times at most, then stops blocking.
@@ -7519,6 +7525,37 @@ describe("simulation", function()
 				assert(Marks(RankRow(2)) == "", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
 				pns.db.npcs[TRAINER].faction = nil
 				Records(nil)
+			end)
+			-- Fails if a rank book seen at a vendor marks its rank only once it is used, before its data loads or not at all; or if one an
+			-- older save holds as teaching nothing never does.
+			it("a rank book seen at a vendor is its rank's source, unused", function()
+				local item = { spell = C_Item.GetItemSpell, cached = C_Item.IsItemDataCachedByID, request = C_Item.RequestLoadItemDataByID }
+				local loadedBook, tips = false, C_TooltipInfo.GetItemByID
+				C_Item.IsItemDataCachedByID = function() return loadedBook end
+				C_Item.RequestLoadItemDataByID = function() end
+				C_Item.GetItemSpell = function(id) if id == BOOK and loadedBook then return "Expert Blacksmith", 2552 end end
+				C_TooltipInfo.GetItemByID = function() return { lines = { { type = 22, leftText = "Expert" } } } end
+				pns.seed.rankTeach = { [2552] = 3538 }
+				Cap(75)
+				local got = {}
+				for index, held in ipairs({ {}, { none = true } }) do
+					loadedBook = false
+					pns.db.pendingItems[BOOK] = held
+					Records(nil)
+					Reread()
+					local waiting = Marks(RankRow(3))
+					loadedBook = true
+					for _, frame in ipairs(pns.frames) do
+						if frame.events.ITEM_DATA_LOAD_RESULT then frame.script(frame, "ITEM_DATA_LOAD_RESULT", BOOK, true) end
+					end
+					Flush()
+					got[index] = ("%s then %s and %s"):format(waiting, Marks(RankRow(3)), Marks(RankRow(2)))
+				end
+				C_Item.GetItemSpell, C_Item.IsItemDataCachedByID, C_Item.RequestLoadItemDataByID, C_TooltipInfo.GetItemByID = item.spell, item.cached, item.request, tips
+				pns.db.pendingItems[BOOK], pns.seed.rankTeach = nil, {}
+				Records(nil)
+				assert(got[1] == " then vendor and ", "a new book: " .. got[1])
+				assert(got[2] == " then vendor and ", "an older save's book: " .. got[2])
 			end)
 			-- Fails if a rank's name stays on the band's title once its spell loads, or, with no rank in the spell's data, reads as the bare
 			-- profession name on every band.

@@ -37,7 +37,7 @@ local defaults = {
 	-- Links made in play, only for recipe items the seed does not have:
 	itemRecipe = {},       -- [recipe itemID] = recipeID
 	recipeItems = {},      -- [recipeID] = { recipe itemIDs }
-	pendingItems = {},     -- [recipe itemID] = {} until its data loads and names the recipe it teaches
+	pendingItems = {},     -- [recipe itemID] = {} until its data loads and names the recipe it teaches; { none, rank } if it teaches none
 	-- Read from each trainer service's tooltip once: [service name][skill it requires, else 0] = spellID
 	trainerSpells = {},
 	-- Trainers whose whole list was read, learned services too: [npcID] = true
