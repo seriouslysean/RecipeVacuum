@@ -403,6 +403,8 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 ### Loot and names
 
 - Open a repair bot's window, and read `player_controlled`, `minion` and `owner_state` on the `vendor` line, to see whether the client tells a vendor a player placed. The spawn time in its GUID does not: it read 58 days for one just met (Deck, 2026-12-27).
+- Open a holiday vendor's menu and window while the holiday runs. Read the option's number on the `gossip` line, `holiday_items` on the `vendor` line, and whether the `holidays` line finds the holiday before the calendar is asked for (`read=unasked`) or only after.
+- Read the `holiday` lines for the Darkmoon Faire's dates in this month and the next.
 - Roll on a recipe in a group, in a dungeon and out, and read in `roll read` whether it records once, by instance or zone.
 - Win a recipe on a group roll and loot it: does it record once?
 - Watch another player loot a recipe, in a dungeon and out: does the `group loot` line name its `format`, or say `reason=format`?
