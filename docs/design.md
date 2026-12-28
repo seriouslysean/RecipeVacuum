@@ -275,6 +275,7 @@ Build on a departure only once approved.
 - Show a place or faction only a friend read only while friends' finds show.
 - Take no class spell's book for a recipe item. Grimoires, tomes and codices share the recipe item class. 38 of a demon trainer's grimoires were saved and told as sources (Deck, 71619, 2026-12-25).
 - Tell them by the item's subclass, Book, and by the seed. Of 900 books, 11 teach a spell that asks for a skill, and only those can teach a craft, such as "Blueprint: Rock Garden" (`Item` and `ItemSparse`, 71619). Every rank book is filed under its profession.
+- Take no player-placed NPC for a world vendor. The client opens a merchant window at one, as at any vendor. Record no find of it and note no spot for it. Leave a find already saved out of the list, and keep the save. "Repair Bot" (npc 254695, Stranglethorn Vale) held recipe item 21219 and stood as a source (Deck, 2026-12-27).
 - Whisper only an online friend, on Battle.net one in this game, realm and faction.
 
 ### The other faction's vendors

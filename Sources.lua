@@ -69,6 +69,15 @@ function ns.SourceNPC(observation)
 	return observation.npc or observation.finisher
 end
 
+-- A player-placed NPC is no world vendor, though the client opens a merchant window at one.
+-- Record nothing of it and show no find of it (docs/design.md, "Sources").
+-- The list leaves it out and the save keeps it. Add an ID here to exclude the NPC.
+ns.PlayerPlacedNPCs = { [254695] = true }
+
+function ns.IsPlayerPlacedNPC(npcID)
+	return npcID ~= nil and ns.PlayerPlacedNPCs[npcID] == true
+end
+
 -- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
 -- Their vendor alone is shown when nothing else is (OtherFactionVendors).
 function ns.IsOtherFactionNPC(observation)
@@ -301,7 +310,7 @@ end
 
 -- Whether the list shows this source to the player; an entry is traced by these alone (ns.Traces).
 local function Listed(observation)
-	return not ns.IsOtherFactionNPC(observation)
+	return not ns.IsOtherFactionNPC(observation) and not ns.IsPlayerPlacedNPC(ns.SourceNPC(observation))
 end
 
 local function AppendLayer(list, layer, recipeID, itemIDs)
@@ -427,7 +436,7 @@ local function OtherFactionVendors(list, layer, itemIDs)
 	if not layer then return end
 	for _, itemID in ipairs(itemIDs or {}) do
 		for _, observation in ipairs(ns.seed.tradable[itemID] and layer.items[itemID] or {}) do
-			if observation.kind == "vendor" and ns.IsOtherFactionNPC(observation) then AppendOnce(list, observation) end
+			if observation.kind == "vendor" and ns.IsOtherFactionNPC(observation) and not ns.IsPlayerPlacedNPC(observation.npc) then AppendOnce(list, observation) end
 		end
 	end
 end
