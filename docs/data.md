@@ -5,7 +5,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
-- Options: `RecipeVacuumDB`, for the whole account: `sourceLevel`, `selfFound`, `alertLevel`, `openMap`.
+- Options: `RecipeVacuumDB`, for the whole account: `sourceLevel`, `selfFound`, `alertLevel`, `openMap`, `markKnown`.
   - A character with "Character Specific Settings" on (`characterSettings`) keeps its own in `RecipeVacuumCharDB.settings`.
   - Read and write them through `ns.options`, which goes to the set in use, never through `ns.db`.
 - Panel state: `RecipeVacuumCharDB`, per character (`ns.character`): `panelClosed`, `listFilters`.

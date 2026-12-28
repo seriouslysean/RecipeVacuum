@@ -303,6 +303,15 @@ Build on a departure only once approved.
 - Keep the recipe's row as it is. The event does not stop a character learning it, and a copy can come from another player.
 - Name the event from the seed, in the client's language, else in English. The calendar named no event further off than the next month: a year read on 2026-12-28 held none from February on, not the Lunar Festival of 2027-02-02 (Deck, 71619). A friend told of a vendor in summer would have no name.
 
+### Known recipes at a vendor
+
+- Put a check on each recipe this character knows in a vendor's list. Hide, gray, move and block nothing (toolkit decision 0151).
+- Ask the game: a recipe is known when its tooltip at the vendor has a usage requirement of the type `NotAlreadyKnown`. Keep no list of items.
+- Leave out pets, mounts and class spell books: `ns.IsRecipeItem` turns them away.
+- Read each recipe once a visit. A tooltip took 0.4 to 1.3 ms to read, and Blizzard redrew the window 26 times in a visit of 38 seconds (Deck, 2026-12-26 and 2026-12-27, build 71619).
+- Read the page again when a recipe is learned with the window open, and mark an item that loads late as Blizzard draws its border.
+- Mark nothing on Buyback.
+
 ### The other faction's vendors
 
 - Count an NPC of the other faction as no source in the list, the chat counts and the ranks.
@@ -428,6 +437,8 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Look at an event's vendor's line in Map Pin's tooltip while the event is on, and again once it is over.
 - Open a vendor who sells recipes all year, and read `holiday_items` on the `vendor` line. Two such vendors read 0, and the Feast of Winter Veil's read 1 and 2 (Deck, 71619, 2026-12-28).
 - Open the Darkmoon Faire's vendors, and read the same.
+- Open a vendor with a known and an unknown recipe on one page, turn the page and come back, and see the check on the known one alone.
+- Learn a recipe with the vendor's window open, and see its check appear.
 - Roll on a recipe in a group, in a dungeon and out, and read in `roll read` whether it records once, by instance or zone.
 - Win a recipe on a group roll and loot it: does it record once?
 - Watch another player loot a recipe, in a dungeon and out: does the `group loot` line name its `format`, or say `reason=format`?

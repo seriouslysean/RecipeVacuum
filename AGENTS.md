@@ -90,6 +90,7 @@ The short form of the shared standards, as they apply here.
 | `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`); whether a recipe item's reputation is met (`ns.ReputationMet`) |
 | `Events.lua` | The seasonal event a vendor comes with: which one and whether it is over, from the calendar, and its name (`ns.SourceEvent`) |
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
+| `Known.lua` | The check on the recipes this character knows in a vendor's list |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
 | `Finds.lua` | What the toolkit's share sends and reads: an own find as text, a friend's text checked and added to the shared layer; the export; and the count of sources new to the player, said at the next transition |
 | `Unlearned.lua` | Which recipes the character hasn't learned, and those it has while Already Known is ticked (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`, the rank line, its cap and its spells: `ns.RankLine`, `ns.RankCap`, `ns.RankSpells`); no UI |

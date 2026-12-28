@@ -28,6 +28,7 @@ Ever spot a recipe you couldn't use, then forget who had it? Recipe Vacuum sipho
 - Lists the recipes you come across but haven't learned
 - Shows who sells, teaches or drops them, and can mark the place on your map
 - Filters by what you can learn and where it comes from
+- Marks the recipes you already know at a vendor
 - Shows the next profession rank and where to learn it
 - Shares finds with friends
 - Works with a controller
@@ -42,6 +43,8 @@ You'll find these under AddOns, in Jig Boltgrip's Toolkit.
 
 - **Friends** includes recipes your friends, guild and group have found
 - **Self Found** only includes recipes your characters have found
+
+**Mark Known Recipes** puts a check on recipes you already know at a vendor.
 
 ## Install
 

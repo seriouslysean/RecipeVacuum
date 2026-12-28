@@ -83,6 +83,9 @@ L["Your finds and their locations are shared with party, guild and friends."] = 
 L["Personal Finds"] = true
 L["Track Personal Finds"] = true
 L["Remember the trainers, vendors, quests and loot you see across your account."] = true
+L["Vendors"] = true
+L["Mark Known Recipes"] = true
+L["Display a check on recipes you already know when you visit a vendor."] = true
 
 -- Commands (Settings.lua)
 L["Copy every recipe source you have found"] = true
