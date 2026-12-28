@@ -48,7 +48,8 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ### NPCs and objects
 
 - Store each once: `npcs[npcID]` and `objects[objectID]` hold `name` and `positions[mapID] = { x, y, seen }`, and an NPC also its `faction`.
-- `unverified` on a position and `factionUnverified` on an NPC mark what another player gave.
+- An NPC's `event` is the ID of the seasonal event a vendor comes with (docs/design.md, "Event vendors"), or `false` once met with none on or near. Unset is not known.
+- `unverified` on a position, and `factionUnverified` and `eventUnverified` on an NPC, mark what another player gave.
 - Show what is unverified and never send it.
 - A reading here replaces it and clears the mark. What a friend says later replaces it and keeps the mark.
 - Drop it at logout (`ns.DropTold`), with each NPC and object that only friends told of. One stays when an own find or rank names it, or when it has a name.
@@ -109,6 +110,11 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 - Keep nothing else: not who, not which channel, not when.
 - A nearer level, the lower number, replaces a farther one.
 - `met` is local: never sent.
+
+## Event names
+
+- `eventNames[event ID]` holds a seasonal event's `name` as the calendar gave it, with the `locale` it was read in.
+- Read it again in another language. Local, never sent.
 
 ## Characters
 
@@ -173,7 +179,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 | map | Where the NPC stands, or where the drop was. Never for `f` and `z`, whose ID it is |
 | place | `x * 1001 + y`, both in thousandths of the map |
 | side | `a`, `h` or `n`, the NPC's own faction as the finder read it. Else `A` or `H`, the finder's |
-| more | A quest's giver, `e`'s finisher, or a drop's subzone area |
+| more | A quest's giver, `e`'s finisher, a drop's subzone area, or the event a vendor comes with |
 | dungeon | The instance a drop was in. Never for `i`, whose ID it is |
 
 - `e` comes back as `finisher`, with no `npc` and no `map`: the finisher's place is not where the quest is given.
@@ -186,13 +192,14 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
   - a trainer's skill
   - a quest's giver, or its finisher while no giver is known
   - a drop's map, place, area or dungeon
-  - the first place read of its NPC on a map, or a new faction read of it
+  - the first place read of its NPC on a map, or a new faction or event read of it
 - Send nothing for a new time, or for anything gathered.
 
 ### Reading a friend's text
 
 - Never run a text as code.
 - Check every field before use. A source with a bad, missing or extra field is refused whole.
+- Refuse a vendor's event that is not on the seed's `events`. Beta 11 and older refuse any event, and read the saved text again once updated.
 - Refuse a map this client does not have, and a place off the map or with no map.
 - Refuse a recipe or item the client does not know as one. Refuse it alone, and take the rest of its source.
 - Take a trainer's recipe from a saved text at login without that check: the client may not know every recipe yet, and one it never knows is never listed.

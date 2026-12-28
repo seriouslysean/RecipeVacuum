@@ -5,7 +5,7 @@ local Base36, FromBase36 = ns.toolkit.Base36, ns.toolkit.FromBase36
 
 -- What Recipe Vacuum's finds say to friends and what it makes of theirs (docs/data.md, "Sharing"). The toolkit keeps the
 -- numbers, the messages and the friends' texts. A source is one text and each recipe from it another:
---   <kind><id>.<map>.<place>.<side>.<a quest's NPC, or a drop's area>.<dungeon> : <recipe or recipe item>[.<skill>]
+--   <kind><id>.<map>.<place>.<side>.<a quest's NPC, a drop's area or a vendor's event>.<dungeon> : <recipe or recipe item>[.<skill>]
 -- with the empty fields at its end left out, and every number in base 36.
 
 -- A letter's kind and the field its ID goes to. A drop's says what dropped it, the first of DROPS it has. "e" is a quest known
@@ -66,6 +66,7 @@ local function Write(observation, id)
 		mapID, position = ns.NewestPosition(npc.positions, true)
 		if letter == "q" then mapID = mapID or observation.map end
 		if observation.quest then more = npcID end
+		if letter == "v" and not npc.eventUnverified then more = npc.event end
 	end
 	local side = not npc.factionUnverified and SideLetter(NPC_SIDES, npc.faction) or SideLetter(FINDER_SIDES, observation.faction)
 	local source = table.concat({ letter .. Base36(from), Text(mapID), Text(PackPlace(position)), side or "", Text(more),
@@ -100,8 +101,8 @@ local function Field(text)
 	return number and number > 0 and number or false
 end
 
--- A source's text as an observation, then its NPC, as { id, map, x, y, faction }. nil for a text with a field missing, bad or
--- out of place: nothing of it is taken.
+-- A source's text as an observation, then its NPC, as { id, map, x, y, faction, event }. nil for a text with a field missing, bad or
+-- out of place, or an event this client does not know: nothing of it is taken.
 local function ReadSource(source)
 	local first, map, place, side, more, instance, extra = strsplit(".", source)
 	local letter, id = first:sub(1, 1), Field(first:sub(2))
@@ -112,7 +113,8 @@ local function ReadSource(source)
 	local npcSide, finderSide = NPC_SIDES[side], FINDER_SIDES[side]
 	if side and not (npcSide or finderSide) then return nil end
 	local isDrop, isQuest = kind == "drop", kind == "quest"
-	if more and not (isDrop or isQuest) or instance and (not isDrop or letter == "i") or letter == "e" and not more then return nil end
+	local event = kind == "vendor" and more or nil
+	if event and not ns.seed.events[event] or more and not (isDrop or isQuest or event) or instance and (not isDrop or letter == "i") or letter == "e" and not more then return nil end
 	if field == "fishing" or field == "zone" then
 		if map then return nil end
 		map = id
@@ -132,7 +134,7 @@ local function ReadSource(source)
 		observation.finisher = more
 	end
 	local npcID = isQuest and more or observation.npc
-	return observation, npcID and { id = npcID, map = map, x = x, y = y, faction = npcSide }
+	return observation, npcID and { id = npcID, map = map, x = x, y = y, faction = npcSide, event = event }
 end
 
 -- The client gives no line for a recipe only the other faction's races can learn, but still its reagents, and none for a
@@ -157,7 +159,8 @@ local reads = 0 -- a friend's text holds no time: the later read is the newer
 local function NoteTold(npc)
 	reads = reads + 1
 	local placed = ns.NoteNPC(ns.db.npcs, npc.id, nil, npc.map, npc.x, npc.y, reads, true)
-	return ns.NoteNPCFaction(npc.id, npc.faction, true) or placed
+	local dated = ns.NoteNPCEvent(npc.id, npc.event, true)
+	return ns.NoteNPCFaction(npc.id, npc.faction, true) or placed or dated
 end
 
 -- held with what added says, itself when added says nothing else. What added leaves out is kept: friends differ in what they
@@ -280,6 +283,7 @@ local function ExportRow(observation, id, ref)
 		f = observation.faction, s = observation.seen, b = gathered.build, v = gathered.version,
 		sk = observation.skill, c = gathered.cost, p = gathered.price, l = observation.limited,
 		ch = gathered.choice, fn = observation.finisher,
+		ev = not named.eventUnverified and named.event or nil,
 		a = observation.area, di = observation.instance, cn = gathered.count,
 		wc = gathered.finderClass, wr = gathered.finderRace, wl = gathered.finderLevel,
 	}

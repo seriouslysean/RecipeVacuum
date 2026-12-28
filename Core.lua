@@ -44,6 +44,8 @@ local defaults = {
 	learnedReads = {},
 	-- Auctioneers this player opened: [npcID] = { faction = the game's reading or false, map, x, y, area, seen }
 	auctioneers = {},
+	-- Seasonal events' names as the calendar gave them: [event ID] = { name, locale }
+	eventNames = {},
 -- recipeFacts: per-build facts from recipe tooltips, read again on a new game build.
 }
 
@@ -175,6 +177,7 @@ function ns.DropTold(db)
 				if position.unverified then entry.positions[mapID] = nil end
 			end
 			if entry.factionUnverified then entry.faction, entry.factionUnverified = nil, nil end
+			if entry.eventUnverified then entry.event, entry.eventUnverified = nil, nil end
 			if not (own[id] or entry.name) then entries[id] = nil end
 		end
 	end

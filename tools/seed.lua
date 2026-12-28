@@ -205,6 +205,21 @@ do
 	rankNote = ("Game build %d: %d rank spells (Effect %d), %d steps with two spells took the lower ID."):format(build, steps, SKILL_STEP_EFFECT, ties)
 end
 
+-- The seasonal events a vendor can come with: Holidays rows of the calendar's seasonal filter type that have a name and that the
+-- calendar shows. Flag 2 hides a row (Enum.HolidayFlags.DontShowInCalendar).
+local SEASONAL_FILTER = 3
+local events, eventsNote = {}
+do
+	EachRow("Holidays", { "ID", "HolidayNameID", "CalendarFilterType", "Flags" }, function(Column)
+		if Column("CalendarFilterType") == SEASONAL_FILTER and Column("HolidayNameID") > 0 and Column("Flags") % 4 < 2 then
+			events[Column("ID")] = 1
+		end
+	end)
+	local eventCount = 0
+	for _ in pairs(events) do eventCount = eventCount + 1 end
+	eventsNote = ("Game build %d: %d seasonal events the calendar names."):format(build, eventCount)
+end
+
 -- Compare the table with the seed on disk.
 local function Differences(name, fresh, old)
 	local added, problems = 0, {}
@@ -234,6 +249,8 @@ print(("tradable: %d items, %d added, %d removed or changed"):format(Count(trada
 print(("taught: %d pairs, %d added, %d removed or changed"):format(Count(taught), taughtAdded, #taughtProblems))
 local placedAdded, placedProblems = Differences("placed creature", placed, current.placed or {})
 print(("placed: %d creatures, %d added, %d removed or changed"):format(Count(placed), placedAdded, #placedProblems))
+local eventsAdded, eventsProblems = Differences("seasonal event", events, current.events or {})
+print(("events: %d events, %d added, %d removed or changed"):format(Count(events), eventsAdded, #eventsProblems))
 local currentFlat = {}
 for line, bySteps in pairs(current.rankSpell or {}) do
 	for step, spellID in pairs(bySteps) do currentFlat[line * 100 + step] = spellID end
@@ -241,13 +258,14 @@ end
 local rankAdded, rankProblems = Differences("rank spell of skill line * 100 + step", rankSpellFlat, currentFlat)
 print(("rankSpell: %d pairs, %d added, %d removed or changed"):format(Count(rankSpellFlat), rankAdded, #rankProblems))
 print(("learnSkill: %d pairs, %d added, %d removed or changed"):format(Count(learnSkill), skillAdded, #skillProblems))
-if #taughtProblems + #skillProblems + #rankProblems + #tradableProblems + #reputationProblems + #placedProblems > 0 and not accept then
+if #taughtProblems + #skillProblems + #rankProblems + #tradableProblems + #reputationProblems + #placedProblems + #eventsProblems > 0 and not accept then
 	for _, line in ipairs(taughtProblems) do print(line) end
 	for _, line in ipairs(skillProblems) do print(line) end
 	for _, line in ipairs(rankProblems) do print(line) end
 	for _, line in ipairs(tradableProblems) do print(line) end
 	for _, line in ipairs(reputationProblems) do print(line) end
 	for _, line in ipairs(placedProblems) do print(line) end
+	for _, line in ipairs(eventsProblems) do print(line) end
 	print("nothing written: check these against the game, then run again with --accept")
 	os.exit(1)
 end
@@ -277,6 +295,7 @@ local lines = {
 	"-- tradable: " .. tradableNote,
 	"-- reputation: " .. reputationNote,
 	"-- placed: " .. placedNote,
+	"-- events: " .. eventsNote,
 	("ns.seed = { build = %d, taughtNote = %q, learnNote = %q, rankNote = %q,"):format(build, taughtNote, learnNote, rankNote),
 	"\ttaught = {",
 }
@@ -293,6 +312,9 @@ Rows(lines, reputation)
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "\tplaced = {"
 Rows(lines, placed)
+lines[#lines + 1] = "\t},"
+lines[#lines + 1] = "\tevents = {"
+Rows(lines, events)
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "\trankSpell = {"
 local seedLines = {}

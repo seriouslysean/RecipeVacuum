@@ -26,6 +26,7 @@ Data\Seed.lua
 Core.lua
 Voice.lua
 Sources.lua
+Events.lua
 Finds.lua
 Settings.lua
 Record.lua

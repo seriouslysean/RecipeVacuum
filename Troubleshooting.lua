@@ -495,10 +495,8 @@ handlers.MERCHANT_SHOW = function()
 	local recipes, holidayItems, byClass, classes = 0, 0, {}, {}
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
-		local class, subclass = "none", nil
-		if itemID then class, subclass = select(6, C_Item.GetItemInfoInstant(itemID)) end
-		class = class or "none"
-		if class == Enum.ItemClass.Miscellaneous and subclass == Enum.ItemMiscellaneousSubclass.Holiday then holidayItems = holidayItems + 1 end
+		local class = itemID and select(6, C_Item.GetItemInfoInstant(itemID)) or "none"
+		if itemID and ns.IsHolidayItem(itemID) then holidayItems = holidayItems + 1 end
 		if not byClass[class] then classes[#classes + 1] = class end
 		byClass[class] = (byClass[class] or 0) + 1
 		if IsRecipeItem(itemID) then recipes = recipes + 1 end

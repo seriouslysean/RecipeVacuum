@@ -49,6 +49,17 @@ local function CurrentNPC()
 		name = Visible(UnitName("npc")), mapID = mapID, x = x, y = y, npcFaction = Visible((UnitFactionGroup("npc"))) }
 end
 
+-- Sends the finds that name an NPC again, once something friends are told of it changed. A drop goes out with its own place.
+function ns.MarkNPC(npcID)
+	for ref, bucket in pairs({ recipe = ns.db.found.recipes, item = ns.db.found.items }) do
+		for id, observations in pairs(bucket) do
+			for _, observation in ipairs(observations) do
+				if ns.SourceNPC(observation) == npcID and observation.kind ~= "drop" then ns.MarkFind(observation, ref, id) end
+			end
+		end
+	end
+end
+
 -- Runs before the visit's first recipe is saved, new or not, so a known trainer still refreshes its position and a scan
 -- cut short keeps whose recipes it read. A place or faction first read here goes out again with the finds that name the
 -- NPC, which friends hold without it. Returns whether either was news.
@@ -56,14 +67,7 @@ function ns.NoteVisit(npc)
 	local placed = ns.NoteNPC(ns.db.npcs, npc.npcID, npc.name, npc.mapID, npc.x, npc.y, npc.seen)
 	local sided = ns.NoteNPCFaction(npc.npcID, npc.npcFaction)
 	if not (placed or sided) then return false end
-	for ref, bucket in pairs({ recipe = ns.db.found.recipes, item = ns.db.found.items }) do
-		for id, observations in pairs(bucket) do
-			for _, observation in ipairs(observations) do
-				-- A drop goes out with its own place.
-				if ns.SourceNPC(observation) == npc.npcID and observation.kind ~= "drop" then ns.MarkFind(observation, ref, id) end
-			end
-		end
-	end
+	ns.MarkNPC(npc.npcID)
 	return true
 end
 
@@ -777,12 +781,13 @@ local function RecordVendor()
 		return 0
 	end
 	local count, recipes = 0, 0
-	local changed = false
+	local changed, sellsHolidayItems = false, false
 	local items = GetMerchantNumItems()
 	local whole = items > 0
 	for index = 1, items do
 		local itemID = GetMerchantItemID(index)
 		if not itemID then whole = false end
+		if itemID and ns.IsHolidayItem(itemID) then sellsHolidayItems = true end
 		if IsRecipeItem(itemID) then
 			local info = C_MerchantFrame.GetItemInfo(index)
 			if not info then
@@ -800,6 +805,7 @@ local function RecordVendor()
 			end
 		end
 	end
+	if recipes > 0 then changed = ns.NoteEventVisit(npc.npcID, sellsHolidayItems) or changed end
 	if whole and ns.GatherRead and ns.db.npcs[npc.npcID] then ns.GatherRead(npc) end
 	return count, npc, items > 0, changed
 end

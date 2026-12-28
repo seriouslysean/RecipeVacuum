@@ -27,7 +27,7 @@ describe("upgrade of an old save", function()
 	local function Login()
 		loaded, said = {}, {}
 		local ns = { InitSettings = function() end }
-		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", WORKING and "Gather.lua" or nil }) do
+		for _, f in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Data/Seed.lua", "Core.lua", "Voice.lua", "Sources.lua", "Events.lua", "Finds.lua", WORKING and "Gather.lua" or nil }) do
 			assert(loadfile(repo .. "/" .. f))("RecipeVacuum", ns)
 			if f:find("Work.lua", 1, true) then ns.toolkit.StartLog = function() end end -- it needs the whole client
 		end

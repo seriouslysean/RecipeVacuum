@@ -868,8 +868,26 @@ end
 
 -- Every source line: key and value on the left, a place or faction on the right, both in white
 -- (docs/design.md, "Tooltips"). No marks: Blizzard's tooltips put none in such lines.
-function ns.AddSourceLine(tooltip, left, note)
-	GameTooltip_AddColoredDoubleLine(tooltip, left, note or "", HIGHLIGHT_FONT_COLOR, HIGHLIGHT_FONT_COLOR, false)
+function ns.AddSourceLine(tooltip, left, place, over)
+	local color = over and DISABLED_FONT_COLOR or HIGHLIGHT_FONT_COLOR
+	GameTooltip_AddColoredDoubleLine(tooltip, over and ns.PlainText(left) or left, place or "", color, color, false)
+end
+
+-- The lines under a source's own: the event its vendor comes with, red as a requirement not met once that is over, then its
+-- note.
+function ns.AddSourceNotes(tooltip, source)
+	if source.over then
+		GameTooltip_AddErrorLine(tooltip, ITEM_REQ_SKILL:format(source.event), false)
+	elseif source.event then
+		GameTooltip_AddColoredLine(tooltip, source.event, GRAY_FONT_COLOR, false)
+	end
+	if source.note then GameTooltip_AddColoredLine(tooltip, source.note, GRAY_FONT_COLOR, false) end
+end
+
+-- source: { label, place, note, event, over }, as a row of ns.SourceRows.
+function ns.AddSource(tooltip, source)
+	ns.AddSourceLine(tooltip, source.label, source.place, source.over)
+	ns.AddSourceNotes(tooltip, source)
 end
 
 -- The gray line under a source's own: a quest's giver, or that a vendor's stock runs out. nil for none, and for a vendor
@@ -906,8 +924,7 @@ ns.DropPlaceName = DropPlaceName
 local function AddDropLines(tooltip, entries)
 	local scope = ns.DropScope(entries)
 	if scope then
-		ns.AddSourceLine(tooltip, ns.KindText("drop", scope.label), scope.place)
-		if scope.note then GameTooltip_AddColoredLine(tooltip, scope.note, GRAY_FONT_COLOR, false) end
+		ns.AddSource(tooltip, { label = ns.KindText("drop", scope.label), place = scope.place, note = scope.note })
 	end
 	local own = {}
 	for _, observation in ipairs(entries) do
@@ -929,9 +946,9 @@ function AddKindLines(tooltip, entries, kind, plain)
 			end
 			local name = ns.SourceLabel(observation)
 			local mapID = ns.SourcePosition(observation)
-			ns.AddSourceLine(tooltip, ns.KindText(kind, name), ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)))
-			local note = ns.SourceNote(observation)
-			if note then GameTooltip_AddColoredLine(tooltip, note, GRAY_FONT_COLOR, false) end
+			local event, over = ns.SourceEvent(observation)
+			ns.AddSource(tooltip, { label = ns.KindText(kind, name), place = ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)),
+				note = ns.SourceNote(observation), event = event, over = over })
 		end
 	end
 	if kind == "drop" and listed > DROP_LINES then

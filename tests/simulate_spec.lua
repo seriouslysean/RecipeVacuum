@@ -108,7 +108,7 @@ describe("simulation", function()
 		function CopyTable(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
 		function strsplit(sep, s) local out = {} for part in (s .. sep):gmatch("(.-)%" .. sep) do out[#out + 1] = part end return unpack(out) end
 		issecretvalue = function() return false end
-		Enum = { TooltipDataType = { Item = 0, Spell = 1 }, ItemClass = { Recipe = 9 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
+		Enum = { TooltipDataType = { Item = 0, Spell = 1 }, ItemClass = { Recipe = 9, Miscellaneous = 15 }, ItemMiscellaneousSubclass = { Holiday = 3 }, LootSlotType = { Item = 1 }, Profession = { Tailoring = TAILORING },
 		  ItemRecipeSubclass = { Book = 0, Tailoring = TAILORING_PATTERN },
 		  TooltipDataLineType = {}, TooltipDataUsageRequirementType = {}, UIMapType = { Continent = 2 } }
 		C_TradeSkillUI = { GetTradeSkillLineForRecipe = function() return 1 end, GetRecipeInfo = function() return nil end,
@@ -203,7 +203,8 @@ describe("simulation", function()
 		-- reads it. BETA and WORKING stay the build's own, so work done only for a line runs as it does there.
 		function load(file, ns)
 			if file == "Core.lua" and not ns.seed then
-				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, placed = { [254695] = 1 } }
+				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, placed = { [254695] = 1 },
+					events = { [141] = 1, [327] = 1, [335] = 1 } }
 			end
 			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
 			if file:find("Work.lua", 1, true) then ns.toolkit.StartLog = function() end end -- it needs the whole client
@@ -219,7 +220,7 @@ describe("simulation", function()
 		  RecipeVacuumDB, RecipeVacuumCharDB = nil, nil; loaded = {}; frames = {}
 		  if type(saved) == "table" then RecipeVacuumDB = saved elseif saved then dofile(saved) end
 		  local ns = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
-		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
+		  for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Events.lua", "Finds.lua", "Record.lua" }) do load(file, ns) end
 		  if WORKING then load("Gather.lua", ns) end
 		  -- Quiet until a spec loads the list it refreshes, and then takes the addon's own back.
 		  ns.SourcesChanged, ns.ownSourcesChanged = function() end, ns.SourcesChanged
@@ -2490,7 +2491,7 @@ describe("simulation", function()
 			["an unknown map"] = "v5.lflr:rs", ["an unknown fishing zone"] = "flflr:rs", ["an unknown roll zone"] = "zlflr:rs",
 			["a place with no map"] = "v5..czbf:rs", ["a place off the map"] = "v5.13p.lh61:rs", ["place 0"] = "v5.13p.0:rs",
 			["an unknown side"] = "v5...x:rs", ["a finder of no side"] = "v5...N:rs", ["a long side"] = "v5...aa:rs",
-			["an area at a vendor"] = "v5....14:rs", ["a dungeon at a vendor"] = "v5.....10:rs", ["a dungeon at a quest"] = "q5.....10:rs",
+			["an event the calendar has not, at a vendor"] = "v5....14:rs", ["a dungeon at a vendor"] = "v5.....10:rs", ["a dungeon at a quest"] = "q5.....10:rs",
 			["a second dungeon"] = "i10.....10:rs", ["a second map"] = "f13p.13p:rs", ["a finisher's quest without one"] = "e5:rs",
 			["a field too many"] = "v5......1:rs", ["a hundred fields"] = "v5" .. ("."):rep(100) .. ":rs",
 			["no recipe item"] = "v5:ll", ["item 0"] = "v5:0", ["a huge item"] = "v5:" .. huge, ["an item with a skill"] = "v5:rs.23",
@@ -2693,6 +2694,143 @@ describe("simulation", function()
 		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, b.GetRecipeItems = saved.tip, saved.line, saved.items
 		assert(ok, err)
 	end)
+	-- A calendar as the client gives it: nothing until it is asked for, months counted from the one Blizzard's window shows, which
+	-- here is not today's. events: { id, title, first day, days }, a day as { year, month, day }.
+	local Calendar = real(function(today, events)
+		local SHOWN = { 2026, 10 }
+		local function Noon(year, month, day) return os.time({ year = year, month = month, day = day, hour = 12 }) end
+		local function Time(at) local d = os.date("*t", at); return { year = d.year, month = d.month, monthDay = d.day, hour = 12, minute = 0 } end
+		local function At(time) return Noon(time.year, time.month, time.monthDay) end
+		local calendar = { asked = false }
+		local function Day(offset, day)
+			local at, found = Noon(SHOWN[1], SHOWN[2] + offset, day), {}
+			for _, event in ipairs(calendar.asked and events or {}) do
+				local first = Noon(unpack(event[3]))
+				if at >= first and at <= first + event[4] * 86400 then found[#found + 1] = event end
+			end
+			return found
+		end
+		C_DateAndTime = { GetCurrentCalendarTime = function() return Time(Noon(unpack(today))) end,
+			AdjustTimeByDays = function(time, days) return Time(At(time) + days * 86400) end,
+			CompareCalendarTime = function(left, right) left, right = At(left), At(right); return left < right and 1 or left > right and -1 or 0 end }
+		C_Calendar = { OpenCalendar = function() calendar.asked = true end,
+			GetMonthInfo = function(offset) local last = Time(Noon(SHOWN[1], SHOWN[2] + (offset or 0) + 1, 0))
+				return { year = last.year, month = last.month, numDays = last.monthDay } end,
+			GetNumDayEvents = function(offset, day) return #Day(offset, day) end,
+			GetDayEvent = function(offset, day, index) local event = Day(offset, day)[index]
+				return { eventID = event[1], title = event[2], calendarType = "HOLIDAY" } end,
+			GetHolidayInfo = function(offset, day, index) local first = Noon(unpack(Day(offset, day)[index][3]))
+				return { startTime = Time(first), endTime = Time(first + Day(offset, day)[index][4] * 86400) } end }
+	end)
+	local WINTER, LUNAR, LOVE = { 141, "Feast of Winter Veil", { 2026, 12, 15 }, 18 }, { 327, "Lunar Festival", { 2027, 2, 2 }, 14 },
+		{ 335, "Love is in the Air", { 2027, 2, 11 }, 5 }
+	local FAIR = { 1842, "Call to Arms: Warsong Gulch", { 2026, 1, 1 }, 900 } -- a holiday no vendor comes with
+	local JINGLEPOCKET, WINTER_BOOTS, SNOWBALL = 13433, 34319, 17202
+	-- The calendar's answer, to a session that asked.
+	local AnswerCalendar = real(function(ns)
+		for _, frame in ipairs(ns.frames) do
+			if frame.events.CALENDAR_UPDATE_EVENT_LIST then frame.script(frame, "CALENDAR_UPDATE_EVENT_LIST") end
+		end
+	end)
+	local EventRun = real(function(saved)
+		local run = boot(saved)
+		run.options.selfFound = true -- the option's default, which the stubbed settings page does not set
+		load("RecipePanel.lua", run)
+		run.GetRecipeItems = function() return { WINTER_BOOTS } end
+		return run
+	end)
+	local VisitVendor = real(function(run, goods)
+		local instant = C_Item.GetItemInfoInstant
+		C_Item.GetItemInfoInstant = function(item) if item == SNOWBALL then return item, nil, nil, nil, nil, 15, 3 end return instant(item) end
+		GetMerchantNumItems, GetMerchantItemID = function() return #goods end, function(index) return goods[index] end
+		C_MerchantFrame = { GetItemInfo = function() return { price = 100, numAvailable = -1 } end }
+		target.npc, target.npcname = "Creature-0-1-0-1-" .. JINGLEPOCKET .. "-V", "Wulmort Jinglepocket"
+		for _, frame in ipairs(run.frames) do
+			if frame.events.MERCHANT_SHOW then frame.script(frame, "MERCHANT_SHOW"); frame.script(frame, "MERCHANT_CLOSED") end
+		end
+		target.npc, target.npcname = nil, nil
+		C_Item.GetItemInfoInstant = instant
+	end)
+	-- Fails if a vendor gets an event the calendar cannot tell from another, or one it only shares a day with; or if an event is
+	-- taken off by a calendar not asked for, not whole or with holidays hidden, or within a week of the event, when its
+	-- vendors can still stand there (Mirvyna Jinglepocket, npc 14961, stood there two days early).
+	it("a vendor of holiday goods is saved with the one event on, and loses it only with none near", function()
+		local wrong = {}
+		for _, case in ipairs({
+			{ "one event on", { 2026, 12, 28 }, { WINTER, FAIR }, want = 141 },
+			{ "no holiday goods", { 2027, 2, 4 }, { LUNAR, FAIR }, goods = { WINTER_BOOTS }, saved = 141, want = 141 },
+			{ "two events on", { 2027, 2, 12 }, { LUNAR, LOVE, FAIR } },
+			{ "before the event", { 2026, 12, 13 }, { WINTER, FAIR } },
+			{ "another event on", { 2027, 2, 4 }, { LUNAR, FAIR }, saved = 141, want = 327 },
+			{ "none near", { 2027, 5, 4 }, { FAIR }, saved = 141, want = false },
+			{ "the event just over", { 2027, 1, 5 }, { WINTER, FAIR }, saved = 141, want = 141 },
+			{ "no answer", { 2027, 5, 4 }, { FAIR }, saved = 141, want = 141, silent = true },
+			{ "an answer with no holiday", { 2027, 5, 4 }, {}, saved = 141, want = 141 },
+			{ "holidays hidden", { 2027, 5, 4 }, { FAIR }, saved = 141, want = 141, hidden = true },
+		}) do
+			Calendar(case[2], case[3])
+			GetCVarBool = function(name) return not (case.hidden and name == "calendarShowHolidays") end
+			local run = EventRun(nil)
+			run.db.npcs[JINGLEPOCKET] = { positions = {}, event = case.saved }
+			VisitVendor(run, case.goods or { WINTER_BOOTS, SNOWBALL })
+			if not case.silent then AnswerCalendar(run) end
+			local held = run.db.npcs[JINGLEPOCKET].event
+			if held ~= case.want then wrong[#wrong + 1] = case[1] .. ": " .. tostring(held) end
+			local _, over = run.SourceEvent({ kind = "vendor", npc = JINGLEPOCKET })
+			if over then wrong[#wrong + 1] = case[1] .. ": over with the window open" end
+		end
+		assert(#wrong == 0, table.concat(wrong, "; "))
+	end)
+	-- Fails if Map Pin still marks the spot of a vendor whose event is over, or the lines under it do not name the event, for the
+	-- player who met it and for a friend told months later in a session that never saw the event; if a friend who
+	-- holds the find never gets the event; or if the vendor is called over before the calendar answered.
+	it("an event's vendor is named with it, and is gray with no pin once it is over", function()
+		local saved = { GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, GameTooltip_AddErrorLine, HIGHLIGHT_FONT_COLOR, DISABLED_FONT_COLOR, GRAY_FONT_COLOR, NORMAL_FONT_COLOR }
+		NORMAL_FONT_COLOR = { WrapTextInColorCode = function(_, text) return "|cffffd100" .. text .. "|r" end }
+		local WHITE, DIM, GRAY = HIGHLIGHT_FONT_COLOR, { name = "disabled" }, { name = "gray" }
+		DISABLED_FONT_COLOR, GRAY_FONT_COLOR, ITEM_REQ_SKILL, BATTLE_PET_SOURCE_7 = DIM, GRAY, "Requires %s", "World Event"
+		GetCVarBool = function() return true end
+		C_Map.CanSetUserWaypointOnMap = C_Map.CanSetUserWaypointOnMap or function() return true end
+		local lines
+		local function Line(kind, text, color) lines[#lines + 1] = kind .. (color == DIM and " gray: " or ": ") .. text end
+		GameTooltip_AddColoredDoubleLine = function(_, left, _, color) Line("source", left, color) end
+		GameTooltip_AddColoredLine = function(_, text, color) Line(color == GRAY and "gray" or "other", text) end
+		GameTooltip_AddErrorLine = function(_, text) Line("red", text) end
+		local function Shown(run)
+			lines = {}
+			run.AddSourceLines({}, { recipeID = 9705 }, true)
+			return table.concat(lines, " | ") .. (run.SourceRows({ recipeID = 9705 })[1].target and " | pin" or "")
+		end
+		local ok, err = pcall(function()
+			local ON = "source: |cffffd100Vendor:|r Wulmort Jinglepocket | gray: Feast of Winter Veil | pin"
+			local OVER = "source gray: Vendor: Wulmort Jinglepocket | red: Requires Feast of Winter Veil"
+			Calendar({ 2026, 12, 28 }, { WINTER, FAIR })
+			local friend, run = EventRun(nil), EventRun(nil)
+			VisitVendor(run, { WINTER_BOOTS, SNOWBALL })
+			Give(run, friend) -- the find goes out before the calendar answers
+			AnswerCalendar(run)
+			assert(Shown(run) == ON, "met: " .. Shown(run))
+			local NEXT = { 141, WINTER[2], { 2027, 12, 15 }, 18 }
+			Calendar({ 2027, 6, 1 }, { WINTER, FAIR, NEXT })
+			local later = EventRun(select(2, relog(run)))
+			assert(Shown(later) == ON, "before the answer: " .. Shown(later))
+			AnswerCalendar(later)
+			assert(Shown(later) == OVER, "months later: " .. Shown(later))
+			Calendar({ 2027, 6, 1 }, { WINTER, FAIR, NEXT })
+			Give(run, friend)
+			friend.db.npcs[JINGLEPOCKET].name = "Wulmort Jinglepocket"
+			assert(friend.db.npcs[JINGLEPOCKET].event == 141, "the event did not reach the friend")
+			Shown(friend)
+			AnswerCalendar(friend)
+			assert(Shown(friend) == OVER, "a friend: " .. Shown(friend))
+			friend.options.sourceLevel = friend.LEVEL.SELF
+			friend.db.found.items[WINTER_BOOTS] = { { kind = "vendor", npc = JINGLEPOCKET, seen = now } }
+			assert(not Shown(friend):find("Winter", 1, true), "a friend's word shows at Self Found")
+			assert(select(2, relog(friend)).npcs[JINGLEPOCKET].event == nil, "a friend's word was saved")
+		end)
+		GameTooltip_AddColoredDoubleLine, GameTooltip_AddColoredLine, GameTooltip_AddErrorLine, HIGHLIGHT_FONT_COLOR, DISABLED_FONT_COLOR, GRAY_FONT_COLOR, NORMAL_FONT_COLOR = unpack(saved, 1, 7)
+		assert(HIGHLIGHT_FONT_COLOR == WHITE and ok, err)
+	end)
 	-- Fails if a drop seen in two zones is not one line with their continent and a note, or its spots are not each a
 	-- place on Map Pin's list; or if one spot is not the drop line's own pin, with no note.
 	it("a drop is one line, widened to the place holding every spot, and each spot is a place on Map Pin", function()
@@ -2801,7 +2939,7 @@ describe("simulation", function()
 		local nsd = { InitSettings = function() end,
 			SourcesChanged = function() end, FindsChanged = function() end, seed = { build = 71037, taught = { [7777] = 888, [7778] = 888 } } }
 		RecipeVacuumDB = seedSave
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, nsd) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Events.lua", "Finds.lua", "Record.lua" }) do load(file, nsd) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		d = nsd
 		assert(d.GetSeededRecipe(7777) == 888, "seed links an item with no item data loaded")
@@ -7584,7 +7722,7 @@ describe("simulation", function()
 		local savedDB, id, last = a.db, a.db.exchange.id, a.db.exchange.last
 		RecipeVacuumDB = savedDB; loaded = {}
 		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Events.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then entry[2]() end end
 		assert(c.db.schema == 34 and c.db.exchange.id == id and c.db.exchange.last == last, "the reload changed them")
 	end)
@@ -7678,7 +7816,7 @@ describe("simulation", function()
 	it("a character save that is not a table loads", function()
 		RecipeVacuumDB, RecipeVacuumCharDB = nil, false; loaded = {}
 		local c = { InitSettings = function() end, SourcesChanged = function() end, FindsChanged = function() end }
-		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
+		for _, file in ipairs({ "Libs/JigBoltgripToolkit/Work.lua", "Libs/JigBoltgripToolkit/Share.lua", "Core.lua", "Voice.lua", "Sources.lua", "Events.lua", "Finds.lua", "Record.lua" }) do load(file, c) end
 		local ok, problem = true, nil
 		for _, entry in ipairs(loaded) do if entry[1] == "RecipeVacuum" then ok, problem = pcall(entry[2]) end end
 		assert(ok and type(c.options) == "table", tostring(problem))

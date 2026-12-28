@@ -7,6 +7,7 @@ local _, ns = ...
 -- tradable: Game build 71091: 1493 of 2476 recipe items that teach a recipe can be traded.
 -- reputation: Game build 71091: 184 of 2476 recipe items that teach a recipe ask for a reputation.
 -- placed: Game build 71091: 371 creatures summoned by a player's item or learned spell (Effect 28).
+-- events: Game build 71091: 9 seasonal events the calendar names.
 ns.seed = { build = 71091, taughtNote = "Game build 71091: 2974 recipe items, 2478 teach a recipe, 253 teach nothing, 243 gave no answer.", learnNote = "Game build 71091: 1814 of 2114 taught recipes have a required skill; 2 recipe items are not in ItemSparse.", rankNote = "Game build 71091: 106 rank spells (Effect 118), 3 steps with two spells took the lower ID.",
 	taught = {
 		[728]=2543, [967]=28609, [968]=2136, [973]=143, [974]=7300, [975]=113, [976]=475, [985]=491,
@@ -811,6 +812,10 @@ ns.seed = { build = 71091, taughtNote = "Game build 71091: 2974 recipe items, 24
 		[272330]=1, [273391]=1, [273554]=1, [273956]=1, [274028]=1, [274131]=1, [274297]=1, [274334]=1,
 		[274412]=1, [274947]=1, [274983]=1, [275364]=1, [275487]=1, [276331]=1, [277818]=1, [277849]=1,
 		[277968]=1, [277993]=1, [278978]=1,
+	},
+	events = {
+		[62]=1, [141]=1, [181]=1, [201]=1, [321]=1, [324]=1, [327]=1, [335]=1,
+		[341]=1,
 	},
 	rankSpell = {
 		[40]={ [1]=2842, },

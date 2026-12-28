@@ -18,9 +18,9 @@ function ns.SortPlaces(rows)
 	end)
 end
 
--- Each { kind, label, target, place, note }: label is a source line's key and value, place its right side and note the gray
--- line under it (ns.AddSourceLine); target is nil for a source with no place this character can be sent to, shown as
--- plain text. pinOnly marks a row that is only a place on Map Pin's list, never a source line.
+-- Each { kind, label, target, place, note, event, over }: label is a source line's key and value, place its right side, note and
+-- event the lines under it (ns.AddSource), and over an event that is not on; target is nil for a source with no place this
+-- character can be sent to, shown as plain text, as for a vendor whose event is over. pinOnly marks a row that is only a place on Map Pin's list, never a source line.
 -- The creature drops are one row, as in the tooltip, and each spot they were seen at is a place on the list.
 function ns.SourceRows(recipeInfo)
 	local rows = {}
@@ -40,8 +40,9 @@ function ns.SourceRows(recipeInfo)
 		local name = ns.SourceLabel(observation)
 		local mapID, x, y = ns.SourcePosition(observation)
 		local place = ns.PlaceName(observation, mapID and C_Map.GetMapInfo(mapID)) -- a drop names its subzone
+		local event, over = ns.SourceEvent(observation)
 		local target
-		if mapID and x and C_Map.CanSetUserWaypointOnMap(mapID) and not ns.IsOtherFactionNPC(observation) then
+		if mapID and x and not over and C_Map.CanSetUserWaypointOnMap(mapID) and not ns.IsOtherFactionNPC(observation) then
 			target = { name = name, place = place, mapID = mapID, x = x, y = y,
 				npc = observation.quest and ns.QuestNPC(observation) or nil }
 		end
@@ -53,7 +54,7 @@ function ns.SourceRows(recipeInfo)
 			if target then spots[#spots + 1] = { label = name, place = place, target = target, pinOnly = true } end
 		else
 			rows[#rows + 1] = { kind = observation.kind, label = ns.KindText(observation.kind, name), target = target, place = place,
-				note = ns.SourceNote(observation) }
+				note = ns.SourceNote(observation), event = event, over = over }
 		end
 	end
 	-- One spot is the drop row's own pin. Several are each a place on the list.
