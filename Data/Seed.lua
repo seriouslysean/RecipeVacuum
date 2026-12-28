@@ -4,6 +4,7 @@ local _, ns = ...
 -- taught: Game build 71091: 2974 recipe items, 2478 teach a recipe, 253 teach nothing, 243 gave no answer.
 -- learnSkill: Game build 71091: 1814 of 2114 taught recipes have a required skill; 2 recipe items are not in ItemSparse.
 -- rankSpell: Game build 71091: 106 rank spells (Effect 118), 3 steps with two spells took the lower ID.
+-- rankTeach: Game build 71091: 6 spells of items teach a rank spell (Effect 36).
 -- tradable: Game build 71091: 1493 of 2476 recipe items that teach a recipe can be traded.
 -- reputation: Game build 71091: 184 of 2476 recipe items that teach a recipe ask for a reputation.
 -- placed: Game build 71091: 371 creatures summoned by a player's item or learned spell (Effect 28).
@@ -855,5 +856,8 @@ ns.seed = { build = 71091, taughtNote = "Game build 71091: 2974 recipe items, 24
 		[2947]={ [1]=1240952, [2]=1240963, [3]=1240974, [4]=1240987, },
 		[2948]={ [1]=1240953, [2]=1240964, [3]=1240976, [4]=1240988, },
 		[2988]={ [1]=1298494, },
+	},
+	rankTeach = {
+		[19886]=3413, [19887]=18260, [19889]=7732, [19890]=18248, [19902]=10846, [19903]=7924,
 	},
 }

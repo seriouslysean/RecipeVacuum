@@ -5,9 +5,10 @@ local toolkit, log = ns.toolkit, ns.module.log
 local SIZE, OVERHANG = 14, 2 -- every item mark's size and corner (toolkit decision 0151)
 local ATLAS = { known = "transmog-icon-tick-small", held = "activities-icon-checkmark-small-yellow" }
 
--- What the game said of each item since the window opened or a recipe was learned. Blizzard redraws the window on each bag
--- change, and reading an item takes 0.4 to 1.3 ms (Deck, build 71619).
+-- What the game said of each item since the window opened or a recipe or a rank was learned. Blizzard redraws the window on
+-- each bag change, and reading an item takes 0.4 to 1.3 ms (Deck, build 71619).
 local known = {}
+local bookReads = {} -- [rank book] = what its tooltip and its profession's cap said, in a working build alone
 local marks = setmetatable({}, { __mode = "k" }) -- [Blizzard's button] = its mark
 
 local function SaysKnown(tooltip)
@@ -20,11 +21,21 @@ local function SaysKnown(tooltip)
 	return false
 end
 
+-- A rank takes the place of the one below it, and what the lower one's book says then is not known, so the profession's cap
+-- answers for a rank book too (docs/design.md, "Known recipes at a vendor").
+local function Learned(itemID, tooltip)
+	local says, rank = SaysKnown(tooltip), ns.BookRank(itemID)
+	if not rank then return says end
+	local cap = ns.GetProfessionCaps()[rank.line] or 0
+	if log.WORKING then bookReads[itemID] = ("%d tooltip=%s cap=%d"):format(itemID, tostring(says), cap) end
+	return says or rank.band < ns.NextBand(cap)
+end
+
 -- Nil while the game loads the item. Blizzard's window asks for it and goes over the page again as it arrives.
 local function IsKnown(itemID, index)
 	if known[itemID] == nil and C_Item.IsItemDataCachedByID(itemID) then
 		local tooltip = C_TooltipInfo.GetMerchantItem(index)
-		if tooltip then known[itemID] = SaysKnown(tooltip) end
+		if tooltip then known[itemID] = Learned(itemID, tooltip) end
 	end
 	return known[itemID]
 end
@@ -51,17 +62,18 @@ end
 -- One line for each page with a recipe, written again only when it differs, as Blizzard redraws a page again and again.
 local lastLine
 local function LogPage(recipes, states)
-	local lists = { known = {}, held = {}, neither = {}, loading = {} }
+	local lists = { known = {}, held = {}, neither = {}, loading = {}, books = {} }
 	for _, itemID in ipairs(recipes) do
 		local list = lists[known[itemID] == nil and "loading" or states[itemID] or "neither"]
 		list[#list + 1] = itemID
+		lists.books[#lists.books + 1] = bookReads[itemID]
 	end
 	for name, list in pairs(lists) do lists[name] = table.concat(list, ",") end
-	local line = strjoin(" ", lists.known, lists.held, lists.neither, lists.loading)
+	local line = strjoin(" ", lists.known, lists.held, lists.neither, lists.loading, lists.books)
 	if #recipes == 0 or line == lastLine then return end
 	lastLine = line
 	log.beta("known recipes", "page", MerchantFrame.page, "known", lists.known, "held", lists.held, "neither", lists.neither,
-		"loading", lists.loading)
+		"loading", lists.loading, unpack(lists.books ~= "" and { "rank_books", lists.books } or {}))
 end
 
 local function MarkPage()
@@ -93,11 +105,12 @@ MerchantFrame:HookScript("OnHide", function()
 	lastLine = nil
 end)
 
--- A recipe learned with the window open: Blizzard may have redrawn it before the game's answer changed.
+-- A recipe or a rank learned with the window open: Blizzard may have redrawn it before the game's answer changed.
 local ReadAgain = toolkit:Coalesce(ns.module, function()
 	wipe(known)
 	MarkPage()
 end, nil, "known recipes again")
-toolkit:EventFrame(ns.module, { NEW_RECIPE_LEARNED = function()
+local function OnLearned()
 	if MerchantFrame:IsVisible() then ReadAgain() end
-end })
+end
+toolkit:EventFrame(ns.module, { NEW_RECIPE_LEARNED = OnLearned, SKILL_LINES_CHANGED = OnLearned })

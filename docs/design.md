@@ -307,11 +307,14 @@ Build on a departure only once approved.
 
 - Put a green check on each recipe this character knows in a vendor's list, and a yellow one on each it holds in its bags or bank and has yet to learn. Hide, gray, move and block nothing (toolkit decision 0151).
 - Ask the game: a recipe is known when its tooltip at the vendor has a usage requirement of the type `NotAlreadyKnown`. Keep no list of items.
+- Mark a rank book as a recipe. Expert Cookbook (16072), Expert Fishing (16083) and Expert First Aid (16084) are filed under their profession, and the game called the fishing book known with Fishing's cap at 225 (71091).
+- Call a rank book known when its tooltip or the profession's cap says so. A rank takes the place of the one below it (`SupercedesSpell` in `SkillLineAbility`, 71619), and what the lower one's book says then is not seen.
+- Find a book's rank by its own spell (`C_Item.GetItemSpell`) and the seed's `rankTeach` (`ns.BookRank`). No call says which rank a spell teaches.
 - Leave out pets, mounts and class spell books: `ns.IsRecipeItem` turns them away.
 - Count copies with `C_Item.GetItemCount` and its bank flag, as a recipe's reagents are counted. Leave out the mail, the guild bank and other characters.
 - Use Blizzard's `activities-icon-checkmark-small-yellow` for the yellow check.
 - Read each recipe's tooltip once a visit, and count its copies on each redraw, as buying one changes the count. A tooltip took 0.4 to 1.3 ms to read, and Blizzard redrew the window 26 times in a visit of 38 seconds (Deck, 2026-12-26 and 2026-12-27, build 71619).
-- Read the page again when a recipe is learned with the window open, and mark an item that loads late as Blizzard draws its border.
+- Read the page again when a recipe or a rank is learned with the window open (`NEW_RECIPE_LEARNED`, `SKILL_LINES_CHANGED`), and mark an item that loads late as Blizzard draws its border.
 - Mark nothing on Buyback.
 
 ### The other faction's vendors
@@ -441,6 +444,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Open the Darkmoon Faire's vendors, and read the same.
 - Open a vendor with a known and an unknown recipe on one page, turn the page and come back, and see the check on the known one alone.
 - Learn a recipe with the vendor's window open, and see its check turn green.
+- Open a vendor with a rank book, and read `rank_books` on the `known recipes` line: what its tooltip and the profession's cap said. With the cap at 300, it shows whether the lower rank's book still says known.
 - Buy a recipe the character can't learn yet, and see its yellow check at once. Put it in the bank, open the vendor away from the bank, and see the check still there.
 - Roll on a recipe in a group, in a dungeon and out, and read in `roll read` whether it records once, by instance or zone.
 - Win a recipe on a group roll and loot it: does it record once?

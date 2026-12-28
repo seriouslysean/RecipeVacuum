@@ -2099,16 +2099,22 @@ describe("simulation", function()
 		end)
 		-- Fails if a known recipe has no green check, or one held in the bags or bank and not learned no yellow one; if an unknown recipe, a known item that is no recipe, a class book, another
 		-- page's item, a Buyback item or any item with the option off has one; if an item that loads late, or a recipe learned
-		-- with the window open, stays without; or if each redraw reads the tooltips again.
+		-- with the window open, stays without; or if each redraw reads the tooltips again. Also if a rank book has none once the
+		-- profession's cap is at or past its rank, though its tooltip says nothing, or has one below it or without the profession.
 		it("a vendor's list has a check on the recipes this character knows", function()
 			local run = bootRun()
 			local KNOWN, NEW, LATE, OTHER, BOOK = 2160, 2161, 2162, 777, 97101
-			local goods, learned = { KNOWN, NEW, OTHER, BOOK, LATE, NEW }, { [KNOWN] = true, [LATE] = true, [OTHER] = true, [BOOK] = true }
-			local loadedItems, reads, hooks, hide = { [KNOWN] = true, [NEW] = true, [OTHER] = true, [BOOK] = true }, 0, {}, nil
-			local kept = { hook = hooksecurefunc, tip = C_TooltipInfo.GetMerchantItem, cached = C_Item.IsItemDataCachedByID, count = C_Item.GetItemCount,
+			local RANK, cap = 16083, nil -- Expert Fishing's book, on page 2, and Fishing's cap
+			local goods, learned = { KNOWN, NEW, OTHER, BOOK, LATE, NEW, RANK }, { [KNOWN] = true, [LATE] = true, [OTHER] = true, [BOOK] = true }
+			local loadedItems, reads, hooks, hide = { [KNOWN] = true, [NEW] = true, [OTHER] = true, [BOOK] = true, [RANK] = true }, 0, {}, nil
+			local kept = { spell = C_Item.GetItemSpell, slots = GetProfessions, info = GetProfessionInfo, hook = hooksecurefunc, tip = C_TooltipInfo.GetMerchantItem, cached = C_Item.IsItemDataCachedByID, count = C_Item.GetItemCount,
 				line = Enum.TooltipDataLineType.UsageRequirement, need = Enum.TooltipDataUsageRequirementType.NotAlreadyKnown, item = GetMerchantItemID }
 			Enum.TooltipDataLineType.UsageRequirement, Enum.TooltipDataUsageRequirementType.NotAlreadyKnown = 43, 14
 			C_Item.IsItemDataCachedByID = function(id) return loadedItems[id] == true end
+			C_Item.GetItemSpell = function(id) if id == RANK then return "Expert Fishing", 19889 end return "Learning", 402265 end
+			GetProfessions = function() if cap then return nil, nil, nil, 1 end end
+			GetProfessionInfo = function() return "Fishing", 0, 130, cap, 0, 0, 356 end
+			run.seed.rankSpell, run.seed.rankTeach = { [356] = { [2] = 7731, [3] = 7732, [4] = 18248 } }, { [19889] = 7732 }
 			local held = { [KNOWN] = 1, [OTHER] = 3, [LATE] = 1 }
 			C_Item.GetItemCount = function(id, bank) return bank and held[id] or 0 end
 			GetMerchantItemID = function(index) return goods[index] end
@@ -2160,7 +2166,22 @@ describe("simulation", function()
 				run.options.markKnown, learned[NEW], held[NEW] = true, nil, nil
 				hide()
 				Expect("1,5") -- another visit asks again
+				MerchantFrame.page = 2
+				for _, row in ipairs({ { nil, "" }, { 150, "" }, { 225, "2" }, { 300, "2" } }) do
+					cap = row[1]
+					hide()
+					Expect(row[2])
+				end
+				cap, held[RANK] = 150, 1
+				hide()
+				Expect("2y")
+				cap = 225
+				for _, frame in ipairs(frames) do
+					if frame.events.SKILL_LINES_CHANGED then frame.script(frame, "SKILL_LINES_CHANGED") end
+				end
+				assert(checks[2] == "", "a rank learned with the window open has no green check")
 			end)
+			C_Item.GetItemSpell, GetProfessions, GetProfessionInfo = kept.spell, kept.slots, kept.info
 			hooksecurefunc, C_TooltipInfo.GetMerchantItem, C_Item.IsItemDataCachedByID, C_Item.GetItemCount, GetMerchantItemID = kept.hook, kept.tip, kept.cached, kept.count, kept.item
 			Enum.TooltipDataLineType.UsageRequirement, Enum.TooltipDataUsageRequirementType.NotAlreadyKnown = kept.line, kept.need
 			MerchantFrame, MERCHANT_ITEMS_PER_PAGE = nil, nil

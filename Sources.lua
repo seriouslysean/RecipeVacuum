@@ -613,6 +613,13 @@ function ns.SeededRank(spellID)
 	return seededRanks[spellID]
 end
 
+-- The line and band of the rank a book teaches, nil for any other item and while its data loads. The client gives the book's
+-- own spell (16083 gives 19889, build 71091), and no call says which rank that one teaches: the seed does.
+function ns.BookRank(itemID)
+	local _, spellID = C_Item.GetItemSpell(itemID)
+	return spellID and ns.SeededRank(ns.seed.rankTeach[spellID])
+end
+
 -- caps from ns.GetProfessionCaps, read once by a caller that asks for many recipes.
 function ns.HasProfession(recipeID, caps)
 	return (caps or ns.GetProfessionCaps())[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
