@@ -49,8 +49,8 @@ function ns.InitSettings()
 				tooltip = L["Automatically open the World Map when Map Pin marks a place."], onChange = function() ns.RedrawDetail() end },
 		} },
 		{ heading = L["Vendors"], place = "features", rows = {
-			{ kind = "checkbox", key = "markKnown", label = L["Mark Known Recipes"], default = true,
-				tooltip = L["Display a check on recipes you already know when you visit a vendor."], onChange = ns.MarkKnownRecipes },
+			{ kind = "checkbox", key = "markKnown", label = L["Mark Recipes at Vendors"], default = true,
+				tooltip = L["Display a green check on recipes you know, and a yellow check on recipes in your bags or bank."], onChange = ns.MarkKnownRecipes },
 		} },
 	})
 	toolkit:RegisterCommands(module, ns.commands)

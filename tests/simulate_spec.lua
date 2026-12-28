@@ -2097,7 +2097,7 @@ describe("simulation", function()
 			assert(not items[97101] and not items[97103], "a class spell's book was saved")
 			assert(said:find("2 sources siphoned", 1, true), "said " .. said)
 		end)
-		-- Fails if a known recipe has no check, or if an unknown recipe, a known item that is no recipe, a class book, another
+		-- Fails if a known recipe has no green check, or one held in the bags or bank and not learned no yellow one; if an unknown recipe, a known item that is no recipe, a class book, another
 		-- page's item, a Buyback item or any item with the option off has one; if an item that loads late, or a recipe learned
 		-- with the window open, stays without; or if each redraw reads the tooltips again.
 		it("a vendor's list has a check on the recipes this character knows", function()
@@ -2105,10 +2105,12 @@ describe("simulation", function()
 			local KNOWN, NEW, LATE, OTHER, BOOK = 2160, 2161, 2162, 777, 97101
 			local goods, learned = { KNOWN, NEW, OTHER, BOOK, LATE, NEW }, { [KNOWN] = true, [LATE] = true, [OTHER] = true, [BOOK] = true }
 			local loadedItems, reads, hooks, hide = { [KNOWN] = true, [NEW] = true, [OTHER] = true, [BOOK] = true }, 0, {}, nil
-			local kept = { hook = hooksecurefunc, tip = C_TooltipInfo.GetMerchantItem, cached = C_Item.IsItemDataCachedByID,
+			local kept = { hook = hooksecurefunc, tip = C_TooltipInfo.GetMerchantItem, cached = C_Item.IsItemDataCachedByID, count = C_Item.GetItemCount,
 				line = Enum.TooltipDataLineType.UsageRequirement, need = Enum.TooltipDataUsageRequirementType.NotAlreadyKnown, item = GetMerchantItemID }
 			Enum.TooltipDataLineType.UsageRequirement, Enum.TooltipDataUsageRequirementType.NotAlreadyKnown = 43, 14
 			C_Item.IsItemDataCachedByID = function(id) return loadedItems[id] == true end
+			local held = { [KNOWN] = 1, [OTHER] = 3, [LATE] = 1 }
+			C_Item.GetItemCount = function(id, bank) return bank and held[id] or 0 end
 			GetMerchantItemID = function(index) return goods[index] end
 			C_TooltipInfo.GetMerchantItem = function(index)
 				reads = reads + 1
@@ -2120,15 +2122,17 @@ describe("simulation", function()
 			for slot = 1, 5 do _G["MerchantItem" .. slot .. "ItemButton"] = { slot = slot } end
 			local checks = {}
 			run.toolkit.NewMark = function(button)
-				return { Icon = { SetSize = function() end, SetPoint = function() end }, SetAtlas = function() end,
-					SetShown = function(_, shown) checks[button.slot] = shown or nil end }
+				local color
+				return { Icon = { SetSize = function() end, SetPoint = function() end },
+					SetAtlas = function(_, atlas) color = atlas:find("yellow") and "y" or "" end,
+					SetShown = function(_, shown) checks[button.slot] = shown and color or nil end }
 			end
 			run.options.markKnown = true
 			load("Known.lua", run)
 			local function Expect(want, event)
 				hooks[event or "MerchantFrame_UpdateMerchantInfo"]()
 				local slots = {}
-				for slot = 1, 5 do if checks[slot] then slots[#slots + 1] = slot end end
+				for slot = 1, 5 do if checks[slot] then slots[#slots + 1] = slot .. checks[slot] end end
 				local got = table.concat(slots, ",")
 				assert(got == want, ("%s: checks on %s, not %s"):format(event or "a draw", got, want))
 			end
@@ -2137,24 +2141,27 @@ describe("simulation", function()
 				assert(reads == 2, "read " .. reads .. " tooltips for two recipes")
 				Expect("1")
 				assert(reads == 2, "a redraw read the tooltips again")
+				held[NEW] = 1 -- bought
+				Expect("1,2y")
+				held[NEW] = nil
 				loadedItems[LATE] = true
 				Expect("1,5", "MerchantFrame_UpdateItemQualityBorders")
 				MerchantFrame.page = 2
 				Expect("")
-				MerchantFrame.page, learned[NEW] = 1, true
+				MerchantFrame.page, learned[NEW], held[NEW] = 1, true, 1
 				for _, frame in ipairs(frames) do
 					if frame.events.NEW_RECIPE_LEARNED then frame.script(frame, "NEW_RECIPE_LEARNED") end
 				end
-				assert(checks[2], "a recipe learned with the window open has no check")
+				assert(checks[2] == "", "a recipe learned with the window open has no green check")
 				MerchantFrame.selectedTab = 2
 				Expect("", "MerchantFrame_UpdateBuybackInfo")
 				MerchantFrame.selectedTab, run.options.markKnown = 1, false
 				Expect("")
-				run.options.markKnown, learned[NEW] = true, nil
+				run.options.markKnown, learned[NEW], held[NEW] = true, nil, nil
 				hide()
 				Expect("1,5") -- another visit asks again
 			end)
-			hooksecurefunc, C_TooltipInfo.GetMerchantItem, C_Item.IsItemDataCachedByID, GetMerchantItemID = kept.hook, kept.tip, kept.cached, kept.item
+			hooksecurefunc, C_TooltipInfo.GetMerchantItem, C_Item.IsItemDataCachedByID, C_Item.GetItemCount, GetMerchantItemID = kept.hook, kept.tip, kept.cached, kept.count, kept.item
 			Enum.TooltipDataLineType.UsageRequirement, Enum.TooltipDataUsageRequirementType.NotAlreadyKnown = kept.line, kept.need
 			MerchantFrame, MERCHANT_ITEMS_PER_PAGE = nil, nil
 			for slot = 1, 5 do _G["MerchantItem" .. slot .. "ItemButton"] = nil end

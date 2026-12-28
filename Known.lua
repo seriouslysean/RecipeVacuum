@@ -1,8 +1,9 @@
--- A check on the recipes this character knows, in a vendor's list. The list, its pages and its buttons stay the game's.
+-- A check on the recipes this character knows, and on those it holds and has yet to learn, in a vendor's list. The list, its pages and its buttons stay the game's.
 local _, ns = ...
 local toolkit, log = ns.toolkit, ns.module.log
 
-local CHECK, SIZE, OVERHANG = "transmog-icon-tick-small", 14, 2 -- every item mark's art, size and corner (toolkit decision 0151)
+local SIZE, OVERHANG = 14, 2 -- every item mark's size and corner (toolkit decision 0151)
+local ATLAS = { known = "transmog-icon-tick-small", held = "activities-icon-checkmark-small-yellow" }
 
 -- What the game said of each item since the window opened or a recipe was learned. Blizzard redraws the window on each bag
 -- change, and reading an item takes 0.4 to 1.3 ms (Deck, build 71619).
@@ -28,46 +29,57 @@ local function IsKnown(itemID, index)
 	return known[itemID]
 end
 
-local function SetCheck(button, shown)
+-- "known", "held" for a copy in the bags or bank, or nil. The count is asked each time, as it changes with each buy.
+local function StateOf(itemID, index)
+	local isKnown = IsKnown(itemID, index)
+	return isKnown and "known" or isKnown == false and C_Item.GetItemCount(itemID, true) > 0 and "held" or nil
+end
+
+local function SetCheck(button, state)
 	local mark = marks[button]
 	if not mark then
-		if not shown then return end
+		if not state then return end
 		mark = toolkit.NewMark(button)
-		mark:SetAtlas(CHECK)
 		mark.Icon:SetSize(SIZE, SIZE)
 		mark.Icon:SetPoint("TOPRIGHT", button, "TOPRIGHT", OVERHANG, OVERHANG)
 		marks[button] = mark
 	end
-	mark:SetShown(shown)
+	if state then mark:SetAtlas(ATLAS[state]) end
+	mark:SetShown(state ~= nil)
 end
 
 -- One line for each page with a recipe, written again only when it differs, as Blizzard redraws a page again and again.
 local lastLine
-local function LogPage(recipes)
-	local lists = { checked = {}, not_known = {}, loading = {} }
+local function LogPage(recipes, states)
+	local lists = { known = {}, held = {}, neither = {}, loading = {} }
 	for _, itemID in ipairs(recipes) do
-		local list = lists[known[itemID] and "checked" or known[itemID] == false and "not_known" or "loading"]
+		local list = lists[known[itemID] == nil and "loading" or states[itemID] or "neither"]
 		list[#list + 1] = itemID
 	end
-	local checked, unknown, loading = table.concat(lists.checked, ","), table.concat(lists.not_known, ","), table.concat(lists.loading, ",")
-	local line = strjoin(" ", checked, unknown, loading)
+	for name, list in pairs(lists) do lists[name] = table.concat(list, ",") end
+	local line = strjoin(" ", lists.known, lists.held, lists.neither, lists.loading)
 	if #recipes == 0 or line == lastLine then return end
 	lastLine = line
-	log.beta("known recipes", "page", MerchantFrame.page, "checked", checked, "not_known", unknown, "loading", loading)
+	log.beta("known recipes", "page", MerchantFrame.page, "known", lists.known, "held", lists.held, "neither", lists.neither,
+		"loading", lists.loading)
 end
 
 local function MarkPage()
 	if not MerchantFrame:IsVisible() then return end
 	local on = ns.options.markKnown and MerchantFrame.selectedTab == 1 -- the other tab is Buyback
-	local before, recipes = (MerchantFrame.page - 1) * MERCHANT_ITEMS_PER_PAGE, {}
+	local before, recipes, states = (MerchantFrame.page - 1) * MERCHANT_ITEMS_PER_PAGE, {}, {}
 	for place = 1, MERCHANT_ITEMS_PER_PAGE do
 		-- Nil for a currency and past the end of the list.
 		local itemID = on and GetMerchantItemID(before + place)
 		itemID = itemID and ns.IsRecipeItem(itemID)
-		if itemID then recipes[#recipes + 1] = itemID end
-		SetCheck(_G["MerchantItem" .. place .. "ItemButton"], itemID and IsKnown(itemID, before + place) or false)
+		local state
+		if itemID then
+			state = StateOf(itemID, before + place)
+			recipes[#recipes + 1], states[itemID] = itemID, state
+		end
+		SetCheck(_G["MerchantItem" .. place .. "ItemButton"], state)
 	end
-	if on and log.BETA then LogPage(recipes) end
+	if on and log.BETA then LogPage(recipes, states) end
 end
 MarkPage = toolkit:Timed(ns.module, "known recipes", MarkPage)
 ns.MarkKnownRecipes = MarkPage
