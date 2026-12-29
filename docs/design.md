@@ -72,6 +72,7 @@ Build on a departure only once approved.
 - Show the panel's `FrameGlow` while the window's shows, by read-only `HookScript`: in step (Deck, 474192a).
 - Point the right stick at our list through `SetScrollFrameForFrame`, restoring the old value on leaving: clean (Deck, 474192a, 385a52f).
 - Trace a craft started from the panel: the X prompt crafts the window's selected recipe.
+- Clear the template's `buttonContext` on our rows, which gives a button the window's Y menu (`Blizzard_ProfessionsFrame.lua`, `GetRecipeMoreOptions`). Its Share, Favorite and Track act on the recipe selected in the window's own list: Share on a row of ours put that one in chat (Deck, 71619, 2026-12-28). The menu cannot be pointed at our recipe without writing in the window's list.
 
 ## Panel
 
@@ -117,6 +118,8 @@ Build on a departure only once approved.
 - Stop drawing a list while the next profession loads: hidden, it still took 4 to 8 ms a frame (Deck, 0ce4a4a). Draw it from the start when its page comes back.
 - Color a row's name by its state, a rank row's too: learned in `PROFESSION_RECIPE_COLOR` and out of reach in `DISABLED_FONT_COLOR`, the colors Blizzard's recipe list gives a learned and an unlearned recipe (`Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua:249-250`, `GetLabelColor`); in reach, learnable now, in `HIGHLIGHT_FONT_COLOR` white, set apart from grey as the mount journal's one-line rows set what can be used apart from what cannot (`Blizzard_Collections/Mainline/Blizzard_MountCollection.lua:302-321`). Not the journal's gold: tried and taken out, as gold rows under the recipe list's gold headings read as one (Deck, 46e4c79, 2026-12-09). White under the cursor, as the recipe list's (`Blizzard_ProfessionsRecipeList.lua:384`, `HIGHLIGHT_FONT_COLOR`). A rank row is in reach only while it is the next rank (`ns.NextBand` of the cap), a rank being learned only after the one before it, and the skill and level a trainer recorded for it are met, or nothing is recorded; a rank past the next is out of reach whatever is recorded. The filter list's reach labels keep the trainer's green, red and grey.
 - Mark a known row, a reached rank's too, with the Professions tracker's check for a met reagent (`Blizzard_ObjectiveTracker/Blizzard_ProfessionsRecipeTracker.lua:193`, `ui-questtracker-tracker-check`, loaded on this client), at the SkillUps slot's 15 px height and where the slot's arrow sits (`Blizzard_ProfessionsRecipeList.xml`, the SkillUps Icon's anchor): `PROFESSION_RECIPE_COLOR` and white read the same. A known row trades its skill-up arrow for the check: the panel is about what to learn, and the Professions window shows a known recipe's skill-ups. Unlearned rows keep their arrows. Seen reading at 15 px where the arrows sit, beside an unlearned row with an arrow (Deck, d6f0eb4, 2026-12-09).
+
+- Link a recipe, the made item and a material by Shift with a chat box open, through the game's own `ChatFrameUtil.TryInsertChatLink`, as the window's list and icons do (`Blizzard_ProfessionsRecipeList.lua`, `Initializer`). With no chat box open the press selects, as before. Leave out the window's other two uses of a held key: the dressing room and Track Recipe open or change the game's own windows from our code. A rank has no recipe link.
 
 ### Tooltips
 
@@ -397,6 +400,8 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 
 ### Gamepad and blocked actions
 
+- On a controller, stop on a row of ours: is Y gone from the button prompts, and does it come back on the window's own list?
+- With a chat box open, press Shift and click a row not learned yet, the made item and a material: does each link show in the box, and does the message send?
 - With every band closed, press right from the window's pane: does the cursor land on a heading?
 - On the Deck, open a profession and press right from the window's pane: does the cursor land on a heading, drawn at its title, and after a row, leave and come back, on that row? Does the list move only on the first landing, and not on later entries while that heading stays in view? Pick a recipe, open another profession and come back: does right land on the pick, the list unmoved?
 - On the Deck under the Gamepad UI, open each list with A and press B: does only the list close, the window staying open, with the cursor back on Map Pin or the arrow? Does up from the first entry stay in the list? Open one, press a trigger: does the list close as focus moves? Open one by touch with the gamepad's focus off the windows: does B do what it does with no list open?

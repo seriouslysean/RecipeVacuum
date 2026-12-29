@@ -3912,6 +3912,8 @@ describe("simulation", function()
 				made[#made + 1] = f
 				if kind == "Button" then f.shown = true; buttons[#buttons + 1] = f end
 				for _, key in ipairs(parts[template] or {}) do f[key] = Fake(f) end
+				-- Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.xml:136: the mark the window's Y menu answers to.
+				if template == "ProfessionsRecipeListRecipeTemplate" then f.buttonContext = "ButtonContext_ProfessionsRecipeButton" end
 				-- Blizzard_GamepadSharedUtility/InputPrompts/ScrollBarHint.lua: the hint moves under the frame it is given.
 				if template == "GamepadScrollBarHintTemplate" then f.SetOwner = function(self, owner) self:SetParent(owner) end end
 				if template == "ScrollFrameTemplate" then
@@ -4003,6 +4005,8 @@ describe("simulation", function()
 			TextureKitConstants = { IgnoreAtlasSize = 1 }
 			-- The details: every list opens with a recipe chosen, so every panel spec draws them.
 			PlaySound, SOUNDKIT = function() end, { UI_90_BLACKSMITHING_TREEITEMCLICK = 1 }
+			ChatFrameUtil = { TryInsertChatLink = function() end } -- no Shift held
+			ItemUtil = { GetItemHyperlink = function(id) return "item:" .. id end }
 			ITEM_MIN_SKILL, TRADESKILL_REAGENT_COUNT, PROFESSIONS_REAGENT_CONTAINER_LABEL, PROFESSIONS_CATEGORY_UNLEARNED = "%s %d", "%d/%d", "Reagents:", "Unlearned"
 			RED_FONT_COLOR, GameTooltip_Hide = HIGHLIGHT_FONT_COLOR, function() end
 			-- The trainer filter's words and colors (Blizzard_TrainerUI.lua:263-265), and a learned recipe's color, each its own.
@@ -4025,6 +4029,7 @@ describe("simulation", function()
 			inLine = { [106] = 999 } -- every other recipe is in the open skill line
 			learnedIDs = {} -- recipes the character knows, set by the discovery bar's test
 			C_TradeSkillUI = { IsTradeSkillReady = function() return true end, IsDataSourceChanging = function() return false end,
+			  GetRecipeLink = function(id) return "recipe:" .. id end,
 			  GetProfessionInfoBySkillLineID = function(line) return { professionID = line } end,
 			  GetAllRecipeIDs = function()
 				  local ids = { 101, 102, 103, 104, 105, 106, 107 }
@@ -5752,6 +5757,51 @@ describe("simulation", function()
 			picks[2].scripts.OnClick(picks[2], "LeftButton")
 			Flush()
 			assert(tops[1] == 0, "a new recipe scrolls the details back to the top")
+		end)
+		-- Fails if Shift on a row, the made item or a material puts no link in an open chat box, if the row is selected as well, or if
+		-- Shift with no chat box open does nothing: the window's own list and icons link the same way
+		-- (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua, Initializer).
+		it("Shift links a recipe, what it makes and a material in an open chat box", function()
+			local panel, insert, schematic = pns.panel, ChatFrameUtil.TryInsertChatLink, C_TradeSkillUI.GetRecipeSchematic
+			local details, linked, chatOpen, rows = panel.Details, {}, true, {}
+			local ok, err = pcall(function()
+				C_TradeSkillUI.GetRecipeSchematic = function() return { outputItemID = 2851, reagentSlotSchematics = {
+					{ reagentType = Enum.CraftingReagentType.Basic, quantityRequired = 1, reagents = { { itemID = 2589 } } } } } end
+				details:Invalidate(); panel:ShowDetails(); Flush()
+				for _, button in ipairs(buttons) do if button:IsShown() and rawget(button, "recipe") then rows[#rows + 1] = button end end
+				local first, second = rows[1], rows[2]
+				first.scripts.OnClick(first, "LeftButton"); Flush()
+				-- With Shift held, as Blizzard_ChatFrameBase/Mainline/ChatFrameUtilOverrides.lua, InsertLink: false with no box open.
+				ChatFrameUtil.TryInsertChatLink = function(link)
+					if chatOpen and link then linked[#linked + 1] = link end
+					return chatOpen and link ~= nil
+				end
+				second.scripts.OnClick(second, "LeftButton"); Flush()
+				assert(linked[1] == "recipe:" .. second.recipe.recipeID, "the row linked " .. tostring(linked[1]))
+				assert(panel.selected == first.recipe, "linking a row selected it too")
+				details.Output.scripts.OnClick(details.Output)
+				local reagent = details.reagentRows[1]
+				reagent.scripts.OnClick(reagent)
+				assert(table.concat(linked, " ", 2) == "item:2851 item:2589", "the icons linked " .. table.concat(linked, " ", 2))
+				chatOpen = false
+				second.scripts.OnClick(second, "LeftButton"); Flush()
+				assert(panel.selected == second.recipe and #linked == 3, "with no chat box open, Shift still selects")
+			end)
+			ChatFrameUtil.TryInsertChatLink, C_TradeSkillUI.GetRecipeSchematic = insert, schematic
+			details:Invalidate(); panel:ShowDetails(); Flush()
+			assert(ok, err)
+		end)
+		-- Fails if a row keeps its template's mark: on a controller, Y on it opens the window's menu, whose Share put the recipe
+		-- selected in the window's own list in chat (Deck, 71619, 2026-12-28).
+		it("no row of ours answers to the window's Y menu", function()
+			local rows = 0
+			for _, button in ipairs(buttons) do
+				if rawget(button, "recipe") then
+					rows = rows + 1
+					assert(rawget(button, "buttonContext") == nil, "a row carries " .. tostring(button.buttonContext))
+				end
+			end
+			assert(rows > 0, "no rows were made")
 		end)
 		-- Fails if the panel goes away with nothing found, or if the
 		-- empty list says the wrong thing: nothing found yet is a heading and what to do, a search that matches nothing is flat.
