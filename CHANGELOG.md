@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.0-beta.12 (2026-12-29)
+
+### Added
+
+- At a vendor, recipes you know now have a green check, and recipes in your bags or bank a yellow one
+- Vendors who only come for an event, like the Feast of Winter Veil, now show its name. Once it's over they turn gray, and Map Pin leaves them out
+- When you see a profession book at a vendor, like Expert Cookbook, its rank in the list now shows where to buy it
+
 ## v0.1.0-beta.11 (2026-12-27)
 
 ### Changed
