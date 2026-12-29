@@ -339,7 +339,7 @@ end
 
 -- When the button under the cursor turns on or off, Blizzard makes the window's button prompts and their bindings again in
 -- the run that turned it (SmartNavigation.lua, TrackButtonEnabledState; PromptedBindingFooter.lua, RefreshBindingGroup):
--- turned by us they would be an addon's bindings (docs/design.md, "Gamepad"). So the cursor steps to the close button and back.
+-- turned by this addon they would be its bindings (docs/design.md, "Gamepad"). So the cursor steps to the close button and back.
 function ns.NavigationMixin:Turn(button, on)
 	if button:IsEnabled() == on then return end
 	local under = SmartNavigation and SmartNavigation.currentButton == button and ns.Retarget(self.panel.CloseButton)

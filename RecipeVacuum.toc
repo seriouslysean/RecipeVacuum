@@ -30,6 +30,7 @@ Events.lua
 Finds.lua
 Settings.lua
 Record.lua
+Known.lua
 Heard.lua
 Unlearned.lua
 RecipePanel.lua

@@ -68,11 +68,12 @@
 For each new game build, before a release:
 
 1. In a checkout build open any profession, run `/recipevacuum scan`, then `/reload`.
-2. Run `luajit tools/seed.lua <SavedVariables/RecipeVacuum.lua> Data/Seed.lua`. It fetches `ItemSparse` (`learnSkill`, `tradable`, `reputation`) and `SpellEffect` (`rankSpell`, `placed`) from wago.tools, with `ItemEffect`, `ItemXItemEffect` and `SkillLineAbility` for `placed`, and `Holidays` and `HolidayNames` for `events`.
+2. Run `luajit tools/seed.lua <SavedVariables/RecipeVacuum.lua> Data/Seed.lua`. It fetches `ItemSparse` (`learnSkill`, `tradable`, `reputation`) and `SpellEffect` (`rankSpell`, `rankTeach`, `placed`) from wago.tools, with `ItemEffect` and `ItemXItemEffect` for `rankTeach` and `placed`, `SkillLineAbility` for `placed`, and `Holidays` and `HolidayNames` for `events`.
 3. New pairs are added. A removed or changed pair writes nothing and lists the difference: check it in game, then run with `--accept`.
 4. Commit the file with the release.
 
 - `rankSpell`: `SpellEffect` rows with `Effect` 118, skill line in `EffectMiscValue_0`, step in `EffectBasePointsF`. Keep the lower of two IDs.
+- `rankTeach`: the spells an item casts whose `SpellEffect` row with `Effect` 36 teaches a rank spell, with that rank spell. They are the rank books' own.
 - `learnSkill`: the lowest `RequiredSkillRank` of the items teaching a recipe. Rank 0 means none.
 - `tradable`: the items teaching a recipe whose `Bonding` is none, on equip or on use.
 - `reputation`: the items teaching a recipe with a `MinFactionID`, with their `MinReputation` (docs/data.md, "Reputation").

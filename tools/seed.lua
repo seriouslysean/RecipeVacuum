@@ -161,14 +161,20 @@ local placed, placedNote = {}
 local SKILL_STEP_EFFECT = 118
 local rankSpell, rankSpellFlat = {}, {}
 local rankNote
+-- The rank books' spells: a spell an item casts whose Effect 36 (LEARN_SPELL) teaches a rank spell. The client names the
+-- item's spell (C_Item.GetItemSpell), and no call says what that one teaches.
+local LEARN_EFFECT = 36
+local rankTeach, rankTeachNote = {}
 do
 	local steps, ties = 0, 0
+	local ranks, learns = {}, {} -- [rank spell] = true, { { spell, the spell it teaches } }
 	local summons, triggeredBy = {}, {} -- { { spell, creature } }, [spell] = { the spells that trigger it }
 	EachRow("SpellEffect", { "SpellID", "Effect", "EffectMiscValue_0", "EffectBasePointsF", "EffectTriggerSpell" }, function(Column)
 		local spellID, effect, triggered = Column("SpellID"), Column("Effect"), Column("EffectTriggerSpell")
 		if effect == SKILL_STEP_EFFECT then
 			local line, step = Column("EffectMiscValue_0"), Column("EffectBasePointsF")
 			if spellID and line and step then
+				ranks[spellID] = true
 				rankSpell[line] = rankSpell[line] or {}
 				local old = rankSpell[line][step]
 				if old then ties = ties + 1 end
@@ -176,6 +182,8 @@ do
 			end
 		elseif effect == SUMMON_EFFECT and (Column("EffectMiscValue_0") or 0) > 0 then
 			summons[#summons + 1] = { spellID, Column("EffectMiscValue_0") }
+		elseif effect == LEARN_EFFECT then
+			learns[#learns + 1] = { spellID, triggered }
 		end
 		if (triggered or 0) > 0 then
 			triggeredBy[triggered] = triggeredBy[triggered] or {}
@@ -188,6 +196,19 @@ do
 		local spellID = cast[Column("ItemEffectID")]
 		if spellID then players[spellID] = true end
 	end)
+	local teachCount, kept = 0, {}
+	for _, bySteps in pairs(rankSpell) do
+		for _, spellID in pairs(bySteps) do kept[spellID] = true end
+	end
+	for _, learn in ipairs(learns) do
+		local spellID, taughtID = learn[1], learn[2]
+		if players[spellID] and ranks[taughtID] then
+			assert(kept[taughtID], ("spell %d teaches rank spell %d, which rankSpell leaves out"):format(spellID, taughtID))
+			assert(not rankTeach[spellID], ("spell %d teaches two rank spells"):format(spellID))
+			rankTeach[spellID], teachCount = taughtID, teachCount + 1
+		end
+	end
+	rankTeachNote = ("Game build %d: %d spells of items teach a rank spell (Effect %d)."):format(build, teachCount, LEARN_EFFECT)
 	EachRow("SkillLineAbility", { "Spell" }, function(Column) players[Column("Spell")] = true end)
 	local placedCount = 0
 	for _, summon in ipairs(summons) do
@@ -277,11 +298,14 @@ for line, bySteps in pairs(current.rankSpell or {}) do
 end
 local rankAdded, rankProblems = Differences("rank spell of skill line * 100 + step", rankSpellFlat, currentFlat)
 print(("rankSpell: %d pairs, %d added, %d removed or changed"):format(Count(rankSpellFlat), rankAdded, #rankProblems))
+local teachAdded, teachProblems = Differences("rank taught by spell", rankTeach, current.rankTeach or {})
+print(("rankTeach: %d pairs, %d added, %d removed or changed"):format(Count(rankTeach), teachAdded, #teachProblems))
 print(("learnSkill: %d pairs, %d added, %d removed or changed"):format(Count(learnSkill), skillAdded, #skillProblems))
-if #taughtProblems + #skillProblems + #rankProblems + #tradableProblems + #reputationProblems + #placedProblems + #eventsProblems > 0 and not accept then
+if #taughtProblems + #skillProblems + #rankProblems + #teachProblems + #tradableProblems + #reputationProblems + #placedProblems + #eventsProblems > 0 and not accept then
 	for _, line in ipairs(taughtProblems) do print(line) end
 	for _, line in ipairs(skillProblems) do print(line) end
 	for _, line in ipairs(rankProblems) do print(line) end
+	for _, line in ipairs(teachProblems) do print(line) end
 	for _, line in ipairs(tradableProblems) do print(line) end
 	for _, line in ipairs(reputationProblems) do print(line) end
 	for _, line in ipairs(placedProblems) do print(line) end
@@ -312,6 +336,7 @@ local lines = {
 	"-- taught: " .. taughtNote,
 	"-- learnSkill: " .. learnNote,
 	"-- rankSpell: " .. rankNote,
+	"-- rankTeach: " .. rankTeachNote,
 	"-- tradable: " .. tradableNote,
 	"-- reputation: " .. reputationNote,
 	"-- placed: " .. placedNote,
@@ -357,6 +382,9 @@ for _, line in ipairs(seedLines) do
 	for _, step in ipairs(steps) do parts[#parts + 1] = ("[%d]=%d,"):format(step, rankSpell[line][step]) end
 	lines[#lines + 1] = ("\t\t[%d]={ %s },"):format(line, table.concat(parts, " "))
 end
+lines[#lines + 1] = "\t},"
+lines[#lines + 1] = "\trankTeach = {"
+Rows(lines, rankTeach)
 lines[#lines + 1] = "\t},"
 lines[#lines + 1] = "}"
 lines[#lines + 1] = ""

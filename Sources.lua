@@ -613,6 +613,14 @@ function ns.SeededRank(spellID)
 	return seededRanks[spellID]
 end
 
+-- The line and band of the rank a book teaches, nil for any other item and while its data loads. The client gives the book's
+-- own spell (16083 gives 19889, build 71091), and no call says which rank that one teaches: the seed does.
+function ns.BookRank(itemID)
+	local _, spellID = C_Item.GetItemSpell(itemID)
+	local taughtID = spellID and ns.seed.rankTeach[spellID]
+	return taughtID and ns.SeededRank(taughtID)
+end
+
 -- caps from ns.GetProfessionCaps, read once by a caller that asks for many recipes.
 function ns.HasProfession(recipeID, caps)
 	return (caps or ns.GetProfessionCaps())[ns.ProfessionLine(C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID))] ~= nil
@@ -634,6 +642,7 @@ end
 local function TooltipLines(tooltip)
 	return tooltip and tooltip.lines and tooltip.lines[1] and tooltip.lines
 end
+ns.TooltipLines = TooltipLines
 
 -- The recipe ID, false when the item teaches nothing, nil while its data loads.
 function ns.GetTaughtRecipe(itemID)
@@ -740,7 +749,7 @@ function ns.LinkPending(yield)
 			db.pendingItems[itemID] = nil
 		elseif item and awaitedItems[itemID] and GetTime() - awaitedItems[itemID] < LOAD_TIMEOUT then
 			complete = false
-		elseif item and not item.none and (linkAttempts[itemID] or 0) < ns.MAX_ITEM_ATTEMPTS then
+		elseif item and item.rank == nil and (linkAttempts[itemID] or 0) < ns.MAX_ITEM_ATTEMPTS then
 			awaitedItems[itemID] = nil
 			-- One item's tooltip cannot be split, so the read yields between items.
 			local started = debugprofilestop()
@@ -761,7 +770,8 @@ function ns.LinkPending(yield)
 				end
 				db.pendingItems[itemID] = nil
 			else
-				item.none = true -- teaches nothing; not asked again
+				-- Teaches no recipe; not asked again. An older save kept no rank with it, so it is asked once more.
+				item.none, item.rank = true, ns.FileRankBook(itemID)
 			end
 		end
 		if yield then yield() end

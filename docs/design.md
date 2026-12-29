@@ -207,7 +207,10 @@ Build on a departure only once approved.
 
 ### Ranks
 
-- Record each rank's sources (trainers, book use, quest turn-ins).
+- Record each rank's sources (trainers, rank books, quest turn-ins).
+- File a rank book under its rank once its data names it (`ns.FileRankBook`), by the answer the vendor check uses (`ns.BookRank`), wherever it was seen and used or not. The band's cap keys it, as a trainer's rank.
+- Read a book's sources from the item's own finds (`ns.GetItemSources`), by a recipe's rules for Self Found, Friends and faction. One only heard of, or bought at an auction house, adds none.
+- Ask once more about an item an older save holds as teaching nothing: a rank book seen before this is filed too, with no schema step. The three books were the only such items in a save with 455 recipe items (Deck, 2026-12-28).
 - File a trainer's rank by its spell where the seed names it (`ns.SeededRank`, the seed's `rankSpell`): on the seed's line, at the cap its band is learned from (`ns.BandCap`). File a child line's rank under its parent (`ns.EffectiveLine`, `C_TradeSkillUI.GetProfessionInfoBySkillLineID`), the line the window and the list read (`Professions.GetEffectiveSkillLineID`, `Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1678-1681`; `ns.RankLine`): the seed's lines 2851, 2933-2948 and 2988 hold rank spells of their own, and 2946 is Mining's child, given with parent 186 (71091). The crafting page shows the parent's ID (171 for Alchemy in the layout records), and every trainer record in the saves names a classic rank spell of a parent line, none a child line's. The client gave Journeyman Mining's line as child line 2946 with no parent, whose cap the caps lack, and it was filed at `ranks[2946][0]` (a saved account); a purchase restarts the scan on the next rank, which the caps may not have risen for. A spell the seed does not name is filed on the client's line at the cap read, and not where that cap already holds another spell: one cap learns one rank.
 - Record a trainer's already-known step only where the seed names its spell. A trainer shows that step when the character has outgrown it, and it is the whole list of one whose only rank is known (Shadowglen's trainers, 1.60.1.71427). Read it in the learned read, while learned services show. The caps are past it, so an unnamed one has no band.
 - Credit no cap rise of a line the last caps lacked: its cap before is not known. A save held Mining's first rank credited to an unrelated quest at cap 0.
@@ -302,6 +305,20 @@ Build on a departure only once approved.
 - Give no Map Pin to a vendor whose event is over.
 - Keep the recipe's row as it is. The event does not stop a character learning it, and a copy can come from another player.
 - Name the event from the seed, in the client's language, else in English. The calendar named no event further off than the next month: a year read on 2026-12-28 held none from February on, not the Lunar Festival of 2027-02-02 (Deck, 71619). A friend told of a vendor in summer would have no name.
+
+### Known recipes at a vendor
+
+- Put a green check on each recipe this character knows in a vendor's list, and a yellow one on each it holds in its bags or bank and has yet to learn. Hide, gray, move and block nothing (toolkit decision 0151).
+- Ask the game: a recipe is known when its tooltip at the vendor has a usage requirement of the type `NotAlreadyKnown`. Keep no list of items.
+- Mark a rank book as a recipe. Expert Cookbook (16072), Expert Fishing (16083) and Expert First Aid (16084) are filed under their profession, and the game called the fishing book known with Fishing's cap at 225 (71091).
+- Call a rank book known when its tooltip or the profession's cap says so. A rank takes the place of the one below it (`SupercedesSpell` in `SkillLineAbility`, 71619), and what the lower one's book says then is not seen.
+- Find a book's rank by its own spell (`C_Item.GetItemSpell`) and the seed's `rankTeach` (`ns.BookRank`). No call says which rank a spell teaches.
+- Leave out pets, mounts and class spell books: `ns.IsRecipeItem` turns them away.
+- Count copies with `C_Item.GetItemCount` and its bank flag, as a recipe's reagents are counted. Leave out the mail, the guild bank and other characters.
+- Use Blizzard's `activities-icon-checkmark-small-yellow` for the yellow check.
+- Read each recipe's tooltip once a visit, and count its copies on each redraw, as buying one changes the count. A tooltip took 0.4 to 1.3 ms to read, and Blizzard redrew the window 26 times in a visit of 38 seconds (Deck, 2026-12-26 and 2026-12-27, build 71619).
+- Read the page again when a recipe or a rank is learned with the window open (`NEW_RECIPE_LEARNED`, `SKILL_LINES_CHANGED`), and mark an item that loads late as Blizzard draws its border.
+- Mark nothing on Buyback.
 
 ### The other faction's vendors
 
@@ -417,6 +434,7 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Pick a recipe sold for a reputation the character lacks: do the details say the faction and standing in red, and does the row go when Unavailable is unticked?
 - On a specialized character, see whether its own specialization's requirement lines come back met, in white (71037).
 - Open a profession another player links: does the `shown profession` line's `learned` count match what that player knows?
+- Open a profession below its Expert rank whose book the save holds a vendor of, such as Expert Cookbook's: does the Expert row show the vendor's mark, and do its details and Map Pin show the vendor and its place?
 - Use a rank book, to see whether the cap rises within 5 s and the rank is recorded.
 - Visit a trainer the character has outgrown, and note which rank it records.
 - At a profession trainer, buy the next rank and stay: does the rank after it show under its own band, its trainer's skill and level with it, and the bought one stay under its band?
@@ -427,7 +445,11 @@ Each line: what to do in game, and what it settles. Remove a line once it is see
 - Open a repair bot's window, and read `player_controlled`, `minion` and `owner_state` on the `vendor` line, to see whether the client tells a vendor a player placed. The spawn time in its GUID does not: it read 58 days for one just met (Deck, 2026-12-27).
 - Look at an event's vendor's line in Map Pin's tooltip while the event is on, and again once it is over.
 - Open a vendor who sells recipes all year, and read `holiday_items` on the `vendor` line. Two such vendors read 0, and the Feast of Winter Veil's read 1 and 2 (Deck, 71619, 2026-12-28).
-- Open the Darkmoon Faire's vendors, and read the same.
+- Open the Darkmoon Faire's vendors (2027-01-04 to 01-11, Elwynn Forest), and read `holiday_items` and `costs` on the same line. Gelvas Grimegate (14828) is said to sell item 22729 for currency 515, and nothing sold there is of the Holiday subclass.
+- Open a vendor with a known and an unknown recipe on one page, turn the page and come back, and see the check on the known one alone.
+- Learn a recipe with the vendor's window open, and see its check turn green.
+- Open a vendor with a rank book, and read `rank_books` on the `known recipes` line: what its tooltip and the profession's cap said. With the cap at 300, it shows whether the lower rank's book still says known.
+- Buy a recipe the character can't learn yet, and see its yellow check at once. Put it in the bank, open the vendor away from the bank, and see the check still there.
 - Roll on a recipe in a group, in a dungeon and out, and read in `roll read` whether it records once, by instance or zone.
 - Win a recipe on a group roll and loot it: does it record once?
 - Watch another player loot a recipe, in a dungeon and out: does the `group loot` line name its `format`, or say `reason=format`?

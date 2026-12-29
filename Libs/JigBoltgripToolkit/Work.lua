@@ -91,6 +91,34 @@ function work.ItemText(itemID)
 	return name or C_Item.GetItemNameByID(itemID) or ("item:" .. tostring(itemID))
 end
 
+-- A small picture on one of Blizzard's buttons, with a black outline so it reads on any icon. Its textures are the button's
+-- own, Blizzard's form for an item overlay (Blizzard_ItemButton, IconOverlay), so they hide, clip, fade and layer with it. The
+-- caller places and sizes mark.Icon, which the outline follows, and keeps the mark in a table of its own, never on the button.
+local OUTLINE = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } } -- a black copy one unit off each diagonal
+local Mark = {}
+Mark.__index = Mark
+
+function Mark:SetAtlas(atlas)
+	for _, texture in ipairs(self) do texture:SetAtlas(atlas) end
+end
+
+function Mark:SetShown(shown)
+	for _, texture in ipairs(self) do texture:SetShown(shown) end
+end
+
+function work.NewMark(button)
+	local icon = button:CreateTexture(nil, "OVERLAY", nil, 7)
+	local mark = setmetatable({ icon, Icon = icon }, Mark)
+	for _, shift in ipairs(OUTLINE) do
+		local shadow = button:CreateTexture(nil, "OVERLAY", nil, 6)
+		shadow:SetPoint("TOPLEFT", icon, "TOPLEFT", shift[1], shift[2])
+		shadow:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", shift[1], shift[2])
+		shadow:SetVertexColor(0, 0, 0)
+		mark[#mark + 1] = shadow
+	end
+	return mark
+end
+
 -- A voiced line said once ever: db[key] remembers it, for the first time a module changes something the
 -- player did not set. Returns whether it spoke.
 function work:SayOnce(module, db, key, line, ...)
@@ -154,16 +182,24 @@ function work:ShowText(title, text, refresh)
 	core:ShowText(title, text, refresh)
 end
 
-function work:ScanTaint()
-	return core:ScanTaint()
-end
-
-function work:IsLogging(module)
-	return core:IsLogging(module)
-end
-
 function work.IsGamepadUI()
 	return core.IsGamepadUI()
+end
+
+function work.GamepadMenuOpen()
+	return core.GamepadMenuOpen()
+end
+
+function work:SetPadChoice(module, direction, button, onHold)
+	return core:SetPadChoice(module, direction, button, onHold)
+end
+
+function work.PadKey(slot)
+	return core:PadKey(slot)
+end
+
+function work:QuietVendor(module, wanted)
+	core:QuietVendor(module, wanted)
 end
 
 function work.Readable(value)
@@ -360,7 +396,7 @@ function work:Character(module)
 	return own.character
 end
 
--- What a find or a session says of the character in place of who it is: class and race IDs, level, and each
+-- What a find says of the character in place of who it is: class and race IDs, level, and each
 -- profession's skill line with its rank ("164:210,185:75"), sorted so equal skills read equal.
 function work.CharacterFacts()
 	local _, _, class = UnitClass("player")
@@ -457,9 +493,10 @@ local function LogCharacter(module)
 end
 
 -- The game's own CPU measurement, read as Blizzard's AddonList.lua (GetAddonMetricPercent) reads it. Its counts run on through
--- a reload, so the ones at the log's start are taken off.
+-- a reload, so the ones at the log's start are taken off. The game_ values are the whole game's frames, in every addon's log,
+-- since a player may send only one.
 local COUNTS = { { "over_1ms", "CountTimeOver1Ms" }, { "over_5ms", "CountTimeOver5Ms" }, { "over_10ms", "CountTimeOver10Ms" },
-	{ "over_50ms", "CountTimeOver50Ms" }, { "over_100ms", "CountTimeOver100Ms" } }
+	{ "over_50ms", "CountTimeOver50Ms", game = true }, { "over_100ms", "CountTimeOver100Ms", game = true } }
 local countsAtStart = {}
 local function ProfilerCounts(addon)
 	local counts = {}
@@ -467,6 +504,7 @@ local function ProfilerCounts(addon)
 		for _, count in ipairs(COUNTS) do
 			local metric = Enum.AddOnProfilerMetric[count[2]]
 			counts[count[1]] = metric and C_AddOnProfiler.GetAddOnMetric(addon, metric)
+			if count.game then counts["game_" .. count[1]] = metric and C_AddOnProfiler.GetApplicationMetric(metric) end
 		end
 	end
 	return counts
@@ -485,10 +523,12 @@ local function LogProfiler(module)
 		"share_pct", Share(metric.SessionAverageTime), "recent_pct", Share(metric.RecentAverageTime),
 		"peak_ms", C_AddOnProfiler.GetAddOnMetric(addon, metric.PeakTime) }
 	local now, start = ProfilerCounts(addon), countsAtStart[addon] or {}
-	for _, count in ipairs(COUNTS) do
-		local name = count[1]
-		if now[name] then facts[#facts + 1], facts[#facts + 2] = name, now[name] - (start[name] or 0) end
-	end
+	local function Add(name, value) facts[#facts + 1], facts[#facts + 2] = name, value end
+	local function AddCount(name) if now[name] then Add(name, now[name] - (start[name] or 0)) end end
+	for _, count in ipairs(COUNTS) do AddCount(count[1]) end
+	Add("game_avg_ms", C_AddOnProfiler.GetApplicationMetric(metric.SessionAverageTime))
+	Add("game_peak_ms", C_AddOnProfiler.GetApplicationMetric(metric.PeakTime))
+	for _, count in ipairs(COUNTS) do AddCount("game_" .. count[1]) end
 	module.log.release("cpu", unpack(facts))
 end
 
@@ -524,6 +564,9 @@ local watchHandlers, watchFrames = {}, {}
 local function WatchEvent(module, event, ...)
 	if event == "PLAYER_LOGOUT" then return WriteClosing(module) end
 	if event == "PLAYER_ENTERING_WORLD" then
+		local state = work.frameWork[module.addon]
+		local atLogin, afterReload = ...
+		if state and (atLogin or afterReload) then state.since = GetTime() end
 		LogCharacter(module)
 		core:LogState(module)
 	end
@@ -587,7 +630,7 @@ function work:StartLog(module, saved, handlers)
 	self:StartPeakWatch(module)
 	if fresh then countsAtStart[module.addon] = ProfilerCounts(module.addon) end
 	local version, build = GetBuildInfo()
-	local class, race, level = work.CharacterFacts()
+	local class, race, level = select(3, UnitClass("player")), select(3, UnitRace("player")), UnitLevel("player") or 0
 	local facts = { "client", version, "build", build, "addon", C_AddOns.GetAddOnMetadata(module.addon, "Version") or "?",
 		"character", self:CharacterLabel(module), "level", level, "class", class, "race", race,
 		"build_kind", module.log.WORKING and "working" or module.log.BETA and "beta" or "release" }
@@ -692,15 +735,18 @@ local function Tier(ms)
 end
 
 work.frameWork = {}
--- A module's frame sums, made when its log starts so the login seconds count from there.
+-- A module's frame sums, made when its log starts. Login's seconds count from the world's first load (WatchEvent), which a slow
+-- one reaches 10 seconds after the addons, or from the start of a log begun later.
 local function FrameState(module)
 	local state = work.frameWork[module.addon]
 	if not state then
-		state = { frame = { total = 0, topMs = 0, parts = {}, starts = {}, sizes = {}, count = 0 }, lines = 0, since = GetTime(), seen = 0 }
+		state = { frame = { total = 0, topMs = 0, parts = {}, starts = {}, sizes = {}, count = 0 }, lines = 0, seen = 0,
+			since = IsLoggedIn() and GetTime() or math.huge }
 		work.frameWork[module.addon] = state
 	end
 	return state
 end
+local function AtLogin(state) return GetTime() - state.since < LOGIN_SECONDS end
 
 -- Work that began at started, from debugprofilestop(), and has just ended.
 function work:FrameWork(module, name, started)
@@ -737,7 +783,7 @@ function work:FrameWork(module, name, started)
 	if frame.total > state.seen then state.seen, state.seenPart = frame.total, frame.top end
 	if before >= bar.ms or frame.total < bar.ms then return end
 	-- Login's frames are reported apart from play, so they are marked and do not use up the lines.
-	local login = now - state.since < LOGIN_SECONDS
+	local login = AtLogin(state)
 	if not login then
 		if state.lines >= bar.lines then return end
 		state.lines = state.lines + 1
@@ -775,7 +821,7 @@ function work:LookAtPeak(module)
 	if peak < PEAK_WATCH_MS or watch.lines >= PEAK_WATCH_LINES then return end
 	watch.lines = watch.lines + 1
 	module.log.working("peak rose", "to_ms", peak, "tier", Tier(peak), "timed_ms", timed, "timed_part", part,
-		"login", GetTime() - state.since < LOGIN_SECONDS, "capped", watch.lines >= PEAK_WATCH_LINES or nil)
+		"login", AtLogin(state), "capped", watch.lines >= PEAK_WATCH_LINES or nil)
 end
 
 function work:StartPeakWatch(module)
@@ -960,14 +1006,15 @@ local function WithNote(text, note)
 	return (text and text .. "\n\n" or "") .. GREEN_FONT_COLOR:WrapTextInColorCode(note)
 end
 
--- Tooltip text of a row: its tooltip, one line per option for a choice, then its note. The tooltip is the
--- only place addon text can sit beside a Blizzard control without a row of the module's own.
+-- Tooltip text of a row: its tooltip, one line per option for a choice or per entry of a checkbox's lines ({ label,
+-- description }, the game's own text), then its note. The tooltip is the only place addon text can sit beside a Blizzard
+-- control without a row of the module's own.
 local function RowTooltip(row)
 	local lines = { row.tooltip }
-	for _, choice in ipairs(row.kind == "choice" and row.values or {}) do
-		-- Each option a blank line below the last, its name in white before its sentence, as the same function lists a dropdown's.
-		if choice.description then
-			lines[#lines + 1] = ("\n%s: %s"):format(HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(choice.label), choice.description)
+	for _, named in ipairs(row.kind == "choice" and row.values or row.lines or {}) do
+		-- Each a blank line below the last, its name in white before its sentence, as the same function lists a dropdown's.
+		if named.description then
+			lines[#lines + 1] = ("\n%s: %s"):format(HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(named.label), named.description)
 		end
 	end
 	return WithNote(#lines > 0 and table.concat(lines, "\n") or nil, row.note)

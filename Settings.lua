@@ -24,6 +24,7 @@ function ns.module.state()
 		if not ns.ListFilter(filter.key) then hidden[#hidden + 1] = filter.key end
 	end
 	return "level", options.sourceLevel, "alerts", options.alertLevel, "personal", options.selfFound, "open_map", options.openMap,
+		"mark_known", options.markKnown,
 		"filters_off", #hidden > 0 and table.concat(hidden, ",") or "none"
 end
 
@@ -46,6 +47,10 @@ function ns.InitSettings()
 				} },
 			{ kind = "checkbox", key = "openMap", label = L["Open Map With Pin"], default = true,
 				tooltip = L["Automatically open the World Map when Map Pin marks a place."], onChange = function() ns.RedrawDetail() end },
+		} },
+		{ heading = L["Vendors"], place = "features", rows = {
+			{ kind = "checkbox", key = "markKnown", label = L["Mark Recipes at Vendors"], default = true,
+				tooltip = L["Display a green check on recipes you know, and a yellow check on recipes in your bags or bank."], onChange = ns.MarkKnownRecipes },
 		} },
 	})
 	toolkit:RegisterCommands(module, ns.commands)

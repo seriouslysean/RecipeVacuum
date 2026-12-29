@@ -414,6 +414,7 @@ end
 -- The visit counts its items by class: class spell books are of the Recipe class and are not recorded (Sources.lua,
 -- ns.IsRecipeItem).
 -- The vendor's faction answers an open question (docs/design.md, "Saves, sharing and speed").
+-- costs: each item sold for more than coin, as item:what:amount. The Darkmoon Faire's vendors take tickets, which could tell them.
 -- A GUID with no NPC ID logs every visit, so one unread GUID does not hide later NPCs.
 local function NewVisit(kind)
 	local npcID = select(2, toolkit.GUID(UnitGUID("npc")))
@@ -421,7 +422,7 @@ local function NewVisit(kind)
 end
 
 handlers.MERCHANT_SHOW = function()
-	local recipes, holidayItems, byClass, classes = 0, 0, {}, {}
+	local recipes, holidayItems, byClass, classes, costs = 0, 0, {}, {}, {}
 	for index = 1, GetMerchantNumItems() do
 		local itemID = GetMerchantItemID(index)
 		local class = itemID and select(6, C_Item.GetItemInfoInstant(itemID)) or "none"
@@ -429,6 +430,10 @@ handlers.MERCHANT_SHOW = function()
 		if not byClass[class] then classes[#classes + 1] = class end
 		byClass[class] = (byClass[class] or 0) + 1
 		if IsRecipeItem(itemID) then recipes = recipes + 1 end
+		for part = 1, GetMerchantItemCostInfo(index) do
+			local _, amount, link = GetMerchantItemCostItem(index, part)
+			costs[#costs + 1] = ("%s:%s:%s"):format(tostring(itemID), link and link:match("|H(%a+:%d+)") or "unknown", tostring(amount))
+		end
 	end
 	if NewVisit("vendor") then
 		table.sort(classes, function(a, b) return byClass[a] > byClass[b] or byClass[a] == byClass[b] and tostring(a) < tostring(b) end)
@@ -436,7 +441,7 @@ handlers.MERCHANT_SHOW = function()
 		log.working("vendor", "name", Describe(UnitName("npc")), "guid", Describe(UnitGUID("npc")),
 			"faction", (UnitFactionGroup("npc")), "player_controlled", Describe(UnitPlayerControlled("npc")),
 			"minion", Describe(UnitIsMinion("npc")), "owner_state", TextState(UnitOwnerGUID("npc")), "items", GetMerchantNumItems(), "holiday_items", holidayItems,
-			"classes", table.concat(classes, ","), Where())
+			"classes", table.concat(classes, ","), "costs", #costs > 0 and table.concat(costs, ",") or "none", Where())
 	end
 	WatchFound(recipes)
 end

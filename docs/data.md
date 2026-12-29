@@ -5,7 +5,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 ## Layers
 
 - Seed: `Data/Seed.lua` (`ns.seed`), shipped, and made from the game client by `tools/seed.lua` for each game build.
-- Options: `RecipeVacuumDB`, for the whole account: `sourceLevel`, `selfFound`, `alertLevel`, `openMap`.
+- Options: `RecipeVacuumDB`, for the whole account: `sourceLevel`, `selfFound`, `alertLevel`, `openMap`, `markKnown`.
   - A character with "Character Specific Settings" on (`characterSettings`) keeps its own in `RecipeVacuumCharDB.settings`.
   - Read and write them through `ns.options`, which goes to the set in use, never through `ns.db`.
 - Panel state: `RecipeVacuumCharDB`, per character (`ns.character`): `panelClosed`, `listFilters`.
@@ -88,7 +88,7 @@ What the saved files hold and what crosses the wire. Each kind of data has one h
 
 - A recipe item links to its recipe by ID, from the seed (`ns.seed.taught[itemID]`), a scan this session (`ns.scanned`), or the item's tooltip, and only the tooltip's link is saved.
 - The way back, from a recipe to its items, is made as the saves load, behind the loading screen. It takes 2.2 to 2.7 ms (Deck, 71619), which a session's first new source paid in play.
-- `pendingItems[itemID]` holds a recipe item whose data has not loaded.
+- `pendingItems[itemID]` holds a recipe item whose data has not loaded, or one that teaches no recipe: `none`, and `rank`, true for a rank book and false for any other. An item with no `rank` is asked about.
 
 ## Reputation
 

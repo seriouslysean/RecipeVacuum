@@ -17,7 +17,6 @@ Check.
 
 - Run only the specs that cover your change while you work.
 - Leave `scripts/check`, which runs everything CI runs, to the push, whose hook runs it once.
-- Turn the hook on once per clone with `git config core.hooksPath .githooks`, unless the machine's own pre-push hook already runs `scripts/check`.
 - Never skip the hook.
 - Run `scripts/check` by hand only where no hook runs it.
 - Copy a build into the game with `scripts/deploy-deck` or `scripts/deploy-mac`, never a link.
@@ -88,13 +87,14 @@ The short form of the shared standards, as they apply here.
 | `Data/Seed.lua` | Seed data read from the game client; generated, never edited by hand |
 | `tools/seed.lua` | Generates `Data/Seed.lua` from the item scan (repository only) |
 | `Voice.lua` | Every chat line the addon says, with the voice rules |
-| `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`) and a child line's parent (`ns.EffectiveLine`); whether a recipe item's reputation is met (`ns.ReputationMet`) |
+| `Sources.lua` | Source types, lookups across data layers, tooltips, marks, linking recipe items; the rank band arithmetic (`ns.NextBand`, `ns.BandCap`), a rank spell's seeded line and band (`ns.SeededRank`), a rank book's (`ns.BookRank`) and a child line's parent (`ns.EffectiveLine`); whether a recipe item's reputation is met (`ns.ReputationMet`) |
 | `Events.lua` | The seasonal event a vendor comes with: which one and whether it is over, from the calendar, and its name (`ns.SourceEvent`) |
 | `Record.lua` | Records trainers, vendors, loot and quest rewards |
+| `Known.lua` | The checks in a vendor's list, on the recipes this character knows and those it holds |
 | `Heard.lua` | Recipes come across without a source: chat links, nearby loot, shown professions |
 | `Finds.lua` | What the toolkit's share sends and reads: an own find as text, a friend's text checked and added to the shared layer; the export; and the count of sources new to the player, said at the next transition |
 | `Unlearned.lua` | Which recipes the character hasn't learned, and those it has while Already Known is ticked (`ns.GetUnlearnedRecipes`), the panel's flat list in skill-up order (`ns.GetListedRecipes`) and rank bands (`ns.BandOf`, the rank line, its cap and its spells: `ns.RankLine`, `ns.RankCap`, `ns.RankSpells`); no UI |
-| `Ranks.lua` | Profession ranks: sources from trainers, book use and quest turn-ins, and the ranks not reached, with the reached ones too while Already Known is ticked, shaped as rows for the list (`ns.BandRanks`) |
+| `Ranks.lua` | Profession ranks: sources from trainers, rank books and quest turn-ins, and the ranks not reached, with the reached ones too while Already Known is ticked, shaped as rows for the list (`ns.BandRanks`) |
 | `RecipePanel.lua` | Map pins for sources (`ns.ShowOnMap`) and the details' source rows (`ns.SourceRows`) |
 | `Navigation.lua` | The gamepad's way through the panel, one object made with it (`panel.Nav`): the jumps between list and details, what the cursor may enter, the right stick's scroll frame, the focus glow and hints; and the mixin for every frame of ours the cursor can stop on |
 | `List.lua` | The list on its frame (`panel.List`): the window of frames kept only near the view, the row and heading mixins, the filter arrow's boxes (`ns.LIST_FILTERS`, saved by `ns.SetListFilter`), the recipes' filters and layout in rank bands, each band's rank row first, the scroll frame the details share, and `ns.layout`, the measures the files lay out from |

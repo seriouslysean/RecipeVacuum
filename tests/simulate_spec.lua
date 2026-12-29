@@ -127,6 +127,7 @@ describe("simulation", function()
 		    return id, nil, nil, nil, nil, nonRecipes[id] and 7 or 9, books[id] and 0 or TAILORING_PATTERN end,
 		  GetItemIDByGUID = function(guid) return guid == "Item-1-0-ABC" and 10456 or nil end,
 		  GetItemNameByID = function(id) return itemNames[id] end,
+		  GetItemSpell = function() return "Learning", 402265 end,
 		  RequestLoadItemDataByID = function() end }
 		tooltipPostCalls = {}
 		-- Every post call of a kind runs, in the order registered, as the game runs them.
@@ -203,7 +204,7 @@ describe("simulation", function()
 		-- reads it. BETA and WORKING stay the build's own, so work done only for a line runs as it does there.
 		function load(file, ns)
 			if file == "Core.lua" and not ns.seed then
-				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, placed = { [254695] = 1 },
+				ns.seed = { taught = {}, learnSkill = {}, tradable = {}, reputation = {}, rankSpell = {}, rankTeach = {}, placed = { [254695] = 1 },
 					events = { [141] = { enUS = "Feast of Winter Veil", deDE = "Winterhauchfest" }, [327] = { enUS = "Lunar Festival" }, [335] = { enUS = "Love is in the Air" } } }
 			end
 			local f = assert(loadfile(repo .. "/" .. file)); f("RecipeVacuum", ns)
@@ -528,6 +529,17 @@ describe("simulation", function()
 			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
 			local from150 = db.ranks[185] and db.ranks[185][150]
 			assert(from150 and from150.items[2000] ~= nil, "a book used before a cap rise is that rank's source")
+		end)
+		it("a book the character could not use is not credited with another profession's rise", function()
+			local bookRank = a.BookRank
+			a.BookRank = function() return { line = 186, band = 3 } end
+			hooks.UseContainerItem(0, 1)
+			caps[185] = 300
+			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
+			local credited = db.ranks[185][225]
+			a.BookRank, caps[185], db.ranks[185][225] = bookRank, 225, nil
+			rankFrame.script(rankFrame, "SKILL_LINES_CHANGED")
+			assert(credited == nil, "Cooking's rise is credited to Mining's book")
 		end)
 		it("a cap rise long after a use is not credited to it", function()
 			hooks.UseContainerItem(0, 1)
@@ -2097,6 +2109,105 @@ describe("simulation", function()
 			assert(not items[97101] and not items[97103], "a class spell's book was saved")
 			assert(said:find("2 sources siphoned", 1, true), "said " .. said)
 		end)
+		-- Fails if a known recipe has no green check, or one held in the bags or bank and not learned no yellow one; if an unknown recipe, a known item that is no recipe, a class book, another
+		-- page's item, a Buyback item or any item with the option off has one; if an item that loads late, or a recipe learned
+		-- with the window open, stays without; or if each redraw reads the tooltips again. Also if a rank book has none once the
+		-- profession's cap is at or past its rank, though its tooltip says nothing, or has one below it or without the profession.
+		it("a vendor's list has a check on the recipes this character knows", function()
+			local run = bootRun()
+			local KNOWN, NEW, LATE, OTHER, BOOK = 2160, 2161, 2162, 777, 97101
+			local RANK, cap = 16083, nil -- Expert Fishing's book, on page 2, and Fishing's cap
+			local goods, learned = { KNOWN, NEW, OTHER, BOOK, LATE, NEW, RANK }, { [KNOWN] = true, [LATE] = true, [OTHER] = true, [BOOK] = true }
+			local loadedItems, reads, hooks, hide = { [KNOWN] = true, [NEW] = true, [OTHER] = true, [BOOK] = true, [RANK] = true }, 0, {}, nil
+			local kept = { spell = C_Item.GetItemSpell, slots = GetProfessions, info = GetProfessionInfo, hook = hooksecurefunc, tip = C_TooltipInfo.GetMerchantItem, cached = C_Item.IsItemDataCachedByID, count = C_Item.GetItemCount,
+				line = Enum.TooltipDataLineType.UsageRequirement, need = Enum.TooltipDataUsageRequirementType.NotAlreadyKnown, item = GetMerchantItemID }
+			Enum.TooltipDataLineType.UsageRequirement, Enum.TooltipDataUsageRequirementType.NotAlreadyKnown = 43, 14
+			C_Item.IsItemDataCachedByID = function(id) return loadedItems[id] == true end
+			C_Item.GetItemSpell = function(id) if id == RANK then return "Expert Fishing", 19889 end return "Learning", 402265 end
+			GetProfessions = function() if cap then return nil, nil, nil, 1 end end
+			GetProfessionInfo = function() return "Fishing", 0, 130, cap, 0, 0, 356 end
+			run.seed.rankSpell, run.seed.rankTeach = { [356] = { [2] = 7731, [3] = 7732, [4] = 18248 } }, { [19889] = 7732 }
+			local held, unfilled = { [KNOWN] = 1, [OTHER] = 3, [LATE] = 1 }, false
+			C_Item.GetItemCount = function(id, bank) return bank and held[id] or 0 end
+			GetMerchantItemID = function(index) return goods[index] end
+			C_TooltipInfo.GetMerchantItem = function(index)
+				reads = reads + 1
+				if unfilled then return { lines = {} } end
+				return { lines = { { type = 0 }, learned[goods[index]] and { type = 43, requirementType = 14 } or { type = 43, requirementType = 5 } } }
+			end
+			hooksecurefunc = function(name, fn) hooks[name] = fn end
+			MERCHANT_ITEMS_PER_PAGE = 5
+			MerchantFrame = { page = 1, selectedTab = 1, IsVisible = function() return true end, HookScript = function(_, _, fn) hide = fn end }
+			for slot = 1, 5 do _G["MerchantItem" .. slot .. "ItemButton"] = { slot = slot } end
+			local checks = {}
+			run.toolkit.NewMark = function(button)
+				local color
+				return { Icon = { SetSize = function() end, SetPoint = function() end },
+					SetAtlas = function(_, atlas) color = ({ ["transmog-icon-tick-small"] = "", ["activities-icon-checkmark-small-yellow"] = "y" })[atlas] or atlas end,
+					SetShown = function(_, shown) checks[button.slot] = shown and color or nil end }
+			end
+			run.options.markKnown = true
+			load("Known.lua", run)
+			local function Expect(want, event)
+				hooks[event or "MerchantFrame_UpdateMerchantInfo"]()
+				local slots = {}
+				for slot = 1, 5 do if checks[slot] then slots[#slots + 1] = slot .. checks[slot] end end
+				local got = table.concat(slots, ",")
+				assert(got == want, ("%s: checks on %s, not %s"):format(event or "a draw", got, want))
+			end
+			local ok, err = pcall(function()
+				Expect("1")
+				assert(reads == 2, "read " .. reads .. " tooltips for two recipes")
+				Expect("1")
+				assert(reads == 2, "a redraw read the tooltips again")
+				held[NEW] = 1 -- bought
+				Expect("1,2y")
+				held[NEW] = nil
+				loadedItems[LATE] = true
+				Expect("1,5", "MerchantFrame_UpdateItemQualityBorders")
+				MerchantFrame.page = 2
+				Expect("")
+				MerchantFrame.page, learned[NEW], held[NEW] = 1, true, 1
+				for _, frame in ipairs(frames) do
+					if frame.events.NEW_RECIPE_LEARNED then frame.script(frame, "NEW_RECIPE_LEARNED") end
+				end
+				assert(checks[2] == "", "a recipe learned with the window open has no green check")
+				MerchantFrame.selectedTab = 2
+				Expect("", "MerchantFrame_UpdateBuybackInfo")
+				MerchantFrame.selectedTab, run.options.markKnown = 1, false
+				Expect("")
+				run.options.markKnown, learned[NEW], held[NEW] = true, nil, nil
+				hide()
+				unfilled = true
+				Expect("") -- a known recipe in the bags is not yellow while its tooltip is empty
+				unfilled = false
+				Expect("1,5") -- another visit asks again
+				MerchantFrame.page = 2
+				for _, row in ipairs({ { nil, "" }, { 150, "" }, { 225, "2" }, { 300, "2" } }) do
+					cap = row[1]
+					hide()
+					Expect(row[2])
+				end
+				unfilled = true
+				hide()
+				Expect("2") -- the cap answers for a tooltip not filled yet
+				unfilled = false
+				cap, held[RANK] = 150, 1
+				hide()
+				Expect("2y")
+				cap = 225
+				for _, frame in ipairs(frames) do
+					if frame.events.SKILL_LINES_CHANGED then frame.script(frame, "SKILL_LINES_CHANGED") end
+				end
+				assert(checks[2] == "", "a rank learned with the window open has no green check")
+			end)
+			C_Item.GetItemSpell, GetProfessions, GetProfessionInfo = kept.spell, kept.slots, kept.info
+			hooksecurefunc, C_TooltipInfo.GetMerchantItem, C_Item.IsItemDataCachedByID, C_Item.GetItemCount, GetMerchantItemID = kept.hook, kept.tip, kept.cached, kept.count, kept.item
+			Enum.TooltipDataLineType.UsageRequirement, Enum.TooltipDataUsageRequirementType.NotAlreadyKnown = kept.line, kept.need
+			MerchantFrame, MERCHANT_ITEMS_PER_PAGE = nil, nil
+			for slot = 1, 5 do _G["MerchantItem" .. slot .. "ItemButton"] = nil end
+			assert(ok, err)
+		end)
 		-- Fails if a visit that finds nothing new goes out again or redraws the list, or if a price, stock or build is written on the
 		-- find; or if a working build does not gather them, counts a vendor as read from an empty or half-loaded window, not at all
 		-- once its recipe is gone, or under another filter's read, or keeps no word of a recipe back after a whole read without it.
@@ -2906,6 +3017,7 @@ describe("simulation", function()
 	local RED_LINEN_BAG = 501
 	local cached = {}
 	it("link waits while an item's data loads", function()
+		load("Ranks.lua", b) -- an item that teaches no recipe may be a rank book
 		C_Item.IsItemDataCachedByID = function(id) return cached[id] == true end
 		Enum.TooltipDataLineType.ItemSpellTriggerLearn = 38
 		local teaches = { [2000] = RED_LINEN_BAG }
@@ -2940,7 +3052,11 @@ describe("simulation", function()
 			"link made from the recipe ID in the item's tooltip")
 	end)
 	it("an item that teaches nothing stays unlinked and is not asked again", function()
-		assert(b.db.itemRecipe[1000] == nil and b.db.pendingItems[1000].none == true,
+		local read, reads = C_TooltipInfo.GetItemByID, 0
+		C_TooltipInfo.GetItemByID = function(id) reads = reads + 1 return read(id) end
+		b.LinkPending()
+		C_TooltipInfo.GetItemByID = read
+		assert(b.db.itemRecipe[1000] == nil and b.db.pendingItems[1000].none == true and reads == 0,
 			"an item that teaches nothing stays unlinked and is not asked again")
 	end)
 	-- An item that never answers is asked three times at most, then stops blocking.
@@ -7436,6 +7552,37 @@ describe("simulation", function()
 				assert(Marks(RankRow(2)) == "", "a trainer found to be the other faction's still marks the rank: " .. Marks(RankRow(2)))
 				pns.db.npcs[TRAINER].faction = nil
 				Records(nil)
+			end)
+			-- Fails if a rank book seen at a vendor marks its rank only once it is used, before its data loads or not at all; or if one an
+			-- older save holds as teaching nothing never does.
+			it("a rank book seen at a vendor is its rank's source, unused", function()
+				local item = { spell = C_Item.GetItemSpell, cached = C_Item.IsItemDataCachedByID, request = C_Item.RequestLoadItemDataByID }
+				local loadedBook, tips = false, C_TooltipInfo.GetItemByID
+				C_Item.IsItemDataCachedByID = function() return loadedBook end
+				C_Item.RequestLoadItemDataByID = function() end
+				C_Item.GetItemSpell = function(id) if id == BOOK and loadedBook then return "Expert Blacksmith", 2552 end end
+				C_TooltipInfo.GetItemByID = function() return { lines = { { type = 22, leftText = "Expert" } } } end
+				pns.seed.rankTeach = { [2552] = 3538 }
+				Cap(75)
+				local got = {}
+				for index, held in ipairs({ {}, { none = true } }) do
+					loadedBook = false
+					pns.db.pendingItems[BOOK] = held
+					Records(nil)
+					Reread()
+					local waiting = Marks(RankRow(3))
+					loadedBook = true
+					for _, frame in ipairs(pns.frames) do
+						if frame.events.ITEM_DATA_LOAD_RESULT then frame.script(frame, "ITEM_DATA_LOAD_RESULT", BOOK, true) end
+					end
+					Flush()
+					got[index] = ("%s then %s and %s"):format(waiting, Marks(RankRow(3)), Marks(RankRow(2)))
+				end
+				C_Item.GetItemSpell, C_Item.IsItemDataCachedByID, C_Item.RequestLoadItemDataByID, C_TooltipInfo.GetItemByID = item.spell, item.cached, item.request, tips
+				pns.db.pendingItems[BOOK], pns.seed.rankTeach = nil, {}
+				Records(nil)
+				assert(got[1] == " then vendor and ", "a new book: " .. got[1])
+				assert(got[2] == " then vendor and ", "an older save's book: " .. got[2])
 			end)
 			-- Fails if a rank's name stays on the band's title once its spell loads, or, with no rank in the spell's data, reads as the bare
 			-- profession name on every band.
