@@ -6753,7 +6753,9 @@ describe("simulation", function()
 			end)
 			-- Fails if a list emptied under the cursor leaves it on a hidden row, where a press picks a recipe no longer listed; or if
 			-- that row answers the press in a fight, while the cursor cannot be moved.
-			it("a list emptied under the cursor puts it on the filter arrow", function()
+			-- The second list built in one fight let that row go too, and nothing then moved the cursor.
+			for _, typed in ipairs({ { "zzz" }, { "zz", "zzz" }, { "e", "zzz" }, { "zzz", "e" } }) do
+			it("a list searched for " .. table.concat(typed, ", then ") .. " in a fight puts the cursor on the filter arrow, or on a row it has", function()
 				Scroll(0)
 				local realNav, restricted, cursor = SmartNavigation, pns.CombatRestricted, Shown()[2]
 				local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
@@ -6762,15 +6764,20 @@ describe("simulation", function()
 				end }
 				local ok, err = pcall(function()
 					pns.CombatRestricted = function() return true end
-					box:SetText("zzz")
-					box.scripts.OnTextChanged(box, true)
-					Flush()
-					assert(#Shown() == 0, #Shown() .. " rows show")
+					for _, text in ipairs(typed) do
+						box:SetText(text)
+						box.scripts.OnTextChanged(box, true)
+						Flush()
+					end
+					local empty = typed[#typed] == "zzz"
+					assert((#Shown() == 0) == empty, #Shown() .. " rows show")
+					local chosen = pns.panel.selected -- the panel's own choice, once it has rows again
 					cursor.scripts.OnClick(cursor, "LeftButton")
-					assert(not pns.panel.selected, "a press in a fight picked the hidden row's recipe")
+					assert(pns.panel.selected == chosen, "a press in a fight picked the hidden row's recipe")
 					pns.CombatRestricted = restricted
 					pns.panel.List:Fill() -- as the fight's end does
-					assert(SmartNavigation.currentButton == pns.panel.Filters.arrow, "the cursor is not on the arrow")
+					local at = SmartNavigation.currentButton
+					assert(empty and at == pns.panel.Filters.arrow or not empty and pns.panel.List.frames[at.index] == at, "the cursor is on a row that is gone")
 					assert(not pns.panel.List.orphan, "the row it left is still held")
 				end)
 				SmartNavigation, pns.CombatRestricted = realNav, restricted
@@ -6778,6 +6785,7 @@ describe("simulation", function()
 				Reread()
 				assert(ok, err)
 			end)
+			end
 			-- Fails if opening or closing a band hands the cursor to another frame: the window then binds its whole button footer
 			-- again, 4.1 to 4.4 ms of a 14 to 15 ms frame (Deck, 71346).
 			it("a band opened or closed under the cursor keeps the cursor on its frame", function()
