@@ -738,10 +738,12 @@ ns.Retarget = ns.toolkit:Timed(ns.module, "list retarget", ns.Retarget)
 
 -- The one the cursor is on stays, hidden but anchored, until the cursor is put on the same item of
 -- the new list: a cursor on an unanchored frame has no place for SmartNavigation to move from.
+-- It stays through every rebuild of a fight, which holds the cursor where it is.
 function ns.ListMixin:Reset()
 	local cursor = SmartNavigation and SmartNavigation.currentButton
 	local frames = self.frames
-	local keep = cursor and cursor.index and frames[cursor.index] == cursor and cursor or nil
+	local isOurs = cursor and (cursor == self.orphan or cursor.index and frames[cursor.index] == cursor)
+	local keep = isOurs and cursor or nil
 	if self.orphan and self.orphan ~= keep then self:DropOrphan() end
 	for _, frame in pairs(frames) do
 		if frame ~= keep then self:Release(frame) end
