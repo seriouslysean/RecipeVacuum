@@ -708,7 +708,7 @@ function ns.DetailsMixin:Init(parent)
 	end)
 	output:SetScript("OnLeave", GameTooltip_Hide)
 	output:SetScript("OnClick", function()
-		if self.itemID then ChatFrameUtil.TryInsertChatLink(ItemUtil.GetItemHyperlink(self.itemID)) end
+		if self.itemID then ns.LinkInChat(ItemUtil.GetItemHyperlink(self.itemID)) end
 	end)
 	-- It clips, so the hanging icon stays on the box itself.
 	self.scroll, self.child = ns.CreateSlimScroll(self, function(frame, barShown)
@@ -777,7 +777,7 @@ function ns.DetailsMixin:MakeReagentRow()
 		GameTooltip:Show()
 	end)
 	button:SetScript("OnLeave", GameTooltip_Hide)
-	button:SetScript("OnClick", function(control) ChatFrameUtil.TryInsertChatLink(ItemUtil.GetItemHyperlink(control.itemID)) end)
+	button:SetScript("OnClick", function(control) ns.LinkInChat(ItemUtil.GetItemHyperlink(control.itemID)) end)
 	-- On the button, so the pair moves to the details together when a pooled one is adopted.
 	button.Text = button:CreateFontString(nil, "ARTWORK", "GameFontHighlight_NoShadow")
 	button.Text:SetPoint("LEFT", button, "RIGHT", REAGENT_TEXT_GAP, 0)

@@ -5764,6 +5764,7 @@ describe("simulation", function()
 		it("Shift links a recipe, what it makes and a material in an open chat box", function()
 			local panel, insert, schematic = pns.panel, ChatFrameUtil.TryInsertChatLink, C_TradeSkillUI.GetRecipeSchematic
 			local details, linked, chatOpen, rows = panel.Details, {}, true, {}
+			local box = ProfessionsFrame.CraftingPage.RecipeList.SearchBox
 			local ok, err = pcall(function()
 				C_TradeSkillUI.GetRecipeSchematic = function() return { outputItemID = 2851, reagentSlotSchematics = {
 					{ reagentType = Enum.CraftingReagentType.Basic, quantityRequired = 1, reagents = { { itemID = 2589 } } } } } end
@@ -5783,11 +5784,17 @@ describe("simulation", function()
 				local reagent = details.reagentRows[1]
 				reagent.scripts.OnClick(reagent)
 				assert(table.concat(linked, " ", 2) == "item:2851 item:2589", "the icons linked " .. table.concat(linked, " ", 2))
+				-- The game's call would write an item's name in the window's search box from here, and taint its list.
+				box.HasFocus = function() return true end
+				details.Output.scripts.OnClick(details.Output); reagent.scripts.OnClick(reagent)
+				assert(#linked == 3, "an item was linked while the window's search box had the keyboard")
+				box.HasFocus = nil
 				chatOpen = false
 				second.scripts.OnClick(second, "LeftButton"); Flush()
 				assert(panel.selected == second.recipe and #linked == 3, "with no chat box open, Shift still selects")
 			end)
 			ChatFrameUtil.TryInsertChatLink, C_TradeSkillUI.GetRecipeSchematic = insert, schematic
+			box.HasFocus = nil
 			details:Invalidate(); panel:ShowDetails(); Flush()
 			assert(ok, err)
 		end)
