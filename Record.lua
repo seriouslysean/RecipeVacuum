@@ -902,7 +902,7 @@ end
 local loggedAuctioneers = {} -- once per auctioneer per session, as vendors
 
 -- Own auctioneers only: the text friends get has no kind for one yet. The faction is the game's reading, false when it gives none,
--- as a Blackwater auctioneer's is (docs/design.md, "The other faction's vendors").
+-- as a Blackwater auctioneer's is (docs/design.md, "The other faction's vendors and quests").
 local function RecordAuctioneer()
 	local npcID = TalkedNPCID()
 	if not (npcID and ns.options.selfFound) then return end

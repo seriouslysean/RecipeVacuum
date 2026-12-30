@@ -77,7 +77,7 @@ local EMPTY_TOP, EMPTY_WIDTH, EMPTY_GAP = 60, 200, 12
 -- the trainer filter's words, colors and order (Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:263-265). Then the
 -- sources under SOURCES, in the order the Professions window's Sources filter lists them, by source index
 -- (Blizzard_ProfessionsTemplates/Blizzard_Professions.lua:1255-1272, BATTLE_PET_SOURCE_1 to _4): Drop, Quest, Vendor,
--- then Trainer where Profession stands; the other faction's, for recipes only its vendors sell; Unknown, for recipes with no source recorded, last. The choice is kept per
+-- then Trainer where Profession stands; the other faction's, for recipes only its vendors sell or quests give; Unknown, for recipes with no source recorded, last. The choice is kept per
 -- character (docs/data.md, "Layers").
 local FILTERS = {
 	{ key = "available", label = AVAILABLE, color = GREEN_FONT_COLOR, default = true },
