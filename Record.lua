@@ -373,7 +373,8 @@ local function TrainerStep(job)
 	Closing("rank", function()
 		-- Blizzard's trainer window shows the next rank apart, as its skill step.
 		if not job.professionTrainer then return end
-		local kept, unanswered, news = ns.NoteTrainerRank(job.npc.npcID)
+		local kept, unanswered, news, rankLine = ns.NoteTrainerRank(job.npc.npcID)
+		job.rankLine = rankLine
 		if kept then NoteTrainerVisit(job) end
 		if news then job.count = job.count + 1 end
 		if unanswered then Skip(job, "no rank spell") end
@@ -401,7 +402,8 @@ local function TrainerStep(job)
 				and not ns.GetProfessionCaps()[job.line] then
 				ns.db.learnedReads[job.npc.npcID] = true
 			end
-			QueueLearned(job.npc, job.recipes > 0, job.line, false, whole)
+			-- A starting zone's trainer can list a rank and no recipe, and the rank names the profession as well.
+			QueueLearned(job.npc, job.recipes > 0, job.line or job.rankLine, false, whole)
 		end)
 	end)
 end

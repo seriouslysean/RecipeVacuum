@@ -89,13 +89,13 @@ function ns.FileRankBook(itemID)
 end
 
 -- True when the trainer's step is a rank, kept as a source of it; false and true while its tooltip has no spell yet.
--- The third value is true when the trainer is new to the rank.
+-- The third value is true when the trainer is new to the rank, and the fourth is the rank's profession.
 function ns.NoteTrainerRank(npcID)
 	local rank, unanswered = ns.ReadTrainerRank(GetTrainerServiceStepIndex())
 	if not rank then
 		return false, unanswered
 	end
-	return true, nil, ns.SaveTrainerRank(npcID, rank)
+	return true, nil, ns.SaveTrainerRank(npcID, rank), rank.line
 end
 
 -- A cap rise is credited only when it is unambiguous: one profession's

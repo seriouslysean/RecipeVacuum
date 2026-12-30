@@ -249,7 +249,7 @@ Build on a departure only once approved.
 
 - Never hold a filter change across frames: `TRAINER_UPDATE` rebuilds the list, and it flickered (Deck, 2026-11-27).
 - Read learned services once for the account, in one-frame passes, "used" on and off in the same frame.
-- Skip that read when the character lacks the trainer's profession: it can find nothing, and cost 28 to 36 ms (Deck, 3552ced). Count that visit as the read when every service was kept: nothing on the list is learned yet, and 12 reads after such a visit found nothing new (Deck, 2026-12-15 to 2026-12-26).
+- Skip that read when the character lacks the trainer's profession: it can find nothing, and cost 28 to 36 ms (Deck, 3552ced). A rank alone on the list names the profession too: such a trainer was read twice for nothing, 23.4 and 13.5 ms (Deck, 2026-12-30). Count that visit as the read when every service was kept: nothing on the list is learned yet, and 12 reads after such a visit found nothing new (Deck, 2026-12-15 to 2026-12-26).
 - Read every learned service in one pass unless their tooltips take over 20 ms (`LEARNED_PASS_MS`). At 4 ms, 18 services took three passes and 120 ms, 10 of it tooltips (Deck, 2026-12-12).
 - Accept a pass over the 5 ms bar: Blizzard's window rebuilds its list at each of its two filter calls, 12 to 51 ms together, where the rest of the pass averages 1.7 ms (73 passes, Deck, 2026-12-08 to 2026-12-27). It rebuilds even while hidden (`Blizzard_TrainerUI/Mainline/Blizzard_TrainerUI.lua:280-287`), so no moment is free of it. A trainer is read once for the account.
 - Read again on an empty list: otherwise no learned recipe got its trainer (Deck, 2026-11-29).

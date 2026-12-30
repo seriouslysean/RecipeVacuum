@@ -845,6 +845,24 @@ describe("simulation", function()
 			assert(told[1] == 1 and told[2] == 1, ("said %d times, then %d in all"):format(told[1], told[2]))
 			assert(said:find("Extraction complete! 1 source siphoned", 1, true), "said " .. said)
 		end)
+		-- Fails if a trainer offering a first rank is read for learned services, which a character without the profession has none
+		-- of, or if one whose profession the character has is not read.
+		it("a trainer offering a rank alone is read only with its profession known", function()
+			local kept, step, keptCaps, known = services, GetTrainerServiceStepIndex, a.GetProfessionCaps, {}
+			a.GetProfessionCaps = function() return known end
+			services, GetTrainerServiceStepIndex = { { name = "Apprentice Engineer", type = "available", spell = 4036 } }, function() return 1 end
+			toggles = 0
+			visit(1267)
+			local without = toggles
+			known = { [202] = 75 }
+			visit(1268)
+			services, GetTrainerServiceStepIndex, a.GetProfessionCaps = kept, step, keptCaps
+			local saved, done = db.ranks[202], RecipeVacuumDB.learnedReads[1267]
+			db.ranks[202] = nil
+			assert(without == 0, ("%d reads without the profession"):format(without))
+			assert(toggles == 1, ("%d reads in all"):format(toggles))
+			assert(saved and done == nil, "the rank is kept, and the trainer is not taken for read")
+		end)
 		-- Fails if a trainer showing no services at its window's open starts a learned read before any scan.
 		it("a trainer showing no services reads no learned services", function()
 			toggles = 0
