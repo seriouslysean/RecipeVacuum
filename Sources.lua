@@ -23,7 +23,7 @@ function ns.PlayerFaction()
 	return playerFaction
 end
 
--- "faction" is no kind of source: it marks a recipe only the other faction's vendors sell (ns.OtherFactionOnly).
+-- "faction" is no kind of source: it marks a recipe only the other faction's vendors sell or quests give (ns.OtherFactionOnly).
 ns.sourceOrder = { "trainer", "vendor", "quest", "drop", "faction" }
 
 -- Labels are Blizzard's localized source names; size is the mark's drawn height.
@@ -76,7 +76,7 @@ function ns.IsPlacedVendor(npcID)
 end
 
 -- An NPC of the other faction: this character cannot buy from or train with them, so they are no source for it.
--- Their vendor alone is shown when nothing else is (OtherFactionVendors).
+-- Their vendor or quest alone stands in when nothing else is known (OtherFactionSources).
 function ns.IsOtherFactionNPC(observation)
 	local npc, faction = ns.GetNPC(ns.SourceNPC(observation)), ns.PlayerFaction()
 	-- A peer's word of the NPC's faction counts only while friends' finds show, and never against a character of this
@@ -434,25 +434,25 @@ function ns.Traces(bucket, id, added, ...)
 	return met.items[id] ~= nil or (recipeID and met.recipes[recipeID] ~= nil) or false
 end
 
--- The other faction's vendors of a recipe with no source of the player's own: a copy that can be traded still reaches
--- them through another player. An item the seed does not name as tradable is left out.
-local function OtherFactionVendors(list, layer, itemIDs)
+-- The other faction's vendors and quests of a recipe with no source of the player's own: a copy that can be traded still
+-- reaches them through another player. An item the seed does not name as tradable is left out.
+local function OtherFactionSources(list, layer, itemIDs)
 	if not layer then return end
 	for _, itemID in ipairs(itemIDs or {}) do
 		for _, observation in ipairs(ns.seed.tradable[itemID] and layer.items[itemID] or {}) do
-			if observation.kind == "vendor" and ns.IsOtherFactionNPC(observation) then AppendOnce(list, observation) end
+			if (observation.kind == "vendor" or observation.kind == "quest") and ns.IsOtherFactionNPC(observation) then AppendOnce(list, observation) end
 		end
 	end
 end
 
--- True when the recipe's only sources are the other faction's vendors: GetSources adds them only to an empty list.
+-- True when the recipe's only sources are the other faction's vendors or quests: GetSources adds them only to an empty list.
 function ns.OtherFactionOnly(entries)
 	return entries and entries[1] and ns.IsOtherFactionNPC(entries[1]) or false
 end
 
 local PLAYER_FACTIONS = { Alliance = true, Horde = true }
 
--- The source rows shown in place of the other faction's vendors: one line, the auction house keyed Neutral, then a
+-- The source rows shown in place of the other faction's vendors and quests: one line, the auction house keyed Neutral, then a
 -- pin-only row for each zone this player opened an auction house of no faction of theirs, at its lowest NPC ID, so the
 -- same auctioneer wins whatever the order of visits. nil for any other recipe, and for a self-found character, whom the
 -- game keeps out of every auction house.
@@ -492,8 +492,8 @@ function ns.GetSources(recipeInfo)
 	AppendLayer(list, shared, recipeInfo.recipeID, itemIDs)
 	DropPlaceOnly(list)
 	if #list == 0 then
-		OtherFactionVendors(list, found, itemIDs)
-		OtherFactionVendors(list, shared, itemIDs)
+		OtherFactionSources(list, found, itemIDs)
+		OtherFactionSources(list, shared, itemIDs)
 	end
 	return #list > 0 and list or nil
 end
@@ -1005,7 +1005,7 @@ function ns.AddSourceLines(tooltip, recipeInfo, appended)
 		GameTooltip_AddDisabledLine(tooltip, recipeInfo.lockReason)
 	end
 	local entries = ns.GetSources(recipeInfo)
-	-- The other faction's vendors are never listed: the auction house line stands for them.
+	-- The other faction's vendors and quests are never listed: the auction house line stands for them.
 	if ns.OtherFactionOnly(entries) then
 		local rows = ns.AuctionRows(entries)
 		if rows then

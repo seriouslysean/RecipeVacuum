@@ -2649,12 +2649,12 @@ describe("simulation", function()
 		local sources = b.GetSources({ recipeID = 98 })
 		assert(#sources == 1 and sources[1].npc == 5174, "only this faction's vendor")
 	end)
-	-- Fails if a recipe only the other faction sells has no source while a copy can be traded, or has one when none can; if
-	-- that vendor stays beside a source of the player's own; if the vendor is listed or offered on Map Pin; or if the player's
+	-- Fails if a recipe only the other faction sells or gives for a quest has no source while a copy can be traded, or has one
+	-- when none can; if that NPC stays beside a source of the player's own; if the NPC is listed or offered on Map Pin; or if the player's
 	-- own source, found later, no longer counts as the recipe's first. Also fails if the "Auction House" line, with
 	-- Neutral on its right, is missing in its place, or shows for any other recipe or a self-found character, or if any line
 	-- holds a mark.
-	it("the other faction's vendor is one Auction House line, Neutral on the right, for a tradable recipe with no other source", function()
+	it("the other faction's vendor or quest is one Auction House line, Neutral on the right, for a tradable recipe with no other source", function()
 		local TRADED, BOUND, RECIPE, RIVAL, OWN = 3601, 3602, 9701, 4577, 5174
 		local saved = { seed = b.seed, markup = CreateAtlasMarkup, pin = C_Map.CanSetUserWaypointOnMap }
 		CreateAtlasMarkup = function(atlas) return "<" .. atlas .. ">" end
@@ -2682,6 +2682,8 @@ describe("simulation", function()
 		for _, case in ipairs({
 			{ name = "a tradable item", item = TRADED, sold = { Vendor(RIVAL) }, shown = RIVAL },
 			{ name = "a bound item", item = BOUND, sold = { Vendor(RIVAL) } },
+			{ name = "a quest", item = TRADED, sold = { { kind = "quest", quest = 4161, npc = RIVAL, seen = now } }, shown = RIVAL },
+			{ name = "a bound quest reward", item = BOUND, sold = { { kind = "quest", quest = 4161, npc = RIVAL, seen = now } } },
 			{ name = "a trainer", item = TRADED, sold = { { kind = "trainer", npc = RIVAL, seen = now } } },
 			{ name = "an own vendor beside it", item = TRADED, sold = { Vendor(RIVAL), Vendor(OWN) }, shown = OWN },
 		}) do
@@ -2695,7 +2697,8 @@ describe("simulation", function()
 				-- Fails if the row carries the vendor's mark and box, not the other faction's.
 				local summary = { recipeID = RECIPE }
 				b.SummarizeSources(summary)
-				assert(summary.sourceTypes and summary.sourceTypes.faction and not summary.sourceTypes.vendor, "the row is marked as a vendor's")
+				assert(summary.sourceTypes and summary.sourceTypes.faction and not (summary.sourceTypes.vendor or summary.sourceTypes.quest),
+					case.name .. ": the row is not marked as the other faction's alone")
 				selfFound, noted, named = true, 0, 0
 				b.SummarizeSources(summary)
 				assert(summary.sourceTypes == nil, "a self-found character's row is marked with a source its tooltip does not name")
