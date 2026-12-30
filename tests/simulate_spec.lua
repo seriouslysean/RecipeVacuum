@@ -831,6 +831,20 @@ describe("simulation", function()
 			services, C_TooltipInfo.GetTrainerService, GetTrainerServiceSkillReq = kept, read, skillReq
 			assert(ok, err)
 		end)
+		-- Fails if a starting zone's trainer, who teaches a rank and no recipe, is saved with nothing said, or said on a later visit too.
+		it("says a trainer's rank the first time it is recorded", function()
+			local kept, step, earlier, told = services, GetTrainerServiceStepIndex, #messages, {}
+			services, GetTrainerServiceStepIndex = { { name = "Apprentice Engineer", type = "available", spell = 4036 } }, function() return 1 end
+			for _ = 1, 2 do
+				visit(1266)
+				told[#told + 1] = #messages - earlier
+			end
+			services, GetTrainerServiceStepIndex = kept, step
+			local said = messages[earlier + 1]
+			db.ranks[202] = nil
+			assert(told[1] == 1 and told[2] == 1, ("said %d times, then %d in all"):format(told[1], told[2]))
+			assert(said:find("Extraction complete! 1 source siphoned", 1, true), "said " .. said)
+		end)
 		-- Fails if a trainer showing no services at its window's open starts a learned read before any scan.
 		it("a trainer showing no services reads no learned services", function()
 			toggles = 0

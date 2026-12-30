@@ -294,7 +294,7 @@ local function ReadTrainerService(job, index)
 		-- A rank past the next one. Only the seed places it: the caps name the next rank's band alone.
 		local rank = job.professionTrainer and ns.ReadTrainerRank(index)
 		if rank and ns.SeededRank(rank.spell) then
-			ns.SaveTrainerRank(npc.npcID, rank)
+			if ns.SaveTrainerRank(npc.npcID, rank) then job.count = job.count + 1 end
 			NoteTrainerVisit(job)
 			job.ranks = job.ranks + 1
 		else
@@ -373,8 +373,9 @@ local function TrainerStep(job)
 	Closing("rank", function()
 		-- Blizzard's trainer window shows the next rank apart, as its skill step.
 		if not job.professionTrainer then return end
-		local kept, unanswered = ns.NoteTrainerRank(job.npc.npcID)
+		local kept, unanswered, news = ns.NoteTrainerRank(job.npc.npcID)
 		if kept then NoteTrainerVisit(job) end
+		if news then job.count = job.count + 1 end
 		if unanswered then Skip(job, "no rank spell") end
 	end, function()
 		-- The job ends as its count is handed over: a visit that ends first finishes it itself, and says it at the close.
@@ -605,7 +606,7 @@ local function LearnedPass(job)
 	if not restored then geterrorhandler()(restoreFailure) end
 	if job.rank and not job.rankSaved then
 		job.rankSaved = true
-		ns.SaveTrainerRank(npc.npcID, job.rank)
+		if ns.SaveTrainerRank(npc.npcID, job.rank) then job.count = job.count + 1 end
 		job.line, job.changed = job.line or job.rank.line, true
 	end
 	for _, row in ipairs(resolved) do
