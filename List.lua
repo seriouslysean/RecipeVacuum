@@ -216,16 +216,29 @@ function ns.RowMixin:OnRowLeave()
 	GameTooltip_Hide()
 end
 
+-- With Shift held and a chat box open, the game's own call puts a link in it. While the window's search box has the keyboard
+-- that call writes an item's name there instead (ChatFrameUtilOverrides.lua, InsertLink), and a write from here would taint
+-- the window's list, so nothing is linked then.
+function ns.LinkInChat(link)
+	return not ProfessionsFrame.CraftingPage.RecipeList.SearchBox:HasFocus() and ChatFrameUtil.TryInsertChatLink(link)
+end
+
 -- A menu would taint (docs/design.md, "Gamepad").
 function ns.RowMixin:OnRowClick(button)
 	if not self.recipe or button == "RightButton" or Unseen(self) then return end
-	self.list.panel.Nav:NoteListFocus(self)
 	PlaySound(SOUNDKIT.UI_90_BLACKSMITHING_TREEITEMCLICK)
+	-- With a chat box open, Shift links the recipe and selects nothing, as in the window's own list
+	-- (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsRecipeList.lua, Initializer). A rank has no recipe link.
+	if not self.recipe.isRank and ns.LinkInChat(C_TradeSkillUI.GetRecipeLink(self.recipe.recipeID)) then return end
+	self.list.panel.Nav:NoteListFocus(self)
 	self.list.panel:SelectRecipe(self.recipe)
 end
 
 function ns.RowMixin:Setup()
 	self.cursorAt = false -- the row's own left, 10 px in
+	-- The template's mark gives the button the window's Y menu, whose Share, Favorite and Track act on the recipe selected
+	-- in the window's own list (Blizzard_Professions/Blizzard_ProfessionsFrame.lua, GetRecipeMoreOptions).
+	self.buttonContext = nil
 	self.list.panel.Nav:Prepare(self, self.SkillUps, self.LockedIcon)
 	self.scrollFrame = self.list.scroll
 	self.isRow, self.band, self.markCount = true, false, 0 -- false, never nil, where a field has no value
