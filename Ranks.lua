@@ -65,14 +65,17 @@ function ns.ReadTrainerRank(step)
 		skill = skillRank and skillRank > 0 and skillRank or nil }
 end
 
+-- True when this trainer is new to the rank, which chat counts as a source.
 function ns.SaveTrainerRank(npcID, rank)
 	local sources = RankSources(rank.line, rank.cap)
+	local news = sources.npcs[npcID] == nil
 	sources.npcs[npcID] = GetServerTime()
 	sources.spell = rank.spell -- names the rank
 	if rank.level then sources.level = rank.level end
 	if rank.skill then sources.skill = rank.skill end
 	if ns.GatherRank then ns.GatherRank(rank) end -- Gather.lua
 	ns.RanksChanged()
+	return news
 end
 
 -- Files a rank book under its rank once its data names it, seen anywhere and used or not: its sources stay the finds' own
@@ -86,13 +89,13 @@ function ns.FileRankBook(itemID)
 end
 
 -- True when the trainer's step is a rank, kept as a source of it; false and true while its tooltip has no spell yet.
+-- The third value is true when the trainer is new to the rank.
 function ns.NoteTrainerRank(npcID)
 	local rank, unanswered = ns.ReadTrainerRank(GetTrainerServiceStepIndex())
 	if not rank then
 		return false, unanswered
 	end
-	ns.SaveTrainerRank(npcID, rank)
-	return true
+	return true, nil, ns.SaveTrainerRank(npcID, rank)
 end
 
 -- A cap rise is credited only when it is unambiguous: one profession's
